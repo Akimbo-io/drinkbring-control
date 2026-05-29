@@ -1,0 +1,170 @@
+@import "tailwindcss";
+
+/* ---------------------------------------------------------------------------
+   DrinkBring Control , Banker's Navy
+   Traditional light editorial: pale cool paper, white cards, navy ink,
+   royal-blue CTAs, warm gold accents, classic red and forest green for state.
+   All Tailwind utilities (bg-ink, text-cream, bg-brass, ...) generated below.
+--------------------------------------------------------------------------- */
+
+@theme inline {
+  /* fonts */
+  --font-sans: var(--font-inter);
+  --font-mono: var(--font-geist-mono);
+  --font-display: var(--font-source-serif);
+
+  /* paper + surface scale (light) */
+  --color-ink:        #F4F6FA;   /* page background, pale cool grey paper */
+  --color-ink-2:      #ECF0F6;   /* sidebar / nested surface tint */
+  --color-surface:    #FFFFFF;   /* card body */
+  --color-surface-2:  #F1F5FA;   /* row hover, subtle fill */
+  --color-surface-3:  #E7EEF7;   /* slightly cooler hover */
+
+  /* hairlines */
+  --color-line:        #DCE5EE;
+  --color-line-strong: #C3D0E0;
+
+  /* ink / text */
+  --color-cream:       #0A2540;  /* primary text (deep navy) */
+  --color-cream-muted: #344A63;  /* body text */
+  --color-cream-faint: #6F7E92;  /* tertiary / meta text */
+
+  /* primary accent: royal blue (CTAs, links, active states) */
+  --color-brass:        #1E40AF;
+  --color-brass-strong: #1E3A8A;
+  --color-brass-glow:   #3B5BC9;
+
+  /* warm gold (secondary accent: brand-mark, premium touches) */
+  --color-gold:         #B89968;
+  --color-gold-strong:  #A18454;
+
+  /* oxblood / classic red (danger with character) */
+  --color-oxblood:        #C0382E;
+  --color-oxblood-strong: #A02E26;
+
+  /* state colors */
+  --color-success: #2D7A4F;
+  --color-warning: #C68A1D;
+  --color-danger:  #C0382E;
+  --color-info:    #1E40AF;
+
+  /* alias used by Tailwind defaults */
+  --color-background: var(--color-ink);
+  --color-foreground: var(--color-cream);
+}
+
+/* ---------------------------------------------------------------------------
+   Base
+--------------------------------------------------------------------------- */
+html,
+body {
+  background: var(--color-ink);
+  color: var(--color-cream);
+}
+
+body {
+  font-family: var(--font-sans), system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-feature-settings: "ss01", "cv11";
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* Editorial display class , used for headlines, numerals, brand */
+.display {
+  font-family: var(--font-display), Georgia, "Times New Roman", serif;
+  font-feature-settings: "ss01", "lnum";
+  letter-spacing: -0.005em;
+}
+
+/* Tabular numerals helper */
+.mono-num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+}
+
+/* ---------------------------------------------------------------------------
+   Card varnish , signature surface for light mode:
+   crisp white card, hairline border, very soft drop shadow + inset highlight.
+   Used by <Card /> and <StatTile />.
+--------------------------------------------------------------------------- */
+.card-varnish {
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
+  box-shadow:
+    inset 0 1px 0 hsl(0 0% 100% / 0.6),
+    0 1px 2px hsl(220 30% 20% / 0.04),
+    0 6px 16px -6px hsl(220 30% 20% / 0.08);
+  transition:
+    border-color 220ms ease,
+    box-shadow 220ms ease;
+}
+.card-varnish:hover {
+  border-color: var(--color-line-strong);
+  box-shadow:
+    inset 0 1px 0 hsl(0 0% 100% / 0.7),
+    0 1px 2px hsl(220 30% 20% / 0.06),
+    0 10px 24px -8px hsl(220 30% 20% / 0.12);
+}
+
+/* Shimmer keyframe for AI-generation loading skeletons */
+@keyframes shimmer {
+  0%   { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+/* Diagonal light sweep for the video-generation loading frame */
+@keyframes sweep {
+  0%   { transform: translateX(0) rotate(12deg); }
+  100% { transform: translateX(600%) rotate(12deg); }
+}
+
+/* Hairline divider with a warm gold shimmer in the middle. */
+.brass-rule {
+  position: relative;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    hsl(38 38% 56% / 0.7) 50%,
+    transparent
+  );
+}
+
+/* ---------------------------------------------------------------------------
+   Scrollbar , slim, slate-toned for light mode
+--------------------------------------------------------------------------- */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: hsl(220 16% 78%) transparent;
+}
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background: hsl(220 16% 78%);
+  border-radius: 4px;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: hsl(220 16% 64%);
+}
+
+/* ---------------------------------------------------------------------------
+   Selection
+--------------------------------------------------------------------------- */
+::selection {
+  background: hsl(220 70% 65% / 0.25);
+  color: var(--color-cream);
+}
+
+/* ---------------------------------------------------------------------------
+   Focus
+--------------------------------------------------------------------------- */
+:focus-visible {
+  outline: 2px solid hsl(220 70% 50% / 0.55);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
