@@ -1,0 +1,175 @@
+/**
+ * Server-side product data loader.
+ *
+ * Resolution order:
+ *   1. Supabase `products` table  (if NEXT_PUBLIC_SUPABASE_URL is set)
+ *   2. data/products.json snapshot (committed by scripts/snapshot-products.mjs)
+ *   3. Empty list (so pages still render before the first scrape lands)
+ */
+
+import { readFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+import { getSupabaseServerClient } from "@/lib/supabase/server";
+
+export type Availability =
+  | "InStock"
+  | "OutOfStock"
+  | "PreOrder"
+  | "Discontinued"
+  | (string & {});
+
+export type DrinkbringProduct = {
+  url: string;
+  sku: string | null;
+  name: string;
+  description: string | null;
+  category: string | null;
+  brand_name: string | null;
+  brand_url: string | null;
+  brand_image: string | null;
+  image: string | null;
+  price: number | null;
+  currency: string | null;
+  availability: Availability | null;
+  release_date: string | null;
+  weight_kg: number | null;
+  scraped_at: string;
+};
+
+export type ProductQuery = {
+  limit?: number;
+  offset?: number;
+  category?: string;
+  availability?: Availability;
+  search?: string;
+};
+
+export type ProductPage = {
+  rows: DrinkbringProduct[];
+  total: number;
+  source: "supabase" | "snapshot" | "empty";
+};
+
+const SNAPSHOT_PATH = resolve(process.cwd(), "data/products.json");
+
+async function loadSnapshot(): Promise<DrinkbringProduct[]> {
+  if (!existsSync(SNAPSHOT_PATH)) return [];
+  const text = await readFile(SNAPSHOT_PATH, "utf-8");
+  return JSON.parse(text) as DrinkbringProduct[];
+}
+
+function applySnapshotFilters(
+  all: DrinkbringProduct[],
+  q: ProductQuery,
+): DrinkbringProduct[] {
+  let rows = all;
+  if (q.category) rows = rows.filter((r) => r.category === q.category);
+  if (q.availability)
+    rows = rows.filter((r) => r.availability === q.availability);
+  if (q.search) {
+    const needle = q.search.toLowerCase();
+    rows = rows.filter(
+      (r) =>
+        r.name.toLowerCase().includes(needle) ||
+        (r.sku ?? "").toLowerCase().includes(needle) ||
+        (r.brand_name ?? "").toLowerCase().includes(needle),
+    );
+  }
+  return rows;
+}
+
+export async function getProducts(q: ProductQuery = {}): Promise<ProductPage> {
+  const limit = q.limit ?? 50;
+  const offset = q.offset ?? 0;
+
+  // Supabase mode
+  if (process.env.NEXT_PUBLIC_SUPABASE_URL) {
+    try {
+      const supabase = await getSupabaseServerClient();
+      let builder = supabase
+        .from("products")
+        .select("*", { count: "exact" })
+        .order("name", { ascending: true })
+        .range(offset, offset + limit - 1);
+      if (q.category) builder = builder.eq("category", q.category);
+      if (q.availability) builder = builder.eq("availability", q.availability);
+      if (q.search) {
+        const pattern = `%${q.search}%`;
+        builder = builder.or(
+          `name.ilike.${pattern},sku.ilike.${pattern},brand_name.ilike.${pattern}`,
+        );
+      }
+      const { data, count, error } = await builder;
+      if (error) throw error;
+      return {
+        rows: (data ?? []) as DrinkbringProduct[],
+        total: count ?? 0,
+        source: "supabase",
+      };
+    } catch {
+      // fall through to snapshot
+    }
+  }
+
+  // Snapshot mode
+  const snapshot = await loadSnapshot();
+  if (snapshot.length === 0) {
+    return { rows: [], total: 0, source: "empty" };
+  }
+  const filtered = applySnapshotFilters(snapshot, q);
+  return {
+    rows: filtered.slice(offset, offset + limit),
+    total: filtered.length,
+    source: "snapshot",
+  };
+}
+
+export async function getProductFacets(): Promise<{
+  categories: { name: string; count: number }[];
+  brands: { name: string; count: number }[];
+  availabilityBreakdown: { name: string; count: number }[];
+  total: number;
+}> {
+  // Supabase mode: aggregate via PostgREST counts
+  if (process.env.NEXT_PUBLIC_SUPABASE_URL) {
+    try {
+      const supabase = await getSupabaseServerClient();
+      const { count } = await supabase
+        .from("products")
+        .select("*", { count: "exact", head: true });
+      return {
+        categories: [],
+        brands: [],
+        availabilityBreakdown: [],
+        total: count ?? 0,
+      };
+    } catch {
+      // fall through
+    }
+  }
+
+  const snapshot = await loadSnapshot();
+  const bump = (m: Map<string, number>, key: string | null | undefined) => {
+    if (!key) return;
+    m.set(key, (m.get(key) ?? 0) + 1);
+  };
+  const cat = new Map<string, number>();
+  const brand = new Map<string, number>();
+  const avail = new Map<string, number>();
+  for (const row of snapshot) {
+    bump(cat, row.category);
+    bump(brand, row.brand_name);
+    bump(avail, row.availability);
+  }
+  const toEntries = (m: Map<string, number>) =>
+    [...m.entries()]
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count);
+  return {
+    categories: toEntries(cat).slice(0, 12),
+    brands: toEntries(brand).slice(0, 12),
+    availabilityBreakdown: toEntries(avail),
+    total: snapshot.length,
+  };
+}
