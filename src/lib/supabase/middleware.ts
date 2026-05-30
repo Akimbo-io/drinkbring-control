@@ -1,8 +1,22 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
+// Endpoints that authenticate themselves with their own secret header.
+// They bypass the demo-cookie gate so external services can reach them.
+const PUBLIC_ENDPOINTS = [
+  "/api/cloudcart/webhook", // CloudCart → X-Webhook-Secret
+  "/api/cron/sync-all",     // Supabase pg_cron → X-Cron-Secret
+];
+
+function isPublicEndpoint(pathname: string): boolean {
+  return PUBLIC_ENDPOINTS.some((p) => pathname === p || pathname.startsWith(p + "/"));
+}
+
 export async function updateSession(request: NextRequest) {
   let response = NextResponse.next({ request });
+
+  // Always let self-authenticating endpoints through.
+  if (isPublicEndpoint(request.nextUrl.pathname)) return response;
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;

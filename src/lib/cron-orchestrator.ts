@@ -1,0 +1,302 @@
+/**
+ * Daily-cron orchestrator. Three stages run sequentially:
+ *
+ *   1. CloudCart resync — pull the full catalog into Supabase. Webhooks
+ *      already handle deltas in real time, but the daily refresh acts as a
+ *      belt-and-suspenders for events we may have missed (Vercel deploy
+ *      window, CloudCart delivery failures, etc).
+ *
+ *   2. Competitor scrape — fire all 4 working shops in parallel. Wall-clock
+ *      becomes the slowest single shop (~2–3 min) instead of their sum.
+ *      Skipped shops: whiskystore + meik98 (CF-protected, require captured
+ *      cookie state which the cron environment doesn't have).
+ *
+ *   3. Match — run the fuzzy matcher over the freshly-scraped raw rows.
+ *
+ * Designed to fit Vercel Hobby's 300s function cap. If a stage exceeds its
+ * own internal budget the caller still gets back a partial summary; nothing
+ * is lost because writes are idempotent and the next day's run reconverges.
+ */
+import { runCloudcartSync } from "@/lib/cloudcart-sync";
+import { getSupabaseServerClient } from "@/lib/supabase/server";
+import * as partydrinks from "@/lib/scrape/partydrinks.mjs";
+import * as drinkstrade from "@/lib/scrape/drinkstrade.mjs";
+import * as sid from "@/lib/scrape/sid-shop.mjs";
+import * as whiskeybrands from "@/lib/scrape/whiskeybrands.mjs";
+import { buildIndex, findMatches } from "@/lib/scrape/matcher.mjs";
+
+type Adapter = {
+  id: string;
+  listProducts: () => AsyncGenerator<Record<string, unknown>>;
+};
+
+const ADAPTERS: Adapter[] = [
+  partydrinks as unknown as Adapter,
+  drinkstrade as unknown as Adapter,
+  sid as unknown as Adapter,
+  whiskeybrands as unknown as Adapter,
+];
+
+export type CronStageResult = {
+  stage: "sync" | "scrape" | "match";
+  ok: boolean;
+  durationMs: number;
+  details: Record<string, unknown>;
+  error?: string;
+};
+
+export type CronRunSummary = {
+  ok: boolean;
+  startedAt: string;
+  finishedAt: string;
+  durationMs: number;
+  stages: CronStageResult[];
+};
+
+async function stageSync(): Promise<CronStageResult> {
+  const t0 = Date.now();
+  let processed = 0;
+  let upserted = 0;
+  let skipped = 0;
+  let error: string | undefined;
+  try {
+    for await (const ev of runCloudcartSync({})) {
+      if (ev.event === "progress") {
+        processed = ev.processed;
+        upserted = ev.upserted;
+        skipped = ev.skipped;
+      } else if (ev.event === "done") {
+        processed = ev.processed;
+        upserted = ev.upserted;
+        skipped = ev.skipped;
+      } else if (ev.event === "error") {
+        error = ev.message;
+      }
+    }
+  } catch (e) {
+    error = (e as Error).message;
+  }
+  return {
+    stage: "sync",
+    ok: !error,
+    durationMs: Date.now() - t0,
+    details: { processed, upserted, skipped },
+    error,
+  };
+}
+
+async function upsertRawBatch(rows: unknown[]): Promise<number> {
+  const sb = await getSupabaseServerClient();
+  const { data, error } = await sb.rpc("competitor_products_raw_upsert", {
+    p_rows: rows,
+  });
+  if (error) throw new Error(`raw_upsert: ${error.message}`);
+  return Number(data) || rows.length;
+}
+
+async function scrapeOne(
+  adapter: Adapter,
+  maxRowsPerShop = 2000,
+): Promise<{ id: string; scraped: number; upserted: number; error?: string }> {
+  const buffer: Record<string, unknown>[] = [];
+  let scraped = 0;
+  let upserted = 0;
+  try {
+    for await (const row of adapter.listProducts()) {
+      buffer.push(row);
+      scraped += 1;
+      if (scraped >= maxRowsPerShop) break;
+      if (buffer.length >= 100) {
+        upserted += await upsertRawBatch(buffer.splice(0));
+      }
+    }
+    if (buffer.length > 0) upserted += await upsertRawBatch(buffer);
+    return { id: adapter.id, scraped, upserted };
+  } catch (e) {
+    if (buffer.length > 0) {
+      try {
+        upserted += await upsertRawBatch(buffer);
+      } catch {
+        // already in error path; preserve original
+      }
+    }
+    return { id: adapter.id, scraped, upserted, error: (e as Error).message };
+  }
+}
+
+async function stageScrape(): Promise<CronStageResult> {
+  const t0 = Date.now();
+  const results = await Promise.all(ADAPTERS.map((a) => scrapeOne(a)));
+  const totals = results.reduce(
+    (acc, r) => {
+      acc.scraped += r.scraped;
+      acc.upserted += r.upserted;
+      if (r.error) acc.errors.push(`${r.id}: ${r.error}`);
+      return acc;
+    },
+    { scraped: 0, upserted: 0, errors: [] as string[] },
+  );
+  return {
+    stage: "scrape",
+    ok: totals.errors.length === 0,
+    durationMs: Date.now() - t0,
+    details: { byShop: results, totals: { scraped: totals.scraped, upserted: totals.upserted } },
+    error: totals.errors.length ? totals.errors.join(" | ") : undefined,
+  };
+}
+
+type SbProduct = { id: number; name: string };
+type SbRaw = {
+  id: number;
+  shop_id: string;
+  url: string;
+  name: string;
+  price: number | null;
+  volume_ml: number | null;
+};
+
+async function loadAllProducts(): Promise<SbProduct[]> {
+  const sb = await getSupabaseServerClient();
+  const out: SbProduct[] = [];
+  const size = 1000;
+  let from = 0;
+  for (;;) {
+    const { data, error } = await sb
+      .from("products")
+      .select("id, name")
+      .order("id", { ascending: true })
+      .range(from, from + size - 1);
+    if (error) throw new Error(`load products: ${error.message}`);
+    out.push(...(data as SbProduct[]));
+    if (!data || data.length < size) break;
+    from += size;
+  }
+  return out;
+}
+
+async function loadUnmatchedRaw(): Promise<SbRaw[]> {
+  const sb = await getSupabaseServerClient();
+  const out: SbRaw[] = [];
+  const size = 1000;
+  let from = 0;
+  for (;;) {
+    const { data, error } = await sb
+      .from("competitor_products_raw")
+      .select("id, shop_id, url, name, price, volume_ml")
+      .is("matched_product_id", null)
+      .order("id", { ascending: true })
+      .range(from, from + size - 1);
+    if (error) throw new Error(`load raw: ${error.message}`);
+    out.push(...(data as SbRaw[]));
+    if (!data || data.length < size) break;
+    from += size;
+  }
+  return out;
+}
+
+async function stageMatch(): Promise<CronStageResult> {
+  const t0 = Date.now();
+  let matched = 0;
+  let written = 0;
+  let error: string | undefined;
+  try {
+    const products = await loadAllProducts();
+    const raw = await loadUnmatchedRaw();
+    const index = buildIndex(products);
+
+    const priceRows: Record<string, string>[] = [];
+    const sb = await getSupabaseServerClient();
+
+    // Build matches purely in memory — one RPC per row would cost
+    // ~50-100ms × N rows, blowing the 300s budget. The
+    // matched_product_id stamp is only an optimisation for the manual
+    // matcher script (lets it skip already-matched rows); the daily
+    // cron always rematches the full unmatched set anyway because
+    // competitor_prices is the source of truth.
+    for (const r of raw) {
+      const candidates = findMatches(r.name, r.volume_ml, products, index);
+      if (candidates.length === 0) continue;
+      const top = candidates[0];
+      matched += 1;
+      priceRows.push({
+        product_id: String(top.productId),
+        shop_id: r.shop_id,
+        price: r.price != null ? String(r.price) : "",
+        currency: "BGN",
+        url: r.url,
+        match_confidence: String(top.confidence),
+        raw_name: r.name,
+        raw_volume_ml: r.volume_ml != null ? String(r.volume_ml) : "",
+      });
+    }
+
+    // Dedupe by (product, shop) — keep cheapest
+    const byPair = new Map<string, Record<string, string>>();
+    for (const row of priceRows) {
+      const key = `${row.product_id}|${row.shop_id}`;
+      const existing = byPair.get(key);
+      const myPrice = Number(row.price || "Infinity");
+      const exPrice = existing ? Number(existing.price || "Infinity") : Infinity;
+      if (!existing || myPrice < exPrice) byPair.set(key, row);
+    }
+    const deduped = [...byPair.values()];
+
+    for (let i = 0; i < deduped.length; i += 200) {
+      const batch = deduped.slice(i, i + 200);
+      const { data, error: rpcErr } = await sb.rpc("competitor_prices_record", {
+        p_rows: batch,
+      });
+      if (rpcErr) throw new Error(`prices_record: ${rpcErr.message}`);
+      written += Number(data) || batch.length;
+    }
+  } catch (e) {
+    error = (e as Error).message;
+  }
+  return {
+    stage: "match",
+    ok: !error,
+    durationMs: Date.now() - t0,
+    details: { matched, written },
+    error,
+  };
+}
+
+/** Run all three stages. Each stage continues even if a prior had errors —
+ *  callers want partial results, not a hard stop.
+ *  Optional onStage callback fires after each stage so the route can
+ *  write incremental summaries to cron_runs (so a 300s timeout still
+ *  leaves us a record of what completed). */
+export async function runDailyCron(
+  onStage?: (partial: CronRunSummary) => Promise<void>,
+): Promise<CronRunSummary> {
+  const startedAt = new Date().toISOString();
+  const t0 = Date.now();
+  const stages: CronStageResult[] = [];
+
+  async function emit() {
+    if (!onStage) return;
+    try {
+      await onStage({
+        ok: stages.every((s) => s.ok),
+        startedAt,
+        finishedAt: new Date().toISOString(),
+        durationMs: Date.now() - t0,
+        stages: [...stages],
+      });
+    } catch {
+      // never let an audit-write failure abort the actual work
+    }
+  }
+
+  stages.push(await stageSync()); await emit();
+  stages.push(await stageScrape()); await emit();
+  stages.push(await stageMatch()); await emit();
+
+  return {
+    ok: stages.every((s) => s.ok),
+    startedAt,
+    finishedAt: new Date().toISOString(),
+    durationMs: Date.now() - t0,
+    stages,
+  };
+}
