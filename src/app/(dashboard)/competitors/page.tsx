@@ -11,31 +11,31 @@ import { Badge } from "@/components/ui/badge";
 import { Icons } from "@/components/ui/icons";
 import { StatTile } from "@/components/dashboard/stat-tile";
 import { Table, THead, Tr, Th, TBody, Td } from "@/components/ui/table";
-import {
-  COMPETITOR_SHOPS,
-  mockCompetitorPrices,
-  productById,
-  shopName,
-} from "@/lib/mock-data";
+import { EmptyState } from "@/components/ui/empty";
+import { getCompetitorShops, getCompetitorPriceRows } from "@/lib/competitors";
 
-export default function CompetitorsPage() {
-  const undercut = mockCompetitorPrices.filter((row) => {
-    const lowest =
-      row.prices[row.lowestId] ?? Number.POSITIVE_INFINITY;
-    const us = row.prices.us ?? Number.POSITIVE_INFINITY;
-    return lowest < us;
-  }).length;
+export default async function CompetitorsPage() {
+  const [rows, shops] = await Promise.all([
+    getCompetitorPriceRows({ limit: 50 }),
+    getCompetitorShops(),
+  ]);
 
-  const above = mockCompetitorPrices.length - undercut;
-  const tracked = mockCompetitorPrices.length;
-  const shops = COMPETITOR_SHOPS.length;
+  const undercut = rows.filter(
+    (r) =>
+      r.ourPrice != null &&
+      r.lowestPrice != null &&
+      r.lowestPrice < r.ourPrice,
+  ).length;
+  const above = rows.length - undercut;
+  const tracked = rows.length;
+  const shopsCount = shops.length;
 
   return (
     <>
       <PageHeader
         eyebrow="Конкуренти"
         title="Ценова разузнаваща мрежа"
-        description="12 онлайн магазина под едно око. Изненадите по цени се улавят в момента, в който се случват."
+        description="Онлайн магазини под едно око. Изненадите по цени се улавят в момента, в който се случват."
         actions={
           <>
             <Button variant="secondary" size="sm">
@@ -67,13 +67,13 @@ export default function CompetitorsPage() {
         <StatTile
           label="Следени продукти"
           value={String(tracked)}
-          hint="ще скалираме до 2,148"
+          hint="след първия scrape"
           icon={Icons.radar}
           accent="brass"
         />
         <StatTile
           label="Източници"
-          value={String(shops)}
+          value={String(shopsCount)}
           hint="онлайн магазини"
           icon={Icons.globe}
         />
@@ -97,76 +97,127 @@ export default function CompetitorsPage() {
           </div>
         </CardHeader>
         <CardContent className="pt-0">
-          <Table>
-            <THead>
-              <Tr>
-                <Th>Продукт</Th>
-                <Th className="text-right">Нашата</Th>
-                <Th className="text-right">Най-ниска</Th>
-                <Th>Магазин</Th>
-                <Th className="text-right">Разлика</Th>
-                <Th className="text-right">Позиция</Th>
-                <Th className="text-right">Действие</Th>
-              </Tr>
-            </THead>
-            <TBody>
-              {mockCompetitorPrices.map((row) => {
-                const product = productById(row.productId);
-                if (!product) return null;
-                const us = row.prices.us ?? 0;
-                const lowest = row.prices[row.lowestId] ?? 0;
-                const diff = us - lowest;
-                const undercutMe = diff > 0;
-                return (
-                  <Tr key={row.productId}>
-                    <Td>
-                      <div className="font-medium text-cream">
-                        {product.name}
-                      </div>
-                      <div className="text-[11px] text-cream-faint mono-num">
-                        {product.sku}
-                      </div>
-                    </Td>
-                    <Td className="text-right tabular-nums text-cream">
-                      {us.toFixed(2)} лв
-                    </Td>
-                    <Td className="text-right tabular-nums">
-                      {lowest.toFixed(2)} лв
-                    </Td>
-                    <Td>
-                      {row.lowestId === "us" ? (
-                        <Badge tone="success">ние</Badge>
-                      ) : (
-                        <span className="text-cream-muted">
-                          {shopName(row.lowestId)}
-                        </span>
-                      )}
-                    </Td>
-                    <Td className="text-right">
-                      <Badge tone={undercutMe ? "danger" : "success"}>
-                        {undercutMe ? "-" : "+"}
-                        {Math.abs(diff).toFixed(2)} лв
-                      </Badge>
-                    </Td>
-                    <Td className="text-right tabular-nums text-cream-muted">
-                      {row.ourRank} / {row.totalShops}
-                    </Td>
-                    <Td className="text-right">
-                      {undercutMe ? (
-                        <Button size="sm" variant="secondary">
-                          Изравни
-                        </Button>
-                      ) : (
-                        <Button size="sm" variant="ghost">
-                          <Icons.eye /> Виж
-                        </Button>
-                      )}
-                    </Td>
-                  </Tr>
-                );
-              })}
-            </TBody>
-          </Table>
+          {rows.length === 0 ? (
+            <EmptyState
+              icon={Icons.radar}
+              title="Все още няма данни за конкурентни цени"
+              description="Добави магазини в таблицата 'competitor_shops' и пусни scrape — резултатите ще се появят тук."
+            />
+          ) : (
+            <Table>
+              <THead>
+                <Tr>
+                  <Th>Продукт</Th>
+                  <Th className="text-right">Нашата</Th>
+                  <Th className="text-right">Най-ниска</Th>
+                  <Th>Магазин</Th>
+                  <Th className="text-right">Разлика</Th>
+                  <Th className="text-right">Позиция</Th>
+                  <Th className="text-right">Действие</Th>
+                </Tr>
+              </THead>
+              <TBody>
+                {rows.map((r) => {
+                  const us = r.ourPrice ?? 0;
+                  const lowest = r.lowestPrice ?? 0;
+                  const diff = us - lowest;
+                  const undercutMe =
+                    r.ourPrice != null &&
+                    r.lowestPrice != null &&
+                    r.lowestPrice < r.ourPrice;
+                  const conf = r.matchConfidence ?? 0;
+                  const confTone =
+                    conf >= 0.7 ? "success" : conf >= 0.55 ? "warning" : "neutral";
+                  return (
+                    <Tr key={`${r.productId}-${r.lowestShopId}`}>
+                      <Td>
+                        {r.productUrl ? (
+                          <a
+                            href={r.productUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-medium text-cream hover:text-brass underline-offset-2 hover:underline inline-flex items-center gap-1"
+                            title="Отвори в drinkbring.com"
+                          >
+                            {r.productName}
+                            <Icons.external className="size-3 opacity-60" />
+                          </a>
+                        ) : (
+                          <div className="font-medium text-cream">
+                            {r.productName}
+                          </div>
+                        )}
+                        <div className="text-[11px] text-cream-faint mono-num">
+                          {r.productSku ?? "—"}
+                        </div>
+                      </Td>
+                      <Td className="text-right tabular-nums text-cream">
+                        {us.toFixed(2)} лв
+                      </Td>
+                      <Td className="text-right tabular-nums">
+                        {r.lowestShopUrl ? (
+                          <a
+                            href={r.lowestShopUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="hover:text-brass underline-offset-2 hover:underline inline-flex items-center gap-1"
+                            title={`Отвори в ${r.lowestShopName ?? r.lowestShopId}`}
+                          >
+                            {lowest.toFixed(2)} лв
+                            <Icons.external className="size-3 opacity-60" />
+                          </a>
+                        ) : (
+                          <>{lowest.toFixed(2)} лв</>
+                        )}
+                      </Td>
+                      <Td>
+                        <div className="flex items-center gap-2">
+                          <span className="text-cream-muted">
+                            {r.lowestShopName ?? "—"}
+                          </span>
+                          {r.matchConfidence != null ? (
+                            <Badge tone={confTone}>
+                              {Math.round(conf * 100)}%
+                            </Badge>
+                          ) : null}
+                        </div>
+                      </Td>
+                      <Td className="text-right">
+                        <Badge tone={undercutMe ? "danger" : "success"}>
+                          {undercutMe ? "-" : "+"}
+                          {Math.abs(diff).toFixed(2)} лв
+                        </Badge>
+                      </Td>
+                      <Td className="text-right tabular-nums text-cream-muted">
+                        {r.ourRank} / {r.totalShops}
+                      </Td>
+                      <Td className="text-right">
+                        {r.lowestShopUrl ? (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            asChild
+                          >
+                            <a
+                              href={r.lowestShopUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                            >
+                              <Icons.external /> Сравни
+                            </a>
+                          </Button>
+                        ) : (
+                          <Button size="sm" variant="ghost" disabled>
+                            <Icons.eye /> Виж
+                          </Button>
+                        )}
+                      </Td>
+                    </Tr>
+                  );
+                })}
+              </TBody>
+            </Table>
+          )}
         </CardContent>
       </Card>
 
@@ -176,30 +227,39 @@ export default function CompetitorsPage() {
             <div>
               <CardTitle>Следени магазини</CardTitle>
               <CardDescription>
-                12 источника, дневен scrape, исторически архив 90 дни.
+                Дневен scrape, исторически архив 90 дни.
               </CardDescription>
             </div>
             <Icons.workflow className="text-brass size-5" />
           </CardHeader>
           <CardContent>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              {COMPETITOR_SHOPS.map((shop) => (
-                <div
-                  key={shop.id}
-                  className="flex items-center gap-2 rounded-md border border-line bg-surface/40 px-3 py-2"
-                >
-                  <span className="size-2 rounded-full bg-success" aria-hidden />
-                  <div className="min-w-0">
-                    <div className="text-sm text-cream truncate">
-                      {shop.name}
-                    </div>
-                    <div className="text-[11px] text-cream-faint truncate mono-num">
-                      {shop.domain}
+            {shops.length === 0 ? (
+              <EmptyState
+                icon={Icons.globe}
+                title="Няма добавени магазини"
+                description="Попълни 'competitor_shops' с домейните, които искаш да следим."
+              />
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {shops.map((shop) => (
+                  <div
+                    key={shop.id}
+                    className="flex items-center gap-2 rounded-md border border-line bg-surface/40 px-3 py-2"
+                  >
+                    <span
+                      className={`size-2 rounded-full ${shop.active ? "bg-success" : "bg-cream-faint/40"}`}
+                      aria-hidden
+                    />
+                    <div className="min-w-0">
+                      <div className="text-sm text-cream truncate">{shop.name}</div>
+                      <div className="text-[11px] text-cream-faint truncate mono-num">
+                        {shop.domain}
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </CardContent>
         </Card>
 
