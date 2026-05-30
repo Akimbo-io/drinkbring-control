@@ -24,6 +24,10 @@
 .DS_Store
 *.pem
 
+# Cloudflare-cleared browser state — captured manually per shop, contains
+# session cookies that allow the scraper through CF managed challenge.
+/.cf-state/
+
 # debug
 npm-debug.log*
 yarn-debug.log*
@@ -34,6 +38,20 @@ yarn-error.log*
 .env*
 !.env.example
 !tools/content-studio/.env.example
+
+# python caches
+__pycache__/
+*.pyc
+
+# content studio — generated video jobs + transient debug artifacts (never commit)
+/public/studio/jobs/
+/tools/content-studio/assets/jobs/
+/tools/content-studio/assets/_smoke/
+/tools/content-studio/assets/_frames/
+/tools/content-studio/assets/_test-product.json
+# stray screenshots from local browser checks
+/*.png
+.playwright-mcp/
 
 # vercel
 .vercel
