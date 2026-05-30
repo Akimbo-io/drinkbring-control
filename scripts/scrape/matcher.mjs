@@ -1,3 +1,5 @@
+import { aliasFor } from "./brand-aliases.mjs";
+
 /**
  * Fuzzy product matcher: competitor_products_raw → our products.
  *
@@ -19,20 +21,44 @@
  */
 
 const STOPWORDS = new Set([
-  "уиски", "водка", "джин", "ром", "ракия", "ракия", "коняк", "бренди",
-  "ликьор", "ликьор", "вино", "шампанско", "текила", "вермут", "мастика",
-  "анасонлийка", "анасонова", "напитка", "напитки", "малцово", "сингъл",
-  "малц", "сингъл-малц", "blended", "blend", "single", "malt", "whisky",
+  // Category words — these tell us nothing about which SKU it is
+  "уиски", "водка", "джин", "ром", "ракия", "коняк", "бренди",
+  "ликьор", "ликьорче", "вино", "шампанско", "текила", "мескал",
+  "вермут", "мастика", "анасонлийка", "анасонова", "напитка", "напитки",
+  "малцово", "blended", "blend", "single", "malt", "whisky",
   "whiskey", "vodka", "gin", "rum", "tequila", "cognac", "brandy",
-  "liqueur", "wine", "champagne", "scotch", "irish", "japanese",
-  "и", "от", "с", "на", "за", "в", "по", "до", "the", "of", "with", "and",
-  "old", "year", "years", "old.", "лет", "години", "year-old",
-  "години.", "год.", "yo", "y.o", "y.o.",
+  "liqueur", "wine", "champagne",
+  // Country / region descriptors — common, not distinctive. Critical: these
+  // must NOT come back via brand aliases. The alias expansion respects this set.
+  "scotch", "irish", "japanese", "american", "canadian",
+  "шотландско", "ирландско", "японско", "американско", "канадско",
+  // Category-shape words that often appear alongside brand
+  "single", "malt", "blend", "blended", "сингъл", "малц", "бленд", "блендед",
+  // Bulgarian linguistic glue
+  "и", "от", "с", "на", "за", "в", "по", "до", "или", "като",
+  "the", "of", "with", "and", "for", "in",
+  // Age phrasing (we extract age separately via parseAge)
+  "old", "year", "years", "old.", "лет", "години", "год.", "yo",
+  "year-old", "годишно", "годишен", "годишна",
+  // Edition / quality fluff
   "premium", "deluxe", "edition", "limited", "special", "select",
   "reserve", "extra", "fine", "хубаво", "хубава",
-  "ml", "мл", "литър", "литра", "литър.", "литра.", "l", "л",
-  "abv", "%", "vol.",
+  "колекция", "collection", "series", "серия",
+  // Volume / measurement units (we strip the numbers separately)
+  "ml", "мл", "литър", "литра", "л", "l", "cl", "сл",
+  // ABV / commerce noise
+  "abv", "vol.", "vol",
   "купи", "сега", "топ", "цена", "drinkbring", "drinkbring.com",
+  // Container / accessory noise
+  "бутилка", "кутия", "подарък", "чаша", "чаши", "тин", "тубус",
+  "картонена", "коробка", "box", "tin", "tube",
+  // Label colors — many brands have multiple "label" SKUs (blue/red/black/gold)
+  // and matching purely on color leads to e.g. Walker Blue ↔ Barbayani Blue.
+  "син", "червен", "чер", "черен", "бял", "златен", "сребърен",
+  "blue", "red", "black", "white", "gold", "silver", "green",
+  "етикет", "label",
+  // Bottle-variant fluff
+  "резерва", "reserva", "magnum", "магнум", "miniature", "миниатюра",
 ]);
 
 /** Lowercase + transliterate common cyrillic-latin similarities. */
@@ -53,13 +79,24 @@ function stripMeasures(s) {
     .replace(/€?\s*\d+[.,]?\d*\s*(?:bgn|лв\.?|€)?/gi, " ");
 }
 
-/** Tokenize for matching — significant words only. */
+/**
+ * Tokenize for matching — significant words only.
+ *
+ * Also expands cyrillic brand transliterations to their Latin canonical form
+ * (Джак → jack, Гленфидих → glenfiddich) so a competitor row written purely
+ * in cyrillic can still match against a Latin-named product in our DB.
+ */
 function tokenize(name) {
   const normalized = normalize(stripMeasures(name));
-  return normalized
-    .split(/[\s/\\-]+/)
-    .map((w) => w.replace(/^['"-]+|['"-]+$/g, ""))
-    .filter((w) => w.length >= 2 && !STOPWORDS.has(w));
+  const out = new Set();
+  for (const raw of normalized.split(/[\s/\\-]+/)) {
+    const w = raw.replace(/^['"-]+|['"-]+$/g, "");
+    if (w.length < 2 || STOPWORDS.has(w)) continue;
+    out.add(w);
+    const alias = aliasFor(w);
+    if (alias && !STOPWORDS.has(alias)) out.add(alias);
+  }
+  return [...out];
 }
 
 /** Jaccard similarity over token sets. */
@@ -169,10 +206,11 @@ export function buildIndex(products) {
 const MIN_RARE_WEIGHT = 0.25; // tokens appearing in ≤50 products
 
 export function findMatches(rawName, rawVolumeMl, products, index, opts = {}) {
-  // 0.55 raised from 0.45 — at 0.45 borderline cases slip in (e.g. "Saint Remy
-  // XO" brandy matching "Saint James XO" rum). We'd rather lose a few real
-  // matches than ship comparisons Frina has to argue with.
-  const threshold = opts.threshold ?? 0.55;
+  // 0.60 — raised from 0.55 once brand aliasing brought in more candidates.
+  // At 0.55 the long tail of "shared 1 brand-class word" matches (Captain
+  // Morgan White ↔ Captain Morgan Dark; Walker Blue ↔ Barbayani Blue) slipped
+  // through. Higher threshold + stopword'd label colors handle most.
+  const threshold = opts.threshold ?? 0.6;
   const volumeBonus = opts.volumeBonus ?? 0.15;
 
   // Skip gift packs / multi-bottle bundles outright — they aren't comparable
@@ -183,6 +221,9 @@ export function findMatches(rawName, rawVolumeMl, products, index, opts = {}) {
   if (rawTokens.size < 2) return [];
 
   const rawAge = parseAge(rawName);
+  // If the scraper didn't store a volume (older rows / drinkstrade pre-fix),
+  // parse it from the name ourselves so the volume guard still works.
+  const effectiveRawVolume = rawVolumeMl ?? parseVolumeMl(rawName);
 
   const candidateSet = new Set();
   for (const t of rawTokens) {
@@ -233,10 +274,10 @@ export function findMatches(rawName, rawVolumeMl, products, index, opts = {}) {
     const productIsMini = /\b(?:50|100)\s*(?:ml|мл)\b|миниатюра|mini|мини/i.test(
       products.find((p) => p.id === productId)?.name ?? "",
     );
-    const rawIsMini = rawVolumeMl != null && rawVolumeMl <= 100;
+    const rawIsMini = effectiveRawVolume != null && effectiveRawVolume <= 100;
 
-    if (productVolume != null && rawVolumeMl != null) {
-      const dv = Math.abs(productVolume - rawVolumeMl);
+    if (productVolume != null && effectiveRawVolume != null) {
+      const dv = Math.abs(productVolume - effectiveRawVolume);
       if (dv > 100) continue; // hard reject (1L ≠ 50ml mini)
       if (dv <= 5) score += volumeBonus;
       else score -= volumeBonus; // 5..100ml = soft mismatch
@@ -245,7 +286,7 @@ export function findMatches(rawName, rawVolumeMl, products, index, opts = {}) {
       // if the brand+age+cask match. Frina would see "we charge 50лв vs
       // theirs 8лв" because we're comparing a 700ml to a 50ml.
       continue;
-    } else if (rawVolumeMl != null && productVolume == null) {
+    } else if (effectiveRawVolume != null && productVolume == null) {
       score -= 0.03;
     }
 
