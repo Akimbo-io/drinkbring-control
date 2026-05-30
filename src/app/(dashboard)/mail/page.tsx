@@ -10,92 +10,46 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Icons } from "@/components/ui/icons";
 import { StatTile } from "@/components/dashboard/stat-tile";
-
-type MailCategory = "urgent" | "supplier" | "lead" | "operational" | "noise";
+import { EmptyState } from "@/components/ui/empty";
+import { getMailMessages, type MailCategory } from "@/lib/mail";
 
 const categoryMeta: Record<
   MailCategory,
   { tone: "danger" | "brass" | "success" | "info" | "neutral"; label: string }
 > = {
-  urgent: { tone: "danger", label: "Спешно" },
+  complaint: { tone: "danger", label: "Жалба" },
   supplier: { tone: "brass", label: "Доставчик" },
-  lead: { tone: "success", label: "Лид" },
-  operational: { tone: "info", label: "Оперативно" },
-  noise: { tone: "neutral", label: "Шум" },
+  inquiry: { tone: "success", label: "Запитване" },
+  order: { tone: "info", label: "Поръчка" },
+  marketing: { tone: "neutral", label: "Маркетинг" },
+  other: { tone: "neutral", label: "Друго" },
 };
 
-const messages: {
-  id: string;
-  from: string;
-  subject: string;
-  preview: string;
-  when: string;
-  category: MailCategory;
-  draftReady: boolean;
-}[] = [
-  {
-    id: "m1",
-    from: "Иво Тодоров, Винарска изба Драгомир",
-    subject: "Re: Доставка Pinot Noir 2022",
-    preview:
-      "Имаме 96 бутилки от партидата, която питаш. Цена остава 22.40 лв на едро. Готови за товарене петък.",
-    when: "преди 12 мин",
-    category: "supplier",
-    draftReady: true,
-  },
-  {
-    id: "m2",
-    from: "Wei Lin, Eastern Spirits SG",
-    subject: "Bulgarian whisky import inquiry",
-    preview:
-      "Hi Plamen, our team is reviewing your single-malt portfolio. Could you confirm FOB Burgas pricing for 24 cases?",
-    when: "преди 38 мин",
-    category: "lead",
-    draftReady: true,
-  },
-  {
-    id: "m3",
-    from: "Спедитор Рапид Карго",
-    subject: "ВАЖНО: Закъснение на пратка #4421",
-    preview:
-      "Камионът от Гърция е спрян за проверка на границата. Очакваме отлагане 48 часа. Моля потвърдете дали да изместим клиента.",
-    when: "преди 1 ч",
-    category: "urgent",
-    draftReady: false,
-  },
-  {
-    id: "m4",
-    from: "Macallan Distribution EU",
-    subject: "Allocation Q3 2026: Macallan 18, 25, Edition Series",
-    preview:
-      "Below is your Q3 allocation. Please confirm acceptance within 5 business days to lock pricing.",
-    when: "преди 2 ч",
-    category: "supplier",
-    draftReady: true,
-  },
-  {
-    id: "m5",
-    from: "CloudCart support",
-    subject: "Профил активен, нови продукти бекъп",
-    preview:
-      "Ежедневен бекъп на каталога ви е изпълнен успешно. 2,148 продукта, 8.4 GB.",
-    when: "преди 3 ч",
-    category: "operational",
-    draftReady: false,
-  },
-  {
-    id: "m6",
-    from: "newsletter@drinks-international.com",
-    subject: "Top 50 spirits 2026 longlist",
-    preview:
-      "Each year we feature the most respected spirits brands from around the world.",
-    when: "преди 6 ч",
-    category: "noise",
-    draftReady: false,
-  },
-];
+function rel(iso: string): string {
+  const diff = Date.now() - new Date(iso).getTime();
+  const mins = Math.floor(diff / 60000);
+  if (mins < 60) return `преди ${Math.max(1, mins)} мин`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `преди ${hrs} ч`;
+  return `преди ${Math.floor(hrs / 24)} д`;
+}
 
-export default function MailPage() {
+export default async function MailPage() {
+  const messages = await getMailMessages(30);
+  const urgent = messages.filter(
+    (m) => m.category === "complaint" || m.importance >= 1,
+  ).length;
+  const draftsReady = messages.filter((m) => !!m.ai_action).length;
+
+  // Real category counts derived from the same window we're rendering.
+  const byCategory = {
+    complaint: messages.filter((m) => m.category === "complaint").length,
+    supplier:  messages.filter((m) => m.category === "supplier").length,
+    inquiry:   messages.filter((m) => m.category === "inquiry").length,
+    order:     messages.filter((m) => m.category === "order").length,
+    marketing: messages.filter((m) => m.category === "marketing").length,
+  };
+
   return (
     <>
       <PageHeader
@@ -118,31 +72,30 @@ export default function MailPage() {
         <StatTile
           variant="primary"
           label="Спешни"
-          value="7"
+          value={String(urgent)}
           hint="чакат твоето око"
           icon={Icons.bell}
           accent="oxblood"
         />
         <StatTile
           label="Чернови готови"
-          value="23"
+          value={String(draftsReady)}
           hint="AI написа, ти само пращаш"
           icon={Icons.pen}
           accent="brass"
         />
         <StatTile
-          label="Архивирани автоматично"
-          value="186"
+          label="Архивирани"
+          value={String(messages.filter((m) => m.status === "archived").length)}
           hint="този месец"
           icon={Icons.shield}
           accent="success"
         />
         <StatTile
-          label="Спестено време"
-          value="14ч"
-          hint="за последните 7 дни"
+          label="Общо съобщения"
+          value={String(messages.length)}
+          hint="последните 30"
           icon={Icons.clock}
-          trend={{ value: "+3ч", direction: "up" }}
         />
       </section>
 
@@ -165,55 +118,63 @@ export default function MailPage() {
             </div>
           </CardHeader>
           <CardContent className="space-y-2">
-            {messages.map((m) => {
-              const cat = categoryMeta[m.category];
-              return (
-                <article
-                  key={m.id}
-                  className={
-                    "rounded-md border border-line bg-surface/40 p-4 hover:bg-surface-2/60 transition-colors " +
-                    (m.category === "urgent"
-                      ? "border-l-2 border-l-oxblood-strong"
-                      : "")
-                  }
-                >
-                  <header className="flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <Badge tone={cat.tone}>{cat.label}</Badge>
-                      <span className="text-sm text-cream truncate">
-                        {m.from}
+            {messages.length === 0 ? (
+              <EmptyState
+                icon={Icons.inbox}
+                title="Входящата кутия е празна"
+                description="Свържи Gmail на Пламен — AI ще започне да категоризира съобщенията тук."
+              />
+            ) : (
+              messages.map((m) => {
+                const cat = categoryMeta[m.category];
+                const isUrgent = m.category === "complaint" || m.importance >= 1;
+                const draftReady = !!m.ai_action;
+                return (
+                  <article
+                    key={m.id}
+                    className={
+                      "rounded-md border border-line bg-surface/40 p-4 hover:bg-surface-2/60 transition-colors " +
+                      (isUrgent ? "border-l-2 border-l-oxblood-strong" : "")
+                    }
+                  >
+                    <header className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Badge tone={cat.tone}>{cat.label}</Badge>
+                        <span className="text-sm text-cream truncate">
+                          {m.from_name ?? m.from_email}
+                        </span>
+                      </div>
+                      <span className="text-[11px] text-cream-faint shrink-0">
+                        {rel(m.received_at)}
                       </span>
-                    </div>
-                    <span className="text-[11px] text-cream-faint shrink-0">
-                      {m.when}
-                    </span>
-                  </header>
-                  <h3 className="text-sm font-medium text-cream mt-2">
-                    {m.subject}
-                  </h3>
-                  <p className="text-xs text-cream-muted mt-1 line-clamp-2 leading-relaxed">
-                    {m.preview}
-                  </p>
-                  <footer className="flex items-center gap-2 mt-3">
-                    {m.draftReady ? (
-                      <Button size="sm">
-                        <Icons.sparkles /> Прегледай чернова
+                    </header>
+                    <h3 className="text-sm font-medium text-cream mt-2">
+                      {m.subject ?? "(без тема)"}
+                    </h3>
+                    <p className="text-xs text-cream-muted mt-1 line-clamp-2 leading-relaxed">
+                      {m.ai_summary ?? m.preview ?? ""}
+                    </p>
+                    <footer className="flex items-center gap-2 mt-3">
+                      {draftReady ? (
+                        <Button size="sm">
+                          <Icons.sparkles /> Прегледай чернова
+                        </Button>
+                      ) : (
+                        <Button size="sm" variant="secondary">
+                          <Icons.pen /> Отговори
+                        </Button>
+                      )}
+                      <Button size="sm" variant="ghost">
+                        <Icons.mailOpen /> Отвори
                       </Button>
-                    ) : (
-                      <Button size="sm" variant="secondary">
-                        <Icons.pen /> Отговори
+                      <Button size="sm" variant="ghost">
+                        <Icons.trash /> Архив
                       </Button>
-                    )}
-                    <Button size="sm" variant="ghost">
-                      <Icons.mailOpen /> Отвори
-                    </Button>
-                    <Button size="sm" variant="ghost">
-                      <Icons.trash /> Архив
-                    </Button>
-                  </footer>
-                </article>
-              );
-            })}
+                    </footer>
+                  </article>
+                );
+              })
+            )}
           </CardContent>
         </Card>
 
@@ -229,27 +190,27 @@ export default function MailPage() {
               <Icons.workflow className="text-brass size-5" />
             </CardHeader>
             <CardContent className="space-y-3">
-              <SectionLabel>Активни</SectionLabel>
+              <SectionLabel>Последните {messages.length}</SectionLabel>
               <ul className="space-y-2 text-xs text-cream-muted">
                 <li className="flex items-center justify-between">
-                  <span>Спешни</span>
-                  <span className="text-danger mono-num">7</span>
+                  <span>Жалби</span>
+                  <span className="text-danger mono-num">{byCategory.complaint}</span>
                 </li>
                 <li className="flex items-center justify-between">
                   <span>Доставчици</span>
-                  <span className="text-brass mono-num">14</span>
+                  <span className="text-brass mono-num">{byCategory.supplier}</span>
                 </li>
                 <li className="flex items-center justify-between">
-                  <span>Лидове</span>
-                  <span className="text-success mono-num">9</span>
+                  <span>Запитвания</span>
+                  <span className="text-success mono-num">{byCategory.inquiry}</span>
                 </li>
                 <li className="flex items-center justify-between">
-                  <span>Оперативни</span>
-                  <span className="text-info mono-num">22</span>
+                  <span>Поръчки</span>
+                  <span className="text-info mono-num">{byCategory.order}</span>
                 </li>
                 <li className="flex items-center justify-between">
-                  <span>Шум (архив)</span>
-                  <span className="text-cream-faint mono-num">186</span>
+                  <span>Маркетинг / шум</span>
+                  <span className="text-cream-faint mono-num">{byCategory.marketing}</span>
                 </li>
               </ul>
               <Button variant="ghost" size="sm" className="w-full">

@@ -27,13 +27,18 @@ export const paceMs = 1500;
 const BASE = "https://whiskeybrands.bg";
 
 // Drupal Commerce uses cyrillic slugs URL-encoded. Listed raw here for
-// readability; encodeURI() runs them through.
+// readability; encodeURI() runs them through. The site has a quirk where
+// "текила" is actually slugged "tекила" (Latin t + cyrillic), kept verbatim.
 const CATEGORY_SLUGS = [
   "шотландско-уиски",
   "ирландско-уиски",
   "американско-уиски",
   "японско-уиски",
   "тайванско-уиски",
+  "водка",
+  "коняк",
+  "ракия",
+  "tекила", // sic — site slug starts with Latin "t"
 ];
 
 async function scrapeCategoryPage(slug, page) {

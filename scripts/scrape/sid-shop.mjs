@@ -30,15 +30,19 @@ const BASE = "https://www.sid-shop.com";
 // Top-level subcategories. The site has fine-grained sub-trees (e.g.
 // scotland-whiskey/singal-malts) but each top-level page paginates over
 // everything in the tree, so we don't need to drill down.
+// Verified live 2026-05-30 against sid-shop.com. Slugs are quirky:
+// dzhin not djin, brendi-konyak not konyak-i-brendi, tekila-meskal not tekila,
+// likyor not likyori, anasonovi not anasonovi-napitki.
 const CATEGORY_PATHS = [
   "/alkoholni-napitki/uiski",
   "/alkoholni-napitki/vodka",
-  "/alkoholni-napitki/djin",
+  "/alkoholni-napitki/dzhin",
   "/alkoholni-napitki/rom",
-  "/alkoholni-napitki/koniak-i-brendi",
-  "/alkoholni-napitki/tekila",
-  "/alkoholni-napitki/likyori",
-  "/alkoholni-napitki/anasonovi-napitki",
+  "/alkoholni-napitki/brendi-konyak",
+  "/alkoholni-napitki/tekila-meskal",
+  "/alkoholni-napitki/likyor",
+  "/alkoholni-napitki/anasonovi",
+  "/alkoholni-napitki/rakiya",
 ];
 
 /** Parse "0.7 л." / "700 мл." / "1 л." → ml. */

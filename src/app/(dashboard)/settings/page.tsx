@@ -9,16 +9,20 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Icons } from "@/components/ui/icons";
-
-type IntegrationStatus = "connected" | "pending" | "missing";
+import {
+  getIntegrationStatuses,
+  type IntegrationStatus,
+} from "@/lib/integrations";
+import { ResyncButton } from "@/components/settings/resync-button";
 
 const statusMeta: Record<
   IntegrationStatus,
-  { tone: "success" | "warning" | "neutral"; label: string }
+  { tone: "success" | "warning" | "danger" | "neutral"; label: string }
 > = {
-  connected: { tone: "success", label: "Свързан" },
-  pending: { tone: "warning", label: "Чака ключ" },
-  missing: { tone: "neutral", label: "Не свързан" },
+  connected:  { tone: "success", label: "Свързан" },
+  configured: { tone: "warning", label: "Чака свързване" },
+  missing:    { tone: "neutral", label: "Липсва ключ" },
+  error:      { tone: "danger",  label: "Грешка" },
 };
 
 const integrations: {
@@ -26,7 +30,6 @@ const integrations: {
   name: string;
   meta: string;
   icon: keyof typeof Icons;
-  status: IntegrationStatus;
   description: string;
 }[] = [
   {
@@ -34,31 +37,27 @@ const integrations: {
     name: "CloudCart",
     meta: "drinkbring.com",
     icon: "bag",
-    status: "pending",
-    description: "Активен push на каталог и наличности.",
+    description: "Каталог + наличности (Phase 1: pull, Phase 2: AI-описания push).",
   },
   {
     key: "gmail",
     name: "Gmail на Пламен",
     meta: "OAuth, read + send",
     icon: "mail",
-    status: "missing",
     description: "Категоризация и автоматични чернови.",
   },
   {
     key: "anthropic",
     name: "Anthropic",
-    meta: "Описания, копи, преводи",
+    meta: "Claude 4.x — описания, копи, преводи",
     icon: "sparkles",
-    status: "connected",
-    description: "Claude 4.7 за дълги описания и тон.",
+    description: "Експертен тон на български за каталога.",
   },
   {
     key: "openai",
     name: "OpenAI",
     meta: "Резерв за бързи задачи",
     icon: "zap",
-    status: "connected",
     description: "GPT за бързи преводи и категоризация.",
   },
   {
@@ -66,7 +65,6 @@ const integrations: {
     name: "Instagram Graph",
     meta: "@drinkbring",
     icon: "image",
-    status: "pending",
     description: "Публикуване и инсайтс.",
   },
   {
@@ -74,7 +72,6 @@ const integrations: {
     name: "Facebook Pages",
     meta: "DrinkBring.com",
     icon: "users",
-    status: "missing",
     description: "Публикуване и реклами по-късно.",
   },
   {
@@ -82,20 +79,19 @@ const integrations: {
     name: "TikTok Business",
     meta: "@drinkbring",
     icon: "playCircle",
-    status: "missing",
     description: "Видеа и автоматично качване.",
   },
   {
     key: "supabase",
     name: "Supabase",
-    meta: "drinkbring-prod",
+    meta: "drinkbring-control",
     icon: "database",
-    status: "connected",
     description: "База данни и RLS политики.",
   },
 ];
 
-export default function SettingsPage() {
+export default async function SettingsPage() {
+  const statuses = await getIntegrationStatuses();
   return (
     <>
       <PageHeader
@@ -124,7 +120,7 @@ export default function SettingsPage() {
                 ["cloudcart", "supabase"].includes(i.key),
               )
               .map((i) => (
-                <IntegrationRow key={i.key} i={i} />
+                <IntegrationRow key={i.key} i={i} check={statuses.get(i.key)} />
               ))}
           </CardContent>
         </Card>
@@ -141,7 +137,7 @@ export default function SettingsPage() {
             {integrations
               .filter((i) => ["anthropic", "openai"].includes(i.key))
               .map((i) => (
-                <IntegrationRow key={i.key} i={i} />
+                <IntegrationRow key={i.key} i={i} check={statuses.get(i.key)} />
               ))}
           </CardContent>
         </Card>
@@ -158,7 +154,7 @@ export default function SettingsPage() {
             {integrations
               .filter((i) => i.key === "gmail")
               .map((i) => (
-                <IntegrationRow key={i.key} i={i} />
+                <IntegrationRow key={i.key} i={i} check={statuses.get(i.key)} />
               ))}
           </CardContent>
         </Card>
@@ -177,7 +173,7 @@ export default function SettingsPage() {
                 ["instagram", "facebook", "tiktok"].includes(i.key),
               )
               .map((i) => (
-                <IntegrationRow key={i.key} i={i} />
+                <IntegrationRow key={i.key} i={i} check={statuses.get(i.key)} />
               ))}
           </CardContent>
         </Card>
@@ -187,36 +183,22 @@ export default function SettingsPage() {
         <CardHeader>
           <div>
             <CardTitle>Екип</CardTitle>
-            <CardDescription>Достъп с RLS политики</CardDescription>
+            <CardDescription>Достъп с Supabase Auth + RLS</CardDescription>
           </div>
           <Icons.users className="text-brass size-5" />
         </CardHeader>
-        <CardContent className="space-y-2">
-          <SectionLabel>Активни членове</SectionLabel>
-          {[
-            { name: "Фрина", role: "Owner", email: "frina@drinkbring.com" },
-            { name: "Пламен", role: "Manager", email: "plamen@drinkbring.com" },
-            { name: "Михаела", role: "Catalog", email: "mihaela@drinkbring.com" },
-          ].map((u) => (
-            <div
-              key={u.email}
-              className="flex items-center justify-between rounded-md border border-line bg-surface/40 p-3"
-            >
-              <div className="flex items-center gap-3">
-                <div className="size-8 rounded-full bg-gradient-to-br from-brass to-brass-strong grid place-items-center text-ink text-xs font-semibold">
-                  {u.name[0]}
-                </div>
-                <div>
-                  <div className="text-sm text-cream">{u.name}</div>
-                  <div className="text-[11px] text-cream-faint">{u.email}</div>
-                </div>
-              </div>
-              <Badge tone="brass">{u.role}</Badge>
-            </div>
-          ))}
-          <Button variant="ghost" size="sm" className="w-full mt-2">
-            <Icons.plus /> Покани член
-          </Button>
+        <CardContent>
+          <div className="rounded-md border border-dashed border-line bg-surface/40 p-6 text-center">
+            <Icons.users className="size-6 text-cream-faint mx-auto mb-2" />
+            <div className="text-sm text-cream">Екипният достъп още не е свързан</div>
+            <p className="text-xs text-cream-faint mt-1 max-w-xs mx-auto">
+              След като свържем Supabase Auth, поканените членове и техните роли
+              ще се появят тук. Засега работим в демо режим.
+            </p>
+            <Button variant="ghost" size="sm" className="mt-3" disabled>
+              <Icons.plus /> Покани член (скоро)
+            </Button>
+          </div>
         </CardContent>
       </Card>
     </>
@@ -225,18 +207,25 @@ export default function SettingsPage() {
 
 function IntegrationRow({
   i,
+  check,
 }: {
   i: {
     key: string;
     name: string;
     meta: string;
     icon: keyof typeof Icons;
-    status: IntegrationStatus;
     description: string;
   };
+  check:
+    | {
+        status: IntegrationStatus;
+        detail: string;
+      }
+    | undefined;
 }) {
   const Icon = Icons[i.icon];
-  const status = statusMeta[i.status];
+  const actualStatus: IntegrationStatus = check?.status ?? "missing";
+  const meta = statusMeta[actualStatus];
   return (
     <div className="rounded-md border border-line bg-surface/40 p-3 hover:bg-surface-2/60 transition-colors">
       <div className="flex items-center justify-between gap-3">
@@ -249,13 +238,19 @@ function IntegrationRow({
             <div className="text-[11px] text-cream-faint">{i.meta}</div>
           </div>
         </div>
-        <Badge tone={status.tone}>{status.label}</Badge>
+        <Badge tone={meta.tone}>{meta.label}</Badge>
       </div>
       <p className="text-xs text-cream-faint mt-2 leading-relaxed">
         {i.description}
       </p>
-      <div className="mt-2 flex justify-end">
-        {i.status === "connected" ? (
+      {check?.detail ? (
+        <p className="text-[11px] text-cream-faint/80 mt-1 mono-num">
+          {check.detail}
+        </p>
+      ) : null}
+      <div className="mt-2 flex justify-end gap-2">
+        {i.key === "cloudcart" && actualStatus === "connected" ? <ResyncButton /> : null}
+        {actualStatus === "connected" ? (
           <Button variant="ghost" size="sm">
             <Icons.cog /> Настрой
           </Button>

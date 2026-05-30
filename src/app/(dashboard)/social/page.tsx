@@ -10,61 +10,51 @@ import { Button } from "@/components/ui/button";
 import { Icons } from "@/components/ui/icons";
 import { StatTile } from "@/components/dashboard/stat-tile";
 import { PostCard, type PostCardData } from "@/components/social/post-card";
+import { EmptyState } from "@/components/ui/empty";
+import { getSocialPosts, type SocialPost } from "@/lib/social";
 
-const posts: PostCardData[] = [
-  {
-    id: "1",
-    when: "Утре, 09:00",
-    channel: "Instagram",
-    status: "approved",
-    title: "Бойлър за чаши: кой алкохол изисква предварително изстудяване?",
-    body: "Сингъл малц се пие на стайна температура. Шампанско, ром, текила пият от изстудена чаша. Кратък гайд за дома.",
-    metric: "Reach ~12k",
-  },
-  {
-    id: "2",
-    when: "Утре, 18:30",
-    channel: "Facebook",
-    status: "drafted",
-    title: "Hibiki 17 и защо японското уиски е школа сама по себе си.",
-    body: "Бленд на три дестилерии. Школата на тишината срещу шотландската школа на огъня. Истории и нос.",
-    creativeUrl: "/creatives/post-2-hibiki.png",
-    creativeAlt: "Hibiki 17 студио продуктов кадър",
-  },
-  {
-    id: "3",
-    when: "Сряда, 12:00",
-    channel: "TikTok",
-    status: "scheduled",
-    title: "Серия „Бутилка под ръкавица\": Macallan 18, без надценяване.",
-    body: "Бавно разопаковане, восък, нос, първи глътки. Звук от автентично изливане. Без коментар.",
-    metric: "Хук: 1.4s",
-    creativeUrl: "/creatives/post-3-macallan.png",
-    creativeAlt: "Бутилка Macallan 18 под бяла памучна ръкавица",
-  },
-  {
-    id: "4",
-    when: "Четвъртък, 19:00",
-    channel: "Instagram",
-    status: "approved",
-    title: "Коктейл петък: Penicillin с Talisker 10 и мед.",
-    body: "Класика на Сам Рос. Талискер, лимон, джинджифил, мед. Един от трите ни септемврийски коктейли.",
-    creativeUrl: "/creatives/post-4-penicillin.png",
-    creativeAlt: "Penicillin коктейл с Talisker 10 на барплот",
-  },
-  {
-    id: "5",
-    when: "Петък, 11:00",
-    channel: "Facebook",
-    status: "drafted",
-    title: "Защо Barolo иска чаша с широка купа и тесен ръб.",
-    body: "Стъклото е инструмент. Купата събира уханието, ръбът го предава. Малка демонстрация в магазина.",
-    creativeUrl: "/creatives/post-5-barolo.png",
-    creativeAlt: "Barolo вино с широка купа",
-  },
-];
+const CHANNEL_LABEL: Record<SocialPost["channel"], PostCardData["channel"]> = {
+  facebook: "Facebook",
+  instagram: "Instagram",
+  tiktok: "TikTok",
+  youtube: "Facebook", // PostCard doesn't model YouTube yet; closest visual
+  viber: "Facebook",
+};
 
-export default function SocialPage() {
+const STATUS_LABEL: Record<SocialPost["status"], PostCardData["status"]> = {
+  draft: "drafted",
+  scheduled: "scheduled",
+  published: "approved",
+  failed: "drafted",
+};
+
+function toCard(p: SocialPost): PostCardData {
+  const when =
+    p.scheduled_at
+      ? new Date(p.scheduled_at).toLocaleString("bg-BG", { dateStyle: "medium", timeStyle: "short" })
+      : p.published_at
+        ? new Date(p.published_at).toLocaleString("bg-BG", { dateStyle: "medium", timeStyle: "short" })
+        : "Чернова";
+  const cap = (p.caption ?? "").trim();
+  const split = cap.indexOf("\n");
+  const title = (split > 0 ? cap.slice(0, split) : cap).slice(0, 120) || "—";
+  const body = split > 0 ? cap.slice(split + 1).trim() : "";
+  return {
+    id: String(p.id),
+    when,
+    channel: CHANNEL_LABEL[p.channel],
+    status: STATUS_LABEL[p.status],
+    title,
+    body,
+    creativeUrl: p.asset_url ?? undefined,
+  };
+}
+
+export default async function SocialPage() {
+  const dbPosts = await getSocialPosts(30);
+  const posts: PostCardData[] = dbPosts.map(toCard);
+  const ready = posts.filter((p) => p.status === "approved" || p.status === "scheduled").length;
+  const drafts = posts.filter((p) => p.status === "drafted").length;
   return (
     <>
       <PageHeader
@@ -87,29 +77,28 @@ export default function SocialPage() {
         <StatTile
           variant="primary"
           label="Готови за публикуване"
-          value="14"
-          hint="следващите 7 дни"
+          value={String(ready)}
+          hint="одобрени + насрочени"
           icon={Icons.send}
           accent="success"
         />
         <StatTile
           label="Чернови"
-          value="9"
+          value={String(drafts)}
           hint="чакат одобрение"
           icon={Icons.pen}
           accent="brass"
         />
         <StatTile
           label="Обхват този месец"
-          value="187k"
-          hint="+22% спрямо април"
+          value="—"
+          hint="след първите публикации"
           icon={Icons.trendUp}
           accent="success"
-          trend={{ value: "+22%", direction: "up" }}
         />
         <StatTile
           label="Спестени часове"
-          value="34"
+          value="—"
           hint="срещу ръчно писане"
           icon={Icons.clock}
         />
@@ -129,9 +118,15 @@ export default function SocialPage() {
             </Button>
           </CardHeader>
           <CardContent className="space-y-3">
-            {posts.map((post) => (
-              <PostCard key={post.id} post={post} />
-            ))}
+            {posts.length === 0 ? (
+              <EmptyState
+                icon={Icons.sparkles}
+                title="Все още няма публикации"
+                description="Генерирай съдържание от Видео студио или създай ръчен пост — той ще се появи тук."
+              />
+            ) : (
+              posts.map((post) => <PostCard key={post.id} post={post} />)
+            )}
           </CardContent>
         </Card>
 
@@ -177,16 +172,11 @@ export default function SocialPage() {
             <CardContent className="space-y-3">
               <div className="flex items-center justify-between text-sm">
                 <span className="text-cream-faint">Среден хук скор</span>
-                <span className="text-success mono-num">7.8 / 10</span>
+                <span className="text-cream-faint mono-num">—</span>
               </div>
-              <div className="h-2 rounded-full bg-surface-2 overflow-hidden">
-                <div
-                  className="h-full bg-gradient-to-r from-brass to-brass-glow"
-                  style={{ width: "78%" }}
-                />
-              </div>
+              <div className="h-2 rounded-full bg-surface-2 overflow-hidden" />
               <p className="text-xs text-cream-faint">
-                Бенчмарк: 6.2 за категорията.
+                Ще се появи след първите публикации с инсайт данни от Meta/TikTok.
               </p>
             </CardContent>
           </Card>

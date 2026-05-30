@@ -26,16 +26,20 @@ export const paceMs = 1500;
 
 const BASE = "https://drinkstrade.bg/product-category/alkoholni-napitki";
 
-// Subcategories that overlap with our spirits-heavy catalog.
+// Subcategories that overlap with our spirits-heavy catalog. Verified live
+// 2026-05-30 — drinkstrade uses dzhin (not djin), tekila-meskal (not tekila),
+// likyor (not likyori), anasonovi (not anasonovi-napitki). Konyak-i-brendi
+// works here even though sid uses brendi-konyak. Quirky.
 const CATEGORY_SLUGS = [
   "uiski",
   "vodka",
-  "djin",
+  "dzhin",
   "rom",
   "konyak-i-brendi",
-  "tekila",
-  "likyori",
-  "anasonovi-napitki",
+  "tekila-meskal",
+  "likyor",
+  "anasonovi",
+  "rakiya",
   "vermut",
 ];
 
