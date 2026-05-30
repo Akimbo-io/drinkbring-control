@@ -39,6 +39,7 @@
     "react-dom": "19.2.4",
     "react-hook-form": "^7.76.1",
     "recharts": "^3.8.1",
+    "sanitize-html": "^2.17.4",
     "sonner": "^2.0.7",
     "tailwind-merge": "^3.6.0",
     "zod": "^4.4.3"
@@ -49,6 +50,7 @@
     "@types/papaparse": "^5.5.2",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@types/sanitize-html": "^2.16.1",
     "eslint": "^9",
     "eslint-config-next": "16.2.6",
     "patchright": "^1.60.0",
