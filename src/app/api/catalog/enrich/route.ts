@@ -1,0 +1,132 @@
+/**
+ * POST /api/catalog/enrich
+ *
+ * Streams NDJSON. Picks up to `limit` products where ai_description IS NULL,
+ * runs Claude over each, writes back via the RPC. Designed to be safe to call
+ * repeatedly from a cron — it's a no-op once everything has a description.
+ *
+ *   curl -X POST localhost:3000/api/catalog/enrich -d '{"limit": 20}'
+ *
+ * Events emitted (one per line):
+ *   {"event":"start", "total": N}
+ *   {"event":"progress", "done": K, "total": N, "ok": true, "sku": "...", "name": "..."}
+ *   {"event":"progress", "done": K, "total": N, "ok": false, "error": "...", "sku":...}
+ *   {"event":"done", "ok": K, "failed": F}
+ */
+import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { generateAiDescription } from "@/lib/ai-enrichment";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const maxDuration = 300; // Vercel Hobby cap. For big enrich runs use the CLI script.
+
+const DEFAULT_LIMIT = 10;
+const MAX_LIMIT = 50;
+
+type Row = {
+  url: string;
+  sku: string | null;
+  name: string;
+  category: string | null;
+  brand_name: string | null;
+  description: string | null;
+};
+
+export async function POST(req: Request) {
+  let body: { limit?: number } = {};
+  try {
+    body = await req.json();
+  } catch {
+    // empty body is fine; treat as defaults
+  }
+  const limit = Math.min(Math.max(body.limit ?? DEFAULT_LIMIT, 1), MAX_LIMIT);
+
+  let supabase: Awaited<ReturnType<typeof getSupabaseServerClient>>;
+  try {
+    supabase = await getSupabaseServerClient();
+  } catch (e) {
+    return new Response(
+      JSON.stringify({ error: `Supabase not configured: ${(e as Error).message}` }),
+      { status: 500 },
+    );
+  }
+
+  const { data: rows, error: pickErr } = await supabase
+    .from("products")
+    .select("url, sku, name, category, brand_name, description")
+    .is("ai_description", null)
+    .order("name", { ascending: true })
+    .limit(limit);
+
+  if (pickErr) {
+    return new Response(
+      JSON.stringify({ error: `failed to pick products: ${pickErr.message}` }),
+      { status: 500 },
+    );
+  }
+  const queue = (rows ?? []) as Row[];
+
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const send = (obj: unknown) =>
+        controller.enqueue(encoder.encode(JSON.stringify(obj) + "\n"));
+      send({ event: "start", total: queue.length });
+      if (queue.length === 0) {
+        send({ event: "done", ok: 0, failed: 0 });
+        controller.close();
+        return;
+      }
+
+      let ok = 0;
+      let failed = 0;
+      for (let i = 0; i < queue.length; i++) {
+        const p = queue[i];
+        try {
+          const text = await generateAiDescription({
+            name: p.name,
+            category: p.category,
+            brand_name: p.brand_name,
+            original_description: p.description,
+          });
+          const { error: saveErr } = await supabase.rpc(
+            "products_save_ai_description",
+            { p_url: p.url, p_text: text },
+          );
+          if (saveErr) throw new Error(`save: ${saveErr.message}`);
+          ok += 1;
+          send({
+            event: "progress",
+            done: i + 1,
+            total: queue.length,
+            ok: true,
+            sku: p.sku,
+            name: p.name,
+          });
+        } catch (e) {
+          failed += 1;
+          send({
+            event: "progress",
+            done: i + 1,
+            total: queue.length,
+            ok: false,
+            sku: p.sku,
+            name: p.name,
+            error: (e as Error).message.slice(0, 200),
+          });
+        }
+      }
+
+      send({ event: "done", ok, failed });
+      controller.close();
+    },
+  });
+
+  return new Response(stream, {
+    headers: {
+      "content-type": "application/x-ndjson; charset=utf-8",
+      "cache-control": "no-store, no-transform",
+      "x-accel-buffering": "no",
+    },
+  });
+}
