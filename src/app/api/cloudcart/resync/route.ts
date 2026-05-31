@@ -9,12 +9,14 @@
  * Body (optional): `{ "limit": 3 }` to stop after N pages (smoke test).
  */
 import { runCloudcartSync } from "@/lib/cloudcart-sync";
+import { getAuthUser, unauthorized } from "@/lib/auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 300; // Vercel Hobby cap. Full 3060-row resync runs from CLI.
 
 export async function POST(req: Request) {
+  if (!(await getAuthUser())) return unauthorized();
   let body: { limit?: number } = {};
   try {
     body = await req.json();

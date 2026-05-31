@@ -5,7 +5,10 @@
 create table if not exists public.products (
   id            bigserial primary key,
   url           text        not null unique,
-  sku           text        unique,
+  -- NOTE: `sku` is NOT unique. drinkbring.com's scrape has duplicate skus
+  -- across different urls (e.g. sku 2 = Baileys 2-bottle bundle AND Nikka
+  -- Taketsuru). The natural key is `url`. Indexed below for lookup.
+  sku           text,
   name          text        not null,
   description   text,
   category      text,
@@ -23,6 +26,7 @@ create table if not exists public.products (
   updated_at    timestamptz not null default now()
 );
 
+create index if not exists products_sku_idx          on public.products (sku);
 create index if not exists products_category_idx     on public.products (category);
 create index if not exists products_brand_idx        on public.products (brand_name);
 create index if not exists products_availability_idx on public.products (availability);

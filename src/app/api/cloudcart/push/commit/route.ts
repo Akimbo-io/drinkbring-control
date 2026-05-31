@@ -1,0 +1,186 @@
+/**
+ * POST /api/cloudcart/push/commit
+ *
+ * Live PATCH one product's description on CloudCart. Multi-gated:
+ *
+ *   1. Env flag CLOUDCART_PUSH_ENABLED must be exactly "true".
+ *   2. Body must contain cloudcart_id AND text.
+ *   3. Body must include `confirmed: true` (so a stray request can't fire one).
+ *   4. dry_run: true overrides everything — logs as dry_run, does NOT PATCH.
+ *
+ * Re-fetches the current shop text BEFORE patching, stores it in the audit
+ * log as `previous_text` so revert is one click.
+ *
+ * Never bulk. Never any other product. One PATCH per call.
+ */
+import { NextResponse } from "next/server";
+import { getProduct, patchProductDescription } from "@/lib/cloudcart";
+import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { sanitizeHtml, MAX_DESCRIPTION_LENGTH } from "@/lib/sanitize";
+import { getAuthUser, unauthorized } from "@/lib/auth";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+type PushBody = {
+  cloudcart_id?: number;
+  text?: string;
+  confirmed?: boolean;
+  dry_run?: boolean;
+};
+
+export async function POST(req: Request) {
+  if (!(await getAuthUser())) return unauthorized();
+  let body: PushBody;
+  try {
+    body = (await req.json()) as PushBody;
+  } catch {
+    return NextResponse.json({ error: "invalid JSON" }, { status: 400 });
+  }
+
+  const ccId = Number(body.cloudcart_id);
+  if (!Number.isFinite(ccId)) {
+    return NextResponse.json({ error: "cloudcart_id required" }, { status: 400 });
+  }
+  const rawText = (body.text ?? "").trim();
+  if (rawText.length === 0) {
+    return NextResponse.json({ error: "text required" }, { status: 400 });
+  }
+  if (rawText.length > MAX_DESCRIPTION_LENGTH) {
+    return NextResponse.json(
+      {
+        error: `description too long (${rawText.length} > ${MAX_DESCRIPTION_LENGTH} chars) — likely a runaway LLM output, refusing to push`,
+      },
+      { status: 400 },
+    );
+  }
+  // Sanitize BEFORE confirming so what we log is what we'd actually send.
+  const text = sanitizeHtml(rawText);
+  if (text.length === 0) {
+    return NextResponse.json(
+      { error: "text was empty after HTML sanitisation" },
+      { status: 400 },
+    );
+  }
+  if (body.confirmed !== true) {
+    return NextResponse.json(
+      { error: "confirmed:true required to push", hint: "this prevents accidental writes" },
+      { status: 400 },
+    );
+  }
+
+  const dryRun = body.dry_run === true;
+  const sb = await getSupabaseServerClient();
+
+  // Fetch the CURRENT shop description first so we can record it. Even in
+  // dry-run we want this for the diff display.
+  let previousText: string | null = null;
+  try {
+    const fresh = await getProduct(ccId);
+    previousText =
+      (fresh.data.attributes.description as string | null | undefined) ?? "";
+  } catch (e) {
+    return NextResponse.json(
+      { error: `couldn't fetch current state: ${(e as Error).message}` },
+      { status: 502 },
+    );
+  }
+
+  // Master safety switch — refuse all live PATCH unless explicitly enabled.
+  const liveEnabled = process.env.CLOUDCART_PUSH_ENABLED === "true";
+
+  if (dryRun || !liveEnabled) {
+    const { data: logId, error: logErr } = await sb.rpc(
+      "products_push_log_insert",
+      {
+        p_cloudcart_id: ccId,
+        p_status: "dry_run",
+        p_dry_run: true,
+        p_previous_text: previousText,
+        p_pushed_text: text,
+        p_http_status: null,
+        p_error_message: liveEnabled ? null : "CLOUDCART_PUSH_ENABLED=false",
+      },
+    );
+    if (logErr) console.error("push commit (dry-run) log insert failed:", logErr.message);
+    return NextResponse.json({
+      ok: true,
+      dry_run: true,
+      reason: dryRun ? "requested" : "push disabled by env",
+      previous_text: previousText,
+      pushed_text: text,
+      log_id: logId,
+      log_write_error: logErr?.message ?? null,
+    });
+  }
+
+  // Live PATCH path.
+  let httpStatus = 0;
+  let errorMessage: string | null = null;
+  try {
+    const res = await patchProductDescription(ccId, text);
+    httpStatus = res.status;
+    if (res.status < 200 || res.status >= 300) {
+      errorMessage = `CloudCart ${res.status}: ${JSON.stringify(res.body).slice(0, 200)}`;
+    }
+  } catch (e) {
+    errorMessage = (e as Error).message.slice(0, 300);
+  }
+
+  const ok = errorMessage == null;
+  const { data: logId, error: logErr } = await sb.rpc(
+    "products_push_log_insert",
+    {
+      p_cloudcart_id: ccId,
+      p_status: ok ? "pushed" : "failed",
+      p_dry_run: false,
+      p_previous_text: previousText,
+      p_pushed_text: text,
+      p_http_status: httpStatus,
+      p_error_message: errorMessage,
+    },
+  );
+
+  // If the PATCH succeeded but we couldn't write the audit log, that's a
+  // worse state than a failed PATCH — Frina would assume the row is logged.
+  // Surface it loudly instead of returning 200.
+  if (ok && logErr) {
+    console.error("PATCH succeeded but audit log failed:", logErr.message);
+    return NextResponse.json(
+      {
+        ok: false,
+        pushed_but_log_failed: true,
+        http_status: httpStatus,
+        previous_text: previousText,
+        pushed_text: text,
+        error: `PATCH OK (HTTP ${httpStatus}) but audit log failed: ${logErr.message}. Run a resync and check the live shop.`,
+      },
+      { status: 500 },
+    );
+  }
+
+  let markWarn: string | null = null;
+  if (ok) {
+    const { error: markErr } = await sb.rpc("products_mark_pushed", {
+      p_cloudcart_id: ccId,
+    });
+    if (markErr) {
+      console.error("products_mark_pushed failed:", markErr.message);
+      markWarn = `Pushed and logged, but cloudcart_pushed_at not stamped (${markErr.message}). The product will reappear as pending — safe to re-approve, the PATCH is idempotent.`;
+    }
+  }
+
+  return NextResponse.json(
+    {
+      ok,
+      dry_run: false,
+      http_status: httpStatus,
+      previous_text: previousText,
+      pushed_text: text,
+      error: errorMessage,
+      warning: markWarn,
+      log_id: logId,
+    },
+    { status: ok ? 200 : 502 },
+  );
+}

@@ -1,0 +1,94 @@
+/**
+ * POST /api/social/generate-image  →  { post_id }
+ *
+ * Generates a real marketing image for a social post via kie.ai gpt4o-image,
+ * then stores the result URL on social_posts.asset_url.
+ *
+ * - Reads the post's caption + linked product to build the prompt.
+ * - Uses the service-role client: social_posts has no anon write policy, and a
+ *   service-role write is server-only (the key never reaches the browser).
+ * - Synchronous submit→poll (bounded to fit maxDuration). For higher volume,
+ *   move to the studio_jobs async pattern.
+ *
+ * Cost note: each call spends kie.ai credits. Gated today by the dashboard
+ * middleware (same as /api/catalog/enrich and /api/studio/generate); harden
+ * with real auth in the auth pass.
+ */
+import { NextResponse } from "next/server";
+import { getSupabaseAdminClient } from "@/lib/supabase/admin";
+import { buildPrompt, generateImage } from "@/lib/social-image";
+import { getAuthUser, unauthorized } from "@/lib/auth";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const maxDuration = 300;
+
+export async function POST(req: Request) {
+  if (!(await getAuthUser())) return unauthorized();
+  let body: { post_id?: string | number };
+  try {
+    body = (await req.json()) as { post_id?: string | number };
+  } catch {
+    return NextResponse.json({ error: "invalid JSON" }, { status: 400 });
+  }
+
+  const postId = Number(body.post_id);
+  if (!Number.isFinite(postId)) {
+    return NextResponse.json({ error: "post_id required" }, { status: 400 });
+  }
+
+  const sb = getSupabaseAdminClient();
+  if (!sb) {
+    return NextResponse.json(
+      { error: "image generation needs SUPABASE_SERVICE_ROLE_KEY (and KIE_API_KEY) configured" },
+      { status: 503 },
+    );
+  }
+
+  // Load the post + (optional) linked product name for the prompt. The
+  // service-role client is untyped, so cast the rows (same pattern the data
+  // loaders use for their selects).
+  const { data, error: postErr } = await sb
+    .from("social_posts")
+    .select("id, caption, product_id")
+    .eq("id", postId)
+    .maybeSingle();
+  if (postErr) {
+    return NextResponse.json({ error: `couldn't load post: ${postErr.message}` }, { status: 500 });
+  }
+  const post = data as { id: number; caption: string | null; product_id: number | null } | null;
+  if (!post) {
+    return NextResponse.json({ error: "post not found" }, { status: 404 });
+  }
+
+  let productName: string | null = null;
+  if (post.product_id != null) {
+    const { data: product } = await sb
+      .from("products")
+      .select("name")
+      .eq("id", post.product_id)
+      .maybeSingle();
+    productName = (product as { name: string | null } | null)?.name ?? null;
+  }
+
+  const prompt = buildPrompt(productName, post.caption);
+  const result = await generateImage(prompt);
+  if ("error" in result) {
+    return NextResponse.json({ error: result.error }, { status: 502 });
+  }
+
+  const { error: updErr } = await sb
+    .from("social_posts")
+    .update({ asset_url: result.url } as never)
+    .eq("id", postId);
+  if (updErr) {
+    // The image exists but we couldn't persist it — surface loudly, return the
+    // URL anyway so the client can still display it.
+    return NextResponse.json(
+      { ok: false, url: result.url, error: `generated but not saved: ${updErr.message}` },
+      { status: 500 },
+    );
+  }
+
+  return NextResponse.json({ ok: true, url: result.url });
+}

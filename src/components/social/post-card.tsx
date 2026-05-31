@@ -40,24 +40,39 @@ export type PostCardData = {
   creativeAlt?: string;
 };
 
-const LOADING_MS = 2600;
-
 export function PostCard({ post }: { post: PostCardData }) {
   const ChannelIcon = Icons[channelMeta[post.channel].icon];
   const status = statusMeta[post.status];
-  const hasCreative = Boolean(post.creativeUrl);
 
+  const [creativeUrl, setCreativeUrl] = React.useState<string | undefined>(post.creativeUrl);
   const [generating, setGenerating] = React.useState(false);
-  const [revealed, setRevealed] = React.useState(hasCreative);
+  const [revealed, setRevealed] = React.useState(Boolean(post.creativeUrl));
+  const [error, setError] = React.useState<string | null>(null);
+  const hasCreative = Boolean(creativeUrl);
 
-  function triggerGenerate() {
+  async function triggerGenerate() {
     if (generating) return;
     setGenerating(true);
+    setError(null);
     setRevealed(false);
-    window.setTimeout(() => {
-      setGenerating(false);
+    try {
+      const res = await fetch("/api/social/generate-image", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ post_id: post.id }),
+      });
+      const json = (await res.json()) as { url?: string; error?: string };
+      if (!res.ok || !json.url) {
+        setError(json.error ?? `Грешка (HTTP ${res.status})`);
+        return;
+      }
+      setCreativeUrl(json.url);
       setRevealed(true);
-    }, LOADING_MS);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setGenerating(false);
+    }
   }
 
   return (
@@ -65,10 +80,9 @@ export function PostCard({ post }: { post: PostCardData }) {
       <div className="relative aspect-[16/9] bg-ink-2 overflow-hidden border-b border-line">
         {hasCreative ? (
           <>
-            {/* Preloaded image, fades in once revealed */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src={post.creativeUrl}
+              src={creativeUrl}
               alt={post.creativeAlt ?? ""}
               className={cn(
                 "absolute inset-0 size-full object-cover transition-opacity duration-500",
@@ -84,18 +98,19 @@ export function PostCard({ post }: { post: PostCardData }) {
           </>
         ) : null}
 
-        {generating ? (
-          <GeneratingOverlay />
-        ) : null}
+        {generating ? <GeneratingOverlay /> : null}
 
         {!hasCreative && !generating ? (
           <div className="absolute inset-0 grid place-items-center">
-            <div className="text-center space-y-2">
+            <div className="text-center space-y-2 px-4">
               <Icons.image className="size-5 text-cream-faint mx-auto" />
               <p className="text-xs text-cream-faint">Без визуал</p>
               <Button size="sm" variant="secondary" onClick={triggerGenerate}>
                 <Icons.wand /> Генерирай
               </Button>
+              {error ? (
+                <p className="text-[11px] text-danger max-w-[15rem]">{error}</p>
+              ) : null}
             </div>
           </div>
         ) : null}
@@ -167,30 +182,26 @@ function GeneratingOverlay() {
       <div
         aria-hidden
         className="absolute inset-0 bg-gradient-to-r from-ink-2 via-surface-2 to-ink-2 bg-[length:200%_100%]"
-        style={{
-          animation: "shimmer 1.6s ease-in-out infinite",
-        }}
+        style={{ animation: "shimmer 1.6s ease-in-out infinite" }}
       />
       <div className="relative z-10 text-center space-y-3 px-6">
         <div className="inline-flex items-center gap-2 rounded-full bg-surface/80 backdrop-blur border border-line px-3 py-1.5">
           <Icons.sparkles className="size-3.5 text-brass animate-pulse" />
           <span className="text-[11px] uppercase tracking-[0.16em] text-cream-muted">
-            Higgsfield генерира креатив
+            Генерира визуал
           </span>
         </div>
         <div className="mx-auto h-1 w-48 rounded-full bg-ink-2 overflow-hidden">
           <div
             className="h-full bg-gradient-to-r from-brass/30 via-brass to-brass/30 bg-[length:200%_100%]"
-            style={{
-              animation: "shimmer 1.6s linear infinite",
-            }}
+            style={{ animation: "shimmer 1.6s linear infinite" }}
           />
         </div>
         <div className="text-[10px] uppercase tracking-wider text-cream-faint flex items-center justify-center gap-1.5">
           <span className="size-1 rounded-full bg-cream-faint animate-pulse" />
-          <span>GPT Image 2</span>
+          <span>kie.ai · gpt-image</span>
           <span className="text-cream-faint/40">·</span>
-          <span>~2.5s</span>
+          <span>~1 мин</span>
         </div>
       </div>
     </div>

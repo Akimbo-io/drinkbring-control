@@ -4,6 +4,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startStudioJob, finishStudioJob } from "@/lib/studio";
+import { getAuthUser, unauthorized } from "@/lib/auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -28,6 +29,7 @@ function slugFromProduct(p: StudioProductInput): string {
 }
 
 export async function POST(req: Request) {
+  if (!(await getAuthUser())) return unauthorized();
   let body: { product?: StudioProductInput; beats?: number };
   try {
     body = await req.json();

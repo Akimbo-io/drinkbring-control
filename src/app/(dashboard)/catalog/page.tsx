@@ -15,10 +15,26 @@ import { Table, THead, Tr, Th, TBody, Td } from "@/components/ui/table";
 import { EmptyState } from "@/components/ui/empty";
 import {
   getProductFacets,
+  getProductDescriptionStatus,
   getProducts,
+  getProductsLastSync,
   type Availability,
   type DrinkbringProduct,
 } from "@/lib/products";
+import { EnrichButton } from "@/components/catalog/enrich-button";
+import { PushPanel } from "@/components/catalog/push-panel";
+import { getPendingPushes, isLivePushEnabled } from "@/lib/push";
+
+function relativeTime(iso: string | null): string {
+  if (!iso) return "никога не е синхронизиран";
+  const diffMs = Date.now() - new Date(iso).getTime();
+  const m = Math.floor(diffMs / 60000);
+  if (m < 1) return "току-що";
+  if (m < 60) return `преди ${m} мин`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `преди ${h} ч`;
+  return `преди ${Math.floor(h / 24)} д`;
+}
 
 type BadgeTone = "neutral" | "success" | "brass" | "warning" | "danger" | "info";
 
@@ -51,16 +67,23 @@ export default async function CatalogPage({
   const page = Math.max(1, Number(sp.page ?? "1"));
   const offset = (page - 1) * PAGE_SIZE;
 
-  const [{ rows, total, source }, facets] = await Promise.all([
-    getProducts({
-      limit: PAGE_SIZE,
-      offset,
-      category: sp.category,
-      availability: sp.availability as Availability | undefined,
-      search: sp.q,
-    }),
-    getProductFacets(),
-  ]);
+  const [{ rows, total, source }, facets, descStatus, lastSync, pendingPushes] =
+    await Promise.all([
+      getProducts({
+        limit: PAGE_SIZE,
+        offset,
+        category: sp.category,
+        availability: sp.availability as Availability | undefined,
+        search: sp.q,
+      }),
+      getProductFacets(),
+      getProductDescriptionStatus(),
+      getProductsLastSync(),
+      getPendingPushes(50),
+    ]);
+  const pendingEnrichment = descStatus.without_description;
+  const lastSyncLabel = relativeTime(lastSync);
+  const liveEnabled = isLivePushEnabled();
 
   const inStock = facets.availabilityBreakdown.find(
     (a) => a.name === "InStock",
@@ -101,12 +124,37 @@ export default async function CatalogPage({
             <Button variant="secondary" size="sm">
               <Icons.sheet /> Импортирай CSV
             </Button>
-            <Button size="sm">
-              <Icons.wand /> Стартирай AI
-            </Button>
+            {pendingEnrichment > 0 ? <EnrichButton batchSize={10} /> : null}
           </>
         }
       />
+
+      <div className="flex items-center gap-2 text-[11px] text-cream-faint -mt-2">
+        <span className="size-1.5 rounded-full bg-brass/70" aria-hidden />
+        <span>
+          Синхронизация с CloudCart:{" "}
+          <span className="text-cream-muted">{lastSyncLabel}</span>
+        </span>
+        <span>· {total.toLocaleString("bg-BG")} продукта</span>
+        <span className="text-cream-faint/70">
+          · ръчно обновяване от{" "}
+          <Link href="/settings" className="underline hover:text-brass">
+            Настройки
+          </Link>
+        </span>
+      </div>
+
+      {pendingPushes.length > 0 ? (
+        <PushPanel
+          products={pendingPushes.map((p) => ({
+            cloudcart_id: p.cloudcart_id,
+            name: p.name,
+            ai_enriched_at: p.ai_enriched_at,
+            cloudcart_pushed_at: p.cloudcart_pushed_at,
+          }))}
+          liveEnabled={liveEnabled}
+        />
+      ) : null}
 
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <StatTile
@@ -395,21 +443,31 @@ export default async function CatalogPage({
           <CardHeader>
             <div>
               <CardTitle>AI обогатяване</CardTitle>
-              <CardDescription>Тон: експертен, дегустационен</CardDescription>
+              <CardDescription>
+                {pendingEnrichment > 0
+                  ? `${pendingEnrichment.toLocaleString("bg-BG")} продукта чакат пренаписване`
+                  : "Всички продукти имат AI описание"}
+              </CardDescription>
             </div>
             <Icons.sparkles className="text-brass size-5" />
           </CardHeader>
           <CardContent className="space-y-3">
-            <SectionLabel>Активни правила</SectionLabel>
+            <SectionLabel>Какво прави Claude</SectionLabel>
             <ul className="space-y-1.5 text-xs text-cream-muted">
-              <li>· Дегустационни ноти от каталога на дистрибутора</li>
-              <li>· История + регион + майстор-дестилатор</li>
-              <li>· Препоръка за храна, ако е питие за хранене</li>
-              <li>· Без обещания за здраве</li>
+              <li>· Пренаписва скрейпнатата маркетингова реклама</li>
+              <li>· 60–120 думи, 2 кратки абзаца на български</li>
+              <li>· Ароматни ноти и контекст на ползване</li>
+              <li>· Без „купи СЕГА“ и без здравни обещания</li>
             </ul>
-            <Button variant="ghost" size="sm" className="w-full">
-              <Icons.cog /> Настрой шаблона
-            </Button>
+            <div className="text-[11px] text-cream-faint pt-1">
+              Готови: {descStatus.with_description.toLocaleString("bg-BG")} /{" "}
+              {descStatus.total.toLocaleString("bg-BG")}
+            </div>
+            {pendingEnrichment > 0 ? (
+              <div className="flex justify-end pt-1">
+                <EnrichButton batchSize={10} />
+              </div>
+            ) : null}
           </CardContent>
         </Card>
       </section>

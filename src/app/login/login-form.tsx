@@ -14,25 +14,19 @@ export function LoginForm() {
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [loading, setLoading] = React.useState(false);
-  const [magicSent, setMagicSent] = React.useState(false);
 
   const supabaseConfigured = Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL);
 
-  async function handlePassword(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (!supabaseConfigured) {
+      toast.error("Входът не е конфигуриран", {
+        description: "Supabase Auth не е настроен на този сървър.",
+      });
+      return;
+    }
     setLoading(true);
     try {
-      if (!supabaseConfigured) {
-        // Demo bypass — set cookie and route in
-        document.cookie = `dl_demo=1; path=/; max-age=${60 * 60 * 8}`;
-        document.cookie = `dl_demo_email=${encodeURIComponent(email || "frina@drinkbring.com")}; path=/; max-age=${60 * 60 * 8}`;
-        toast.success("Демо режим", {
-          description: "Влизате без Supabase. Идеално за тазвечершния преглед.",
-        });
-        router.push("/");
-        router.refresh();
-        return;
-      }
       const supabase = getSupabaseBrowserClient();
       const { error } = await supabase.auth.signInWithPassword({ email, password });
       if (error) {
@@ -46,34 +40,8 @@ export function LoginForm() {
     }
   }
 
-  async function handleMagic() {
-    if (!email) {
-      toast.error("Имейл липсва");
-      return;
-    }
-    setLoading(true);
-    try {
-      if (!supabaseConfigured) {
-        toast.message("Magic link не е свързан", {
-          description: 'Натисни „Влез" с произволна парола, режимът е демо.',
-        });
-        return;
-      }
-      const supabase = getSupabaseBrowserClient();
-      const { error } = await supabase.auth.signInWithOtp({ email });
-      if (error) {
-        toast.error("Не успях", { description: error.message });
-        return;
-      }
-      setMagicSent(true);
-      toast.success("Изпратих линка", { description: `Провери ${email}` });
-    } finally {
-      setLoading(false);
-    }
-  }
-
   return (
-    <form onSubmit={handlePassword} className="space-y-5">
+    <form onSubmit={handleSubmit} className="space-y-5">
       <div className="space-y-2">
         <Label htmlFor="email">Имейл</Label>
         <Input
@@ -88,16 +56,7 @@ export function LoginForm() {
       </div>
 
       <div className="space-y-2">
-        <div className="flex items-center justify-between">
-          <Label htmlFor="password">Парола</Label>
-          <button
-            type="button"
-            onClick={handleMagic}
-            className="text-[11px] uppercase tracking-wider text-brass hover:text-brass-glow cursor-pointer"
-          >
-            Magic link
-          </button>
-        </div>
+        <Label htmlFor="password">Парола</Label>
         <Input
           id="password"
           type="password"
@@ -105,6 +64,7 @@ export function LoginForm() {
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           placeholder="••••••••"
+          required
         />
       </div>
 
@@ -113,9 +73,9 @@ export function LoginForm() {
         Влез
       </Button>
 
-      {magicSent ? (
-        <p className="text-xs text-success text-center">
-          Magic link изпратен. Провери си пощата.
+      {!supabaseConfigured ? (
+        <p className="text-xs text-danger text-center">
+          Supabase Auth не е конфигуриран на този сървър.
         </p>
       ) : null}
     </form>

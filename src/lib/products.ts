@@ -24,6 +24,8 @@ export type DrinkbringProduct = {
   sku: string | null;
   name: string;
   description: string | null;
+  ai_description?: string | null;
+  ai_enriched_at?: string | null;
   category: string | null;
   brand_name: string | null;
   brand_url: string | null;
@@ -35,6 +37,12 @@ export type DrinkbringProduct = {
   release_date: string | null;
   weight_kg: number | null;
   scraped_at: string;
+};
+
+export type DescriptionStatus = {
+  total: number;
+  with_description: number;
+  without_description: number;
 };
 
 export type ProductQuery = {
@@ -131,21 +139,28 @@ export async function getProductFacets(): Promise<{
   availabilityBreakdown: { name: string; count: number }[];
   total: number;
 }> {
-  // Supabase mode: aggregate via PostgREST counts
+  // Supabase mode: aggregate via dedicated views (see db/009_product_facets.sql).
   if (process.env.NEXT_PUBLIC_SUPABASE_URL) {
     try {
       const supabase = await getSupabaseServerClient();
-      const { count } = await supabase
-        .from("products")
-        .select("*", { count: "exact", head: true });
+      const [cats, brands, avails, totalRes] = await Promise.all([
+        supabase.from("product_category_counts").select("name, count").limit(50),
+        supabase.from("product_brand_counts").select("name, count").limit(50),
+        supabase.from("product_availability_counts").select("name, count"),
+        supabase.from("products").select("*", { count: "exact", head: true }),
+      ]);
+      const toNum = (
+        rows: { name: string; count: number | string }[] | null | undefined,
+      ) =>
+        (rows ?? []).map((r) => ({ name: r.name, count: Number(r.count) }));
       return {
-        categories: [],
-        brands: [],
-        availabilityBreakdown: [],
-        total: count ?? 0,
+        categories: toNum(cats.data),
+        brands: toNum(brands.data),
+        availabilityBreakdown: toNum(avails.data),
+        total: totalRes.count ?? 0,
       };
     } catch {
-      // fall through
+      // fall through to snapshot
     }
   }
 
@@ -171,5 +186,52 @@ export async function getProductFacets(): Promise<{
     brands: toEntries(brand).slice(0, 12),
     availabilityBreakdown: toEntries(avail),
     total: snapshot.length,
+  };
+}
+
+/** Most-recent cloudcart_synced_at across all products, or null if never synced. */
+export async function getProductsLastSync(): Promise<string | null> {
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL) return null;
+  try {
+    const supabase = await getSupabaseServerClient();
+    const { data, error } = await supabase
+      .from("products")
+      .select("cloudcart_synced_at")
+      .not("cloudcart_synced_at", "is", null)
+      .order("cloudcart_synced_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error || !data?.cloudcart_synced_at) return null;
+    return data.cloudcart_synced_at as string;
+  } catch {
+    return null;
+  }
+}
+
+export async function getProductDescriptionStatus(): Promise<DescriptionStatus> {
+  if (process.env.NEXT_PUBLIC_SUPABASE_URL) {
+    try {
+      const supabase = await getSupabaseServerClient();
+      const { data, error } = await supabase
+        .from("product_description_status")
+        .select("total, with_description, without_description")
+        .maybeSingle();
+      if (error || !data) throw error ?? new Error("no row");
+      return {
+        total: Number(data.total),
+        with_description: Number(data.with_description),
+        without_description: Number(data.without_description),
+      };
+    } catch {
+      // fall through to snapshot
+    }
+  }
+  const snapshot = await loadSnapshot();
+  // No ai_description on snapshot rows — treat all as without_description so
+  // the dashboard surfaces the gap honestly.
+  return {
+    total: snapshot.length,
+    with_description: 0,
+    without_description: snapshot.length,
   };
 }

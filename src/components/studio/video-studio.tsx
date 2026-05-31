@@ -10,10 +10,13 @@ export type StudioProduct = {
   sku: string | null;
   name: string;
   category: string | null;
+  brand_name?: string | null;
+  description?: string | null;
   price: number | null;
   currency: string | null;
   image: string | null;
-  /** Preloaded creative for this product, if one has been generated. */
+  url?: string | null;
+  /** Set once a creative has been generated this session. */
   videoUrl?: string;
 };
 
@@ -25,39 +28,122 @@ const STEPS = [
   "Финален рендер",
 ];
 
+// pipeline step name -> UI step index
+const STEP_INDEX: Record<string, number> = {
+  script: 0,
+  images: 1,
+  voice: 2,
+  assemble: 3,
+  captions: 4,
+};
+
+type Phase = "generating" | "ready" | "error";
+
 function price(p: StudioProduct) {
   if (p.price == null) return "—";
   const c = p.currency === "EUR" ? "€" : (p.currency ?? "");
   return `${p.price.toFixed(2)} ${c}`.trim();
 }
 
+function productKey(p: StudioProduct) {
+  return p.url ?? (p.sku ?? "") + p.name;
+}
+
 export function VideoStudio({ products }: { products: StudioProduct[] }) {
   const [active, setActive] = React.useState<StudioProduct | null>(null);
-  const [phase, setPhase] = React.useState<"generating" | "ready">("generating");
+  const [phase, setPhase] = React.useState<Phase>("generating");
   const [step, setStep] = React.useState(0);
+  const [detail, setDetail] = React.useState<string | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
+  const [videoUrl, setVideoUrl] = React.useState<string | null>(null);
+  const [results, setResults] = React.useState<Record<string, string>>({});
+  const abortRef = React.useRef<AbortController | null>(null);
+  // Guards against re-entrant launches (StrictMode double-invoke, rapid clicks):
+  // one in-flight generation at a time, else two jobs race the same API key.
+  const inFlightRef = React.useRef(false);
 
-  const start = React.useCallback((p: StudioProduct) => {
+  const close = React.useCallback(() => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    inFlightRef.current = false;
+    setActive(null);
+  }, []);
+
+  const start = React.useCallback(async (p: StudioProduct) => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
+    abortRef.current?.abort();
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+
     setActive(p);
     setPhase("generating");
     setStep(0);
+    setDetail(null);
+    setError(null);
+    setVideoUrl(null);
+
+    try {
+      const res = await fetch("/api/studio/generate", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ product: p, beats: 6 }),
+        signal: ctrl.signal,
+      });
+      if (!res.ok || !res.body) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = "";
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        let idx: number;
+        while ((idx = buf.indexOf("\n")) >= 0) {
+          const line = buf.slice(0, idx).trim();
+          buf = buf.slice(idx + 1);
+          if (!line) continue;
+          let ev: Record<string, unknown>;
+          try {
+            ev = JSON.parse(line);
+          } catch {
+            continue;
+          }
+          handleEvent(ev, p);
+        }
+      }
+    } catch (e) {
+      if ((e as Error).name !== "AbortError") {
+        setPhase("error");
+        setError((e as Error).message || "Неуспешно генериране");
+      }
+    } finally {
+      inFlightRef.current = false;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const close = React.useCallback(() => setActive(null), []);
-
-  // drive the fake generation pipeline, then reveal the preloaded creative
-  React.useEffect(() => {
-    if (!active || phase !== "generating") return;
-    const url = active.videoUrl;
-    const perStep = 850;
-    const timers: ReturnType<typeof setTimeout>[] = [];
-    STEPS.forEach((_, i) => {
-      timers.push(setTimeout(() => setStep(i), i * perStep));
-    });
-    timers.push(
-      setTimeout(() => setPhase(url ? "ready" : "ready"), STEPS.length * perStep + 400),
-    );
-    return () => timers.forEach(clearTimeout);
-  }, [active, phase]);
+  const handleEvent = React.useCallback((ev: Record<string, unknown>, p: StudioProduct) => {
+    const type = ev.event as string;
+    if (type === "step") {
+      const idx = STEP_INDEX[ev.step as string];
+      if (idx != null) setStep(idx);
+      if (ev.step === "images" && ev.status === "start") setDetail(null);
+    } else if (type === "progress") {
+      if (ev.step === "images") setDetail(`Кадри ${ev.done}/${ev.total}`);
+      if (ev.step === "voice") setDetail(`Глас ${ev.done}/${ev.total}`);
+    } else if (type === "done") {
+      const url = ev.video as string;
+      setVideoUrl(url);
+      setPhase("ready");
+      setResults((r) => ({ ...r, [productKey(p)]: url }));
+    } else if (type === "error") {
+      setPhase("error");
+      setError((ev.message as string) || "Грешка в пайплайна");
+    }
+  }, []);
 
   // close on Escape
   React.useEffect(() => {
@@ -70,49 +156,52 @@ export function VideoStudio({ products }: { products: StudioProduct[] }) {
   return (
     <>
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        {products.map((p) => (
-          <div
-            key={(p.sku ?? "") + p.name}
-            className={cn(
-              "group flex flex-col rounded-lg border border-line bg-surface/60 overflow-hidden",
-              "transition-colors hover:border-line-strong",
-            )}
-          >
-            <div className="relative aspect-[4/3] bg-ink-2 grid place-items-center overflow-hidden">
-              {p.image ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={p.image}
-                  alt=""
-                  loading="lazy"
-                  className="h-full w-full object-contain p-4"
-                />
-              ) : (
-                <Icons.image className="size-8 text-cream-faint" />
+        {products.map((p) => {
+          const ready = results[productKey(p)];
+          return (
+            <div
+              key={productKey(p)}
+              className={cn(
+                "group flex flex-col rounded-lg border border-line bg-surface/60 overflow-hidden",
+                "transition-colors hover:border-line-strong",
               )}
-              {p.videoUrl ? (
-                <span className="absolute top-2 right-2">
-                  <Badge tone="brass">видео готово</Badge>
-                </span>
-              ) : null}
-            </div>
-            <div className="flex flex-1 flex-col gap-3 p-4">
-              <div className="min-w-0 flex-1">
-                <div className="text-[11px] uppercase tracking-wider text-cream-faint">
-                  {p.category ?? "—"}
-                </div>
-                <div className="mt-1 font-medium text-cream leading-snug line-clamp-2">
-                  {p.name}
-                </div>
-                <div className="mt-1 text-sm text-brass mono-num">{price(p)}</div>
+            >
+              <div className="relative aspect-[4/3] bg-ink-2 grid place-items-center overflow-hidden">
+                {p.image ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={p.image}
+                    alt=""
+                    loading="lazy"
+                    className="h-full w-full object-contain p-4"
+                  />
+                ) : (
+                  <Icons.image className="size-8 text-cream-faint" />
+                )}
+                {ready ? (
+                  <span className="absolute top-2 right-2">
+                    <Badge tone="brass">видео готово</Badge>
+                  </span>
+                ) : null}
               </div>
-              <Button variant="primary" size="sm" onClick={() => start(p)} className="w-full">
-                <Icons.wand />
-                Генерирай видео
-              </Button>
+              <div className="flex flex-1 flex-col gap-3 p-4">
+                <div className="min-w-0 flex-1">
+                  <div className="text-[11px] uppercase tracking-wider text-cream-faint">
+                    {p.category ?? "—"}
+                  </div>
+                  <div className="mt-1 font-medium text-cream leading-snug line-clamp-2">
+                    {p.name}
+                  </div>
+                  <div className="mt-1 text-sm text-brass mono-num">{price(p)}</div>
+                </div>
+                <Button variant="primary" size="sm" onClick={() => start(p)} className="w-full">
+                  <Icons.wand />
+                  {ready ? "Виж / генерирай пак" : "Генерирай видео"}
+                </Button>
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       {active ? (
@@ -140,27 +229,27 @@ export function VideoStudio({ products }: { products: StudioProduct[] }) {
 
             <div className="p-4">
               <div className="relative mx-auto aspect-[9/16] w-full max-w-[280px] rounded-lg overflow-hidden border border-line bg-ink">
-                {phase === "ready" && active.videoUrl ? (
-                  // eslint-disable-next-line jsx-a11y/media-has-caption
+                {phase === "ready" && videoUrl ? (
                   <video
-                    src={active.videoUrl}
-                    poster="/studio/yoichi-poster.jpg"
+                    src={videoUrl}
                     controls
                     autoPlay
                     playsInline
                     className="h-full w-full object-cover"
                   />
+                ) : phase === "error" ? (
+                  <ErrorView poster={active.image} message={error} />
                 ) : (
-                  <GeneratingView step={step} poster={active.image} />
+                  <GeneratingView step={step} detail={detail} poster={active.image} />
                 )}
               </div>
 
               <div className="mt-4">
                 {phase === "ready" ? (
                   <div className="flex gap-2">
-                    {active.videoUrl ? (
+                    {videoUrl ? (
                       <a
-                        href={active.videoUrl}
+                        href={videoUrl}
                         download
                         className={cn(
                           "inline-flex h-8 flex-1 items-center justify-center gap-2 rounded-md",
@@ -171,19 +260,21 @@ export function VideoStudio({ products }: { products: StudioProduct[] }) {
                         Изтегли
                       </a>
                     ) : null}
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      className="flex-1"
-                      onClick={() => start(active)}
-                    >
+                    <Button variant="secondary" size="sm" className="flex-1" onClick={() => start(active)}>
                       <Icons.refresh />
                       Отново
                     </Button>
                   </div>
+                ) : phase === "error" ? (
+                  <Button variant="secondary" size="sm" className="w-full" onClick={() => start(active)}>
+                    <Icons.refresh />
+                    Опитай пак
+                  </Button>
                 ) : (
                   <p className="text-center text-xs text-cream-faint">
                     Генерираме разказно видео за този продукт…
+                    <br />
+                    Това отнема няколко минути.
                   </p>
                 )}
               </div>
@@ -195,7 +286,15 @@ export function VideoStudio({ products }: { products: StudioProduct[] }) {
   );
 }
 
-function GeneratingView({ step, poster }: { step: number; poster: string | null }) {
+function GeneratingView({
+  step,
+  detail,
+  poster,
+}: {
+  step: number;
+  detail: string | null;
+  poster: string | null;
+}) {
   return (
     <div className="absolute inset-0">
       {poster ? (
@@ -203,7 +302,6 @@ function GeneratingView({ step, poster }: { step: number; poster: string | null 
         <img src={poster} alt="" className="h-full w-full object-contain opacity-20 blur-[1px]" />
       ) : null}
       <div className="absolute inset-0 bg-gradient-to-t from-ink via-ink/70 to-transparent" />
-      {/* sweep shimmer */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
         <div className="absolute -inset-y-10 -left-1/3 w-1/3 rotate-12 bg-gradient-to-r from-transparent via-brass/15 to-transparent animate-[sweep_1.6s_linear_infinite]" />
       </div>
@@ -230,10 +328,29 @@ function GeneratingView({ step, poster }: { step: number; poster: string | null 
                   <span className="size-1.5 rounded-full bg-current" />
                 )}
               </span>
-              {label}
+              <span className="flex-1">{label}</span>
+              {current && detail ? <span className="text-cream-faint">{detail}</span> : null}
             </div>
           );
         })}
+      </div>
+    </div>
+  );
+}
+
+function ErrorView({ poster, message }: { poster: string | null; message: string | null }) {
+  return (
+    <div className="absolute inset-0">
+      {poster ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={poster} alt="" className="h-full w-full object-contain opacity-10 blur-[1px]" />
+      ) : null}
+      <div className="absolute inset-0 grid place-items-center p-6 text-center">
+        <div className="space-y-2">
+          <Icons.x className="mx-auto size-8 text-red-400" />
+          <p className="text-sm text-cream">Генерирането се провали</p>
+          {message ? <p className="text-[11px] text-cream-faint break-words">{message}</p> : null}
+        </div>
       </div>
     </div>
   );

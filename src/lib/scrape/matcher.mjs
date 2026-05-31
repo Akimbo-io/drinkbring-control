@@ -93,8 +93,9 @@ function tokenize(name) {
     const w = raw.replace(/^['"-]+|['"-]+$/g, "");
     if (w.length < 2 || STOPWORDS.has(w)) continue;
     out.add(w);
-    const alias = aliasFor(w);
-    if (alias && !STOPWORDS.has(alias)) out.add(alias);
+    for (const alias of aliasFor(w) ?? []) {
+      if (!STOPWORDS.has(alias)) out.add(alias);
+    }
   }
   return [...out];
 }

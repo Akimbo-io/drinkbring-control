@@ -1,4 +1,3 @@
-import { cookies } from "next/headers";
 import { LocaleProvider } from "@/components/layout/locale-provider";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Topbar } from "@/components/layout/topbar";
@@ -21,13 +20,6 @@ export default async function DashboardLayout({
       userEmail = user?.email ?? null;
     } catch {
       userEmail = null;
-    }
-  }
-
-  if (!userEmail) {
-    const c = await cookies();
-    if (c.get("dl_demo")?.value === "1") {
-      userEmail = c.get("dl_demo_email")?.value ?? "frina@drinkbring.com";
     }
   }
 

@@ -15,6 +15,7 @@
  */
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { generateAiDescription } from "@/lib/ai-enrichment";
+import { getAuthUser, unauthorized } from "@/lib/auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -33,6 +34,7 @@ type Row = {
 };
 
 export async function POST(req: Request) {
+  if (!(await getAuthUser())) return unauthorized();
   let body: { limit?: number } = {};
   try {
     body = await req.json();

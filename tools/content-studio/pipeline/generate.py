@@ -1,0 +1,364 @@
+#!/usr/bin/env python3
+"""Parameterised Content Studio pipeline: product -> captioned 9:16 video.
+
+One coherent driver (replaces the hard-coded Yoichi scripts). Steps:
+  1. script   : Claude writes a per-product storyboard (gen_storyboard.py)
+  2. images   : kie.ai gpt4o-image, one cinematic still per beat (image-to-image
+                off the real bottle photo for the reveal beat)
+  3. voice    : ElevenLabs TTS, one Bulgarian VO line per beat
+  4. assemble : ffmpeg Ken Burns per still, crossfade concat, VO + music mix
+  5. captions : burn in Bulgarian captions (Lora, soft glow)
+
+Progress is emitted as one JSON object per line on stdout (UTF-8), so a caller
+can stream it. Final line: {"event":"done","video":"<public path>", ...}.
+
+Usage:
+  python pipeline/generate.py --product-json '<json>' --job <id> [--beats 6]
+"""
+import argparse, concurrent.futures, json, os, pathlib, re, shutil, subprocess, sys, time, urllib.request, urllib.error
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent          # tools/content-studio
+REPO = ROOT.parent.parent                                       # project root
+sys.path.insert(0, str(ROOT / "pipeline"))
+from gen_storyboard import generate_storyboard, _load_env       # noqa: E402
+
+_load_env()
+sys.stdout.reconfigure(encoding="utf-8")
+
+KIE = os.environ.get("KIE_API_KEY")
+EL = os.environ.get("ELEVENLABS_API_KEY")
+VOICE = os.environ.get("ELEVEN_VOICE_ID", "JBFqnCBsd6RMkjVDRZzb")
+EL_MODEL = os.environ.get("ELEVEN_MODEL", "eleven_multilingual_v2")
+MUSIC_BED = (ROOT / os.environ.get("MUSIC_BED", "assets/music/bed-cinematic.mp3")).resolve()
+
+STYLE_BASE = (" Cinematic documentary still, warm amber color grade, soft volumetric light, "
+              "fine 35mm film grain, shallow depth of field, muted earthy tones, photoreal, "
+              "vertical composition.")
+# Story beats must be clean of any text so burned-in captions are the only words.
+NO_TEXT = (" Absolutely no text, no letters, no words, no captions, no logos, "
+           "no watermark anywhere in the image.")
+# The reveal beat is the opposite: reproduce the real bottle + label faithfully.
+REVEAL_EXTRA = (" Premium studio product photography. Faithfully reproduce the exact bottle "
+                "and its real label from the reference image — keep the label's text, colours "
+                "and layout accurate and legible. Do not add any other text or watermark.")
+
+W, H, FPS, XF = 1080, 1920, 30, 0.4
+LEAD, TAIL = 0.35, 0.6
+SS = 1620, 2880   # modest supersample for zoom headroom (1.5x)
+
+
+def emit(event, **kw):
+    print(json.dumps({"event": event, **kw}, ensure_ascii=False), flush=True)
+
+
+PUB_DIR = None  # set in main(); cleaned up on failure so no broken video is served
+
+
+def die(msg):
+    if PUB_DIR is not None and not (PUB_DIR / "final.mp4").exists():
+        shutil.rmtree(PUB_DIR, ignore_errors=True)
+    emit("error", message=str(msg))
+    sys.exit(1)
+
+
+# ----------------------------------------------------------------------------- images
+def _kie_submit(scene, files_url=None, reveal=False):
+    prompt = scene + STYLE_BASE + (REVEAL_EXTRA if reveal else NO_TEXT)
+    payload = {"size": "2:3", "nVariants": 1, "prompt": prompt}
+    if files_url:
+        payload["filesUrl"] = [files_url]
+    req = urllib.request.Request("https://api.kie.ai/api/v1/gpt4o-image/generate",
+        data=json.dumps(payload).encode(),
+        headers={"Authorization": f"Bearer {KIE}", "Content-Type": "application/json"}, method="POST")
+    with urllib.request.urlopen(req, timeout=40) as r:
+        return json.loads(r.read()).get("data", {}).get("taskId", "")
+
+
+def _kie_poll(tid):
+    for _ in range(75):
+        try:
+            req = urllib.request.Request(
+                f"https://api.kie.ai/api/v1/gpt4o-image/record-info?taskId={tid}",
+                headers={"Authorization": f"Bearer {KIE}"})
+            with urllib.request.urlopen(req, timeout=40) as r:
+                d = json.loads(r.read())
+            flag = d.get("data", {}).get("successFlag")
+            if flag == 1:
+                urls = (d.get("data", {}).get("response", {}) or {}).get("resultUrls") or []
+                return urls[0] if urls else None
+            if flag in (2, 3):
+                return None
+        except Exception:
+            pass
+        time.sleep(8)
+    return None
+
+
+def _download(url, dest):
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    dest.write_bytes(urllib.request.urlopen(req, timeout=90).read())
+
+
+def gen_image(beat, outdir, bottle_url):
+    """Submit -> poll -> download one still. Returns dest path or None."""
+    label = f"shot-{beat['id']:02d}"
+    is_reveal = beat is REVEAL_BEAT
+    try:
+        tid = _kie_submit(beat["scene"], files_url=bottle_url if is_reveal else None,
+                          reveal=is_reveal)
+        if not tid:
+            return label, None
+        url = _kie_poll(tid)
+        if not url:
+            return label, None
+        dest = outdir / f"{label}.png"
+        _download(url, dest)
+        return label, dest
+    except Exception as e:
+        return label, None
+
+
+# ----------------------------------------------------------------------------- voice
+def gen_vo(beat, outdir):
+    label = f"vo-{beat['id']:02d}"
+    body = json.dumps({
+        "text": beat["vo"], "model_id": EL_MODEL,
+        "voice_settings": {"stability": 0.5, "similarity_boost": 0.8, "style": 0.0,
+                           "use_speaker_boost": True, "speed": 0.97},
+    }).encode()
+    req = urllib.request.Request(
+        f"https://api.elevenlabs.io/v1/text-to-speech/{VOICE}?output_format=mp3_44100_128",
+        data=body, headers={"xi-api-key": EL, "Content-Type": "application/json"}, method="POST")
+    dest = outdir / f"{label}.mp3"
+    with urllib.request.urlopen(req, timeout=120) as r:
+        dest.write_bytes(r.read())
+    return dest
+
+
+# ----------------------------------------------------------------------------- ffmpeg
+def probe(p):
+    return float(subprocess.check_output(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+         "-of", "default=nk=1:nw=1", str(p)]).strip())
+
+
+def build_clips(beats, outdir):
+    durs = []
+    clipdir = outdir / "clips"
+    clipdir.mkdir(exist_ok=True)
+    n = len(beats)
+    for i, b in enumerate(beats):
+        vo = probe(outdir / f"vo-{b['id']:02d}.mp3")
+        d = round(LEAD + vo + TAIL, 3)
+        durs.append(d)
+        F = max(1, round(d * FPS))
+        last = (i == n - 1)
+        if last:
+            z = "if(eq(on,0),1.16,max(zoom-0.0008,1.0))"; x = "iw/2-(iw/zoom/2)"; y = "ih/2-(ih/zoom/2)"
+        elif i % 3 == 1:
+            z = "min(zoom+0.0008,1.16)"; x = f"(iw-iw/zoom)*on/{F}"; y = "ih/2-(ih/zoom/2)"
+        elif i % 3 == 2:
+            z = "min(zoom+0.0008,1.16)"; x = "iw/2-(iw/zoom/2)"; y = f"(ih-ih/zoom)*on/{F}"
+        else:
+            z = "min(zoom+0.0009,1.17)"; x = "iw/2-(iw/zoom/2)"; y = "ih/2-(ih/zoom/2)"
+        # NOTE: bound output with -frames:v F. zoompan emits d frames per INPUT
+        # frame, so with -loop 1 (infinite input) it must be frame-capped or it
+        # buffers without limit and OOMs.
+        vf = (f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
+              f"scale={SS[0]}:{SS[1]},"
+              f"zoompan=z='{z}':x='{x}':y='{y}':d={F}:s={W}x{H}:fps={FPS},"
+              f"trim=end_frame={F},format=yuv420p")
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-loop", "1",
+            "-i", str(outdir / f"shot-{b['id']:02d}.png"), "-r", str(FPS),
+            "-filter_complex", vf, "-frames:v", str(F),
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+            str(clipdir / f"seg-{i:02d}.mp4")], check=True)
+    return durs
+
+
+def concat_xfade(n, durs, outdir):
+    inputs = []
+    for i in range(n):
+        inputs += ["-i", str(outdir / "clips" / f"seg-{i:02d}.mp4")]
+    fc = ""; prev = "0:v"
+    for i in range(1, n):
+        off = round(sum(durs[:i]) - XF * i, 3)
+        fc += f"[{prev}][{i}:v]xfade=transition=fade:duration={XF}:offset={off}[v{i}];"
+        prev = f"v{i}"
+    fc = fc[:-1] if fc else "[0:v]null[v0]"
+    last = prev if n > 1 else "0:v"
+    silent = outdir / "video_silent.mp4"
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", *inputs, "-filter_complex", fc,
+        "-map", f"[{last}]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+        "-pix_fmt", "yuv420p", str(silent)], check=True)
+    return silent
+
+
+def mix_audio(beats, durs, outdir, silent):
+    n = len(beats)
+    seg_start = [0.0]
+    for i in range(1, n):
+        seg_start.append(round(seg_start[-1] + durs[i - 1] - XF, 3))
+    total = round(seg_start[-1] + durs[-1], 3)
+    ainputs = []
+    for b in beats:
+        ainputs += ["-i", str(outdir / f"vo-{b['id']:02d}.mp3")]
+    ainputs += ["-stream_loop", "-1", "-i", str(MUSIC_BED)]
+    af = ""
+    for b in range(n):
+        delay = int((seg_start[b] + LEAD) * 1000)
+        af += f"[{b+1}:a]adelay={delay}|{delay},apad[a{b}];"
+    af += "".join(f"[a{b}]" for b in range(n)) + f"amix=inputs={n}:normalize=0:dropout_transition=0[vo];"
+    af += (f"[{n+1}:a]atrim=0:{total},volume=0.10,afade=t=in:st=0:d=2,"
+           f"afade=t=out:st={round(total-2,2)}:d=2[mus];")
+    af += "[vo][mus]amix=inputs=2:normalize=0:dropout_transition=0,alimiter=limit=0.95[mix]"
+    final = outdir / "video_final.mp4"
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(silent), *ainputs,
+        "-filter_complex", af, "-map", "0:v", "-map", "[mix]",
+        "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-t", str(total), str(final)], check=True)
+    return final, total, seg_start
+
+
+def ts(t):
+    h = int(t // 3600); m = int((t % 3600) // 60); s = t % 60
+    return f"{h}:{m:02d}:{s:05.2f}"
+
+
+def burn_captions(beats, durs, seg_start, outdir, final):
+    style = ("Style: Cap,Lora,56,&H00FFFFFF,&H00FFFFFF,&H64000000,&H00000000,"
+             "0,0,0,0,100,100,0,0,1,3,0,2,120,120,170,1")
+    header = (f"[Script Info]\nScriptType: v4.00+\nPlayResX: {W}\nPlayResY: {H}\n"
+              "ScaledBorderAndShadow: yes\n\n[V4+ Styles]\n"
+              "Format: Name,Fontname,Fontsize,PrimaryColour,SecondaryColour,OutlineColour,"
+              "BackColour,Bold,Italic,Underline,StrikeOut,ScaleX,ScaleY,Spacing,Angle,"
+              "BorderStyle,Outline,Shadow,Alignment,MarginL,MarginR,MarginV,Encoding\n"
+              + style + "\n\n[Events]\nFormat: Layer,Start,End,Style,Name,MarginL,MarginR,"
+              "MarginV,Effect,Text\n")
+    lines = []
+    for b, beat in enumerate(beats):
+        st = seg_start[b] + LEAD * 0.5
+        en = seg_start[b] + durs[b]
+        text = beat["caption"].replace("\n", "\\N")
+        lines.append(f"Dialogue: 0,{ts(st)},{ts(en)},Cap,,0,0,0,,{{\\blur7\\fad(220,220)}}{text}")
+    (outdir / "captions.ass").write_text(header + "\n".join(lines) + "\n", encoding="utf-8")
+    # copy font next to the ass so libass finds it via fontsdir=.
+    shutil.copy(ROOT / "fonts" / "Lora.ttf", outdir / "Lora.ttf")
+    captioned = outdir / "captioned.mp4"
+    # run with cwd=outdir so relative paths dodge Windows drive-colon escaping
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", final.name,
+        "-vf", "subtitles=captions.ass:fontsdir=.",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+        "-c:a", "copy", captioned.name], check=True, cwd=str(outdir))
+    return captioned
+
+
+def make_poster(captioned, dest):
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-ss", "0.4", "-i", str(captioned),
+        "-frames:v", "1", "-q:v", "3", str(dest)], check=True)
+
+
+# ----------------------------------------------------------------------------- main
+REVEAL_BEAT = None
+
+
+def main():
+    global REVEAL_BEAT, PUB_DIR
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--product-json", help="product JSON string, or '-' to read stdin")
+    ap.add_argument("--product-file", help="path to a UTF-8 JSON file (avoids argv encoding)")
+    ap.add_argument("--job", required=True)
+    ap.add_argument("--beats", type=int, default=6)
+    args = ap.parse_args()
+
+    if not (KIE and EL):
+        die("Missing KIE_API_KEY or ELEVENLABS_API_KEY")
+    if not MUSIC_BED.exists():
+        die(f"Music bed not found: {MUSIC_BED}")
+
+    if args.product_file:
+        raw = pathlib.Path(args.product_file).read_text(encoding="utf-8")
+    elif args.product_json == "-":
+        raw = sys.stdin.buffer.read().decode("utf-8")
+    elif args.product_json:
+        raw = args.product_json
+    else:
+        die("pass --product-file or --product-json")
+    product = json.loads(raw)
+    job = re.sub(r"[^a-zA-Z0-9_-]", "-", args.job)[:64]
+    work = ROOT / "assets" / "jobs" / job
+    work.mkdir(parents=True, exist_ok=True)
+    pub = REPO / "public" / "studio" / "jobs" / job
+    pub.mkdir(parents=True, exist_ok=True)
+    PUB_DIR = pub
+
+    # 1. script
+    emit("step", step="script", status="start")
+    try:
+        sb = generate_storyboard(product, args.beats)
+    except Exception as e:
+        die(f"storyboard failed: {e}")
+    beats = sb["beats"]
+    if not beats:
+        die("empty storyboard")
+    REVEAL_BEAT = beats[-1]
+    (work / "storyboard.json").write_text(json.dumps(sb, ensure_ascii=False, indent=2), encoding="utf-8")
+    emit("step", step="script", status="done", beats=len(beats))
+
+    # 2. images (parallel)
+    emit("step", step="images", status="start", total=len(beats))
+    bottle_url = product.get("image")
+    done_imgs = 0
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
+        futs = {ex.submit(gen_image, b, work, bottle_url): b for b in beats}
+        for fut in concurrent.futures.as_completed(futs):
+            label, dest = fut.result()
+            done_imgs += 1
+            emit("progress", step="images", done=done_imgs, total=len(beats),
+                 ok=bool(dest), label=label)
+    missing = [b for b in beats if not (work / f"shot-{b['id']:02d}.png").exists()]
+    if missing:
+        die(f"{len(missing)} image(s) failed to generate")
+    emit("step", step="images", status="done")
+
+    # 3. voice (sequential; free plan rate)
+    emit("step", step="voice", status="start", total=len(beats))
+    for i, b in enumerate(beats):
+        try:
+            gen_vo(b, work)
+        except urllib.error.HTTPError as e:
+            die(f"TTS failed (beat {b['id']}): HTTP {e.code}: {e.read().decode()[:160]}")
+        except Exception as e:
+            die(f"TTS failed (beat {b['id']}): {e}")
+        emit("progress", step="voice", done=i + 1, total=len(beats))
+    emit("step", step="voice", status="done")
+
+    # 4. assemble
+    emit("step", step="assemble", status="start")
+    try:
+        durs = build_clips(beats, work)
+        silent = concat_xfade(len(beats), durs, work)
+        final, total, seg_start = mix_audio(beats, durs, work, silent)
+    except subprocess.CalledProcessError as e:
+        die(f"ffmpeg assemble failed: {e}")
+    emit("step", step="assemble", status="done", duration=total)
+
+    # 5. captions + publish
+    emit("step", step="captions", status="start")
+    try:
+        captioned = burn_captions(beats, durs, seg_start, work, final)
+        out_mp4 = pub / "final.mp4"
+        shutil.copy(captioned, out_mp4)
+        make_poster(captioned, pub / "poster.jpg")
+    except subprocess.CalledProcessError as e:
+        die(f"caption/render failed: {e}")
+    emit("step", step="captions", status="done")
+
+    emit("done",
+         video=f"/studio/jobs/{job}/final.mp4",
+         poster=f"/studio/jobs/{job}/poster.jpg",
+         duration=round(total, 1),
+         beats=len(beats))
+
+
+if __name__ == "__main__":
+    main()

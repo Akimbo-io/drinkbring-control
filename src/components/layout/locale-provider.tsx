@@ -22,15 +22,6 @@ export function LocaleProvider({
 }) {
   const [locale, setLocaleState] = React.useState<Locale>(initialLocale);
 
-  React.useEffect(() => {
-    const stored = (typeof window !== "undefined"
-      ? window.localStorage.getItem(STORAGE_KEY)
-      : null) as Locale | null;
-    if (stored === "bg" || stored === "en") {
-      setLocaleState(stored);
-    }
-  }, []);
-
   const setLocale = React.useCallback((l: Locale) => {
     setLocaleState(l);
     if (typeof window !== "undefined") {

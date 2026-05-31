@@ -1,0 +1,322 @@
+/**
+ * CloudCart REST client (JSON:API v2).
+ *
+ * Reference: docs/cloudcart.md
+ *   - Base URL is the shop's own storefront domain (e.g. https://drinkbring.com/api/v2).
+ *   - Auth header is X-CloudCart-ApiKey.
+ *
+ * The dashboard talks to CloudCart through this module ONLY — no inlined
+ * fetch() in routes. Phase 1 uses just `ping()` and `listProducts()`.
+ */
+
+const DEFAULT_PAGE_SIZE = 100; // CloudCart caps page.size at 100 (HTTP 400 above)
+
+// --- Rate-limit-aware throttling ----------------------------------------------
+//
+// CloudCart returns these on every response:
+//   X-Ratelimit-Limit:     100  (default; up to 800 via shop admin panel)
+//   X-Ratelimit-Remaining: 39
+//   X-Ratelimit-Reset:     1780143020   (unix seconds when window resets)
+//
+// Strategy: keep a module-level "next allowed time" gate that every request
+// awaits. After each response, look at Remaining + Reset:
+//   - Remaining > SAFETY_BUFFER:  pace at (60s / limit) so we never burst.
+//   - Remaining <= SAFETY_BUFFER: wait until Reset, regardless.
+// All callers share the same gate via a chained Promise — so 50 concurrent
+// fetch() calls naturally line up at 1 / (limit/60s) without us writing a
+// real semaphore.
+
+type RateLimitInfo = {
+  limit: number;
+  remaining: number;
+  resetEpochMs: number;
+  updatedAt: number;
+};
+
+let rateLimit: RateLimitInfo | null = null;
+let waitChain: Promise<void> = Promise.resolve();
+const SAFETY_BUFFER = 5; // when remaining hits this many, pause until reset
+
+export function getRateLimitInfo(): RateLimitInfo | null {
+  return rateLimit;
+}
+
+function parseHeaders(h: Headers): void {
+  const limit = Number(h.get("x-ratelimit-limit"));
+  const remaining = Number(h.get("x-ratelimit-remaining"));
+  const reset = Number(h.get("x-ratelimit-reset"));
+  if (!Number.isFinite(limit) || !Number.isFinite(remaining)) return;
+  rateLimit = {
+    limit,
+    remaining,
+    resetEpochMs: Number.isFinite(reset) ? reset * 1000 : Date.now() + 60_000,
+    updatedAt: Date.now(),
+  };
+}
+
+/** Sleep that survives the JS event-loop boundary cleanly. */
+function sleep(ms: number): Promise<void> {
+  return new Promise((r) => setTimeout(r, Math.max(0, ms)));
+}
+
+/**
+ * Block until it's safe to send the next request. Updates the chain so the
+ * next caller in line waits for THIS caller's wait to finish before computing
+ * their own.
+ */
+async function awaitSlot(): Promise<void> {
+  const myWait = waitChain.then(async () => {
+    if (!rateLimit) return; // first request — no info yet, just go
+    const now = Date.now();
+    if (rateLimit.remaining <= SAFETY_BUFFER && rateLimit.resetEpochMs > now) {
+      await sleep(rateLimit.resetEpochMs - now + 50);
+      return;
+    }
+    // Baseline pacing — keep at most `limit` per minute.
+    const minSpacingMs = 60_000 / Math.max(1, rateLimit.limit);
+    const sinceLast = now - rateLimit.updatedAt;
+    if (sinceLast < minSpacingMs) await sleep(minSpacingMs - sinceLast);
+  });
+  waitChain = myWait;
+  await myWait;
+}
+
+type Env = {
+  base: string;
+  key: string;
+};
+
+function env(): Env {
+  const base = process.env.CLOUDCART_API_BASE;
+  const key = process.env.CLOUDCART_API_KEY;
+  if (!base) throw new Error("CLOUDCART_API_BASE is not set");
+  if (!key) throw new Error("CLOUDCART_API_KEY is not set");
+  return { base: base.replace(/\/+$/, ""), key };
+}
+
+function authHeaders(key: string): HeadersInit {
+  return {
+    "X-CloudCart-ApiKey": key,
+    Accept: "application/vnd.api+json",
+    "Content-Type": "application/vnd.api+json",
+  };
+}
+
+/** JSON:API resource shape (the bits we use). */
+export type CcResource<Attrs = Record<string, unknown>> = {
+  type: string;
+  id: string;
+  attributes: Attrs;
+  relationships?: Record<
+    string,
+    { data: { type: string; id: string } | null }
+  >;
+};
+
+export type CcProductAttrs = {
+  name: string;
+  url_handle: string;
+  description: string | null;
+  short_description: string | null;
+  seo_title: string | null;
+  category_id: number | null;
+  vendor_id: number | null;
+  image_id: number | null;
+  price_from: number | null;        // in cents (3170 = 31.70 BGN)
+  price_to: number | null;
+  active: "yes" | "no";
+  is_hidden: 0 | 1;
+  draft: "yes" | "no";
+  tracking: "yes" | "no";
+  date_added: string;
+  date_modified: string;
+  deleted_at: string | null;
+};
+
+export type CcCategoryAttrs = { name: string };
+export type CcVendorAttrs = { name: string };
+export type CcImageAttrs = { src: string };
+
+export type CcListResponse<Attrs> = {
+  data: CcResource<Attrs>[];
+  included?: CcResource[];
+  meta?: {
+    page?: {
+      "current-page": number;
+      "per-page": number;
+      total: number;
+      "last-page": number;
+    };
+  };
+  links?: { next?: string };
+};
+
+async function fetchJSON<T>(url: string, key: string): Promise<T> {
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    await awaitSlot();
+    const res = await fetch(url, { headers: authHeaders(key) });
+    parseHeaders(res.headers);
+
+    if (res.status === 429) {
+      // The token bucket above shouldn't let us get here, but if e.g. another
+      // client is also using this key, fall back to Retry-After.
+      const wait = Number(res.headers.get("retry-after") ?? "60");
+      if (attempt < 3) {
+        await sleep((wait + 1) * 1000);
+        continue;
+      }
+      throw new Error(`CloudCart 429 (retry after ${wait}s)`);
+    }
+    if (!res.ok) {
+      const body = await res.text().catch(() => "");
+      throw new Error(`CloudCart ${res.status}: ${body.slice(0, 200)}`);
+    }
+    return (await res.json()) as T;
+  }
+  throw new Error("CloudCart: too many 429 retries");
+}
+
+/** Cheap connectivity check — 1-row product list. */
+export async function ping(): Promise<{
+  ok: boolean;
+  total?: number;
+  error?: string;
+}> {
+  try {
+    const e = env();
+    const data = await fetchJSON<CcListResponse<CcProductAttrs>>(
+      `${e.base}/products?page%5Bsize%5D=1`,
+      e.key,
+    );
+    return { ok: true, total: data.meta?.page?.total };
+  } catch (err) {
+    return { ok: false, error: (err as Error).message };
+  }
+}
+
+/** One page of products with image, category, vendor sideloaded. */
+export async function listProducts(opts: {
+  page?: number;
+  pageSize?: number;
+}): Promise<CcListResponse<CcProductAttrs>> {
+  const e = env();
+  const page = opts.page ?? 1;
+  const size = opts.pageSize ?? DEFAULT_PAGE_SIZE;
+  const url =
+    `${e.base}/products` +
+    `?page%5Bsize%5D=${size}&page%5Bnumber%5D=${page}` +
+    `&include=image,category,vendor`;
+  return fetchJSON<CcListResponse<CcProductAttrs>>(url, e.key);
+}
+
+/** Single product by id, with relationships sideloaded. Used by the webhook. */
+export async function getProduct(id: string | number): Promise<{
+  data: CcResource<CcProductAttrs>;
+  included?: CcResource[];
+}> {
+  const e = env();
+  const url =
+    `${e.base}/products/${id}` + `?include=image,category,vendor`;
+  return fetchJSON(url, e.key);
+}
+
+/**
+ * Send a single-attribute PATCH for one product. Only ever called from the
+ * approval modal. Returns the CloudCart response on 200, or throws.
+ *
+ * The body is the JSON:API "update" shape:
+ *   { data: { type, id, attributes: { description } } }
+ */
+export async function patchProductDescription(
+  id: string | number,
+  newDescription: string,
+): Promise<{ status: number; body: unknown }> {
+  const e = env();
+  // Mirror fetchJSON's 429 retry — the token bucket should prevent it, but a
+  // second client using the same key (CLI sync running concurrently) could
+  // push us over.
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    await awaitSlot();
+    const res = await fetch(`${e.base}/products/${id}`, {
+      method: "PATCH",
+      headers: authHeaders(e.key),
+      body: JSON.stringify({
+        data: {
+          type: "products",
+          id: String(id),
+          attributes: { description: newDescription },
+        },
+      }),
+    });
+    parseHeaders(res.headers);
+    if (res.status === 429 && attempt < 3) {
+      const wait = Number(res.headers.get("retry-after") ?? "30");
+      await sleep((wait + 1) * 1000);
+      continue;
+    }
+    const body = await res.json().catch(() => ({}));
+    return { status: res.status, body };
+  }
+  throw new Error("CloudCart PATCH: exhausted 429 retries");
+}
+
+/** Build maps from `included[]` so we can resolve category_id/vendor_id/image_id. */
+export function indexIncluded(included: CcResource[] | undefined): {
+  categories: Map<string, string>;
+  vendors: Map<string, string>;
+  images: Map<string, string>;
+} {
+  const categories = new Map<string, string>();
+  const vendors = new Map<string, string>();
+  const images = new Map<string, string>();
+  for (const r of included ?? []) {
+    if (r.type === "categories") {
+      categories.set(r.id, (r.attributes as CcCategoryAttrs).name);
+    } else if (r.type === "vendors") {
+      vendors.set(r.id, (r.attributes as CcVendorAttrs).name);
+    } else if (r.type === "images") {
+      images.set(r.id, (r.attributes as CcImageAttrs).src);
+    }
+  }
+  return { categories, vendors, images };
+}
+
+/** Map CloudCart product to our `products` row shape (matching the upsert RPC). */
+export function toProductRow(
+  p: CcResource<CcProductAttrs>,
+  ix: ReturnType<typeof indexIncluded>,
+): Record<string, unknown> | null {
+  const a = p.attributes;
+  if (a.deleted_at) return null;
+
+  const url = `https://drinkbring.com/product/${a.url_handle}`;
+  const catId = p.relationships?.category?.data?.id ?? null;
+  const venId = p.relationships?.vendor?.data?.id ?? null;
+  const imgId = p.relationships?.image?.data?.id ?? null;
+
+  const availability =
+    a.is_hidden === 1
+      ? "Discontinued"
+      : a.active === "no" || a.draft === "yes"
+        ? "OutOfStock"
+        : "InStock";
+
+  const priceBgn =
+    a.price_from != null ? Number((a.price_from / 100).toFixed(2)) : null;
+
+  return {
+    url,
+    sku: String(p.id),
+    name: a.name,
+    description: a.description,
+    category: catId ? (ix.categories.get(catId) ?? null) : null,
+    brand_name: venId ? (ix.vendors.get(venId) ?? null) : null,
+    image: imgId ? (ix.images.get(imgId) ?? null) : null,
+    price: priceBgn,
+    currency: "BGN",
+    availability,
+    scraped_at: a.date_modified || a.date_added,
+    cloudcart_id: String(p.id),
+    cloudcart_raw: a,
+  };
+}

@@ -111,8 +111,7 @@ export const BRAND_ALIASES = new Map([
   ["финляндия",   "finlandia"],
   ["русский",     "russian"],
   ["стандарт",    "standard"],
-  ["столичная",   "stolichnaya"],
-  ["столичная",   "stoli"],
+  ["столичная", ["stolichnaya", "stoli"]],
   ["немиров",     "nemiroff"],
   ["хортица",     "khortytsa"],
   ["дебова",      "debowa"],
@@ -131,8 +130,7 @@ export const BRAND_ALIASES = new Map([
   ["гордон",      "gordon"],
   ["гордонс",     "gordon"],
   ["шлихте",      "schlichte"],
-  ["битър",       "bitter"],
-  ["битър",       "bitters"],
+  ["битър", ["bitter", "bitters"]],
   ["кингсмил",    "kingsmill"],
   ["пинк",        "pink"],
   // Rum
@@ -157,7 +155,6 @@ export const BRAND_ALIASES = new Map([
   ["камю",        "camus"],
   ["меуков",      "meukow"],
   ["сейнт",       "saint"],
-  ["реми",        "remy"],
   // Liqueur / Bitter
   ["ягермайстер", "jagermeister"],
   ["йегермайстер","jagermeister"],
@@ -168,8 +165,7 @@ export const BRAND_ALIASES = new Map([
   ["лимончело",   "limoncello"],
   ["шериданс",    "sheridans"],
   ["амарето",     "amaretto"],
-  ["амарето",     "amaretto"],
-  ["диcарoно",    "disaronno"],
+  ["дисароно",    "disaronno"],
   ["котнари",     "cotnari"],
   ["фернет",      "fernet"],
   ["бранка",      "branca"],
@@ -182,8 +178,7 @@ export const BRAND_ALIASES = new Map([
   ["дон",         "don"],
   ["хулио",       "julio"],
   // Champagne / Sparkling
-  ["мое",         "moet"],
-  ["мое",         "chandon"],
+  ["мое", ["moet", "chandon"]],
   ["верьов",      "veuve"],
   ["клико",       "clicquot"],
   ["дом",         "dom"],
@@ -220,5 +215,7 @@ export const BRAND_ALIASES = new Map([
  * Returns the canonical Latin form for a cyrillic token, or null.
  */
 export function aliasFor(token) {
-  return BRAND_ALIASES.get(token) ?? null;
+  const v = BRAND_ALIASES.get(token);
+  if (v == null) return null;
+  return Array.isArray(v) ? v : [v];
 }

@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+"""Generate a per-product cinematic storyboard via Claude.
+
+Given a product (name, category, brand, description), produces N beats, each with:
+  - scene  : English image-generation scene (the driver appends the shared style)
+  - vo     : one spoken Bulgarian narration sentence
+  - caption: the written Bulgarian caption for burn-in
+
+The final beat is always the bottle reveal + brand CTA ("Само в DrinkBring.").
+Used by generate.py; can also be run standalone for debugging.
+"""
+import json, os, re, sys, urllib.request, urllib.error, pathlib
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent  # tools/content-studio
+
+
+def _load_env():
+    env_path = ROOT / ".env"
+    if env_path.exists():
+        for line in env_path.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                os.environ.setdefault(k.strip(), v.strip())
+
+
+_load_env()
+MODEL = os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-4-6")
+
+SYSTEM = (
+    "You are the creative director for DrinkBring, a premium Bulgarian online "
+    "spirits retailer. You write short, cinematic 'origin story' scripts for "
+    "single-product vertical videos (9:16, for Reels/TikTok/Stories). Your tone "
+    "is calm, warm, premium and emotional — a heritage documentary, not an ad. "
+    "Narration is in natural spoken Bulgarian. Image prompts are in English."
+)
+
+INSTRUCTIONS = """Create a {n}-beat origin-story video script for this product.
+
+PRODUCT
+- Name: {name}
+- Category: {category}
+- Brand: {brand}
+- Price: {price} {currency}
+- Shop blurb: {description}
+
+RULES
+- Output EXACTLY {n} beats.
+- Beats 1..{n_minus_1} tell the story: heritage, place, people, craft, ingredients,
+  ritual, time. Build emotion. Do NOT show the bottle in these beats.
+- The FINAL beat ({n}) is the product reveal: the actual bottle on a beautiful
+  surface, and the brand pay-off line ending EXACTLY with "Само в DrinkBring."
+- Use real, known heritage of the brand / category / origin region when you are
+  confident it is accurate. If unsure of a specific fact, evoke the category's
+  authentic craft and origin atmosphere WITHOUT inventing false specific claims
+  (no fake dates, names, awards).
+- For each beat return:
+  - "scene": an English visual description of ONE cinematic still. Photoreal,
+    period/region accurate, vertical composition. NO text, letters, words, logos,
+    captions or watermarks anywhere in the image. (The reveal beat may show the
+    bottle and its real label.)
+  - "vo": ONE spoken Bulgarian sentence, 10-22 words, that a narrator reads aloud.
+  - "caption": the same idea as clean WRITTEN Bulgarian for on-screen subtitles,
+    max ~90 characters. You may use a single "\\N" to break two short lines.
+- Keep numbers/years spoken naturally in "vo"; "caption" is the written form.
+
+Return STRICT JSON only, no prose, in exactly this shape:
+{{"beats": [{{"scene": "...", "vo": "...", "caption": "..."}}, ...]}}"""
+
+
+def _extract_json(text: str) -> dict:
+    text = text.strip()
+    # strip code fences if present
+    text = re.sub(r"^```(?:json)?", "", text).strip()
+    text = re.sub(r"```$", "", text).strip()
+    start = text.find("{")
+    end = text.rfind("}")
+    if start == -1 or end == -1:
+        raise ValueError(f"no JSON object in model output: {text[:200]}")
+    return json.loads(text[start : end + 1])
+
+
+def generate_storyboard(product: dict, n: int = 6) -> dict:
+    key = os.environ.get("ANTHROPIC_API_KEY")
+    if not key:
+        raise SystemExit("Set ANTHROPIC_API_KEY (tools/content-studio/.env)")
+    prompt = INSTRUCTIONS.format(
+        n=n, n_minus_1=n - 1,
+        name=product.get("name", ""),
+        category=product.get("category") or "—",
+        brand=product.get("brand_name") or "—",
+        price=product.get("price") if product.get("price") is not None else "—",
+        currency=product.get("currency") or "",
+        description=(product.get("description") or "").strip()[:600],
+    )
+    body = json.dumps({
+        "model": MODEL,
+        "max_tokens": 2000,
+        "system": SYSTEM,
+        "messages": [{"role": "user", "content": prompt}],
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        "https://api.anthropic.com/v1/messages",
+        data=body,
+        headers={
+            "x-api-key": key,
+            "anthropic-version": "2023-06-01",
+            "content-type": "application/json",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=120) as r:
+            resp = json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(f"Anthropic HTTP {e.code}: {e.read().decode()[:300]}")
+    text = "".join(b.get("text", "") for b in resp.get("content", []) if b.get("type") == "text")
+    data = _extract_json(text)
+    beats = data.get("beats", [])
+    if len(beats) != n:
+        # tolerate off-by-a-bit but require the reveal beat
+        if not beats:
+            raise ValueError("model returned no beats")
+    # normalise
+    out = []
+    for i, b in enumerate(beats):
+        out.append({
+            "id": i + 1,
+            "scene": (b.get("scene") or "").strip(),
+            "vo": (b.get("vo") or "").strip(),
+            "caption": (b.get("caption") or "").strip(),
+        })
+    return {"product": product.get("name"), "beats": out}
+
+
+if __name__ == "__main__":
+    import argparse
+    sys.stdout.reconfigure(encoding="utf-8")
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--sku")
+    ap.add_argument("--product-json")
+    ap.add_argument("--beats", type=int, default=6)
+    args = ap.parse_args()
+    if args.product_json:
+        product = json.loads(args.product_json)
+    elif args.sku:
+        snap = json.loads((ROOT.parent.parent / "data" / "products.json").read_text(encoding="utf-8"))
+        product = next((p for p in snap if str(p.get("sku")) == str(args.sku)), None)
+        if not product:
+            raise SystemExit(f"sku {args.sku} not found in data/products.json")
+    else:
+        raise SystemExit("pass --sku or --product-json")
+    sb = generate_storyboard(product, args.beats)
+    print(json.dumps(sb, ensure_ascii=False, indent=2))

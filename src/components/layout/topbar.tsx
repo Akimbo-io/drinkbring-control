@@ -4,7 +4,6 @@ import * as React from "react";
 import { Icons } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { LocaleToggle } from "./locale-toggle";
 import { MobileNav } from "./mobile-nav";
 import { cn } from "@/lib/cn";
 
@@ -32,7 +31,6 @@ export function Topbar({ userEmail }: { userEmail?: string | null }) {
           </kbd>
         </div>
         <div className="flex items-center gap-2 ml-auto">
-          <LocaleToggle />
           <Button variant="ghost" size="icon" aria-label="Notifications" className="relative">
             <Icons.bell />
             <span
