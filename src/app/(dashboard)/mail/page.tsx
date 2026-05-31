@@ -231,9 +231,6 @@ export default async function MailPage() {
               <div className="rounded-md bg-ink-2 border border-line p-3 text-xs text-cream-muted leading-relaxed font-serif">
                 <div className="text-cream">Пламен Костов</div>
                 <div className="text-cream-faint">Управител, DrinkBring.com</div>
-                <div className="text-cream-faint mt-1 mono-num">
-                  +359 888 555 222
-                </div>
               </div>
               <Button variant="ghost" size="sm" className="w-full">
                 <Icons.edit /> Промени подписа

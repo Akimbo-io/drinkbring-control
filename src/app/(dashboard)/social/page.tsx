@@ -73,7 +73,7 @@ export default async function SocialPage() {
         }
       />
 
-      <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <section className="grid grid-cols-2 gap-4">
         <StatTile
           variant="primary"
           label="Готови за публикуване"
@@ -88,19 +88,6 @@ export default async function SocialPage() {
           hint="чакат одобрение"
           icon={Icons.pen}
           accent="brass"
-        />
-        <StatTile
-          label="Обхват този месец"
-          value="—"
-          hint="след първите публикации"
-          icon={Icons.trendUp}
-          accent="success"
-        />
-        <StatTile
-          label="Спестени часове"
-          value="—"
-          hint="срещу ръчно писане"
-          icon={Icons.clock}
         />
       </section>
 
@@ -170,13 +157,9 @@ export default async function SocialPage() {
               <Icons.zap className="text-brass size-5" />
             </CardHeader>
             <CardContent className="space-y-3">
-              <div className="flex items-center justify-between text-sm">
-                <span className="text-cream-faint">Среден хук скор</span>
-                <span className="text-cream-faint mono-num">—</span>
-              </div>
-              <div className="h-2 rounded-full bg-surface-2 overflow-hidden" />
               <p className="text-xs text-cream-faint">
-                Ще се появи след първите публикации с инсайт данни от Meta/TikTok.
+                Хук скор и обхват ще се появят след първите публикации с инсайт
+                данни от Meta/TikTok.
               </p>
             </CardContent>
           </Card>
