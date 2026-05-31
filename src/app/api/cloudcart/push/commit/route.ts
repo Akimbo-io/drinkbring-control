@@ -27,7 +27,11 @@ type PushBody = {
   text?: string;
   confirmed?: boolean;
   dry_run?: boolean;
+  previous_seen?: string; // the shop text the operator reviewed (preview-proof)
 };
+
+// Collapse whitespace so trivial formatting noise doesn't trip the comparison.
+const normalizeForCompare = (s: string) => s.replace(/\s+/g, " ").trim();
 
 export async function POST(req: Request) {
   if (!(await getAuthUser())) return unauthorized();
@@ -112,6 +116,30 @@ export async function POST(req: Request) {
       log_id: logId,
       log_write_error: logErr?.message ?? null,
     });
+  }
+
+  // Preview-proof: a live write requires the operator to have approved against
+  // the CURRENT shop text. Compare what they saw (previous_seen, sanitised at
+  // preview time) to the state we just fetched; if it changed in between — or no
+  // preview value was sent — refuse and make them re-review.
+  if (typeof body.previous_seen !== "string") {
+    return NextResponse.json(
+      { error: "preview_required", message: "Презареди прегледа преди качване в магазина." },
+      { status: 428 },
+    );
+  }
+  if (
+    normalizeForCompare(sanitizeHtml(previousText ?? "")) !==
+    normalizeForCompare(body.previous_seen)
+  ) {
+    return NextResponse.json(
+      {
+        error: "shop_changed",
+        message:
+          "Описанието в магазина се е променило, откакто го прегледа. Презареди, виж новото състояние и одобри отново.",
+      },
+      { status: 409 },
+    );
   }
 
   // Live PATCH path.

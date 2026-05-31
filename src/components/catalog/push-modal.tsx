@@ -26,6 +26,7 @@ type CommitResponse = {
   pushed_text?: string;
   http_status?: number;
   error?: string | null;
+  message?: string;
   log_id?: number;
 };
 
@@ -85,6 +86,26 @@ export function PushModal({
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
+  // Re-pull the live shop state (keeps the operator's edited text). Used when a
+  // live commit is refused because the shop changed since the preview.
+  const reloadPreview = async () => {
+    setPhase("loading");
+    try {
+      const res = await fetch("/api/cloudcart/push/preview", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ cloudcart_id: cloudcartId }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as PreviewResponse;
+      setPreview(data);
+      setPhase("ready");
+    } catch (e) {
+      setError((e as Error).message);
+      setPhase("error");
+    }
+  };
+
   const callCommit = async (dryRun: boolean) => {
     if (busy) return;
     setBusy(true);
@@ -98,6 +119,8 @@ export function PushModal({
           text: editedText,
           confirmed: true,
           dry_run: dryRun,
+          // Preview-proof: prove we approved against the text the shop shows now.
+          previous_seen: preview?.shop_description_live ?? "",
         }),
       });
       const data = (await res.json()) as CommitResponse;
@@ -106,6 +129,10 @@ export function PushModal({
         setPhase("committed");
         // pending list will drop this product after refresh
         router.refresh();
+      } else if (res.status === 409 || res.status === 428) {
+        // Shop changed since the preview (or none loaded) — refresh the
+        // "current" pane so the operator reviews the real state before retrying.
+        await reloadPreview();
       }
     } catch (e) {
       setError((e as Error).message);
@@ -240,7 +267,7 @@ export function PushModal({
               ) : (
                 <>
                   <Icons.x className="inline size-3.5 mr-1.5 text-danger" />
-                  {commitResult.error}
+                  {commitResult.message ?? commitResult.error}
                 </>
               )}
             </div>
