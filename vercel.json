@@ -1,0 +1,8 @@
+{
+  "crons": [
+    {
+      "path": "/api/news-digest",
+      "schedule": "0 7 * * 1"
+    }
+  ]
+}
