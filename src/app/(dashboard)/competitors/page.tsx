@@ -15,6 +15,7 @@ import { EmptyState } from "@/components/ui/empty";
 import {
   getCompetitorShops,
   getCompetitorPriceRows,
+  getPriceOutliers,
   type PriceTrend,
 } from "@/lib/competitors";
 import { suggestPrice, DEFAULT_RULES } from "@/lib/price-rules";
@@ -66,9 +67,10 @@ function TrendLine({ label, trend }: { label: string; trend: PriceTrend }) {
 }
 
 export default async function CompetitorsPage() {
-  const [rows, shops] = await Promise.all([
+  const [rows, shops, outliers] = await Promise.all([
     getCompetitorPriceRows({ limit: 50 }),
     getCompetitorShops(),
+    getPriceOutliers(),
   ]);
 
   const undercut = rows.filter(
@@ -302,6 +304,101 @@ export default async function CompetitorsPage() {
           )}
         </CardContent>
       </Card>
+
+      {outliers.length > 0 ? (
+        <Card>
+          <CardHeader>
+            <div>
+              <CardTitle>За проверка</CardTitle>
+              <CardDescription>
+                {outliers.length} сравнения с разлика над 2× — грешна цена,
+                различен обем или (рядко) грешно съвпадение. Провери и поправи
+                при източника.
+              </CardDescription>
+            </div>
+            <Icons.flag className="text-warning size-5" />
+          </CardHeader>
+          <CardContent className="pt-0">
+            <Table>
+              <THead>
+                <Tr>
+                  <Th>Продукт</Th>
+                  <Th className="text-right">Наша</Th>
+                  <Th className="text-right">Конкурент</Th>
+                  <Th className="text-right">Разлика</Th>
+                  <Th className="text-right">Сигурност</Th>
+                  <Th>Вероятна причина</Th>
+                </Tr>
+              </THead>
+              <TBody>
+                {outliers.slice(0, 15).map((o) => (
+                  <Tr key={`${o.productId}-${o.shopName}`}>
+                    <Td className="max-w-[22rem]">
+                      {o.productUrl ? (
+                        <a
+                          href={o.productUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-cream hover:text-brass transition-colors line-clamp-1"
+                          title={o.productName}
+                        >
+                          {o.productName}
+                        </a>
+                      ) : (
+                        <span className="text-cream line-clamp-1">{o.productName}</span>
+                      )}
+                    </Td>
+                    <Td className="text-right tabular-nums">
+                      {o.ourPrice.toFixed(2)} €
+                    </Td>
+                    <Td className="text-right tabular-nums">
+                      {o.compUrl ? (
+                        <a
+                          href={o.compUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="hover:text-brass transition-colors"
+                          title={o.shopName}
+                        >
+                          {o.compPrice.toFixed(2)} €
+                          <span className="text-[10px] text-cream-faint ml-1">
+                            {o.shopName}
+                          </span>
+                        </a>
+                      ) : (
+                        <>
+                          {o.compPrice.toFixed(2)} €
+                          <span className="text-[10px] text-cream-faint ml-1">
+                            {o.shopName}
+                          </span>
+                        </>
+                      )}
+                    </Td>
+                    <Td className="text-right tabular-nums">
+                      <Badge tone={o.ratio >= 2 ? "warning" : "oxblood"}>
+                        ×{o.ratio >= 1 ? o.ratio.toFixed(1) : o.ratio.toFixed(2)}
+                      </Badge>
+                    </Td>
+                    <Td className="text-right tabular-nums text-cream-muted">
+                      {o.matchConfidence != null
+                        ? `${Math.round(o.matchConfidence * 100)}%`
+                        : "—"}
+                    </Td>
+                    <Td className="text-xs text-cream-faint max-w-[18rem]">
+                      {o.hint}
+                    </Td>
+                  </Tr>
+                ))}
+              </TBody>
+            </Table>
+            {outliers.length > 15 ? (
+              <p className="text-[11px] text-cream-faint mt-2">
+                … и още {outliers.length - 15} (най-крайните са отгоре)
+              </p>
+            ) : null}
+          </CardContent>
+        </Card>
+      ) : null}
 
       <section className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         <Card className="lg:col-span-2">

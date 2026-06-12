@@ -142,6 +142,100 @@ function makeTrend(now: number | null, from: number | null): PriceTrend {
   return { from, delta, pct: (delta / from) * 100 };
 }
 
+export type PriceOutlier = {
+  productId: number;
+  productName: string;
+  productUrl: string | null;
+  ourPrice: number;
+  compPrice: number;        // EUR-normalized
+  shopName: string;
+  compUrl: string | null;
+  matchConfidence: number | null;
+  ratio: number;            // compPrice / ourPrice
+  hint: string;             // likely cause, for the reviewer
+};
+
+// Same plausibility bounds as scripts/validate-matcher.mjs: a same-SKU pair
+// rarely differs by more than 2× in either direction. Pairs outside the band
+// are data-quality signals: wrong price on either side, a different volume,
+// or (rarely, post-quality-pass) a wrong match.
+const OUTLIER_HIGH = 2;
+const OUTLIER_LOW = 0.5;
+
+function outlierHint(ratio: number): string {
+  if (ratio >= 1.86 && ratio <= 2.05) {
+    return "точно ~1.96× — прилича на лв вместо € (грешна валута на единия ред)";
+  }
+  if (ratio >= OUTLIER_HIGH) {
+    return "нашата цена изглежда твърде ниска — провери обем/цена в CloudCart";
+  }
+  return "конкурентската цена е подозрително ниска — провери дали е същият продукт/обем";
+}
+
+/**
+ * Product–shop pairs whose latest price ratio falls outside the plausible
+ * band. These surfaced 21 review-worthy rows after the matcher quality pass:
+ * minis priced without volume in the name, suspicious our-side prices, and
+ * the occasional residual mismatch. Sorted most-extreme first.
+ */
+export async function getPriceOutliers(): Promise<PriceOutlier[]> {
+  const sb = await client();
+  if (!sb) return [];
+  const { data, error } = await sb
+    .from("products")
+    .select(
+      `id, name, price, url,
+       competitor_prices_latest!inner (
+         shop_id, price, currency, url, match_confidence,
+         competitor_shops ( name )
+       )`,
+    );
+  if (error || !data) return [];
+
+  type Row = {
+    id: number;
+    name: string;
+    price: number | null;
+    url: string | null;
+    competitor_prices_latest: Array<{
+      shop_id: string;
+      price: number | null;
+      currency: string | null;
+      url: string | null;
+      match_confidence: number | null;
+      competitor_shops: { name: string } | null;
+    }>;
+  };
+
+  const out: PriceOutlier[] = [];
+  for (const p of data as unknown as Row[]) {
+    const our = p.price;
+    if (our == null || our <= 0) continue;
+    for (const c of p.competitor_prices_latest) {
+      const comp = toEur(c.price, c.currency);
+      if (comp == null || comp <= 0) continue;
+      const ratio = comp / our;
+      if (ratio > OUTLIER_LOW && ratio < OUTLIER_HIGH) continue;
+      out.push({
+        productId: p.id,
+        productName: p.name,
+        productUrl: p.url,
+        ourPrice: our,
+        compPrice: comp,
+        shopName: c.competitor_shops?.name ?? c.shop_id,
+        compUrl: c.url,
+        matchConfidence: c.match_confidence,
+        ratio,
+        hint: outlierHint(ratio),
+      });
+    }
+  }
+  out.sort(
+    (a, b) => Math.max(b.ratio, 1 / b.ratio) - Math.max(a.ratio, 1 / a.ratio),
+  );
+  return out;
+}
+
 /**
  * Latest-day price comparison rows. Joins competitor_prices_latest with
  * products and ranks our price against each product's competitor set.
