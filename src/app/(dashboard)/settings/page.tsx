@@ -19,10 +19,11 @@ const statusMeta: Record<
   IntegrationStatus,
   { tone: "success" | "warning" | "danger" | "neutral"; label: string }
 > = {
-  connected:  { tone: "success", label: "Свързан" },
-  configured: { tone: "warning", label: "Чака свързване" },
-  missing:    { tone: "neutral", label: "Липсва ключ" },
-  error:      { tone: "danger",  label: "Грешка" },
+  connected:   { tone: "success", label: "Свързан" },
+  key_present: { tone: "neutral", label: "Ключ наличен" },
+  configured:  { tone: "warning", label: "Чака свързване" },
+  missing:     { tone: "neutral", label: "Липсва ключ" },
+  error:       { tone: "danger",  label: "Грешка" },
 };
 
 const integrations: {
@@ -37,19 +38,20 @@ const integrations: {
     name: "CloudCart",
     meta: "drinkbring.com",
     icon: "bag",
-    description: "Каталог + наличности (Phase 1: pull, Phase 2: AI-описания push).",
+    description:
+      "Каталогът и наличностите идват оттук. AI-описанията се публикуват обратно само след твое одобрение.",
   },
   {
     key: "gmail",
     name: "Gmail на Пламен",
-    meta: "OAuth, read + send",
+    meta: "Четене и изпращане след еднократно свързване",
     icon: "mail",
     description: "Категоризация и автоматични чернови.",
   },
   {
     key: "anthropic",
     name: "Anthropic",
-    meta: "Claude 4.x — описания, копи, преводи",
+    meta: "Claude — описания, текстове, преводи",
     icon: "sparkles",
     description: "Експертен тон на български за каталога.",
   },
@@ -66,14 +68,14 @@ const integrations: {
     meta: "FB · IG · TikTok · YouTube",
     icon: "share",
     description:
-      "Публикуване във всички канали през един API ключ. Каналите се свързват в publish.buffer.com.",
+      "Публикуване във всички канали през един общ ключ. Каналите се свързват в publish.buffer.com.",
   },
   {
     key: "supabase",
     name: "Supabase",
-    meta: "drinkbring-control",
+    meta: "вътрешна база данни",
     icon: "database",
-    description: "База данни и RLS политики.",
+    description: "Тук се пазят продуктите, цените и настройките на таблото.",
   },
 ];
 
@@ -81,23 +83,23 @@ export default async function SettingsPage() {
   const statuses = await getIntegrationStatuses();
   return (
     <>
-      <PageHeader
-        eyebrow="Настройки"
-        title="Връзки и достъп"
-        description="Свържи CloudCart, Gmail и платените канали тук. Ключовете се пазят само на сървъра."
-        actions={
-          <Button variant="secondary" size="sm">
-            <Icons.refresh /> Тествай всички
-          </Button>
-        }
-      />
+      <div>
+        <PageHeader
+          eyebrow="Настройки"
+          title="Връзки и достъп"
+          description="Тук виждаш състоянието на връзките на таблото — магазин, поща, AI и социални канали. Ключовете се пазят само на сървъра."
+        />
+        <p className="text-xs text-cream-faint mt-3">
+          Статусите се проверяват при всяко отваряне на страницата.
+        </p>
+      </div>
 
       <section className="grid grid-cols-1 md:grid-cols-2 gap-5">
         <Card>
           <CardHeader>
             <div>
               <CardTitle>Магазин и каталог</CardTitle>
-              <CardDescription>Source-of-truth</CardDescription>
+              <CardDescription>Основен източник на каталога</CardDescription>
             </div>
             <Icons.bag className="text-brass size-5" />
           </CardHeader>
@@ -168,7 +170,7 @@ export default async function SettingsPage() {
         <CardHeader>
           <div>
             <CardTitle>Екип</CardTitle>
-            <CardDescription>Достъп с Supabase Auth + RLS</CardDescription>
+            <CardDescription>Роли и достъп до таблото</CardDescription>
           </div>
           <Icons.users className="text-brass size-5" />
         </CardHeader>
@@ -177,8 +179,8 @@ export default async function SettingsPage() {
             <Icons.users className="size-6 text-cream-faint mx-auto mb-2" />
             <div className="text-sm text-cream">Екипният достъп още не е свързан</div>
             <p className="text-xs text-cream-faint mt-1 max-w-xs mx-auto">
-              След като свържем Supabase Auth, поканените членове и техните роли
-              ще се появят тук. Засега работим в демо режим.
+              След като свържем системата за вход, поканените членове и техните
+              роли ще се появят тук. Засега работим в демо режим.
             </p>
             <Button variant="ghost" size="sm" className="mt-3" disabled>
               <Icons.plus /> Покани член (скоро)
@@ -188,6 +190,13 @@ export default async function SettingsPage() {
       </Card>
     </>
   );
+}
+
+/** mailto до техническия екип — единственото реално действие при прекъсната връзка. */
+function requestHref(name: string): string {
+  const subject = encodeURIComponent(`DrinkBring: свързване на ${name}`);
+  const body = encodeURIComponent(`Моля, свържете ${name} за таблото.`);
+  return `mailto:?subject=${subject}&body=${body}`;
 }
 
 function IntegrationRow({
@@ -205,12 +214,17 @@ function IntegrationRow({
     | {
         status: IntegrationStatus;
         detail: string;
+        techDetail?: string;
       }
     | undefined;
 }) {
   const Icon = Icons[i.icon];
   const actualStatus: IntegrationStatus = check?.status ?? "missing";
   const meta = statusMeta[actualStatus];
+  const needsHelp =
+    actualStatus === "configured" ||
+    actualStatus === "missing" ||
+    actualStatus === "error";
   return (
     <div className="rounded-md border border-line bg-surface/40 p-3 hover:bg-surface-2/60 transition-colors">
       <div className="flex items-center justify-between gap-3">
@@ -233,18 +247,35 @@ function IntegrationRow({
           {check.detail}
         </p>
       ) : null}
-      <div className="mt-2 flex justify-end gap-2">
-        {i.key === "cloudcart" && actualStatus === "connected" ? <ResyncButton /> : null}
-        {actualStatus === "connected" ? (
-          <Button variant="ghost" size="sm">
-            <Icons.cog /> Настрой
+      {check?.techDetail ? (
+        <details className="mt-1">
+          <summary className="cursor-pointer text-[11px] text-cream-faint/70 hover:text-cream-faint">
+            технически детайли
+          </summary>
+          <p className="text-[11px] text-cream-faint/80 mt-1 mono-num break-all">
+            {check.techDetail}
+          </p>
+        </details>
+      ) : null}
+      {i.key === "cloudcart" && actualStatus === "connected" ? (
+        <div className="mt-2 flex justify-end">
+          <ResyncButton />
+        </div>
+      ) : null}
+      {needsHelp ? (
+        <div className="mt-2 flex items-center justify-between gap-2">
+          <span className="text-[11px] text-cream-faint">
+            {actualStatus === "missing"
+              ? "Ключът се добавя от техническия екип."
+              : "Свързването се прави от техническия екип."}
+          </span>
+          <Button asChild size="sm" variant="secondary">
+            <a href={requestHref(i.name)}>
+              <Icons.mail /> Поискай свързване
+            </a>
           </Button>
-        ) : (
-          <Button size="sm" variant="secondary">
-            <Icons.link /> Свържи
-          </Button>
-        )}
-      </div>
+        </div>
+      ) : null}
     </div>
   );
 }

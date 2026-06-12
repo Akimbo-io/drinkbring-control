@@ -5,9 +5,11 @@
  * PRICE-OPTIMIZATION.md:
  *   - Target: match the lowest competitor price (or beat it by `beatByPct`).
  *   - Rounding: down to a "pretty" .99 ending (19.99 style).
- *   - Guards: skip weak matches (bad-match protection) and cap the drop at
- *     `maxDropPct` of our current price so one mis-matched listing can't
- *     nuke a price.
+ *   - Guards: skip weak matches (bad-match protection), quarantine
+ *     implausibly-low offers (≤ `minPlausibleRatio` of our price — almost
+ *     always a different volume, e.g. a 50ml mini, or a wrong price), and cap
+ *     the drop at `maxDropPct` of our current price so one mis-matched
+ *     listing can't nuke a price.
  *   - Margin floor (cost + min%) is NOT live yet — cost prices are an open
  *     point in the spec (missing from the Microinvest export). When cost data
  *     lands, add `costPrice` to SuggestInput and clamp here.
@@ -29,6 +31,13 @@ export type PriceRules = {
   prettyRounding: boolean;
   /** Don't bother suggesting for differences under this (EUR). */
   minDeltaEur: number;
+  /**
+   * Quarantine: never suggest from an offer at ≤ this fraction of our price.
+   * Such pairs (e.g. our 700ml at 85.90 € vs a 50ml mini at 17.18 €) are
+   * data-quality problems, not market signals — they surface in the
+   * "За проверка" review list instead. Mirrors OUTLIER_LOW in competitors.ts.
+   */
+  minPlausibleRatio: number;
 };
 
 /** Defaults per PRICE-OPTIMIZATION.md examples; thresholds adjustable by Valentin. */
@@ -38,6 +47,7 @@ export const DEFAULT_RULES: PriceRules = {
   maxDropPct: 25,
   prettyRounding: true,
   minDeltaEur: 0.05,
+  minPlausibleRatio: 0.5,
 };
 
 export type SuggestInput = {
@@ -77,6 +87,9 @@ export function suggestPrice(
   if (ourPrice == null || lowestPrice == null || ourPrice <= 0 || lowestPrice <= 0) {
     return null;
   }
+  // Outlier quarantine: an offer at ≤ half our price is a different volume or
+  // a wrong price, not a real market signal — never build a suggestion on it.
+  if (lowestPrice / ourPrice <= rules.minPlausibleRatio) return null;
   if ((matchConfidence ?? 0) < rules.minConfidence) return null;
 
   const ourCents = toCents(ourPrice);

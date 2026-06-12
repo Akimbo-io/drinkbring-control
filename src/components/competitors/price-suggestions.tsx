@@ -17,6 +17,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Icons } from "@/components/ui/icons";
+import { ModeBadge } from "@/components/ui/mode-badge";
 import { Table, THead, Tr, Th, TBody, Td } from "@/components/ui/table";
 import { PriceModal } from "./price-modal";
 
@@ -50,7 +51,10 @@ export function PriceSuggestions({
     <Card>
       <CardHeader>
         <div>
-          <CardTitle>Предложени корекции на цени</CardTitle>
+          <div className="flex flex-wrap items-center gap-2">
+            <CardTitle>Предложени корекции на цени</CardTitle>
+            <ModeBadge live={liveEnabled} />
+          </div>
           <CardDescription>
             Агентът предлага, ти одобряваш — нищо не се прилага автоматично.
             Правилата: изравни най-ниската, закръгли до .99, само сигурни

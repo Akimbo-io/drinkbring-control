@@ -6,6 +6,7 @@ import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Icons } from "@/components/ui/icons";
+import { ModeBanner } from "@/components/ui/mode-badge";
 
 type PreviewResponse = {
   cloudcart_id: number;
@@ -170,14 +171,9 @@ export function PushModal({
           </button>
         </header>
 
-        {!liveEnabled ? (
-          <div className="border-b border-warning/30 bg-warning/5 px-5 py-2 text-xs text-cream-muted">
-            <Icons.shield className="inline size-3.5 mr-1.5 text-warning" />
-            Live PATCH е изключен (
-            <code className="text-cream">CLOUDCART_PUSH_ENABLED=false</code>
-            ). „Одобри и качи“ ще симулира — нищо няма да попадне в магазина.
-          </div>
-        ) : null}
+        <div className="px-5 pt-4 shrink-0">
+          <ModeBanner live={liveEnabled} />
+        </div>
 
         <div className="flex-1 overflow-y-auto p-5">
           {phase === "loading" ? (
@@ -252,17 +248,13 @@ export function PushModal({
               {commitResult.dry_run ? (
                 <>
                   <Icons.shield className="inline size-3.5 mr-1.5 text-brass" />
-                  Симулация —{" "}
-                  {commitResult.reason === "push disabled by env"
-                    ? "нищо не е изпратено (env=false)"
-                    : "нищо не е изпратено"}
-                  . Log #{commitResult.log_id}.
+                  Тест: нищо не е изпратено към магазина. Записано в дневника
+                  (№{commitResult.log_id}).
                 </>
               ) : commitResult.ok ? (
                 <>
                   <Icons.check className="inline size-3.5 mr-1.5 text-success" />
-                  Качено успешно — HTTP {commitResult.http_status}. Log #
-                  {commitResult.log_id}.
+                  Качено успешно в магазина.
                 </>
               ) : (
                 <>
@@ -296,7 +288,7 @@ export function PushModal({
                   disabled={busy || editedText.trim().length === 0}
                 >
                   {busy ? <Icons.loader className="animate-spin" /> : <Icons.send />}
-                  {liveEnabled ? "Одобри и качи" : "Одобри (симулация)"}
+                  {liveEnabled ? "Одобри и качи" : "Одобри (тренировка)"}
                 </Button>
               </>
             ) : null}

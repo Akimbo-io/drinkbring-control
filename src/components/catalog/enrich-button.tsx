@@ -84,7 +84,7 @@ export function EnrichButton({ batchSize = 10 }: { batchSize?: number }) {
           </>
         ) : (
           <>
-            <Icons.wand /> Стартирай AI ({batchSize})
+            <Icons.wand /> Обогати {batchSize} продукта с AI
           </>
         )}
       </Button>

@@ -83,7 +83,8 @@ function ComposerModal({ onClose }: { onClose: () => void }) {
         body: JSON.stringify({ seed: seed.trim() }),
       });
       const data = (await res.json()) as { ok?: boolean; buckets?: KwBuckets; error?: string };
-      if (!res.ok || !data.ok || !data.buckets) throw new Error(data.error ?? `HTTP ${res.status}`);
+      if (!res.ok || !data.ok || !data.buckets)
+        throw new Error(data.error ?? "Търсенето не мина. Опитай пак след малко.");
       setKwBuckets(data.buckets);
     } catch (e) {
       setError((e as Error).message);
@@ -109,7 +110,8 @@ function ComposerModal({ onClose }: { onClose: () => void }) {
         }),
       });
       const data = (await res.json()) as { ok?: boolean; error?: string };
-      if (!res.ok || !data.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+      if (!res.ok || !data.ok)
+        throw new Error(data.error ?? "Генерирането не мина. Опитай пак след малко.");
       router.refresh();
       onClose();
     } catch (e) {
@@ -252,7 +254,7 @@ function ComposerModal({ onClose }: { onClose: () => void }) {
                 value={seed}
                 onChange={(e) => setSeed(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && mine()}
-                placeholder="ключови думи: seed, напр. „уиски“"
+                placeholder="начална дума за проучване, напр. „уиски“"
                 className="flex-1 rounded-md border border-line bg-surface/40 px-3 py-2 text-xs text-cream focus:border-brass focus:outline-none"
               />
               <Button variant="ghost" size="sm" onClick={mine} disabled={kwBusy || !seed.trim()}>

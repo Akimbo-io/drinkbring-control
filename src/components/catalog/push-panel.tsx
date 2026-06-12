@@ -3,8 +3,8 @@
 import * as React from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Icons } from "@/components/ui/icons";
+import { ModeBadge } from "@/components/ui/mode-badge";
 import { EmptyState } from "@/components/ui/empty";
 import { PushModal } from "@/components/catalog/push-modal";
 
@@ -31,9 +31,7 @@ export function PushPanel({
           <div>
             <CardTitle className="flex items-center gap-2">
               Готови за качване
-              <Badge tone={liveEnabled ? "success" : "warning"}>
-                {liveEnabled ? "LIVE" : "симулация"}
-              </Badge>
+              <ModeBadge live={liveEnabled} />
             </CardTitle>
             <CardDescription>
               Преглеждай ред по ред. AI описанието отива в drinkbring.com само

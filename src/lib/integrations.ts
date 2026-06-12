@@ -5,18 +5,39 @@
  * succeeded (where applicable). The /settings page now reads this instead of
  * the old hardcoded status strings.
  *
+ * Status semantics — only claim what the check actually proves:
+ * - "connected"   → a live probe to the service succeeded (CloudCart ping,
+ *                   Buffer channel list). Genuinely verified.
+ * - "key_present" → the env key exists on the server, but nothing was pinged.
+ *                   We do NOT call this "connected" in the UI.
+ * - "configured"  → keys are loaded but the connection itself isn't made yet
+ *                   (e.g. OAuth not completed, no Buffer channels).
+ * - "missing"     → required keys are absent.
+ * - "error"       → a live probe failed.
+ *
+ * `detail` is user-facing plain Bulgarian. Raw technical info (env var names,
+ * API error strings) goes into `techDetail`, which the page renders inside a
+ * collapsed "технически детайли" element.
+ *
  * Adding a new integration: add an entry to STATIC and (optionally) a probe
  * branch to checkIntegration().
  */
 import { ping as ccPing, getRateLimitInfo } from "@/lib/cloudcart";
 
-export type IntegrationStatus = "connected" | "configured" | "missing" | "error";
+export type IntegrationStatus =
+  | "connected"
+  | "key_present"
+  | "configured"
+  | "missing"
+  | "error";
 
 export type IntegrationCheck = {
   key: string;
   status: IntegrationStatus;
-  /** Short status-line shown under the badge. */
+  /** Short status-line shown under the badge. Plain Bulgarian, no dev terms. */
   detail: string;
+  /** Raw technical info (env var names, API errors) — collapsed in the UI. */
+  techDetail?: string;
 };
 
 const STATIC: { key: string; envVars: string[] }[] = [
@@ -37,21 +58,32 @@ function envPresent(varName: string): boolean {
 
 async function checkIntegration(key: string): Promise<IntegrationCheck> {
   const entry = STATIC.find((s) => s.key === key);
-  if (!entry) return { key, status: "missing", detail: "не е дефиниран" };
+  if (!entry) return { key, status: "missing", detail: "няма проверка за тази връзка" };
 
   const missing = entry.envVars.filter((v) => !envPresent(v));
   if (missing.length > 0) {
     return {
       key,
       status: "missing",
-      detail: `липсват: ${missing.join(", ")}`,
+      detail:
+        key === "gmail"
+          ? "Чака се ключ за достъп от Google. Добавя се от техническия екип."
+          : "Чака се ключ за достъп. Добавя се от техническия екип.",
+      techDetail: `липсват: ${missing.join(", ")}`,
     };
   }
 
   switch (key) {
     case "cloudcart": {
       const r = await ccPing();
-      if (!r.ok) return { key, status: "error", detail: r.error ?? "ping fail" };
+      if (!r.ok) {
+        return {
+          key,
+          status: "error",
+          detail: "Връзката с CloudCart не отговаря.",
+          techDetail: r.error ?? "ping fail",
+        };
+      }
       const rl = getRateLimitInfo();
       const parts: string[] = [];
       if (r.total != null) parts.push(`${r.total.toLocaleString("bg-BG")} продукта`);
@@ -59,7 +91,7 @@ async function checkIntegration(key: string): Promise<IntegrationCheck> {
       return {
         key,
         status: "connected",
-        detail: parts.join(" · ") || "API отговаря",
+        detail: parts.join(" · ") || "Връзката работи.",
       };
     }
     case "buffer": {
@@ -69,22 +101,35 @@ async function checkIntegration(key: string): Promise<IntegrationCheck> {
         const { listChannels } = await import("@/lib/buffer");
         const channels = await listChannels();
         if (channels.length === 0) {
-          return { key, status: "configured", detail: "ключ ОК, но няма свързани канали в Buffer" };
+          return {
+            key,
+            status: "configured",
+            detail: "Ключът работи, но в Buffer още няма свързани канали.",
+          };
         }
         const services = [...new Set(channels.map((c) => c.service))].join(", ");
         return { key, status: "connected", detail: `канали: ${services}` };
       } catch (e) {
-        return { key, status: "error", detail: (e as Error).message.slice(0, 120) };
+        return {
+          key,
+          status: "error",
+          detail: "Връзката с Buffer не успя.",
+          techDetail: (e as Error).message.slice(0, 120),
+        };
       }
     }
     case "supabase":
     case "anthropic":
     case "openai":
-      // Key presence is enough — we use these every page load; if they were
-      // wrong the page wouldn't render.
-      return { key, status: "connected", detail: "ключ в .env" };
+      // We only check that the key exists — there is no live ping here, so we
+      // don't claim "connected" in the UI.
+      return { key, status: "key_present", detail: "ключът е въведен на сървъра" };
     default:
-      return { key, status: "configured", detail: "ключове заредени, но не свързан" };
+      return {
+        key,
+        status: "configured",
+        detail: "Ключовете са въведени, но връзката още не е направена.",
+      };
   }
 }
 

@@ -46,6 +46,13 @@ export type CompetitorPriceRow = {
   lowestShopName: string | null;
   lowestShopUrl: string | null;       // competitor product page for the lowest offer
   matchConfidence: number | null;     // 0..1 — how sure we are it's the same SKU
+  // Cheapest offer that passes the outlier quarantine (price/ourPrice > 0.5).
+  // Suggestions must use these, never the raw lowest: an offer at ≤ half our
+  // price is almost always a different volume (a 50ml mini) or a wrong price,
+  // and those pairs are already surfaced for review by getPriceOutliers.
+  credibleLowestPrice: number | null;
+  credibleLowestShopName: string | null;
+  credibleLowestConfidence: number | null;
   ourRank: number;
   totalShops: number;
   marketAvg: number | null;           // average across latest competitor offers
@@ -236,30 +243,35 @@ export async function getPriceOutliers(): Promise<PriceOutlier[]> {
   return out;
 }
 
-/**
- * Latest-day price comparison rows. Joins competitor_prices_latest with
- * products and ranks our price against each product's competitor set.
- */
-export async function getCompetitorPriceRows(
-  opts: { limit?: number } = {},
-): Promise<CompetitorPriceRow[]> {
-  const sb = await client();
-  if (!sb) return [];
-  const limit = opts.limit ?? 50;
+export type CompetitorPriceData = {
+  /** Top `limit` rows for display, ordered by largest undercut (EUR) first. */
+  rows: CompetitorPriceRow[];
+  /** Exact number of tracked products — `rows` is just the top slice. */
+  total: number;
+  /** Across ALL tracked products: how many the market currently undercuts. */
+  undercut: number;
+  /** Across ALL tracked products: how many we sell at/below the market-lowest. */
+  above: number;
+  /** Newest scrape_date present anywhere in the data ("последна проверка"). */
+  anchorDate: string | null;
+};
 
-  // Read products whose competitor_prices_latest has at least one row, joined.
-  // PostgREST: select with embedded resource.
-  const { data, error } = await sb
-    .from("products")
-    .select(
-      `id, name, sku, price, url, cloudcart_id,
-       competitor_prices_latest!inner (
-         shop_id, price, currency, url, match_confidence, scrape_date,
-         competitor_shops ( name )
-       )`,
-    )
-    .limit(limit);
-  if (error || !data) return [];
+/**
+ * Latest-day price comparison data. Joins competitor_prices_latest with
+ * products and ranks our price against each product's competitor set.
+ *
+ * Honest totals: the FULL tracked set is fetched (paginated past PostgREST's
+ * 1000-row cap) so KPIs count every pair, ordering is deterministic (largest
+ * undercut first), and only the heavy 7d/30d history is restricted to the
+ * displayed slice. A bare .limit(50) used to feed the KPIs an arbitrary 50
+ * of ~850 pairs.
+ */
+export async function getCompetitorPriceData(
+  opts: { limit?: number } = {},
+): Promise<CompetitorPriceData> {
+  const sb = await client();
+  if (!sb) return { rows: [], total: 0, undercut: 0, above: 0, anchorDate: null };
+  const limit = opts.limit ?? 50;
 
   type ProductRow = {
     id: number;
@@ -278,11 +290,30 @@ export async function getCompetitorPriceRows(
       competitor_shops: { name: string } | null;
     }>;
   };
-  const products = data as unknown as ProductRow[];
 
-  // History for 7d/30d movement, anchored on the newest scrape date present
+  // Read ALL products whose competitor_prices_latest has at least one row,
+  // joined (PostgREST embedded resource), paginated past the 1000-row cap.
+  const products: ProductRow[] = [];
+  const page = 1000;
+  for (let from = 0; ; from += page) {
+    const { data, error } = await sb
+      .from("products")
+      .select(
+        `id, name, sku, price, url, cloudcart_id,
+         competitor_prices_latest!inner (
+           shop_id, price, currency, url, match_confidence, scrape_date,
+           competitor_shops ( name )
+         )`,
+      )
+      .order("id", { ascending: true })
+      .range(from, from + page - 1);
+    if (error || !data) break;
+    products.push(...(data as unknown as ProductRow[]));
+    if (data.length < page) break;
+  }
+
+  // Freshness anchor: the newest scrape date present in the whole set
   // (so a missed cron day doesn't silently shift the comparison window).
-  const productIds = products.map((p) => p.id);
   let anchorDate: string | null = null;
   for (const p of products) {
     for (const c of p.competitor_prices_latest) {
@@ -291,18 +322,8 @@ export async function getCompetitorPriceRows(
       }
     }
   }
-  const history =
-    productIds.length > 0 && anchorDate
-      ? await fetchPriceHistory(sb, productIds, shiftDate(anchorDate, 31))
-      : [];
-  const historyByProduct = new Map<number, HistoryRow[]>();
-  for (const h of history) {
-    const list = historyByProduct.get(h.product_id);
-    if (list) list.push(h);
-    else historyByProduct.set(h.product_id, [h]);
-  }
 
-  const rows: CompetitorPriceRow[] = [];
+  const allRows: CompetitorPriceRow[] = [];
   for (const p of products) {
     const comps = p.competitor_prices_latest
       .map((c) => ({ ...c, price: toEur(c.price, c.currency) }))
@@ -313,6 +334,21 @@ export async function getCompetitorPriceRows(
       if ((c.price ?? Infinity) < (lowest.price ?? Infinity)) lowest = c;
     }
     const ourPrice = p.price ?? null;
+
+    // Outlier quarantine for the suggestion engine: skip offers at ≤ half our
+    // price (same OUTLIER_LOW band as getPriceOutliers — those pairs land in
+    // "За проверка") and expose the cheapest credible offer separately.
+    let credible: (typeof comps)[number] | null = null;
+    if (ourPrice != null && ourPrice > 0) {
+      for (const c of comps) {
+        if (c.price == null || c.price <= 0) continue;
+        if (c.price / ourPrice <= OUTLIER_LOW) continue;
+        if (credible == null || c.price < (credible.price ?? Infinity)) {
+          credible = c;
+        }
+      }
+    }
+
     const allPrices = comps
       .map((c) => c.price)
       .filter((v): v is number => v != null);
@@ -324,14 +360,7 @@ export async function getCompetitorPriceRows(
         ? allPrices.reduce((a, b) => a + b, 0) / allPrices.length
         : null;
     const marketMax = allPrices.length > 0 ? Math.max(...allPrices) : null;
-    const productHistory = historyByProduct.get(p.id) ?? [];
-    const trend7d = anchorDate
-      ? makeTrend(lowest.price, lowestAsOf(productHistory, shiftDate(anchorDate, 7)))
-      : null;
-    const trend30d = anchorDate
-      ? makeTrend(lowest.price, lowestAsOf(productHistory, shiftDate(anchorDate, 30)))
-      : null;
-    rows.push({
+    allRows.push({
       productId: p.id,
       cloudcartId: p.cloudcart_id,
       productName: p.name,
@@ -343,13 +372,75 @@ export async function getCompetitorPriceRows(
       lowestShopName: lowest.competitor_shops?.name ?? lowest.shop_id,
       lowestShopUrl: lowest.url,
       matchConfidence: lowest.match_confidence,
+      credibleLowestPrice: credible?.price ?? null,
+      credibleLowestShopName: credible
+        ? (credible.competitor_shops?.name ?? credible.shop_id)
+        : null,
+      credibleLowestConfidence: credible?.match_confidence ?? null,
       ourRank,
       totalShops,
       marketAvg,
       marketMax,
-      trend7d,
-      trend30d,
+      trend7d: null,
+      trend30d: null,
     });
   }
-  return rows;
+
+  const total = allRows.length;
+  const undercut = allRows.filter(
+    (r) =>
+      r.ourPrice != null && r.lowestPrice != null && r.lowestPrice < r.ourPrice,
+  ).length;
+  const above = total - undercut;
+
+  // Deterministic ordering: largest undercut (EUR) first, ties by product id.
+  const undercutEur = (r: CompetitorPriceRow) =>
+    r.ourPrice != null && r.lowestPrice != null
+      ? r.ourPrice - r.lowestPrice
+      : -Infinity;
+  allRows.sort((a, b) => {
+    const ua = undercutEur(a);
+    const ub = undercutEur(b);
+    if (ua !== ub) return ub - ua;
+    return a.productId - b.productId;
+  });
+  const rows = allRows.slice(0, limit);
+
+  // 7d/30d movement only for the displayed slice — history is the heavy part.
+  if (rows.length > 0 && anchorDate) {
+    const history = await fetchPriceHistory(
+      sb,
+      rows.map((r) => r.productId),
+      shiftDate(anchorDate, 31),
+    );
+    const historyByProduct = new Map<number, HistoryRow[]>();
+    for (const h of history) {
+      const list = historyByProduct.get(h.product_id);
+      if (list) list.push(h);
+      else historyByProduct.set(h.product_id, [h]);
+    }
+    for (const r of rows) {
+      const productHistory = historyByProduct.get(r.productId) ?? [];
+      r.trend7d = makeTrend(
+        r.lowestPrice,
+        lowestAsOf(productHistory, shiftDate(anchorDate, 7)),
+      );
+      r.trend30d = makeTrend(
+        r.lowestPrice,
+        lowestAsOf(productHistory, shiftDate(anchorDate, 30)),
+      );
+    }
+  }
+
+  return { rows, total, undercut, above, anchorDate };
+}
+
+/**
+ * Back-compat row accessor (the dashboard overview reads a top-5 slice).
+ * Prefer getCompetitorPriceData when totals/freshness are needed.
+ */
+export async function getCompetitorPriceRows(
+  opts: { limit?: number } = {},
+): Promise<CompetitorPriceRow[]> {
+  return (await getCompetitorPriceData(opts)).rows;
 }

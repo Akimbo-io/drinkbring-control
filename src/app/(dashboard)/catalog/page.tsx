@@ -118,14 +118,9 @@ export default async function CatalogPage({
             : source === "snapshot"
               ? " (локален snapshot)"
               : ""
-        }. Импортирай, обогатявай с AI, прехвърляй в CloudCart.`}
+        }. Обогатявай с AI и прехвърляй в CloudCart след одобрение.`}
         actions={
-          <>
-            <Button variant="secondary" size="sm">
-              <Icons.sheet /> Импортирай CSV
-            </Button>
-            {pendingEnrichment > 0 ? <EnrichButton batchSize={10} /> : null}
-          </>
+          pendingEnrichment > 0 ? <EnrichButton batchSize={10} /> : null
         }
       />
 
@@ -276,7 +271,6 @@ export default async function CatalogPage({
             <Table>
               <THead>
                 <Tr>
-                  <Th className="w-10"></Th>
                   <Th>Продукт</Th>
                   <Th>Категория</Th>
                   <Th>Бранд</Th>
@@ -296,13 +290,6 @@ export default async function CatalogPage({
                         };
                   return (
                     <Tr key={p.url}>
-                      <Td>
-                        <input
-                          type="checkbox"
-                          aria-label={`Избери ${p.name}`}
-                          className="accent-brass size-4 rounded border-line bg-ink-2"
-                        />
-                      </Td>
                       <Td>
                         <div className="flex items-center gap-3 min-w-0">
                           {p.image ? (

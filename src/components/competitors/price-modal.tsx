@@ -6,6 +6,7 @@ import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Icons } from "@/components/ui/icons";
+import { ModeBanner } from "@/components/ui/mode-badge";
 
 type PreviewResponse = {
   cloudcart_id: number;
@@ -162,14 +163,9 @@ export function PriceModal({
           </button>
         </header>
 
-        {!liveEnabled ? (
-          <div className="border-b border-warning/30 bg-warning/5 px-5 py-2 text-xs text-cream-muted">
-            <Icons.shield className="inline size-3.5 mr-1.5 text-warning" />
-            Live PATCH е изключен (
-            <code className="text-cream">CLOUDCART_PUSH_ENABLED=false</code>
-            ). „Одобри и приложи“ ще симулира — цената в магазина няма да се промени.
-          </div>
-        ) : null}
+        <div className="border-b border-line px-5 py-3">
+          <ModeBanner live={liveEnabled} />
+        </div>
 
         <div className="flex-1 overflow-y-auto p-5">
           {phase === "loading" ? (
@@ -244,7 +240,7 @@ export function PriceModal({
                           "focus:outline-none border-b border-transparent focus:border-brass",
                           !priceValid && "text-danger",
                         )}
-                        aria-label="Нова цена в лева"
+                        aria-label="Нова цена в евро"
                       />
                       <span className="text-xs text-cream-faint shrink-0">€</span>
                     </div>
@@ -266,8 +262,8 @@ export function PriceModal({
 
               <p className="text-xs text-cream-faint">
                 Прилага се само тази цена, само за този продукт. Записва се в
-                одитния дневник с предишната стойност — връщането назад е едно
-                натискане.
+                дневника с предишната стойност, за да може да бъде
+                възстановена.
               </p>
             </div>
           ) : null}
@@ -284,17 +280,18 @@ export function PriceModal({
               {commitResult.dry_run ? (
                 <>
                   <Icons.shield className="inline size-3.5 mr-1.5 text-brass" />
-                  Симулация —{" "}
-                  {commitResult.reason === "push disabled by env"
-                    ? "нищо не е изпратено (env=false)"
-                    : "нищо не е изпратено"}
-                  {commitResult.log_id ? <>. Log #{commitResult.log_id}.</> : "."}
+                  Тест: нищо не е изпратено към магазина.
+                  {commitResult.log_id ? (
+                    <> Записано в дневника (№{commitResult.log_id}).</>
+                  ) : null}
                 </>
               ) : commitResult.ok ? (
                 <>
                   <Icons.check className="inline size-3.5 mr-1.5 text-success" />
-                  Приложено — HTTP {commitResult.http_status}. Log #
-                  {commitResult.log_id}.
+                  Приложено успешно.
+                  {commitResult.log_id ? (
+                    <> Записано в дневника (№{commitResult.log_id}).</>
+                  ) : null}
                 </>
               ) : (
                 <>

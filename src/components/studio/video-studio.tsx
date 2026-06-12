@@ -68,10 +68,25 @@ export function VideoStudio({ products }: { products: StudioProduct[] }) {
   const inFlightRef = React.useRef(false);
 
   const close = React.useCallback(() => {
+    // Closing mid-generation aborts a paid multi-minute job — never do it
+    // silently (Escape / backdrop click / X all land here).
+    if (phase === "generating" && inFlightRef.current) {
+      if (!window.confirm("Видеото още се прави. Спиране на генерирането?")) return;
+    }
     abortRef.current?.abort();
     abortRef.current = null;
     inFlightRef.current = false;
     setActive(null);
+  }, [phase]);
+
+  // Open the player for an already generated video — no new (paid) job.
+  const view = React.useCallback((p: StudioProduct, url: string) => {
+    setActive(p);
+    setPhase("ready");
+    setStep(0);
+    setDetail(null);
+    setError(null);
+    setVideoUrl(url);
   }, []);
 
   const start = React.useCallback(async (p: StudioProduct) => {
@@ -96,7 +111,7 @@ export function VideoStudio({ products }: { products: StudioProduct[] }) {
         signal: ctrl.signal,
       });
       if (!res.ok || !res.body) {
-        throw new Error(`HTTP ${res.status}`);
+        throw new Error("bad response");
       }
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
@@ -121,14 +136,27 @@ export function VideoStudio({ products }: { products: StudioProduct[] }) {
       }
     } catch (e) {
       if ((e as Error).name !== "AbortError") {
+        // The raw error is an English dev string (network/HTTP) — the user
+        // only ever sees plain Bulgarian.
         setPhase("error");
-        setError((e as Error).message || "Неуспешно генериране");
+        setError("Грешка при генерирането. Опитай отново.");
       }
     } finally {
       inFlightRef.current = false;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Re-generating when a video already exists costs money and minutes —
+  // always ask first.
+  const regenerate = React.useCallback(
+    (p: StudioProduct) => {
+      if (window.confirm("Ще създадем ново видео. Отнема няколко минути. Продължи?")) {
+        void start(p);
+      }
+    },
+    [start],
+  );
 
   const handleEvent = React.useCallback((ev: Record<string, unknown>, p: StudioProduct) => {
     const type = ev.event as string;
@@ -152,8 +180,9 @@ export function VideoStudio({ products }: { products: StudioProduct[] }) {
         setResults((r) => ({ ...r, [productKey(p)]: url }));
       }
     } else if (type === "error") {
+      // ev.message is the raw English pipeline error — don't surface it.
       setPhase("error");
-      setError((ev.message as string) || "Грешка в пайплайна");
+      setError("Грешка при генерирането. Опитай отново.");
     }
   }, []);
 
@@ -264,10 +293,33 @@ export function VideoStudio({ products }: { products: StudioProduct[] }) {
                   </div>
                   <div className="mt-1 text-sm text-brass mono-num">{price(p)}</div>
                 </div>
-                <Button variant="primary" size="sm" onClick={() => start(p)} className="w-full">
-                  <Icons.wand />
-                  {ready ? "Виж / генерирай пак" : "Генерирай видео"}
-                </Button>
+                {ready ? (
+                  <div className="flex gap-2">
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={() => view(p, ready)}
+                      className="flex-1"
+                    >
+                      <Icons.playCircle />
+                      Виж видеото
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => regenerate(p)}
+                      className="flex-1"
+                    >
+                      <Icons.refresh />
+                      Генерирай ново
+                    </Button>
+                  </div>
+                ) : (
+                  <Button variant="primary" size="sm" onClick={() => start(p)} className="w-full">
+                    <Icons.wand />
+                    Генерирай видео
+                  </Button>
+                )}
               </div>
             </div>
           );
@@ -330,7 +382,7 @@ export function VideoStudio({ products }: { products: StudioProduct[] }) {
                         Изтегли
                       </a>
                     ) : null}
-                    <Button variant="secondary" size="sm" className="flex-1" onClick={() => start(active)}>
+                    <Button variant="secondary" size="sm" className="flex-1" onClick={() => regenerate(active)}>
                       <Icons.refresh />
                       Отново
                     </Button>

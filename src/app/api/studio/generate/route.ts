@@ -70,13 +70,32 @@ export async function POST(req: Request) {
 
   const encoder = new TextEncoder();
   let sawDone = false;
+  let cancelled = false;
   let stderrBuf = "";
   let doneEvent: { video?: string; poster?: string; duration?: number } | null = null;
   let errorMsg: string | null = null;
 
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
-      const send = (obj: unknown) => controller.enqueue(encoder.encode(JSON.stringify(obj) + "\n"));
+      // The browser may abort mid-generation (modal closed). After cancel()
+      // the controller is dead and enqueue()/close() throw — swallow those so
+      // the bookkeeping below (finishStudioJob) always runs and jobs never
+      // hang as "running" forever.
+      const safeEnqueue = (data: Uint8Array) => {
+        try {
+          controller.enqueue(data);
+        } catch {
+          // stream already cancelled — nobody is listening
+        }
+      };
+      const safeClose = () => {
+        try {
+          controller.close();
+        } catch {
+          // already closed/cancelled
+        }
+      };
+      const send = (obj: unknown) => safeEnqueue(encoder.encode(JSON.stringify(obj) + "\n"));
       send({ event: "job", job: jobId });
 
       // forward python stdout JSON lines as-is; also capture the terminal event
@@ -108,7 +127,7 @@ export async function POST(req: Request) {
           buf = buf.slice(idx + 1);
           if (!line) continue;
           captureTerminal(line);
-          controller.enqueue(encoder.encode(line + "\n"));
+          safeEnqueue(encoder.encode(line + "\n"));
         }
       });
 
@@ -121,13 +140,20 @@ export async function POST(req: Request) {
         const msg = `failed to start pipeline: ${err.message}`;
         send({ event: "error", message: msg });
         finishStudioJob({ id: jobId, status: "failed", errorMessage: msg }).catch(() => {});
-        controller.close();
+        safeClose();
       });
 
       child.on("close", (code) => {
+        if (cancelled && !sawDone) {
+          // The client aborted and cancel() already marked the job
+          // cancelled — don't overwrite that with a "failed" status from
+          // the killed process's exit code.
+          safeClose();
+          return;
+        }
         if (buf.trim()) {
           captureTerminal(buf.trim());
-          controller.enqueue(encoder.encode(buf.trim() + "\n"));
+          safeEnqueue(encoder.encode(buf.trim() + "\n"));
         }
         if (!sawDone && code !== 0) {
           const msg = errorMsg ?? `pipeline exited with code ${code}`;
@@ -137,7 +163,7 @@ export async function POST(req: Request) {
             status: "failed",
             errorMessage: msg.slice(0, 500),
           }).catch(() => {});
-          controller.close();
+          safeClose();
         } else if (sawDone && doneEvent) {
           // Push the artifacts to Supabase Storage so the video survives
           // restarts/redeploys; fall back to the local path if upload fails.
@@ -159,15 +185,22 @@ export async function POST(req: Request) {
             // Tell the browser the durable URL (it already played the local
             // one from the pipeline's own "done" line).
             send({ event: "stored", video: videoUrl, poster: posterUrl });
-            controller.close();
+            safeClose();
           })();
         } else {
-          controller.close();
+          safeClose();
         }
       });
     },
     cancel() {
+      // The user closed the modal mid-generation: kill the pipeline and mark
+      // the job so it doesn't sit as "running" forever. If the pipeline had
+      // already emitted "done", the close handler still persists "ready".
+      cancelled = true;
       child.kill();
+      if (!sawDone) {
+        finishStudioJob({ id: jobId, status: "cancelled" }).catch(() => {});
+      }
     },
   });
 

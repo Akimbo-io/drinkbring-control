@@ -1,4 +1,5 @@
 import * as React from "react";
+import Link from "next/link";
 import { cn } from "@/lib/cn";
 import { Icons } from "@/components/ui/icons";
 
@@ -14,6 +15,7 @@ export function StatTile({
   trend,
   accent = "brass",
   variant = "default",
+  href,
   className,
 }: {
   label: string;
@@ -23,6 +25,8 @@ export function StatTile({
   trend?: Trend;
   accent?: Accent;
   variant?: Variant;
+  /** When set, the whole tile becomes a link to this route. */
+  href?: string;
   className?: string;
 }) {
   const accentBg: Record<Accent, string> = {
@@ -47,15 +51,17 @@ export function StatTile({
 
   const isPrimary = variant === "primary";
 
-  return (
-    <div
-      className={cn(
-        "card-varnish rounded-lg p-5",
-        isPrimary &&
-          "ring-1 ring-brass/25 shadow-[0_0_0_1px_hsl(38_72%_60%/0.06)]",
-        className,
-      )}
-    >
+  const tileClassName = cn(
+    "card-varnish rounded-lg p-5",
+    isPrimary &&
+      "ring-1 ring-brass/25 shadow-[0_0_0_1px_hsl(38_72%_60%/0.06)]",
+    href &&
+      "block transition-colors hover:bg-surface-2/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass/60",
+    className,
+  );
+
+  const body = (
+    <>
       <div className="flex items-start justify-between gap-3">
         <div
           className={cn(
@@ -100,6 +106,15 @@ export function StatTile({
       {hint ? (
         <div className="mt-1.5 text-xs text-cream-faint">{hint}</div>
       ) : null}
-    </div>
+    </>
   );
+
+  if (href) {
+    return (
+      <Link href={href} className={tileClassName}>
+        {body}
+      </Link>
+    );
+  }
+  return <div className={tileClassName}>{body}</div>;
 }

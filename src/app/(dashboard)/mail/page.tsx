@@ -6,12 +6,16 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Icons } from "@/components/ui/icons";
 import { StatTile } from "@/components/dashboard/stat-tile";
 import { EmptyState } from "@/components/ui/empty";
-import { getMailMessages, type MailCategory } from "@/lib/mail";
+import { FeatureState, DataErrorState } from "@/components/ui/feature-state";
+import {
+  getMailMessages,
+  getMailStatsResult,
+  type MailCategory,
+} from "@/lib/mail";
 
 const categoryMeta: Record<
   MailCategory,
@@ -35,11 +39,15 @@ function rel(iso: string): string {
 }
 
 export default async function MailPage() {
-  const messages = await getMailMessages(30);
-  const urgent = messages.filter(
-    (m) => m.category === "complaint" || m.importance >= 1,
-  ).length;
-  const draftsReady = messages.filter((m) => !!m.ai_action).length;
+  const [messagesRes, statsRes] = await Promise.all([
+    getMailMessages(30),
+    getMailStatsResult(),
+  ]);
+  const messages = messagesRes.ok ? messagesRes.data : [];
+  const stats = statsRes.ok
+    ? statsRes.data
+    : { urgent: 0, draftsReady: 0, archived: 0, total: 0 };
+  const loadFailed = !messagesRes.ok || !statsRes.ok;
 
   // Real category counts derived from the same window we're rendering.
   const byCategory = {
@@ -55,46 +63,43 @@ export default async function MailPage() {
       <PageHeader
         eyebrow="Поща"
         title="Личен агент за Пламен"
-        description="Категоризация, отговори и спешни сигнали преди да стигнат до телефона ти."
-        actions={
-          <>
-            <Button variant="secondary" size="sm">
-              <Icons.refresh /> Синхронизирай
-            </Button>
-            <Button size="sm">
-              <Icons.link /> Свържи Gmail
-            </Button>
-          </>
-        }
+        description="Тук ще виждаш категоризирани писма, чернови за отговор и спешни сигнали."
       />
+
+      <FeatureState
+        title="Пощата още не е свързана"
+        description="Тук ще виждаш писмата на Пламен, подредени от AI — спешните най-отгоре. Свързването на Gmail се прави еднократно от Anchor Media."
+      />
+
+      {loadFailed ? <DataErrorState /> : null}
 
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <StatTile
           variant="primary"
           label="Спешни"
-          value={String(urgent)}
+          value={String(stats.urgent)}
           hint="чакат твоето око"
           icon={Icons.bell}
           accent="oxblood"
         />
         <StatTile
           label="Чернови готови"
-          value={String(draftsReady)}
+          value={String(stats.draftsReady)}
           hint="AI написа, ти само пращаш"
           icon={Icons.pen}
           accent="brass"
         />
         <StatTile
           label="Архивирани"
-          value={String(messages.filter((m) => m.status === "archived").length)}
-          hint="този месец"
+          value={String(stats.archived)}
+          hint="общо"
           icon={Icons.shield}
           accent="success"
         />
         <StatTile
           label="Общо съобщения"
-          value={String(messages.length)}
-          hint="последните 30"
+          value={String(stats.total)}
+          hint="всички писма"
           icon={Icons.clock}
         />
       </section>
@@ -108,17 +113,12 @@ export default async function MailPage() {
                 По приоритет, не по време. Спешните вървят отгоре.
               </CardDescription>
             </div>
-            <div className="flex items-center gap-2">
-              <Button variant="ghost" size="sm">
-                <Icons.filter /> Категория
-              </Button>
-              <Button variant="ghost" size="sm">
-                <Icons.search /> Търси
-              </Button>
-            </div>
+            <Icons.inbox className="text-brass size-5" />
           </CardHeader>
           <CardContent className="space-y-2">
-            {messages.length === 0 ? (
+            {!messagesRes.ok ? (
+              <DataErrorState />
+            ) : messages.length === 0 ? (
               <EmptyState
                 icon={Icons.inbox}
                 title="Входящата кутия е празна"
@@ -154,23 +154,11 @@ export default async function MailPage() {
                     <p className="text-xs text-cream-muted mt-1 line-clamp-2 leading-relaxed">
                       {m.ai_summary ?? m.preview ?? ""}
                     </p>
-                    <footer className="flex items-center gap-2 mt-3">
-                      {draftReady ? (
-                        <Button size="sm">
-                          <Icons.sparkles /> Прегледай чернова
-                        </Button>
-                      ) : (
-                        <Button size="sm" variant="secondary">
-                          <Icons.pen /> Отговори
-                        </Button>
-                      )}
-                      <Button size="sm" variant="ghost">
-                        <Icons.mailOpen /> Отвори
-                      </Button>
-                      <Button size="sm" variant="ghost">
-                        <Icons.trash /> Архив
-                      </Button>
-                    </footer>
+                    {draftReady ? (
+                      <footer className="mt-3">
+                        <Badge tone="brass">AI чернова готова</Badge>
+                      </footer>
+                    ) : null}
                   </article>
                 );
               })
@@ -213,16 +201,13 @@ export default async function MailPage() {
                   <span className="text-cream-faint mono-num">{byCategory.marketing}</span>
                 </li>
               </ul>
-              <Button variant="ghost" size="sm" className="w-full">
-                <Icons.cog /> Правила за категоризация
-              </Button>
             </CardContent>
           </Card>
 
           <Card>
             <CardHeader>
               <div>
-                <CardTitle>Подпис на Пламен</CardTitle>
+                <CardTitle>Примерен подпис (още не е активен)</CardTitle>
                 <CardDescription>За черновите</CardDescription>
               </div>
               <Icons.user className="text-brass size-5" />
@@ -232,9 +217,6 @@ export default async function MailPage() {
                 <div className="text-cream">Пламен Костов</div>
                 <div className="text-cream-faint">Управител, DrinkBring.com</div>
               </div>
-              <Button variant="ghost" size="sm" className="w-full">
-                <Icons.edit /> Промени подписа
-              </Button>
             </CardContent>
           </Card>
         </div>

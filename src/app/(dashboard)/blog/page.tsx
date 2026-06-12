@@ -8,6 +8,7 @@ import {
 } from "@/components/ui/card";
 import { Icons } from "@/components/ui/icons";
 import { EmptyState } from "@/components/ui/empty";
+import { ModeBanner } from "@/components/ui/mode-badge";
 import { NewArticleButton } from "@/components/blog/composer";
 import { ArticleCard } from "@/components/blog/article-card";
 import { getBlogPosts } from "@/lib/blog";
@@ -15,6 +16,9 @@ import { getBlogPosts } from "@/lib/blog";
 export const dynamic = "force-dynamic";
 
 export default async function BlogPage() {
+  // Master switch for live publishing — read server-side so the UI can show
+  // the mode BEFORE anyone clicks publish (never leak the env name to users).
+  const publishLive = process.env.BLOG_PUBLISH_ENABLED === "true";
   const posts = await getBlogPosts(25);
   const drafts = posts.filter((p) => p.status === "draft").length;
   const inReview = posts.filter((p) => p.status === "in_review").length;
@@ -44,6 +48,7 @@ export default async function BlogPage() {
               <Icons.pen className="text-brass size-5" />
             </CardHeader>
             <CardContent className="space-y-3">
+              {!publishLive ? <ModeBanner live={false} /> : null}
               {posts.length === 0 ? (
                 <EmptyState
                   icon={Icons.pen}
@@ -51,7 +56,9 @@ export default async function BlogPage() {
                   description="Натисни „Нова статия“ — избери тема от 12-седмичния план или задай своя. Агентът пише по каталога: реални продукти, реални цени, реални линкове."
                 />
               ) : (
-                posts.map((p) => <ArticleCard key={p.id} post={p} />)
+                posts.map((p) => (
+                  <ArticleCard key={p.id} post={p} publishLive={publishLive} />
+                ))
               )}
             </CardContent>
           </Card>

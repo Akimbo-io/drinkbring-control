@@ -6,13 +6,12 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
 import { Icons } from "@/components/ui/icons";
 import { StatTile } from "@/components/dashboard/stat-tile";
 import { PostCard, type PostCardData } from "@/components/social/post-card";
 import { NewPostButton } from "@/components/social/new-post-modal";
 import { EmptyState } from "@/components/ui/empty";
-import { getSocialPosts, type SocialPost } from "@/lib/social";
+import { getSocialPostsResult, type SocialPost } from "@/lib/social";
 
 const CHANNEL_LABEL: Record<SocialPost["channel"], PostCardData["channel"]> = {
   facebook: "Facebook",
@@ -22,20 +21,25 @@ const CHANNEL_LABEL: Record<SocialPost["channel"], PostCardData["channel"]> = {
   viber: "Facebook", // PostCard doesn't model Viber; closest visual
 };
 
+// 1:1 — never report a failed or published post as something else.
 const STATUS_LABEL: Record<SocialPost["status"], PostCardData["status"]> = {
   draft: "drafted",
   scheduled: "scheduled",
-  published: "approved",
-  failed: "drafted",
+  published: "published",
+  failed: "failed",
 };
 
 function toCard(p: SocialPost): PostCardData {
+  const fmt = (iso: string) =>
+    new Date(iso).toLocaleString("bg-BG", { dateStyle: "medium", timeStyle: "short" });
   const when =
-    p.scheduled_at
-      ? new Date(p.scheduled_at).toLocaleString("bg-BG", { dateStyle: "medium", timeStyle: "short" })
-      : p.published_at
-        ? new Date(p.published_at).toLocaleString("bg-BG", { dateStyle: "medium", timeStyle: "short" })
-        : "Чернова";
+    p.status === "published" && p.published_at
+      ? fmt(p.published_at)
+      : p.scheduled_at
+        ? fmt(p.scheduled_at)
+        : p.published_at
+          ? fmt(p.published_at)
+          : "Чернова";
   const cap = (p.caption ?? "").trim();
   const split = cap.indexOf("\n");
   const title = (split > 0 ? cap.slice(0, split) : cap).slice(0, 120) || "—";
@@ -47,12 +51,14 @@ function toCard(p: SocialPost): PostCardData {
     status: STATUS_LABEL[p.status],
     title,
     body,
+    fullText: cap,
     creativeUrl: p.asset_url ?? undefined,
   };
 }
 
 export default async function SocialPage() {
-  const dbPosts = await getSocialPosts(30);
+  const liveEnabled = process.env.SOCIAL_PUBLISH_ENABLED === "true";
+  const { posts: dbPosts, error: loadError } = await getSocialPostsResult(30);
   const posts: PostCardData[] = dbPosts.map(toCard);
   const ready = posts.filter((p) => p.status === "approved" || p.status === "scheduled").length;
   const drafts = posts.filter((p) => p.status === "drafted").length;
@@ -92,19 +98,27 @@ export default async function SocialPage() {
                 Преглед, редакция и одобрение преди публикуване.
               </CardDescription>
             </div>
-            <Button variant="ghost" size="sm">
-              <Icons.filter /> Канал
-            </Button>
+            <Icons.send className="text-brass size-5" />
           </CardHeader>
           <CardContent className="space-y-3">
-            {posts.length === 0 ? (
+            {loadError ? (
+              <div className="flex items-start gap-2 rounded-md border border-warning/30 bg-warning/5 p-3 text-xs text-cream-muted">
+                <Icons.info className="mt-0.5 size-3.5 shrink-0 text-warning" />
+                <span>
+                  Връзката с данните не работи. Показаното може да не е
+                  актуално.
+                </span>
+              </div>
+            ) : posts.length === 0 ? (
               <EmptyState
                 icon={Icons.sparkles}
                 title="Все още няма публикации"
                 description="Генерирай съдържание от Видео студио или създай ръчен пост — той ще се появи тук."
               />
             ) : (
-              posts.map((post) => <PostCard key={post.id} post={post} />)
+              posts.map((post) => (
+                <PostCard key={post.id} post={post} live={liveEnabled} />
+              ))
             )}
           </CardContent>
         </Card>
@@ -134,9 +148,6 @@ export default async function SocialPage() {
                   Препоръки за хранене, не повод
                 </li>
               </ul>
-              <Button variant="ghost" size="sm" className="w-full">
-                <Icons.cog /> Настрой тон
-              </Button>
             </CardContent>
           </Card>
 
@@ -150,8 +161,8 @@ export default async function SocialPage() {
             </CardHeader>
             <CardContent className="space-y-3">
               <p className="text-xs text-cream-faint">
-                Хук скор и обхват ще се появят след първите публикации с инсайт
-                данни от Meta/TikTok.
+                Статистика за първите 3 секунди ще се появи след първите
+                публикации с данни от Meta/TikTok.
               </p>
             </CardContent>
           </Card>

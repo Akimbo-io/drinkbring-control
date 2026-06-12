@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { formatDistanceToNow } from "date-fns";
+import { bg } from "date-fns/locale";
 import { PageHeader, SectionLabel } from "@/components/ui/sectiontitle";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -7,54 +9,72 @@ import { Icons } from "@/components/ui/icons";
 import { StatTile } from "@/components/dashboard/stat-tile";
 import { Table, THead, Tr, Th, TBody, Td } from "@/components/ui/table";
 import { EmptyState } from "@/components/ui/empty";
-import { getProducts, getProductDescriptionStatus } from "@/lib/products";
-import { getCompetitorPriceRows } from "@/lib/competitors";
+import {
+  getProducts,
+  getProductDescriptionStatus,
+  getProductsLastSync,
+} from "@/lib/products";
+import { getPulsePriceMetrics } from "@/lib/pulse-metrics";
 import { getSocialPosts } from "@/lib/social";
 import { getExportLeads } from "@/lib/export";
 import { getMailStats } from "@/lib/mail";
 import { getPendingPushCount } from "@/lib/push";
 import { getLatestDigest } from "@/lib/digest";
+import { getAuthUser } from "@/lib/auth";
 
 export default async function PulsePage() {
-  const [productPage, priceRows, posts, leads, descStatus, mailStats, pendingPush, digest] =
-    await Promise.all([
-      getProducts({ limit: 1 }),
-      getCompetitorPriceRows({ limit: 5 }),
-      getSocialPosts(4),
-      getExportLeads(50),
-      getProductDescriptionStatus(),
-      getMailStats(),
-      getPendingPushCount(),
-      getLatestDigest(),
-    ]);
+  const [
+    productPage,
+    priceMetrics,
+    posts,
+    leads,
+    descStatus,
+    mailStats,
+    pendingPush,
+    digest,
+    lastSync,
+    user,
+  ] = await Promise.all([
+    getProducts({ limit: 1 }),
+    getPulsePriceMetrics(),
+    getSocialPosts(4),
+    getExportLeads(50),
+    getProductDescriptionStatus(),
+    getMailStats(),
+    getPendingPushCount(),
+    getLatestDigest(),
+    getProductsLastSync(),
+    getAuthUser(),
+  ]);
   const totalProducts = productPage.total;
   const enriched = descStatus.with_description;
   const enrichedTotal = descStatus.total || totalProducts || 1;
   const pendingDesc = descStatus.without_description;
   const enrichedPct = Math.round((enriched / enrichedTotal) * 100);
-  const undercut = priceRows.filter(
-    (r) =>
-      r.ourPrice != null &&
-      r.lowestPrice != null &&
-      r.lowestPrice < r.ourPrice,
-  ).length;
   const activeLeads = leads.filter((l) => l.stage !== "won" && l.stage !== "lost").length;
+
+  const metaName =
+    typeof user?.user_metadata?.name === "string"
+      ? user.user_metadata.name.trim()
+      : "";
+  const displayName = metaName || user?.email?.split("@")[0] || "";
+  const greeting = displayName ? `Здравей, ${displayName}` : "Добре дошли";
+
+  const lastSyncRelative = lastSync
+    ? formatDistanceToNow(new Date(lastSync), { addSuffix: true, locale: bg })
+    : null;
+  const lastScrapeLabel = priceMetrics.lastScrapeDate
+    ? new Date(priceMetrics.lastScrapeDate + "T00:00:00").toLocaleDateString(
+        "bg-BG",
+        { day: "numeric", month: "long", year: "numeric" },
+      )
+    : null;
   return (
     <>
       <PageHeader
         eyebrow="Пулс"
-        title="Добре дошла, Фрина"
+        title={greeting}
         description="Това, което си струва вниманието ти днес: каталог, конкуренти и нови сделки."
-        actions={
-          <>
-            <Button variant="secondary" size="sm">
-              <Icons.calendar /> Този месец
-            </Button>
-            <Button size="sm">
-              <Icons.sparkles /> Дай ми сценарий
-            </Button>
-          </>
-        }
       />
 
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -64,12 +84,15 @@ export default async function PulsePage() {
           value={totalProducts.toLocaleString("bg-BG")}
           hint={
             productPage.source === "supabase"
-              ? "от Supabase"
+              ? lastSyncRelative
+                ? `живи данни от магазина · обновено ${lastSyncRelative}`
+                : "живи данни от магазина"
               : productPage.source === "snapshot"
-                ? "от локален snapshot"
+                ? "от локално копие (не на живо)"
                 : "няма данни"
           }
           icon={Icons.boxes}
+          href="/catalog"
         />
         <StatTile
           label="Чакат качване"
@@ -77,20 +100,23 @@ export default async function PulsePage() {
           hint="AI описания, неизпратени към CloudCart"
           icon={Icons.packagePlus}
           accent="warning"
+          href="/catalog"
         />
         <StatTile
           label="Под цената ни"
-          value={String(undercut)}
-          hint="конкуренти ни бият днес"
+          value={String(priceMetrics.undercutCount)}
+          hint={`от ${priceMetrics.tracked.toLocaleString("bg-BG")} наблюдавани продукта`}
           icon={Icons.radar}
           accent="oxblood"
+          href="/competitors"
         />
         <StatTile
-          label="Експорт лидове"
+          label="Запитвания за износ"
           value={String(activeLeads)}
-          hint="отворен пайплайн"
+          hint="в активен разговор"
           icon={Icons.globe}
           accent="success"
+          href="/export"
         />
       </section>
 
@@ -100,9 +126,14 @@ export default async function PulsePage() {
             <div>
               <CardTitle>Конкурентна цена днес</CardTitle>
               <CardDescription>
-                Top 5 продукти, които струват внимание. Натисни „Изравни“ за моментална
-                корекция, или „Дръпни“ за стратегическо надценяване.
+                Петте най-големи ценови разлики спрямо конкурентите. Корекциите
+                се преглеждат и одобряват в Конкуренти.
               </CardDescription>
+              {lastScrapeLabel ? (
+                <p className="mt-1 text-[11px] text-cream-faint">
+                  Последна проверка: {lastScrapeLabel}
+                </p>
+              ) : null}
             </div>
             <Button variant="ghost" size="sm" asChild>
               <Link href="/competitors">
@@ -111,11 +142,11 @@ export default async function PulsePage() {
             </Button>
           </CardHeader>
           <CardContent className="pt-0">
-            {priceRows.length === 0 ? (
+            {priceMetrics.top5.length === 0 ? (
               <EmptyState
                 icon={Icons.radar}
                 title="Все още няма конкурентни цени"
-                description="След първия scrape тук ще се появят Top 5 продукти, които струват внимание."
+                description="След първата проверка на цените тук ще се появят петте най-големи разлики."
               />
             ) : (
               <Table>
@@ -129,40 +160,33 @@ export default async function PulsePage() {
                   </Tr>
                 </THead>
                 <TBody>
-                  {priceRows.slice(0, 5).map((row) => {
-                    const us = row.ourPrice ?? 0;
-                    const lowest = row.lowestPrice ?? 0;
-                    const diff = us - lowest;
-                    const undercutMe = diff > 0;
-                    return (
-                      <Tr key={row.productId}>
-                        <Td>
-                          <div className="font-medium text-cream">{row.productName}</div>
-                          <div className="text-[11px] text-cream-faint">
-                            {row.productSku ?? "—"}
-                          </div>
-                        </Td>
-                        <Td className="tabular-nums">{us.toFixed(2)} €</Td>
-                        <Td>
-                          <div className="tabular-nums">{lowest.toFixed(2)} €</div>
-                          <div className="text-[11px] text-cream-faint">
-                            {row.lowestShopName ?? "—"}
-                          </div>
-                        </Td>
-                        <Td>
-                          <Badge tone={undercutMe ? "danger" : "success"}>
-                            {undercutMe ? "-" : "+"}
-                            {Math.abs(diff).toFixed(2)}
-                          </Badge>
-                        </Td>
-                        <Td className="text-right">
-                          <Button size="sm" variant="secondary">
-                            Изравни
-                          </Button>
-                        </Td>
-                      </Tr>
-                    );
-                  })}
+                  {priceMetrics.top5.map((row) => (
+                    <Tr key={row.productId}>
+                      <Td>
+                        <div className="font-medium text-cream">{row.productName}</div>
+                        <div className="text-[11px] text-cream-faint">
+                          {row.productSku ?? "—"}
+                        </div>
+                      </Td>
+                      <Td className="tabular-nums">{row.ourPrice.toFixed(2)} €</Td>
+                      <Td>
+                        <div className="tabular-nums">{row.lowestPrice.toFixed(2)} €</div>
+                        <div className="text-[11px] text-cream-faint">
+                          {row.lowestShopName ?? "—"}
+                        </div>
+                      </Td>
+                      <Td>
+                        <Badge tone="danger">-{row.diff.toFixed(2)}</Badge>
+                      </Td>
+                      <Td className="text-right">
+                        {/* The real approve flow lives on /competitors —
+                            this is a pointer, not a fake action. */}
+                        <Button size="sm" variant="secondary" asChild>
+                          <Link href="/competitors">Прегледай</Link>
+                        </Button>
+                      </Td>
+                    </Tr>
+                  ))}
                 </TBody>
               </Table>
             )}
@@ -254,7 +278,7 @@ export default async function PulsePage() {
             </div>
             <Button variant="secondary" size="sm" className="w-full" asChild>
               <Link href="/catalog">
-                <Icons.wand /> Стартирай AI обогатяване
+                <Icons.wand /> Прегледай чакащите описания
               </Link>
             </Button>
           </CardContent>
@@ -294,7 +318,7 @@ export default async function PulsePage() {
             })()}
             <Button variant="secondary" size="sm" className="w-full" asChild>
               <Link href="/export">
-                <Icons.send /> Open Export
+                <Icons.send /> Отвори износ
               </Link>
             </Button>
           </CardContent>
@@ -304,7 +328,7 @@ export default async function PulsePage() {
           <CardHeader>
             <div>
               <CardTitle>Поща на Пламен</CardTitle>
-              <CardDescription>Подреден от AI</CardDescription>
+              <CardDescription>Подредена от AI</CardDescription>
             </div>
             <Icons.inbox className="text-brass size-5" />
           </CardHeader>

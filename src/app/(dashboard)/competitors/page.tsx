@@ -6,23 +6,39 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Icons } from "@/components/ui/icons";
 import { StatTile } from "@/components/dashboard/stat-tile";
 import { Table, THead, Tr, Th, TBody, Td } from "@/components/ui/table";
 import { EmptyState } from "@/components/ui/empty";
+import { RefreshButton } from "@/components/ui/refresh-button";
+import { DownloadCsvButton } from "@/components/competitors/csv-button";
 import {
   getCompetitorShops,
-  getCompetitorPriceRows,
+  getCompetitorPriceData,
   getPriceOutliers,
   type PriceTrend,
 } from "@/lib/competitors";
 import { suggestPrice, DEFAULT_RULES } from "@/lib/price-rules";
+import { isLivePushEnabled } from "@/lib/push";
 import {
   PriceSuggestions,
   type SuggestionRow,
 } from "@/components/competitors/price-suggestions";
+
+/** "12 юни 2026" from a YYYY-MM-DD scrape date. */
+function formatScrapeDate(iso: string): string {
+  return new Date(`${iso}T00:00:00`).toLocaleDateString("bg-BG", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+}
+
+/** Today as YYYY-MM-DD in shop time (Europe/Sofia) — same idiom as news-digest. */
+function todaySofia(): string {
+  return new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Sofia" });
+}
 
 /** Compact "7д ▲2.3%" cell line; em-dash when history is too short. */
 function TrendLine({ label, trend }: { label: string; trend: PriceTrend }) {
@@ -67,42 +83,40 @@ function TrendLine({ label, trend }: { label: string; trend: PriceTrend }) {
 }
 
 export default async function CompetitorsPage() {
-  const [rows, shops, outliers] = await Promise.all([
-    getCompetitorPriceRows({ limit: 50 }),
-    getCompetitorShops(),
-    getPriceOutliers(),
-  ]);
+  const [{ rows, total, undercut, above, anchorDate }, shops, outliers] =
+    await Promise.all([
+      getCompetitorPriceData({ limit: 50 }),
+      getCompetitorShops(),
+      getPriceOutliers(),
+    ]);
 
-  const undercut = rows.filter(
-    (r) =>
-      r.ourPrice != null &&
-      r.lowestPrice != null &&
-      r.lowestPrice < r.ourPrice,
-  ).length;
-  const above = rows.length - undercut;
-  const tracked = rows.length;
   const shopsCount = shops.length;
+  const stale = anchorDate != null && anchorDate < todaySofia();
 
-  // Approval queue: run the pricing rules over every row; only rows with a
-  // CloudCart id can be corrected (the PATCH needs the live variant).
-  const liveEnabled = process.env.CLOUDCART_PUSH_ENABLED === "true";
+  // Approval queue: run the pricing rules over the displayed rows; only rows
+  // with a CloudCart id can be corrected (the PATCH needs the live variant).
+  // Suggestions build on the credible lowest offer — an offer at ≤ half our
+  // price (a 50ml mini, a wrong price) is quarantined to "За проверка" and
+  // never drives a correction.
+  const liveEnabled = isLivePushEnabled();
   const suggestions: SuggestionRow[] = [];
   for (const r of rows) {
     if (r.cloudcartId == null) continue;
+    if (r.ourPrice == null || r.credibleLowestPrice == null) continue;
     const s = suggestPrice({
       ourPrice: r.ourPrice,
-      lowestPrice: r.lowestPrice,
-      matchConfidence: r.matchConfidence,
+      lowestPrice: r.credibleLowestPrice,
+      matchConfidence: r.credibleLowestConfidence,
     });
     if (!s) continue;
     suggestions.push({
       productId: r.productId,
       cloudcartId: r.cloudcartId,
       productName: r.productName,
-      ourPrice: r.ourPrice!,
-      lowestPrice: r.lowestPrice!,
-      lowestShopName: r.lowestShopName ?? "—",
-      matchConfidence: r.matchConfidence,
+      ourPrice: r.ourPrice,
+      lowestPrice: r.credibleLowestPrice,
+      lowestShopName: r.credibleLowestShopName ?? "—",
+      matchConfidence: r.credibleLowestConfidence,
       suggestedEur: s.suggestedEur,
       deltaEur: s.deltaEur,
       dropPct: s.dropPct,
@@ -118,17 +132,27 @@ export default async function CompetitorsPage() {
         eyebrow="Конкуренти"
         title="Ценова разузнаваща мрежа"
         description="Онлайн магазини под едно око. Изненадите по цени се улавят в момента, в който се случват."
-        actions={
-          <>
-            <Button variant="secondary" size="sm">
-              <Icons.refresh /> Обнови
-            </Button>
-            <Button size="sm">
-              <Icons.flag /> Сравни сега
-            </Button>
-          </>
-        }
+        actions={<RefreshButton />}
       />
+
+      {anchorDate ? (
+        <div className="flex flex-wrap items-center gap-2 text-[11px] text-cream-faint -mt-2">
+          <span className="size-1.5 rounded-full bg-brass/70" aria-hidden />
+          <span>
+            Последна проверка:{" "}
+            <span className="text-cream-muted">
+              {formatScrapeDate(anchorDate)}
+            </span>
+          </span>
+          <span>· {shopsCount} магазина</span>
+          {stale ? (
+            <Badge tone="warning" className="normal-case tracking-normal">
+              Днешното сканиране липсва. Данните са от{" "}
+              {formatScrapeDate(anchorDate)}.
+            </Badge>
+          ) : null}
+        </div>
+      ) : null}
 
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <StatTile
@@ -148,8 +172,8 @@ export default async function CompetitorsPage() {
         />
         <StatTile
           label="Следени продукти"
-          value={String(tracked)}
-          hint="след първия scrape"
+          value={String(total)}
+          hint="след първото сканиране"
           icon={Icons.radar}
           accent="brass"
         />
@@ -171,21 +195,27 @@ export default async function CompetitorsPage() {
               Сравнение по продукт спрямо най-ниската цена в мрежата.
             </CardDescription>
           </div>
-          <div className="flex items-center gap-2">
-            <Button variant="ghost" size="sm">
-              <Icons.filter /> Категория
-            </Button>
-            <Button variant="secondary" size="sm">
-              <Icons.download /> Свали отчет
-            </Button>
-          </div>
+          <DownloadCsvButton
+            rows={rows.map((r) => ({
+              productName: r.productName,
+              productSku: r.productSku,
+              ourPrice: r.ourPrice,
+              lowestPrice: r.lowestPrice,
+              lowestShopName: r.lowestShopName,
+              marketAvg: r.marketAvg,
+              marketMax: r.marketMax,
+              ourRank: r.ourRank,
+              totalShops: r.totalShops,
+              matchConfidence: r.matchConfidence,
+            }))}
+          />
         </CardHeader>
         <CardContent className="pt-0">
           {rows.length === 0 ? (
             <EmptyState
               icon={Icons.radar}
               title="Все още няма данни за конкурентни цени"
-              description="Добави магазини в таблицата 'competitor_shops' и пусни scrape — резултатите ще се появят тук."
+              description="Добави магазини за следене от Настройки и пусни проверка на цените."
             />
           ) : (
             <Table>
@@ -302,6 +332,12 @@ export default async function CompetitorsPage() {
               </TBody>
             </Table>
           )}
+          {total > rows.length ? (
+            <p className="text-[11px] text-cream-faint mt-2">
+              Показваме първите {rows.length} от {total} следени продукта —
+              най-големите разлики са отгоре.
+            </p>
+          ) : null}
         </CardContent>
       </Card>
 
@@ -406,7 +442,7 @@ export default async function CompetitorsPage() {
             <div>
               <CardTitle>Следени магазини</CardTitle>
               <CardDescription>
-                Дневен scrape, исторически архив 90 дни.
+                Проверяваме цените всяка нощ и пазим 90 дни история.
               </CardDescription>
             </div>
             <Icons.workflow className="text-brass size-5" />
@@ -416,7 +452,7 @@ export default async function CompetitorsPage() {
               <EmptyState
                 icon={Icons.globe}
                 title="Няма добавени магазини"
-                description="Попълни 'competitor_shops' с домейните, които искаш да следим."
+                description="Добави магазини за следене от Настройки и пусни проверка на цените."
               />
             ) : (
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">

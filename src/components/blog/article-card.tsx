@@ -4,12 +4,18 @@
  * One generated article: status, review-gate warnings, CloudCart fields,
  * live preview (iframe srcdoc), copy-ready HTML, and the action row —
  * hero image → review flip → publish gate (confirmed + master env switch).
+ *
+ * The publish mode (live vs test) is read server-side in the blog page and
+ * passed down as `publishLive` — visible BEFORE the click, never as an env name.
  */
 import * as React from "react";
 import { useRouter } from "next/navigation";
+import * as Dialog from "@radix-ui/react-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Icons } from "@/components/ui/icons";
+import { ModeBanner } from "@/components/ui/mode-badge";
+import { POST_TYPES, type PostType } from "@/lib/blog-standard";
 import type { BlogPostRow } from "@/lib/blog";
 
 const STATUS_META: Record<BlogPostRow["status"], { label: string; tone: "neutral" | "warning" | "success" }> = {
@@ -17,6 +23,10 @@ const STATUS_META: Record<BlogPostRow["status"], { label: string; tone: "neutral
   in_review: { label: "за преглед", tone: "warning" },
   published: { label: "публикувана", tone: "success" },
 };
+
+function postTypeLabel(type: string): string {
+  return POST_TYPES[type as PostType]?.label ?? type;
+}
 
 function previewDoc(body: string): string {
   return (
@@ -27,16 +37,27 @@ function previewDoc(body: string): string {
   );
 }
 
-export function ArticleCard({ post }: { post: BlogPostRow }) {
+export function ArticleCard({
+  post,
+  publishLive,
+}: {
+  post: BlogPostRow;
+  publishLive: boolean;
+}) {
   const router = useRouter();
   const [open, setOpen] = React.useState(false);
   const [busy, setBusy] = React.useState<string | null>(null);
   const [notice, setNotice] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [copied, setCopied] = React.useState(false);
+  const [confirmOpen, setConfirmOpen] = React.useState(false);
+  const [warningsReviewed, setWarningsReviewed] = React.useState(false);
 
   const status = STATUS_META[post.status];
   const warnings = post.warnings ?? [];
+  // Unfilled "[ДАННИ: …]" placeholder = the draft is incomplete; publishing
+  // is blocked entirely until it is filled in (editing ships next phase).
+  const hasUnfilledPlaceholder = post.body_html.includes("[ДАННИ:");
 
   const call = async (
     label: string,
@@ -53,7 +74,10 @@ export function ArticleCard({ post }: { post: BlogPostRow }) {
         body: input.body !== undefined ? JSON.stringify(input.body) : undefined,
       });
       const data = (await res.json()) as Record<string, unknown>;
-      if (!res.ok) throw new Error((data.error as string) ?? `HTTP ${res.status}`);
+      if (!res.ok)
+        throw new Error(
+          (data.error as string) ?? "Заявката не мина. Опитай пак след малко.",
+        );
       return data;
     } catch (e) {
       setError((e as Error).message);
@@ -81,14 +105,13 @@ export function ArticleCard({ post }: { post: BlogPostRow }) {
     if (data?.ok) router.refresh();
   };
 
+  const openPublishDialog = () => {
+    setWarningsReviewed(false);
+    setConfirmOpen(true);
+  };
+
   const publish = async () => {
-    if (
-      !window.confirm(
-        `Публикуване на „${post.title}“ в CloudCart (Marketing → Blog)?\n\nСтатията ще е НЕАКТИВНА — активира се ръчно в админа след финален преглед.`,
-      )
-    ) {
-      return;
-    }
+    setConfirmOpen(false);
     const data = await call("publish", {
       url: `/api/blog/${post.id}/publish`,
       body: { confirmed: true },
@@ -96,10 +119,12 @@ export function ArticleCard({ post }: { post: BlogPostRow }) {
     if (!data) return;
     if (data.dry_run) {
       setNotice(
-        "Тестов режим: публикуването е изключено (BLOG_PUBLISH_ENABLED). Планът е валиден — нищо не е изпратено.",
+        "Тестов режим: публикуването към магазина е изключено. Проверката мина успешно, нищо не е изпратено.",
       );
     } else if (data.ok) {
-      setNotice(`✓ В CloudCart като неактивна статия (post ${String(data.cloudcart_post_id)}).`);
+      setNotice(
+        `✓ Статия №${String(data.cloudcart_post_id)} в блога на магазина. Активира се ръчно от CloudCart администрацията.`,
+      );
       router.refresh();
     }
   };
@@ -138,7 +163,7 @@ export function ArticleCard({ post }: { post: BlogPostRow }) {
           <div className="flex items-center gap-2 mt-1.5 text-[11px] text-cream-faint flex-wrap">
             <span className="mono-num">{post.word_count} думи</span>
             <span>·</span>
-            <span>{post.post_type}</span>
+            <span>{postTypeLabel(post.post_type)}</span>
             {post.cluster ? (
               <>
                 <span>·</span>
@@ -179,7 +204,7 @@ export function ArticleCard({ post }: { post: BlogPostRow }) {
           )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5 text-[11px]">
-            <Field label="URL slug" value={post.slug} />
+            <Field label="Уеб адрес" value={post.slug} />
             <Field label="Категория" value={post.category ?? "—"} />
             <Field label="SEO заглавие" value={post.meta_title ?? "—"} />
             <Field label="Тагове" value={(post.tags ?? []).join(", ") || "—"} />
@@ -187,7 +212,7 @@ export function ArticleCard({ post }: { post: BlogPostRow }) {
               <Field label="SEO описание" value={post.meta_description ?? "—"} />
             </div>
             {post.cloudcart_post_id ? (
-              <Field label="CloudCart post" value={`#${post.cloudcart_post_id}`} />
+              <Field label="Статия в CloudCart" value={`№${post.cloudcart_post_id}`} />
             ) : null}
           </div>
 
@@ -229,9 +254,9 @@ export function ArticleCard({ post }: { post: BlogPostRow }) {
                     <Icons.pen /> Обратно в чернова
                   </Button>
                 )}
-                <Button size="sm" onClick={publish} disabled={!!busy}>
+                <Button size="sm" onClick={openPublishDialog} disabled={!!busy}>
                   {busy === "publish" ? <Icons.loader className="animate-spin" /> : <Icons.upload />}
-                  Публикувай в CloudCart
+                  {publishLive ? "Публикувай в CloudCart" : "Тестово публикуване"}
                 </Button>
                 <Button variant="ghost" size="sm" onClick={discard} disabled={!!busy}>
                   <Icons.trash /> Изтрий
@@ -245,6 +270,96 @@ export function ArticleCard({ post }: { post: BlogPostRow }) {
           </div>
         </div>
       ) : null}
+
+      <Dialog.Root open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-ink/80 backdrop-blur-sm" />
+          <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-xl border border-line-strong bg-ink-2 shadow-2xl overflow-hidden">
+            <header className="flex items-center justify-between border-b border-line px-5 h-14">
+              <Dialog.Title className="flex items-center gap-2 text-sm text-cream">
+                <Icons.upload className="size-4 text-brass" />
+                {publishLive ? "Публикуване в блога" : "Тестово публикуване"}
+              </Dialog.Title>
+              <Dialog.Close asChild>
+                <button
+                  aria-label="Затвори"
+                  className="text-cream-faint hover:text-cream transition-colors cursor-pointer"
+                >
+                  <Icons.x className="size-5" />
+                </button>
+              </Dialog.Close>
+            </header>
+
+            <div className="p-5 space-y-4">
+              {hasUnfilledPlaceholder ? (
+                <Dialog.Description className="rounded-md border border-danger/30 bg-danger/5 p-3 text-xs text-cream-muted">
+                  <Icons.x className="inline size-3.5 mr-1.5 text-danger" />
+                  Статията съдържа непопълнено поле [ДАННИ]. Попълни го преди
+                  публикуване.
+                </Dialog.Description>
+              ) : (
+                <>
+                  <ModeBanner live={publishLive} />
+                  <Dialog.Description className="text-xs text-cream-muted leading-relaxed">
+                    „{post.title}“ отива в блога на магазина като неактивна
+                    статия — вижда се чак след ръчно активиране от CloudCart
+                    администрацията.
+                  </Dialog.Description>
+
+                  {warnings.length > 0 ? (
+                    <div className="space-y-2">
+                      <p className="text-[11px] uppercase tracking-wider text-cream-faint">
+                        Отворени предупреждения ({warnings.length})
+                      </p>
+                      <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                        {warnings.map((w) => (
+                          <div
+                            key={w}
+                            className="rounded-md border-l-2 border-warning bg-warning/5 px-3 py-2 text-[11px] text-cream-muted"
+                          >
+                            ⚠ {w}
+                          </div>
+                        ))}
+                      </div>
+                      <label className="flex items-center gap-2 text-xs text-cream cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={warningsReviewed}
+                          onChange={(e) => setWarningsReviewed(e.target.checked)}
+                          className="size-3.5 accent-brass"
+                        />
+                        Прегледах предупрежденията
+                      </label>
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-success">
+                      ✓ Преминава прегледа по стандарта.
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
+
+            <footer className="border-t border-line px-5 py-3 flex items-center justify-end gap-2">
+              <Dialog.Close asChild>
+                <Button variant="ghost" size="sm">
+                  {hasUnfilledPlaceholder ? "Затвори" : "Откажи"}
+                </Button>
+              </Dialog.Close>
+              {!hasUnfilledPlaceholder ? (
+                <Button
+                  size="sm"
+                  onClick={publish}
+                  disabled={warnings.length > 0 && !warningsReviewed}
+                >
+                  <Icons.upload />
+                  {publishLive ? "Публикувай" : "Тестово публикуване"}
+                </Button>
+              ) : null}
+            </footer>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
     </div>
   );
 }

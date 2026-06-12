@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { PageHeader, SectionLabel } from "@/components/ui/sectiontitle";
+import { PageHeader } from "@/components/ui/sectiontitle";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Icons } from "@/components/ui/icons";
@@ -18,6 +18,21 @@ const STATUS_META: Record<
   failed:    { tone: "danger",  label: "Грешка" },
   cancelled: { tone: "neutral", label: "Прекратено" },
 };
+
+// A generation takes a few minutes; anything still "running"/"queued" after
+// this long means the server died mid-job (the DB sweep may not have caught
+// it yet) — show it as interrupted instead of an eternal "Генерира".
+const STALE_AFTER_MS = 15 * 60 * 1000;
+
+function jobMeta(j: StudioJob) {
+  if (
+    (j.status === "running" || j.status === "queued") &&
+    Date.now() - new Date(j.created_at).getTime() > STALE_AFTER_MS
+  ) {
+    return { tone: "neutral", label: "Прекъснато" } as const;
+  }
+  return STATUS_META[j.status];
+}
 
 function formatDuration(sec: number | null): string {
   if (!sec) return "—";
@@ -86,7 +101,7 @@ export default async function StudioPage() {
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 {jobs.map((j) => {
-                  const meta = STATUS_META[j.status];
+                  const meta = jobMeta(j);
                   return (
                     <article
                       key={j.id}
@@ -139,9 +154,11 @@ export default async function StudioPage() {
                               Свали
                             </a>
                           </div>
-                        ) : j.status === "failed" && j.error_message ? (
+                        ) : j.status === "failed" ? (
+                          // error_message holds the raw (English) pipeline
+                          // error — keep it in the DB, never in the UI.
                           <p className="mt-1 text-[11px] text-danger line-clamp-2">
-                            {j.error_message}
+                            Грешка при генерирането. Опитай отново.
                           </p>
                         ) : null}
                       </div>
@@ -150,11 +167,9 @@ export default async function StudioPage() {
                 })}
               </div>
             )}
-            {jobs.length > 0 ? (
-              <SectionLabel className="mt-4">
-                Готовите клипове се качват в Supabase Storage — линковете са постоянни.
-              </SectionLabel>
-            ) : null}
+            {/* Dev note (kept out of the UI): finished artifacts are uploaded
+                to the Supabase Storage `studio` bucket by uploadStudioArtifacts,
+                with /public/studio/jobs/<id>/ as the local fallback. */}
           </CardContent>
         </Card>
       </section>

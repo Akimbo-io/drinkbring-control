@@ -6,13 +6,17 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Icons } from "@/components/ui/icons";
 import { StatTile } from "@/components/dashboard/stat-tile";
 import { Table, THead, Tr, Th, TBody, Td } from "@/components/ui/table";
 import { EmptyState } from "@/components/ui/empty";
-import { getExportLeads, getExportMarkets, type LeadStage } from "@/lib/export";
+import { FeatureState, DataErrorState } from "@/components/ui/feature-state";
+import {
+  getExportLeadsResult,
+  getExportMarkets,
+  type LeadStage,
+} from "@/lib/export";
 
 const stageMeta: Record<
   LeadStage,
@@ -27,10 +31,13 @@ const stageMeta: Record<
 };
 
 export default async function ExportPage() {
-  const [leads, dbMarkets] = await Promise.all([
-    getExportLeads(50),
+  const [leadsRes, marketsRes] = await Promise.all([
+    getExportLeadsResult(50),
     getExportMarkets(),
   ]);
+  const leads = leadsRes.ok ? leadsRes.data : [];
+  const dbMarkets = marketsRes.ok ? marketsRes.data : [];
+  const loadFailed = !leadsRes.ok || !marketsRes.ok;
 
   const active = leads.filter((l) => l.stage !== "won" && l.stage !== "lost").length;
   const inNeg = leads.filter((l) => l.stage === "negotiation").length;
@@ -63,18 +70,15 @@ export default async function ExportPage() {
       <PageHeader
         eyebrow="Експорт"
         title="B2B доставчици и купувачи"
-        description="Намираме партньори по свят. AI пише първото съобщение, ти потвърждаваш, той следи отговорите."
-        actions={
-          <>
-            <Button variant="secondary" size="sm">
-              <Icons.download /> Свали CSV
-            </Button>
-            <Button size="sm">
-              <Icons.target /> Намери лидове
-            </Button>
-          </>
-        }
+        description="Тук ще намираме B2B партньори. AI ще подготвя първото съобщение, а ти ще одобряваш всяко преди изпращане."
       />
+
+      <FeatureState
+        title="Модулът се подготвя"
+        description="Все още не търсим партньори и не изпращаме съобщения. Когато стартираме, всяко съобщение ще минава през твоето одобрение."
+      />
+
+      {loadFailed ? <DataErrorState /> : null}
 
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <StatTile
@@ -117,12 +121,12 @@ export default async function ExportPage() {
                 отговор.
               </CardDescription>
             </div>
-            <Button variant="ghost" size="sm">
-              <Icons.filter /> Етап
-            </Button>
+            <Icons.target className="text-brass size-5" />
           </CardHeader>
           <CardContent className="pt-0">
-            {leads.length === 0 ? (
+            {!leadsRes.ok ? (
+              <DataErrorState />
+            ) : leads.length === 0 ? (
               <EmptyState
                 icon={Icons.target}
                 title="Все още няма лидове"
@@ -137,7 +141,6 @@ export default async function ExportPage() {
                     <Th>Бележки</Th>
                     <Th>Етап</Th>
                     <Th className="text-right">Потенциал</Th>
-                    <Th className="text-right">Действие</Th>
                   </Tr>
                 </THead>
                 <TBody>
@@ -170,17 +173,6 @@ export default async function ExportPage() {
                           <Badge tone={stage.tone}>{stage.label}</Badge>
                         </Td>
                         <Td className="text-right tabular-nums text-cream">{potential}</Td>
-                        <Td className="text-right">
-                          {lead.stage === "new" ? (
-                            <Button size="sm">
-                              <Icons.send /> Пиши
-                            </Button>
-                          ) : (
-                            <Button size="sm" variant="secondary">
-                              <Icons.eye /> Отвори
-                            </Button>
-                          )}
-                        </Td>
                       </Tr>
                     );
                   })}
@@ -200,11 +192,13 @@ export default async function ExportPage() {
               <Icons.globe className="text-brass size-5" />
             </CardHeader>
             <CardContent className="space-y-2">
-              {markets.length === 0 ? (
+              {loadFailed ? (
+                <DataErrorState />
+              ) : markets.length === 0 ? (
                 <EmptyState
                   icon={Icons.globe}
                   title="Няма пазари"
-                  description="Добави целеви пазари в 'export_markets'."
+                  description="Все още няма зададени целеви пазари."
                 />
               ) : (
                 markets.map((m) => (
@@ -230,7 +224,7 @@ export default async function ExportPage() {
           <Card>
             <CardHeader>
               <div>
-                <CardTitle>Outreach шаблон</CardTitle>
+                <CardTitle>Примерен шаблон (още не е активен)</CardTitle>
                 <CardDescription>EN, бран-консистентен</CardDescription>
               </div>
               <Icons.mail className="text-brass size-5" />
@@ -242,9 +236,6 @@ export default async function ExportPage() {
                 <li>· Цена FOB Бургас, минимум 12 каси</li>
                 <li>· Линк към продуктов каталог</li>
               </ul>
-              <Button variant="ghost" size="sm" className="w-full">
-                <Icons.edit /> Редактирай
-              </Button>
             </CardContent>
           </Card>
         </div>
