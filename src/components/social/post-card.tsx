@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Icons } from "@/components/ui/icons";
 import { cn } from "@/lib/cn";
 
-export type Channel = "Instagram" | "Facebook" | "TikTok";
+export type Channel = "Instagram" | "Facebook" | "TikTok" | "YouTube";
 export type PostStatus = "drafted" | "approved" | "scheduled" | "published";
 
 const channelMeta: Record<
@@ -16,6 +16,7 @@ const channelMeta: Record<
   Instagram: { icon: "image", label: "Instagram" },
   Facebook: { icon: "users", label: "Facebook" },
   TikTok: { icon: "playCircle", label: "TikTok" },
+  YouTube: { icon: "playCircle", label: "YouTube" },
 };
 
 const statusMeta: Record<
@@ -48,7 +49,53 @@ export function PostCard({ post }: { post: PostCardData }) {
   const [generating, setGenerating] = React.useState(false);
   const [revealed, setRevealed] = React.useState(Boolean(post.creativeUrl));
   const [error, setError] = React.useState<string | null>(null);
+  const [publishing, setPublishing] = React.useState(false);
+  const [publishNote, setPublishNote] = React.useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
   const hasCreative = Boolean(creativeUrl);
+
+  async function triggerPublish() {
+    if (publishing || generating) return;
+    setPublishing(true);
+    setPublishNote(null);
+    try {
+      const res = await fetch("/api/social/publish", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ post_id: Number(post.id), confirmed: true }),
+      });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        dry_run?: boolean;
+        reason?: string;
+        buffer_post_id?: string;
+        error?: string;
+        plan?: { buffer_channel?: string; when?: string; warning?: string | null };
+      };
+      if (!res.ok || !json.ok) {
+        setPublishNote({ ok: false, text: json.error ?? `Грешка (HTTP ${res.status})` });
+        return;
+      }
+      if (json.dry_run) {
+        setPublishNote({
+          ok: true,
+          text: `Симулация — би отишло в ${json.plan?.buffer_channel ?? "Buffer"} (${json.plan?.when ?? "опашка"}). Публикуването е изключено (SOCIAL_PUBLISH_ENABLED).`,
+        });
+      } else {
+        setPublishNote({
+          ok: true,
+          text: `Предадено към Buffer (#${json.buffer_post_id})${json.plan?.warning ? ` — ${json.plan.warning}` : ""}.`,
+        });
+        window.location.reload();
+      }
+    } catch (e) {
+      setPublishNote({ ok: false, text: (e as Error).message });
+    } finally {
+      setPublishing(false);
+    }
+  }
 
   async function triggerGenerate() {
     if (generating) return;
@@ -139,17 +186,19 @@ export function PostCard({ post }: { post: PostCardData }) {
           {post.body}
         </p>
         <footer className="flex items-center gap-2 mt-3">
-          <Button variant="secondary" size="sm" disabled={generating}>
-            <Icons.edit /> Редактирай
-          </Button>
           {post.status === "drafted" ? (
-            <Button size="sm" disabled={generating}>
-              <Icons.check /> Одобри
+            <Button size="sm" disabled={generating || publishing} onClick={triggerPublish}>
+              {publishing ? (
+                <>
+                  <Icons.loader className="animate-spin" /> Публикува се
+                </>
+              ) : (
+                <>
+                  <Icons.send /> Одобри и публикувай
+                </>
+              )}
             </Button>
           ) : null}
-          <Button variant="ghost" size="sm" disabled={generating}>
-            <Icons.copy /> Дублирай
-          </Button>
           {hasCreative ? (
             <Button
               variant="ghost"
@@ -170,6 +219,23 @@ export function PostCard({ post }: { post: PostCardData }) {
             </Button>
           ) : null}
         </footer>
+        {publishNote ? (
+          <div
+            className={cn(
+              "mt-3 rounded-md border p-2.5 text-[11px]",
+              publishNote.ok
+                ? "border-success/30 bg-success/5 text-cream-muted"
+                : "border-danger/30 bg-danger/5 text-cream-muted",
+            )}
+          >
+            {publishNote.ok ? (
+              <Icons.check className="inline size-3 mr-1 text-success" />
+            ) : (
+              <Icons.x className="inline size-3 mr-1 text-danger" />
+            )}
+            {publishNote.text}
+          </div>
+        ) : null}
       </div>
     </article>
   );

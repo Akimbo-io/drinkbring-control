@@ -61,25 +61,12 @@ const integrations: {
     description: "GPT за бързи преводи и категоризация.",
   },
   {
-    key: "instagram",
-    name: "Instagram Graph",
-    meta: "@drinkbring",
-    icon: "image",
-    description: "Публикуване и инсайтс.",
-  },
-  {
-    key: "facebook",
-    name: "Facebook Pages",
-    meta: "DrinkBring.com",
-    icon: "users",
-    description: "Публикуване и реклами по-късно.",
-  },
-  {
-    key: "tiktok",
-    name: "TikTok Business",
-    meta: "@drinkbring",
-    icon: "playCircle",
-    description: "Видеа и автоматично качване.",
+    key: "buffer",
+    name: "Buffer",
+    meta: "FB · IG · TikTok · YouTube",
+    icon: "share",
+    description:
+      "Публикуване във всички канали през един API ключ. Каналите се свързват в publish.buffer.com.",
   },
   {
     key: "supabase",
@@ -169,9 +156,7 @@ export default async function SettingsPage() {
           </CardHeader>
           <CardContent className="space-y-2">
             {integrations
-              .filter((i) =>
-                ["instagram", "facebook", "tiktok"].includes(i.key),
-              )
+              .filter((i) => i.key === "buffer")
               .map((i) => (
                 <IntegrationRow key={i.key} i={i} check={statuses.get(i.key)} />
               ))}

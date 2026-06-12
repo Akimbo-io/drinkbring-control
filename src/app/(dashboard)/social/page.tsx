@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Icons } from "@/components/ui/icons";
 import { StatTile } from "@/components/dashboard/stat-tile";
 import { PostCard, type PostCardData } from "@/components/social/post-card";
+import { NewPostButton } from "@/components/social/new-post-modal";
 import { EmptyState } from "@/components/ui/empty";
 import { getSocialPosts, type SocialPost } from "@/lib/social";
 
@@ -17,8 +18,8 @@ const CHANNEL_LABEL: Record<SocialPost["channel"], PostCardData["channel"]> = {
   facebook: "Facebook",
   instagram: "Instagram",
   tiktok: "TikTok",
-  youtube: "Facebook", // PostCard doesn't model YouTube yet; closest visual
-  viber: "Facebook",
+  youtube: "YouTube",
+  viber: "Facebook", // PostCard doesn't model Viber; closest visual
 };
 
 const STATUS_LABEL: Record<SocialPost["status"], PostCardData["status"]> = {
@@ -61,16 +62,7 @@ export default async function SocialPage() {
         eyebrow="Социални"
         title="Съдържание и публикуване"
         description="Готови сценарии за Facebook, Instagram и TikTok с тон, който пасва на бранда."
-        actions={
-          <>
-            <Button variant="secondary" size="sm">
-              <Icons.calendar /> Календар
-            </Button>
-            <Button size="sm">
-              <Icons.sparkles /> Нов пост
-            </Button>
-          </>
-        }
+        actions={<NewPostButton />}
       />
 
       <section className="grid grid-cols-2 gap-4">

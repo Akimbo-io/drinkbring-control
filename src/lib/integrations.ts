@@ -25,9 +25,9 @@ const STATIC: { key: string; envVars: string[] }[] = [
   { key: "anthropic", envVars: ["ANTHROPIC_API_KEY"] },
   { key: "openai",    envVars: ["OPENAI_API_KEY"] },
   { key: "gmail",     envVars: ["GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET"] },
-  { key: "instagram", envVars: ["INSTAGRAM_APP_ID", "INSTAGRAM_APP_SECRET"] },
-  { key: "facebook",  envVars: ["FACEBOOK_APP_ID", "FACEBOOK_APP_SECRET"] },
-  { key: "tiktok",    envVars: ["TIKTOK_CLIENT_KEY", "TIKTOK_CLIENT_SECRET"] },
+  // Publishing goes through Buffer (one key for FB/IG/TikTok/YouTube) — the
+  // old per-platform Meta/TikTok app entries are gone on purpose.
+  { key: "buffer",    envVars: ["BUFFER_API_KEY"] },
 ];
 
 function envPresent(varName: string): boolean {
@@ -61,6 +61,21 @@ async function checkIntegration(key: string): Promise<IntegrationCheck> {
         status: "connected",
         detail: parts.join(" · ") || "API отговаря",
       };
+    }
+    case "buffer": {
+      // Live probe: list the connected channels so /settings shows exactly
+      // which platforms can receive posts.
+      try {
+        const { listChannels } = await import("@/lib/buffer");
+        const channels = await listChannels();
+        if (channels.length === 0) {
+          return { key, status: "configured", detail: "ключ ОК, но няма свързани канали в Buffer" };
+        }
+        const services = [...new Set(channels.map((c) => c.service))].join(", ");
+        return { key, status: "connected", detail: `канали: ${services}` };
+      } catch (e) {
+        return { key, status: "error", detail: (e as Error).message.slice(0, 120) };
+      }
     }
     case "supabase":
     case "anthropic":
