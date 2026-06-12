@@ -1,0 +1,56 @@
+"use client";
+
+import * as React from "react";
+import { useRouter } from "next/navigation";
+import { Button } from "@/components/ui/button";
+import { Icons } from "@/components/ui/icons";
+
+/**
+ * "Генерирай сега" — fires the same pipeline the morning cron runs.
+ * Takes ~20-40s (7 feeds + one Claude call); today's digest is replaced.
+ */
+export function GenerateDigestButton() {
+  const router = useRouter();
+  const [running, setRunning] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+
+  async function run() {
+    if (running) return;
+    setRunning(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/digest/generate", { method: "POST" });
+      const json = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok || !json.ok) {
+        setError(json.error ?? `Грешка (HTTP ${res.status})`);
+        return;
+      }
+      router.refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setRunning(false);
+    }
+  }
+
+  return (
+    <div className="flex items-center gap-2">
+      {error ? (
+        <span className="text-[11px] text-danger max-w-[18rem] truncate" title={error}>
+          {error}
+        </span>
+      ) : null}
+      <Button size="sm" onClick={run} disabled={running}>
+        {running ? (
+          <>
+            <Icons.loader className="animate-spin" /> Генерира се...
+          </>
+        ) : (
+          <>
+            <Icons.refresh /> Генерирай сега
+          </>
+        )}
+      </Button>
+    </div>
+  );
+}

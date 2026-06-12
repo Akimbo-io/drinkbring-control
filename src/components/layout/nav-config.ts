@@ -34,6 +34,7 @@ export const navSections: NavSection[] = [
     labelKey: "nav.section.tools",
     items: [
       { href: "/mail", labelKey: "nav.mail", icon: "inbox" },
+      { href: "/digest", labelKey: "nav.digest", icon: "newspaper" },
       { href: "/settings", labelKey: "nav.settings", icon: "cog" },
     ],
   },

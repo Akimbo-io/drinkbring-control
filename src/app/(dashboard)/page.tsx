@@ -13,9 +13,10 @@ import { getSocialPosts } from "@/lib/social";
 import { getExportLeads } from "@/lib/export";
 import { getMailStats } from "@/lib/mail";
 import { getPendingPushCount } from "@/lib/push";
+import { getLatestDigest } from "@/lib/digest";
 
 export default async function PulsePage() {
-  const [productPage, priceRows, posts, leads, descStatus, mailStats, pendingPush] =
+  const [productPage, priceRows, posts, leads, descStatus, mailStats, pendingPush, digest] =
     await Promise.all([
       getProducts({ limit: 1 }),
       getCompetitorPriceRows({ limit: 5 }),
@@ -24,6 +25,7 @@ export default async function PulsePage() {
       getProductDescriptionStatus(),
       getMailStats(),
       getPendingPushCount(),
+      getLatestDigest(),
     ]);
   const totalProducts = productPage.total;
   const enriched = descStatus.with_description;
@@ -337,6 +339,33 @@ export default async function PulsePage() {
           </CardContent>
         </Card>
       </section>
+
+      {digest ? (
+        <Card>
+          <CardHeader>
+            <div>
+              <CardTitle>Новини от бранша</CardTitle>
+              <CardDescription>
+                {new Date(digest.digest_date + "T00:00:00").toLocaleDateString("bg-BG", {
+                  day: "numeric",
+                  month: "long",
+                })}{" "}
+                · {digest.items.length} избрани материала
+              </CardDescription>
+            </div>
+            <Button variant="ghost" size="sm" asChild>
+              <Link href="/digest">
+                Целият дайджест <Icons.arrowUpRight />
+              </Link>
+            </Button>
+          </CardHeader>
+          <CardContent>
+            <p className="text-sm text-cream-muted leading-relaxed line-clamp-3">
+              {digest.lead_md}
+            </p>
+          </CardContent>
+        </Card>
+      ) : null}
     </>
   );
 }
