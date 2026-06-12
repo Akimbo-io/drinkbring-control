@@ -40,7 +40,7 @@ export default async function DashboardLayout({
       <div className="flex min-h-screen">
         <Sidebar counts={queueCounts} />
         <div className="flex flex-1 flex-col min-w-0">
-          <Topbar userEmail={userEmail} />
+          <Topbar userEmail={userEmail} counts={queueCounts} />
           <main
             id="sadarzhanie"
             tabIndex={-1}

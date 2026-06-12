@@ -16,6 +16,7 @@
 import { NextResponse } from "next/server";
 import { getProduct, patchProductDescription } from "@/lib/cloudcart";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { sanitizeHtml, MAX_DESCRIPTION_LENGTH } from "@/lib/sanitize";
 import { getAuthUser, unauthorized } from "@/lib/auth";
 
@@ -90,10 +91,36 @@ export async function POST(req: Request) {
     );
   }
 
+  // Persist the operator's approval on the product row itself (db/029) so
+  // training-mode review work survives until live push is switched on. The
+  // explicit "Симулирай" test (dry_run: true in the body) is NOT an approval
+  // and never stamps; the Одобри button always sends dry_run: false, even when
+  // the env gate later downgrades the call to a dry-run. Best-effort by design:
+  // if the migration isn't applied yet, the update fails on the unknown column
+  // and we continue silently — the audit log row still records everything.
+  const stampApproval = async () => {
+    try {
+      const admin = getSupabaseAdminClient();
+      if (!admin) return;
+      const { error: approveErr } = await admin
+        .from("products")
+        .update({
+          approved_text: text,
+          approved_at: new Date().toISOString(),
+        } as never)
+        .eq("cloudcart_id", ccId);
+      if (approveErr) console.warn("approval stamp skipped:", approveErr.message);
+    } catch (e) {
+      console.warn("approval stamp skipped:", (e as Error).message);
+    }
+  };
+
   // Master safety switch — refuse all live PATCH unless explicitly enabled.
   const liveEnabled = process.env.CLOUDCART_PUSH_ENABLED === "true";
 
   if (dryRun || !liveEnabled) {
+    // Training-mode approval (env off, operator pressed Одобри) — remember it.
+    if (!dryRun) await stampApproval();
     const { data: logId, error: logErr } = await sb.rpc(
       "products_push_log_insert",
       {
@@ -142,7 +169,9 @@ export async function POST(req: Request) {
     );
   }
 
-  // Live PATCH path.
+  // Live PATCH path. The preview-proof passed, so this is a real approval —
+  // record it whatever the PATCH outcome (the audit log captures the outcome).
+  await stampApproval();
   let httpStatus = 0;
   let errorMessage: string | null = null;
   try {

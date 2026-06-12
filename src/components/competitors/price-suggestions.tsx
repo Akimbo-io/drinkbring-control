@@ -7,8 +7,13 @@
  * row to our product page and the competitor's listing, and opens the
  * approval dialog, which walks the queue row by row. Nothing is applied
  * without the operator pressing "Одобри".
+ *
+ * "Отхвърли" persists a dismissal for the (product, shop) pair (db/030) so a
+ * bad match stops resurfacing daily: the row is removed optimistically with a
+ * "Върни" undo, and the pair stays visible in "Скрити предложения" below.
  */
 import * as React from "react";
+import { useRouter } from "next/navigation";
 import {
   Card,
   CardContent,
@@ -23,6 +28,7 @@ import { ModeBadge } from "@/components/ui/mode-badge";
 import { Table, THead, Tr, Th, TBody, Td } from "@/components/ui/table";
 import { SortableTh, sortRows, useTableSort } from "./sortable";
 import { PriceModal } from "./price-modal";
+import { DismissDialog } from "./dismiss-dialog";
 
 export type SuggestionRow = {
   productId: number;
@@ -31,6 +37,7 @@ export type SuggestionRow = {
   productUrl: string | null;
   ourPrice: number;
   lowestPrice: number;
+  lowestShopId: string;
   lowestShopName: string;
   lowestShopUrl: string | null;
   matchConfidence: number | null;
@@ -40,6 +47,15 @@ export type SuggestionRow = {
   capped: boolean;
   reason: string;
 };
+
+/** A pair hidden this session — kept for the role=status line + "Върни" undo. */
+type HiddenPair = {
+  productId: number;
+  shopId: string;
+  productName: string;
+};
+
+const pairKey = (productId: number, shopId: string) => `${productId}:${shopId}`;
 
 type SortKey = "name" | "our" | "lowest" | "suggested" | "drop" | "confidence";
 
@@ -67,13 +83,10 @@ export function PriceSuggestions({
   rows: SuggestionRow[];
   liveEnabled: boolean;
 }) {
+  const router = useRouter();
   // Default: biggest drops first — same as the server order, shown honestly
   // as the active sort (the third click returns to the same arrangement).
   const { sort, toggle } = useTableSort<SortKey>({ key: "drop", dir: "desc" });
-  const sorted = React.useMemo(
-    () => sortRows(rows, sort, sortValue),
-    [rows, sort],
-  );
 
   // The review conveyor: opening a row freezes the currently visible order,
   // so ←/→ and auto-advance walk exactly the list the operator saw, even
@@ -84,7 +97,84 @@ export function PriceSuggestions({
   } | null>(null);
   const [approvedIds, setApprovedIds] = React.useState<number[]>([]);
 
-  if (rows.length === 0) return null;
+  // Dismissals ("Отхвърли"): the dialog persists the pair, then we remove the
+  // row optimistically and offer an inline "Върни" undo. Keys are per pair —
+  // after router.refresh() the same product may legitimately come back with a
+  // suggestion from the NEXT credible shop, which must not stay hidden.
+  const [dismissTarget, setDismissTarget] = React.useState<SuggestionRow | null>(null);
+  const [hidden, setHidden] = React.useState<HiddenPair[]>([]);
+  const [undoBusy, setUndoBusy] = React.useState<string | null>(null);
+  const [undoError, setUndoError] = React.useState<string | null>(null);
+
+  const hiddenKeys = React.useMemo(
+    () => hidden.map((h) => pairKey(h.productId, h.shopId)),
+    [hidden],
+  );
+  const visible = React.useMemo(
+    () =>
+      sortRows(rows, sort, sortValue).filter(
+        (r) => !hiddenKeys.includes(pairKey(r.productId, r.lowestShopId)),
+      ),
+    [rows, sort, hiddenKeys],
+  );
+
+  const handleDismissed = (row: SuggestionRow) => {
+    setHidden((prev) =>
+      prev.some(
+        (h) => h.productId === row.productId && h.shopId === row.lowestShopId,
+      )
+        ? prev
+        : [
+            ...prev,
+            {
+              productId: row.productId,
+              shopId: row.lowestShopId,
+              productName: row.productName,
+            },
+          ],
+    );
+    // Server state changed (db/030 row) — refresh so the suggestion engine
+    // recomputes and "Скрити предложения" below picks the pair up.
+    router.refresh();
+  };
+
+  const undo = async (h: HiddenPair) => {
+    const key = pairKey(h.productId, h.shopId);
+    if (undoBusy) return;
+    setUndoBusy(key);
+    setUndoError(null);
+    try {
+      const res = await fetch("/api/competitors/dismiss", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          product_id: h.productId,
+          shop_id: h.shopId,
+          restore: true,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (res.status === 503) {
+        setUndoError("Функцията очаква активиране от техническия екип.");
+        return;
+      }
+      if (!res.ok) {
+        throw new Error(data.error ?? "Връщането не успя. Опитай отново.");
+      }
+      setHidden((prev) =>
+        prev.filter(
+          (x) => !(x.productId === h.productId && x.shopId === h.shopId),
+        ),
+      );
+      router.refresh();
+    } catch (e) {
+      setUndoError((e as Error).message);
+    } finally {
+      setUndoBusy(null);
+    }
+  };
+
+  if (rows.length === 0 && hidden.length === 0) return null;
 
   return (
     <Card>
@@ -100,7 +190,7 @@ export function PriceSuggestions({
             съвпадения (≥70%).
           </CardDescription>
         </div>
-        <Badge tone="brass">{rows.length} чакат одобрение</Badge>
+        <Badge tone="brass">{visible.length} чакат одобрение</Badge>
       </CardHeader>
       <CardContent className="pt-0">
         <Table>
@@ -118,7 +208,7 @@ export function PriceSuggestions({
             </Tr>
           </THead>
           <TBody>
-            {sorted.map((r, i) => {
+            {visible.map((r, i) => {
               const conf = r.matchConfidence ?? 0;
               const confTone =
                 conf >= 0.7 ? "success" : conf >= 0.55 ? "warning" : "neutral";
@@ -190,14 +280,24 @@ export function PriceSuggestions({
                         одобрена
                       </Badge>
                     ) : (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        aria-label={`Прегледай предложението за ${r.productName}`}
-                        onClick={() => setConveyor({ queue: sorted, index: i })}
-                      >
-                        <Icons.eye /> Прегледай
-                      </Button>
+                      <div className="inline-flex items-center justify-end gap-1">
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          aria-label={`Прегледай предложението за ${r.productName}`}
+                          onClick={() => setConveyor({ queue: visible, index: i })}
+                        >
+                          <Icons.eye /> Прегледай
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          aria-label={`Отхвърли предложението за ${r.productName}`}
+                          onClick={() => setDismissTarget(r)}
+                        >
+                          <Icons.eyeOff /> Отхвърли
+                        </Button>
+                      </div>
                     )}
                   </Td>
                 </Tr>
@@ -205,6 +305,52 @@ export function PriceSuggestions({
             })}
           </TBody>
         </Table>
+        {visible.length === 0 ? (
+          <p className="text-xs text-cream-faint py-3">
+            Няма чакащи предложения в момента.
+          </p>
+        ) : null}
+
+        {/* Optimistically hidden pairs: announced politely, undoable inline. */}
+        <div role="status" aria-live="polite">
+          {hidden.length > 0 ? (
+            <ul className="mt-3 space-y-1.5">
+              {hidden.map((h) => {
+                const key = pairKey(h.productId, h.shopId);
+                return (
+                  <li
+                    key={key}
+                    className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-cream-muted"
+                  >
+                    <Icons.eyeOff
+                      className="size-3.5 text-cream-faint shrink-0"
+                      aria-hidden
+                    />
+                    <span>
+                      Предложението за „{h.productName}“ е скрито.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => undo(h)}
+                      disabled={undoBusy != null}
+                      className="text-brass hover:underline underline-offset-2 cursor-pointer disabled:opacity-50 disabled:cursor-default inline-flex items-center gap-1"
+                    >
+                      {undoBusy === key ? (
+                        <Icons.loader className="size-3 animate-spin" aria-hidden />
+                      ) : null}
+                      Върни
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : null}
+        </div>
+        {undoError ? (
+          <p role="alert" className="mt-2 text-xs text-danger">
+            {undoError}
+          </p>
+        ) : null}
       </CardContent>
 
       {conveyor ? (
@@ -213,6 +359,7 @@ export function PriceSuggestions({
           rows={conveyor.queue}
           index={conveyor.index}
           approvedIds={approvedIds}
+          dismissedKeys={hiddenKeys}
           liveEnabled={liveEnabled}
           onNavigate={(i) =>
             setConveyor((prev) => (prev ? { ...prev, index: i } : prev))
@@ -222,7 +369,29 @@ export function PriceSuggestions({
               prev.includes(id) ? prev : [...prev, id],
             )
           }
+          onDismissed={(item) => {
+            const row = conveyor.queue.find(
+              (r) => r.productId === item.productId,
+            );
+            if (row) handleDismissed(row);
+          }}
           onClose={() => setConveyor(null)}
+        />
+      ) : null}
+
+      {dismissTarget ? (
+        <DismissDialog
+          target={{
+            productId: dismissTarget.productId,
+            shopId: dismissTarget.lowestShopId,
+            productName: dismissTarget.productName,
+            shopName: dismissTarget.lowestShopName,
+          }}
+          onClose={() => setDismissTarget(null)}
+          onDismissed={() => {
+            handleDismissed(dismissTarget);
+            setDismissTarget(null);
+          }}
         />
       ) : null}
     </Card>

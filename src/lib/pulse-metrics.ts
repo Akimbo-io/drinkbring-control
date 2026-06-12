@@ -16,6 +16,14 @@ import { getMailStats } from "@/lib/mail";
 const BGN_PER_EUR = 1.95583;
 
 /**
+ * Offers below half our price are almost always a wrong match (a 50ml
+ * miniature against a 700ml bottle). The suggestion engine quarantines them
+ * (price-rules.ts minPlausibleRatio); the home-page KPI and top-5 must apply
+ * the same credibility bar or bogus pairs dominate the "largest undercuts".
+ */
+const MIN_PLAUSIBLE_RATIO = 0.5;
+
+/**
  * All comparison math runs in EUR (our CloudCart catalog's currency).
  * Straggler BGN rows are normalized on read — same rule as competitors.ts.
  */
@@ -107,6 +115,10 @@ export async function getPulsePriceMetrics(): Promise<PulsePriceMetrics> {
       }
       const eur = toEur(c.price, c.currency);
       if (eur == null) continue;
+      // Skip implausible offers (wrong product/volume matches).
+      if (p.price != null && p.price > 0 && eur / p.price < MIN_PLAUSIBLE_RATIO) {
+        continue;
+      }
       if (lowest == null || eur < lowest) {
         lowest = eur;
         lowestShopName = c.competitor_shops?.name ?? null;

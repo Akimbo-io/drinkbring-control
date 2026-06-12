@@ -9,6 +9,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { Icons } from "@/components/ui/icons";
 import { ModeBadge } from "@/components/ui/mode-badge";
 import { EmptyState } from "@/components/ui/empty";
@@ -20,7 +21,21 @@ export type PushPanelProduct = {
   url: string;
   ai_enriched_at: string | null;
   cloudcart_pushed_at: string | null;
+  /** Operator approval stamp (db/029); null before that migration is applied. */
+  approved_at: string | null;
 };
+
+/**
+ * An approval counts only while it's current — if the AI re-enriched the text
+ * AFTER the operator approved, the row needs a fresh review.
+ */
+function isApproved(p: PushPanelProduct): boolean {
+  if (!p.approved_at) return false;
+  if (!p.ai_enriched_at) return true;
+  return (
+    new Date(p.approved_at).getTime() >= new Date(p.ai_enriched_at).getTime()
+  );
+}
 
 /** How many rows we reveal at a time. */
 const PAGE_STEP = 10;
@@ -28,11 +43,14 @@ const PAGE_STEP = 10;
 export function PushPanel({
   products,
   pendingCount,
+  approvedCount,
   liveEnabled,
 }: {
   products: PushPanelProduct[];
   /** Real queue size in the database (may exceed the loaded rows). */
   pendingCount: number;
+  /** How many of those already carry an operator approval (db/029; 0 before). */
+  approvedCount: number;
   liveEnabled: boolean;
 }) {
   const [query, setQuery] = React.useState("");
@@ -44,15 +62,27 @@ export function PushPanel({
     index: number;
   } | null>(null);
 
+  // Approved rows sink to the bottom; within each group the server order
+  // (newest AI text first) is preserved — Array.sort is stable.
+  const sorted = React.useMemo(
+    () =>
+      [...products].sort(
+        (a, b) => Number(isApproved(a)) - Number(isApproved(b)),
+      ),
+    [products],
+  );
+
   const filtered = React.useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return products;
-    return products.filter(
+    if (!q) return sorted;
+    return sorted.filter(
       (p) =>
         p.name.toLowerCase().includes(q) ||
         String(p.cloudcart_id).includes(q),
     );
-  }, [products, query]);
+  }, [sorted, query]);
+
+  const unapprovedCount = Math.max(0, pendingCount - approvedCount);
 
   const visible = filtered.slice(0, visibleCount);
   const remaining = filtered.length - visible.length;
@@ -73,10 +103,18 @@ export function PushPanel({
             </CardTitle>
             <CardDescription>
               <span className="font-medium text-cream tabular-nums">
-                {pendingCount === 1
+                {unapprovedCount === 1
                   ? "1 продукт чака преглед."
-                  : `${pendingCount.toLocaleString("bg-BG")} чакат преглед.`}
+                  : `${unapprovedCount.toLocaleString("bg-BG")} чакат преглед.`}
               </span>{" "}
+              {approvedCount > 0 ? (
+                <span className="text-success tabular-nums">
+                  {approvedCount === 1
+                    ? "1 одобрен"
+                    : `${approvedCount.toLocaleString("bg-BG")} одобрени`}
+                  {liveEnabled ? "." : " — чакат включване на качването."}
+                </span>
+              ) : null}{" "}
               Преглеждаш ги един по един — AI описанието отива в drinkbring.com
               само след натискане на „Одобри и качи“, никога автоматично.
             </CardDescription>
@@ -112,7 +150,12 @@ export function PushPanel({
                 </div>
                 <Button
                   size="sm"
-                  onClick={() => startReview(0)}
+                  onClick={() => {
+                    // Conveyor begins at the first UNapproved row (approved
+                    // ones are sorted to the back and don't need re-review).
+                    const first = filtered.findIndex((p) => !isApproved(p));
+                    startReview(first === -1 ? 0 : first);
+                  }}
                   disabled={filtered.length === 0}
                 >
                   <Icons.play /> Започни прегледа
@@ -149,11 +192,22 @@ export function PushPanel({
                                 раздел)
                               </span>
                             </a>
-                            <div className="text-[11px] text-cream-faint mono-num">
-                              CloudCart #{p.cloudcart_id}
-                              {p.cloudcart_pushed_at
-                                ? " · качено по-рано, AI е пренаписан"
-                                : " · ново"}
+                            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-cream-faint mono-num">
+                              <span>CloudCart #{p.cloudcart_id}</span>
+                              {isApproved(p) ? (
+                                <>
+                                  <Badge tone="success">Одобрено ✓</Badge>
+                                  {!liveEnabled ? (
+                                    <span>чака включване на качването</span>
+                                  ) : null}
+                                </>
+                              ) : (
+                                <span>
+                                  {p.cloudcart_pushed_at
+                                    ? "· качено по-рано, AI е пренаписан"
+                                    : "· ново"}
+                                </span>
+                              )}
                             </div>
                           </div>
                           <Button

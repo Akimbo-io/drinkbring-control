@@ -46,11 +46,13 @@ export type CompetitorPriceRow = {
   lowestShopName: string | null;
   lowestShopUrl: string | null;       // competitor product page for the lowest offer
   matchConfidence: number | null;     // 0..1 — how sure we are it's the same SKU
-  // Cheapest offer that passes the outlier quarantine (price/ourPrice > 0.5).
-  // Suggestions must use these, never the raw lowest: an offer at ≤ half our
-  // price is almost always a different volume (a 50ml mini) or a wrong price,
-  // and those pairs are already surfaced for review by getPriceOutliers.
+  // Cheapest offer that passes the outlier quarantine (price/ourPrice > 0.5)
+  // AND is not a dismissed pair (db/030). Suggestions must use these, never
+  // the raw lowest: an offer at ≤ half our price is almost always a different
+  // volume (a 50ml mini) or a wrong price, and those pairs are already
+  // surfaced for review by getPriceOutliers.
   credibleLowestPrice: number | null;
+  credibleLowestShopId: string | null;
   credibleLowestShopName: string | null;
   credibleLowestShopUrl: string | null;  // competitor listing for the credible offer
   credibleLowestConfidence: number | null;
@@ -69,6 +71,60 @@ async function client() {
   } catch {
     return null;
   }
+}
+
+/** Canonical key for a dismissed (product, shop) pair. */
+export function dismissalKey(productId: number, shopId: string): string {
+  return `${productId}:${shopId}`;
+}
+
+/** A persisted "Отхвърли" on a price suggestion (db/030), for the hidden list. */
+export type PriceDismissal = {
+  productId: number;
+  shopId: string;
+  shopName: string;
+  productName: string;
+  productUrl: string | null;
+  dismissedAt: string; // ISO timestamp
+  reason: string | null;
+};
+
+/**
+ * Dismissed (product, shop) pairs, newest first. Defensive by design: while
+ * db/030 isn't applied (missing relation) — or Supabase isn't configured —
+ * this returns an empty set and the dismiss feature simply stays invisible.
+ */
+export async function getPriceDismissals(): Promise<PriceDismissal[]> {
+  const sb = await client();
+  if (!sb) return [];
+  const { data, error } = await sb
+    .from("price_suggestion_dismissals")
+    .select(
+      `product_id, shop_id, dismissed_at, reason,
+       products ( name, url ),
+       competitor_shops ( name )`,
+    )
+    .order("dismissed_at", { ascending: false });
+  if (error || !data) return [];
+
+  type Row = {
+    product_id: number;
+    shop_id: string;
+    dismissed_at: string;
+    reason: string | null;
+    products: { name: string; url: string | null } | null;
+    competitor_shops: { name: string } | null;
+  };
+
+  return (data as unknown as Row[]).map((r) => ({
+    productId: r.product_id,
+    shopId: r.shop_id,
+    shopName: r.competitor_shops?.name ?? r.shop_id,
+    productName: r.products?.name ?? `Продукт №${r.product_id}`,
+    productUrl: r.products?.url ?? null,
+    dismissedAt: r.dismissed_at,
+    reason: r.reason,
+  }));
 }
 
 export async function getCompetitorShops(): Promise<CompetitorShop[]> {
@@ -268,11 +324,16 @@ export type CompetitorPriceData = {
  * of ~850 pairs.
  */
 export async function getCompetitorPriceData(
-  opts: { limit?: number } = {},
+  opts: { limit?: number; dismissedPairs?: ReadonlySet<string> } = {},
 ): Promise<CompetitorPriceData> {
   const sb = await client();
   if (!sb) return { rows: [], total: 0, undercut: 0, above: 0, anchorDate: null };
   const limit = opts.limit ?? 50;
+  // Dismissed (product, shop) pairs (db/030, keys via dismissalKey): the
+  // operator marked these matches as wrong/intentional, so the suggestion
+  // engine must skip them and fall through to the next credible competitor.
+  // Display columns (lowest/avg/rank) still show the real market.
+  const dismissedPairs = opts.dismissedPairs ?? new Set<string>();
 
   type ProductRow = {
     id: number;
@@ -338,12 +399,14 @@ export async function getCompetitorPriceData(
 
     // Outlier quarantine for the suggestion engine: skip offers at ≤ half our
     // price (same OUTLIER_LOW band as getPriceOutliers — those pairs land in
-    // "За проверка") and expose the cheapest credible offer separately.
+    // "За проверка"), skip pairs the operator dismissed ("Отхвърли", db/030),
+    // and expose the cheapest credible offer separately.
     let credible: (typeof comps)[number] | null = null;
     if (ourPrice != null && ourPrice > 0) {
       for (const c of comps) {
         if (c.price == null || c.price <= 0) continue;
         if (c.price / ourPrice <= OUTLIER_LOW) continue;
+        if (dismissedPairs.has(dismissalKey(p.id, c.shop_id))) continue;
         if (credible == null || c.price < (credible.price ?? Infinity)) {
           credible = c;
         }
@@ -374,6 +437,7 @@ export async function getCompetitorPriceData(
       lowestShopUrl: lowest.url,
       matchConfidence: lowest.match_confidence,
       credibleLowestPrice: credible?.price ?? null,
+      credibleLowestShopId: credible?.shop_id ?? null,
       credibleLowestShopName: credible
         ? (credible.competitor_shops?.name ?? credible.shop_id)
         : null,

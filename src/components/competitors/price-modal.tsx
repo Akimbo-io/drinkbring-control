@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Icons } from "@/components/ui/icons";
 import { ModeBanner } from "@/components/ui/mode-badge";
 import { useDialogA11y } from "@/components/ui/use-dialog-a11y";
+import { DismissDialog } from "./dismiss-dialog";
 
 type PreviewResponse = {
   cloudcart_id: number;
@@ -43,6 +44,7 @@ export type PriceModalItem = {
   productName: string;
   productUrl: string | null;
   lowestPrice: number;
+  lowestShopId: string;
   lowestShopName: string;
   lowestShopUrl: string | null;
   suggestedEur: number;
@@ -61,9 +63,11 @@ export function PriceModal({
   rows,
   index,
   approvedIds,
+  dismissedKeys,
   liveEnabled,
   onNavigate,
   onApproved,
+  onDismissed,
   onClose,
 }: {
   /** The visible queue, frozen at the moment the dialog was opened. */
@@ -71,9 +75,13 @@ export function PriceModal({
   index: number;
   /** productIds approved this session — auto-advance skips them. */
   approvedIds: number[];
+  /** "productId:shopId" pairs dismissed this session — auto-advance skips them too. */
+  dismissedKeys: string[];
   liveEnabled: boolean;
   onNavigate: (index: number) => void;
   onApproved: (productId: number) => void;
+  /** Called after the dismiss API confirmed hiding the row's pair. */
+  onDismissed: (item: PriceModalItem) => void;
   onClose: () => void;
 }) {
   const row = rows[index];
@@ -86,6 +94,9 @@ export function PriceModal({
   const [commitResult, setCommitResult] = React.useState<CommitResponse | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
+  // "Отхвърли" opens a nested dialog; while it's open this modal's a11y layer
+  // (focus trap, Escape, scroll lock) is suspended so the layers don't fight.
+  const [dismissOpen, setDismissOpen] = React.useState(false);
 
   // Focus trap, Escape-to-close, aria props, focus restore, scroll lock.
   // While a write is in flight the dialog must not be dismissible — the
@@ -96,6 +107,7 @@ export function PriceModal({
       if (!busy) onClose();
     },
     titleId,
+    enabled: !dismissOpen,
   });
 
   // No sync setState at the top: phase already starts as "loading" and the
@@ -136,7 +148,7 @@ export function PriceModal({
       ) {
         return;
       }
-      if (busy) return;
+      if (busy || dismissOpen) return;
       if (e.key === "ArrowLeft" && index > 0) {
         e.preventDefault();
         onNavigate(index - 1);
@@ -147,15 +159,18 @@ export function PriceModal({
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [busy, index, rows.length, onNavigate]);
+  }, [busy, dismissOpen, index, rows.length, onNavigate]);
 
-  // Next row in the queue that hasn't been approved this session.
+  // Next row in the queue that hasn't been approved or dismissed this session.
   const nextPendingIndex = React.useMemo(() => {
     for (let i = index + 1; i < rows.length; i++) {
-      if (!approvedIds.includes(rows[i].productId)) return i;
+      const r = rows[i];
+      if (approvedIds.includes(r.productId)) continue;
+      if (dismissedKeys.includes(`${r.productId}:${r.lowestShopId}`)) continue;
+      return i;
     }
     return null;
-  }, [rows, index, approvedIds]);
+  }, [rows, index, approvedIds, dismissedKeys]);
 
   const parsedPrice = Number(priceInput.replace(",", "."));
   const priceValid = Number.isFinite(parsedPrice) && parsedPrice > 0;
@@ -450,38 +465,76 @@ export function PriceModal({
         </div>
 
         {phase === "ready" || phase === "committed" ? (
-          <footer className="border-t border-line px-5 py-3 flex items-center justify-end gap-2 shrink-0">
-            <Button variant="ghost" size="sm" onClick={onClose} disabled={busy}>
-              {phase === "committed" ? "Затвори" : "Откажи"}
-            </Button>
-            {phase === "ready" ? (
-              <>
+          <footer className="border-t border-line px-5 py-3 flex items-center justify-between gap-2 shrink-0">
+            <div>
+              {phase === "ready" ? (
                 <Button
-                  variant="secondary"
+                  variant="ghost"
                   size="sm"
-                  onClick={() => callCommit(true)}
-                  disabled={busy || !priceValid || !preview?.variant_id}
+                  onClick={() => setDismissOpen(true)}
+                  disabled={busy}
+                  aria-label={`Отхвърли предложението за ${row.productName}`}
                 >
-                  {busy ? <Icons.loader className="animate-spin" /> : <Icons.shield />}
-                  Симулирай
+                  <Icons.eyeOff /> Отхвърли
                 </Button>
-                <Button
-                  size="sm"
-                  onClick={() => callCommit(false)}
-                  disabled={busy || !priceValid || !preview?.variant_id}
-                >
-                  {busy ? <Icons.loader className="animate-spin" /> : <Icons.send />}
-                  {liveEnabled
-                    ? nextPendingIndex != null
-                      ? "Одобри и следващ"
-                      : "Одобри и приложи"
-                    : "Одобри (тренировка)"}
-                </Button>
-              </>
-            ) : null}
+              ) : null}
+            </div>
+            <div className="flex items-center gap-2">
+              <Button variant="ghost" size="sm" onClick={onClose} disabled={busy}>
+                {phase === "committed" ? "Затвори" : "Откажи"}
+              </Button>
+              {phase === "ready" ? (
+                <>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => callCommit(true)}
+                    disabled={busy || !priceValid || !preview?.variant_id}
+                  >
+                    {busy ? <Icons.loader className="animate-spin" /> : <Icons.shield />}
+                    Симулирай
+                  </Button>
+                  <Button
+                    size="sm"
+                    onClick={() => callCommit(false)}
+                    disabled={busy || !priceValid || !preview?.variant_id}
+                  >
+                    {busy ? <Icons.loader className="animate-spin" /> : <Icons.send />}
+                    {liveEnabled
+                      ? nextPendingIndex != null
+                        ? "Одобри и следващ"
+                        : "Одобри и приложи"
+                      : "Одобри (тренировка)"}
+                  </Button>
+                </>
+              ) : null}
+            </div>
           </footer>
         ) : null}
       </div>
+
+      {dismissOpen ? (
+        <DismissDialog
+          target={{
+            productId: row.productId,
+            shopId: row.lowestShopId,
+            productName: row.productName,
+            shopName: row.lowestShopName,
+          }}
+          onClose={() => setDismissOpen(false)}
+          onDismissed={() => {
+            setDismissOpen(false);
+            onDismissed(row);
+            // Conveyor: same rhythm as approve — straight to the next pending
+            // row, or close when this was the last one.
+            if (nextPendingIndex != null) {
+              onNavigate(nextPendingIndex);
+            } else {
+              onClose();
+            }
+          }}
+        />
+      ) : null}
     </div>
   );
 }

@@ -1,7 +1,9 @@
 /**
- * Read-layer for /blog (the SEO blog agent's screen).
+ * Read-layer for /blog (the SEO blog agent's screen) + the blog-specific
+ * HTML sanitiser used by the inline-editor PATCH route.
  * Writes happen in the API routes via the service-role client.
  */
+import sanitizeHtmlLib from "sanitize-html";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 
 export type BlogPostRow = {
@@ -43,4 +45,96 @@ export async function getBlogPosts(limit = 50): Promise<BlogPostRow[]> {
   } catch {
     return [];
   }
+}
+
+// ---------------------------------------------------------------------------
+// Blog HTML sanitiser (server-side, runs on every inline-editor save)
+//
+// Why not src/lib/sanitize.ts directly? That allowlist is tuned for product
+// descriptions (no img/table/style) — running it over an article would strip
+// the hero image, the product cards (tables with inline styles, „Купи“
+// buttons) and the JSON-LD block, i.e. destroy the generated layout on the
+// first save. This is the same `sanitize-html` engine with the superset of
+// tags/attributes that renderArticle (blog-generate.ts) legitimately emits.
+//
+// Script policy: <script> survives ONLY as application/ld+json whose content
+// parses as pure JSON (re-serialised with `<` escaped) — by definition inert
+// data, никога executable JS. Everything else scripty is stripped as usual.
+// ---------------------------------------------------------------------------
+
+/** Generated articles run 30–80 KB with cards + JSON-LD; anything bigger is
+ *  almost certainly a runaway paste and is refused server-side. */
+export const MAX_BLOG_BODY_LENGTH = 300_000;
+
+const BLOG_ALLOWED_TAGS = [
+  "p", "br", "strong", "b", "em", "i", "u", "s",
+  "ul", "ol", "li",
+  "a",
+  "h1", "h2", "h3", "h4", "h5", "h6",
+  "span", "div",
+  "blockquote",
+  // article extras over the product-description allowlist:
+  "img", "table", "thead", "tbody", "tfoot", "tr", "td", "th",
+  "hr", "figure", "figcaption", "small", "sup", "sub",
+];
+
+const BLOG_ALLOWED_ATTRS: Record<string, string[]> = {
+  // renderArticle styles everything inline (email-grade HTML for CloudCart).
+  "*": ["style"],
+  a: ["href", "title", "target", "rel", "class"],
+  img: ["src", "alt", "width", "height", "loading"],
+  table: ["role", "cellpadding", "cellspacing", "border"],
+  td: ["colspan", "rowspan", "align", "valign"],
+  th: ["colspan", "rowspan", "align", "valign", "scope"],
+  span: ["class"],
+  div: ["class"],
+  p: ["class"],
+};
+
+const LD_JSON_RE =
+  /<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
+
+/**
+ * Returns safe article HTML. Empty/null input → empty string.
+ * Strips on*= handlers, javascript: URIs and every script except valid
+ * JSON-LD (kept as data — see policy above). Keeps the inline styles,
+ * images and tables the article renderer produces.
+ */
+export function sanitizeBlogHtml(input: string | null | undefined): string {
+  if (!input) return "";
+
+  // 1. Lift JSON-LD out as plain-text tokens so the sanitiser can't eat it.
+  //    Only blocks that parse as JSON are kept; `<` is escaped on the way
+  //    back so the re-embedded block can never break out of its script tag.
+  const ldBlocks: string[] = [];
+  const tokenised = input.replace(LD_JSON_RE, (_m, json: string) => {
+    try {
+      const parsed: unknown = JSON.parse(json);
+      ldBlocks.push(
+        `<script type="application/ld+json">${JSON.stringify(parsed).replace(/</g, "\\u003c")}</script>`,
+      );
+      return `@@LDJSON:${ldBlocks.length - 1}@@`;
+    } catch {
+      return ""; // not valid JSON → not trustable as data → dropped
+    }
+  });
+
+  // 2. Sanitise everything else with the blog allowlist.
+  const safe = sanitizeHtmlLib(tokenised, {
+    allowedTags: BLOG_ALLOWED_TAGS,
+    allowedAttributes: BLOG_ALLOWED_ATTRS,
+    allowedSchemes: ["http", "https", "mailto", "tel"],
+    allowedSchemesAppliedToAttributes: ["href", "src"],
+    allowProtocolRelative: false,
+    // Styles pass through verbatim (our own renderer wrote them; inline CSS
+    // cannot execute script in any modern browser, and the dashboard preview
+    // runs in a fully sandboxed iframe anyway).
+    parseStyleAttributes: false,
+    nonTextTags: ["style", "script", "textarea", "option", "noscript"],
+  });
+
+  // 3. Put the (now provably-inert) JSON-LD back where it was.
+  return safe
+    .replace(/@@LDJSON:(\d+)@@/g, (_m, i: string) => ldBlocks[Number(i)] ?? "")
+    .trim();
 }

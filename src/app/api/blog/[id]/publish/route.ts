@@ -80,6 +80,14 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   if (!post.body_html?.trim()) {
     return NextResponse.json({ error: "статията няма съдържание" }, { status: 422 });
   }
+  // Same gate the UI shows, enforced on the CURRENT stored body: a draft with
+  // an unfilled [ДАННИ: …] placeholder never reaches the shop (or a dry run).
+  if (post.body_html.includes("[ДАННИ:")) {
+    return NextResponse.json(
+      { error: "Статията съдържа непопълнено поле [ДАННИ]. Попълни го от редактора преди публикуване." },
+      { status: 422 },
+    );
+  }
 
   const blogId = Number(process.env.CLOUDCART_BLOG_ID ?? "1"); // 1 = „Новини“
   const authorId = Number(process.env.CLOUDCART_BLOG_AUTHOR_ID ?? "4"); // 4 = Valentin

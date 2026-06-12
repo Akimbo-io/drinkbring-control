@@ -16,6 +16,9 @@ export type PendingPushRow = {
   cloudcart_pushed_at: string | null;
   shop_description: string | null;
   proposed_description: string | null;
+  /** Operator-approved text/time (db/029); null until that migration lands. */
+  approved_text: string | null;
+  approved_at: string | null;
 };
 
 export type PushStatus = "dry_run" | "pushed" | "reverted" | "failed" | "rejected";
@@ -39,21 +42,36 @@ async function client() {
   }
 }
 
+const PENDING_BASE_COLUMNS =
+  "id, url, name, cloudcart_id, ai_enriched_at, cloudcart_pushed_at, shop_description, proposed_description";
+
 export async function getPendingPushes(limit = 50): Promise<PendingPushRow[]> {
   const sb = await client();
   if (!sb) return [];
-  const { data, error } = await sb
+  // Approval columns arrive with db/029. Try the full shape first; if the
+  // migration hasn't been applied yet (unknown column), retry without them so
+  // the queue keeps working instead of crashing.
+  const full = await sb
     .from("products_pending_push")
-    .select(
-      "id, url, name, cloudcart_id, ai_enriched_at, cloudcart_pushed_at, shop_description, proposed_description",
-    )
+    .select(`${PENDING_BASE_COLUMNS}, approved_text, approved_at`)
     .order("ai_enriched_at", { ascending: false })
     .limit(limit);
-  if (error) {
-    console.error("getPendingPushes failed:", error.message);
+  if (!full.error) return (full.data ?? []) as PendingPushRow[];
+
+  const fallback = await sb
+    .from("products_pending_push")
+    .select(PENDING_BASE_COLUMNS)
+    .order("ai_enriched_at", { ascending: false })
+    .limit(limit);
+  if (fallback.error) {
+    console.error("getPendingPushes failed:", fallback.error.message);
     return [];
   }
-  return (data ?? []) as PendingPushRow[];
+  return (fallback.data ?? []).map((row) => ({
+    ...(row as Omit<PendingPushRow, "approved_text" | "approved_at">),
+    approved_text: null,
+    approved_at: null,
+  })) as PendingPushRow[];
 }
 
 export async function getPendingPushCount(): Promise<number> {
@@ -63,6 +81,22 @@ export async function getPendingPushCount(): Promise<number> {
     .from("products_pending_push")
     .select("*", { count: "exact", head: true });
   if (error) console.error("getPendingPushCount failed:", error.message);
+  return count ?? 0;
+}
+
+/**
+ * Head-only count of pending rows already approved by an operator (db/029).
+ * Returns 0 when the migration isn't applied yet — the UI then simply shows
+ * no "одобрени" split, which is the correct pre-migration behavior.
+ */
+export async function getPendingApprovedCount(): Promise<number> {
+  const sb = await client();
+  if (!sb) return 0;
+  const { count, error } = await sb
+    .from("products_pending_push")
+    .select("*", { count: "exact", head: true })
+    .not("approved_at", "is", null);
+  if (error) return 0; // approved_at column missing → feature stays hidden
   return count ?? 0;
 }
 

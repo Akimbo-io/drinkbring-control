@@ -182,9 +182,11 @@ export function PushModal({
       });
       const data = (await res.json()) as CommitResponse;
       if (!dryRun && data.ok) {
-        // Approved (live push, or training approval when live is off).
-        // pending list will drop a live-pushed product after refresh
-        if (!data.dry_run) router.refresh();
+        // Approved (live push, or training approval when live is off). Refresh
+        // so the panel behind the modal drops a live-pushed row / shows the
+        // "Одобрено" stamp; the conveyor itself runs on a snapshot taken at
+        // review start, so indices can't shift mid-review.
+        router.refresh();
         if (hasNext) {
           // Conveyor: straight to the next product. The footer button that
           // held focus unmounts during loading — park focus on the panel so

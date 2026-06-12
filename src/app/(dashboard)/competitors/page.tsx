@@ -17,6 +17,8 @@ import {
   getCompetitorShops,
   getCompetitorPriceData,
   getPriceOutliers,
+  getPriceDismissals,
+  dismissalKey,
 } from "@/lib/competitors";
 import { suggestPrice, DEFAULT_RULES } from "@/lib/price-rules";
 import { isLivePushEnabled } from "@/lib/push";
@@ -25,6 +27,7 @@ import {
   type SuggestionRow,
 } from "@/components/competitors/price-suggestions";
 import { PriceTable } from "@/components/competitors/price-table";
+import { DismissedList } from "@/components/competitors/dismissed-list";
 
 /** "12 юни 2026" from a YYYY-MM-DD scrape date. */
 function formatScrapeDate(iso: string): string {
@@ -41,9 +44,16 @@ function todaySofia(): string {
 }
 
 export default async function CompetitorsPage() {
+  // Dismissed pairs first ("Отхвърли", db/030) — the suggestion engine must
+  // skip them. Defensive: returns an empty set while the migration is absent.
+  const dismissals = await getPriceDismissals();
+  const dismissedPairs = new Set(
+    dismissals.map((d) => dismissalKey(d.productId, d.shopId)),
+  );
+
   const [{ rows, total, undercut, above, anchorDate }, shops, outliers] =
     await Promise.all([
-      getCompetitorPriceData({ limit: 50 }),
+      getCompetitorPriceData({ limit: 50, dismissedPairs }),
       getCompetitorShops(),
       getPriceOutliers(),
     ]);
@@ -54,13 +64,15 @@ export default async function CompetitorsPage() {
   // Approval queue: run the pricing rules over the displayed rows; only rows
   // with a CloudCart id can be corrected (the PATCH needs the live variant).
   // Suggestions build on the credible lowest offer — an offer at ≤ half our
-  // price (a 50ml mini, a wrong price) is quarantined to "За проверка" and
-  // never drives a correction.
+  // price (a 50ml mini, a wrong price) is quarantined to "За проверка", a
+  // dismissed pair is skipped (the next credible competitor takes over), and
+  // neither ever drives a correction.
   const liveEnabled = isLivePushEnabled();
   const suggestions: SuggestionRow[] = [];
   for (const r of rows) {
     if (r.cloudcartId == null) continue;
     if (r.ourPrice == null || r.credibleLowestPrice == null) continue;
+    if (r.credibleLowestShopId == null) continue;
     const s = suggestPrice({
       ourPrice: r.ourPrice,
       lowestPrice: r.credibleLowestPrice,
@@ -74,6 +86,7 @@ export default async function CompetitorsPage() {
       productUrl: r.productUrl,
       ourPrice: r.ourPrice,
       lowestPrice: r.credibleLowestPrice,
+      lowestShopId: r.credibleLowestShopId,
       lowestShopName: r.credibleLowestShopName ?? "—",
       lowestShopUrl: r.credibleLowestShopUrl,
       matchConfidence: r.credibleLowestConfidence,
@@ -146,6 +159,8 @@ export default async function CompetitorsPage() {
       </section>
 
       <PriceSuggestions rows={suggestions} liveEnabled={liveEnabled} />
+
+      <DismissedList rows={dismissals} />
 
       <Card>
         <CardHeader>

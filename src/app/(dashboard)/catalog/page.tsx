@@ -22,11 +22,13 @@ import {
   type DrinkbringProduct,
 } from "@/lib/products";
 import { EnrichButton } from "@/components/catalog/enrich-button";
+import { EnrichAllButton } from "@/components/catalog/enrich-all-button";
 import { PushPanel } from "@/components/catalog/push-panel";
 import { PipelineStrip } from "@/components/catalog/pipeline-strip";
 import {
   getPendingPushes,
   getPendingPushCount,
+  getPendingApprovedCount,
   getPushCounts,
   isLivePushEnabled,
 } from "@/lib/push";
@@ -80,6 +82,7 @@ export default async function CatalogPage({
     lastSync,
     pendingPushes,
     pendingPushCount,
+    pendingApprovedCount,
     pushCounts,
   ] = await Promise.all([
     getProducts({
@@ -94,6 +97,7 @@ export default async function CatalogPage({
     getProductsLastSync(),
     getPendingPushes(100),
     getPendingPushCount(),
+    getPendingApprovedCount(),
     getPushCounts(),
   ]);
   const pendingEnrichment = descStatus.without_description;
@@ -140,7 +144,12 @@ export default async function CatalogPage({
               : ""
         }. Обогатявай с AI и прехвърляй в CloudCart след одобрение.`}
         actions={
-          pendingEnrichment > 0 ? <EnrichButton batchSize={10} /> : null
+          pendingEnrichment > 0 ? (
+            <>
+              <EnrichButton batchSize={10} />
+              <EnrichAllButton pendingCount={pendingEnrichment} />
+            </>
+          ) : null
         }
       />
 
@@ -175,8 +184,10 @@ export default async function CatalogPage({
             url: p.url,
             ai_enriched_at: p.ai_enriched_at,
             cloudcart_pushed_at: p.cloudcart_pushed_at,
+            approved_at: p.approved_at,
           }))}
           pendingCount={pendingPushCount}
+          approvedCount={pendingApprovedCount}
           liveEnabled={liveEnabled}
         />
       ) : null}
