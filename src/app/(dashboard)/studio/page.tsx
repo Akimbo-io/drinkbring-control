@@ -8,8 +8,6 @@ import { VideoStudio, type StudioProduct } from "@/components/studio/video-studi
 import { getProducts } from "@/lib/products";
 import { getStudioJobs, type StudioJob } from "@/lib/studio";
 
-const JP_RE = /японск|taketsuru|yoichi|akashi|enso|nikka|hibiki|suntory|toki|hakushu|japanese|саке|sake/i;
-
 const STATUS_META: Record<
   StudioJob["status"],
   { tone: "success" | "brass" | "danger" | "neutral" | "warning"; label: string }
@@ -39,17 +37,12 @@ export default async function StudioPage() {
     getStudioJobs(12),
   ]);
 
-  const japanese = rows.filter(
-    (p) => JP_RE.test(p.category ?? "") || JP_RE.test(p.name),
-  );
-  const list = (japanese.length ? japanese : rows).slice(0, 9);
-
-  // Put a real whisky story product first if present.
-  list.sort((a, b) => {
-    const aw = /taketsuru|yoichi/i.test(a.name) ? 0 : 1;
-    const bw = /taketsuru|yoichi/i.test(b.name) ? 0 : 1;
-    return aw - bw;
-  });
+  // Default showcase: the priciest bottles with photos (collector tier looks
+  // great on camera). The search box covers the rest of the 3,000+ catalog.
+  const list = rows
+    .filter((p) => p.image && p.price != null)
+    .sort((a, b) => (b.price ?? 0) - (a.price ?? 0))
+    .slice(0, 9);
 
   const products: StudioProduct[] = list.map((p) => ({
     sku: p.sku,
@@ -68,7 +61,7 @@ export default async function StudioPage() {
       <PageHeader
         eyebrow="Видео студио"
         title="Генерирай видео за продукт"
-        description="Избери продукт и създай разказно видео с глас, музика и субтитри на български. Готовите клипове са вертикални 9:16, готови за Reels, TikTok и Stories."
+        description="Потърси продукт от целия каталог (или избери от витрината) и създай разказно видео с глас, музика и субтитри на български. Готовите клипове са вертикални 9:16, готови за Reels, TikTok и Stories."
       />
       <VideoStudio products={products} />
 
@@ -159,7 +152,7 @@ export default async function StudioPage() {
             )}
             {jobs.length > 0 ? (
               <SectionLabel className="mt-4">
-                Файловете живеят локално в /public/studio/jobs — за продукция местим в Supabase Storage.
+                Готовите клипове се качват в Supabase Storage — линковете са постоянни.
               </SectionLabel>
             ) : null}
           </CardContent>

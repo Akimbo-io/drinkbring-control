@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { startStudioJob, finishStudioJob } from "@/lib/studio";
+import { startStudioJob, finishStudioJob, uploadStudioArtifacts } from "@/lib/studio";
 import { getAuthUser, unauthorized } from "@/lib/auth";
 
 export const runtime = "nodejs";
@@ -137,16 +137,33 @@ export async function POST(req: Request) {
             status: "failed",
             errorMessage: msg.slice(0, 500),
           }).catch(() => {});
+          controller.close();
         } else if (sawDone && doneEvent) {
-          finishStudioJob({
-            id: jobId,
-            status: "ready",
-            videoUrl: doneEvent.video,
-            posterUrl: doneEvent.poster,
-            durationSec: doneEvent.duration,
-          }).catch(() => {});
+          // Push the artifacts to Supabase Storage so the video survives
+          // restarts/redeploys; fall back to the local path if upload fails.
+          const local = doneEvent;
+          void (async () => {
+            const stored = await uploadStudioArtifacts(jobId).catch(() => ({
+              videoUrl: null,
+              posterUrl: null,
+            }));
+            const videoUrl = stored.videoUrl ?? local.video ?? null;
+            const posterUrl = stored.posterUrl ?? local.poster ?? null;
+            await finishStudioJob({
+              id: jobId,
+              status: "ready",
+              videoUrl,
+              posterUrl,
+              durationSec: local.duration,
+            }).catch(() => {});
+            // Tell the browser the durable URL (it already played the local
+            // one from the pipeline's own "done" line).
+            send({ event: "stored", video: videoUrl, poster: posterUrl });
+            controller.close();
+          })();
+        } else {
+          controller.close();
         }
-        controller.close();
       });
     },
     cancel() {

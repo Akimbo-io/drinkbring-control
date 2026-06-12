@@ -19,7 +19,9 @@ for (const line of readFileSync(new URL("../.env", import.meta.url), "utf8").spl
   if (m && process.env[m[1]] === undefined) process.env[m[1]] = m[2].trim();
 }
 
-const [method = "GET", path = "/", bodyArg] = process.argv.slice(2);
+let [method = "GET", path = "/", bodyArg] = process.argv.slice(2);
+// "@file.json" reads the body from a file (curl-style) — dodges shell quoting.
+if (bodyArg?.startsWith("@")) bodyArg = readFileSync(bodyArg.slice(1), "utf8");
 const BASE = process.env.DEV_API_BASE ?? "http://localhost:3000";
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL;

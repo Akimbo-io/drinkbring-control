@@ -57,6 +57,11 @@ export function VideoStudio({ products }: { products: StudioProduct[] }) {
   const [error, setError] = React.useState<string | null>(null);
   const [videoUrl, setVideoUrl] = React.useState<string | null>(null);
   const [results, setResults] = React.useState<Record<string, string>>({});
+  // Search over the FULL catalog (3,000+), not just the featured few below.
+  const [query, setQuery] = React.useState("");
+  const [searchResults, setSearchResults] = React.useState<StudioProduct[] | null>(null);
+  const [searching, setSearching] = React.useState(false);
+  const searchSeq = React.useRef(0);
   const abortRef = React.useRef<AbortController | null>(null);
   // Guards against re-entrant launches (StrictMode double-invoke, rapid clicks):
   // one in-flight generation at a time, else two jobs race the same API key.
@@ -139,6 +144,13 @@ export function VideoStudio({ products }: { products: StudioProduct[] }) {
       setVideoUrl(url);
       setPhase("ready");
       setResults((r) => ({ ...r, [productKey(p)]: url }));
+    } else if (type === "stored") {
+      // Durable Supabase Storage URL replaces the local path once uploaded.
+      const url = ev.video as string | null;
+      if (url) {
+        setVideoUrl(url);
+        setResults((r) => ({ ...r, [productKey(p)]: url }));
+      }
     } else if (type === "error") {
       setPhase("error");
       setError((ev.message as string) || "Грешка в пайплайна");
@@ -153,10 +165,68 @@ export function VideoStudio({ products }: { products: StudioProduct[] }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [active, close]);
 
+  const onQueryChange = React.useCallback((v: string) => {
+    setQuery(v);
+    if (v.trim().length < 2) {
+      setSearchResults(null);
+      setSearching(false);
+    } else {
+      setSearching(true);
+    }
+  }, []);
+
+  // Debounced catalog search; sequence counter drops stale responses.
+  React.useEffect(() => {
+    const q = query.trim();
+    if (q.length < 2) return;
+    const seq = ++searchSeq.current;
+    const t = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/products/search?q=${encodeURIComponent(q)}`);
+        const data = (await res.json()) as { products?: StudioProduct[] };
+        if (searchSeq.current === seq) setSearchResults(data.products ?? []);
+      } catch {
+        if (searchSeq.current === seq) setSearchResults([]);
+      } finally {
+        if (searchSeq.current === seq) setSearching(false);
+      }
+    }, 300);
+    return () => clearTimeout(t);
+  }, [query]);
+
+  const shown = searchResults ?? products;
+
   return (
     <>
+      <div className="relative max-w-md">
+        <Icons.search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-cream-faint" />
+        <input
+          value={query}
+          onChange={(e) => onQueryChange(e.target.value)}
+          placeholder="Търси в целия каталог — име, SKU или бранд…"
+          className="w-full rounded-md border border-line bg-surface/40 pl-9 pr-9 py-2 text-sm text-cream focus:border-brass focus:outline-none"
+        />
+        {searching ? (
+          <Icons.loader className="absolute right-3 top-1/2 -translate-y-1/2 size-4 text-brass animate-spin" />
+        ) : query ? (
+          <button
+            onClick={() => onQueryChange("")}
+            aria-label="Изчисти"
+            className="absolute right-3 top-1/2 -translate-y-1/2 text-cream-faint hover:text-cream cursor-pointer"
+          >
+            <Icons.x className="size-4" />
+          </button>
+        ) : null}
+      </div>
+
+      {searchResults !== null && searchResults.length === 0 && !searching ? (
+        <p className="text-xs text-cream-faint">
+          Нищо не е намерено за „{query.trim()}“ — пробвай с част от името или бранда.
+        </p>
+      ) : null}
+
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        {products.map((p) => {
+        {shown.map((p) => {
           const ready = results[productKey(p)];
           return (
             <div

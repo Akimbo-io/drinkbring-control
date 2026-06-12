@@ -77,7 +77,16 @@ def _extract_json(text: str) -> dict:
     end = text.rfind("}")
     if start == -1 or end == -1:
         raise ValueError(f"no JSON object in model output: {text[:200]}")
-    return json.loads(text[start : end + 1])
+    blob = text[start : end + 1]
+    try:
+        # strict=False tolerates literal control chars inside strings
+        return json.loads(blob, strict=False)
+    except json.JSONDecodeError:
+        # The caption spec invites "\N" line breaks — an INVALID JSON escape
+        # the model sometimes emits raw. Double any backslash that doesn't
+        # start a legal escape sequence, then retry.
+        repaired = re.sub(r'\\(?![\\/"bfnrtu])', r"\\\\", blob)
+        return json.loads(repaired, strict=False)
 
 
 def generate_storyboard(product: dict, n: int = 6) -> dict:
@@ -109,13 +118,22 @@ def generate_storyboard(product: dict, n: int = 6) -> dict:
         },
         method="POST",
     )
-    try:
-        with urllib.request.urlopen(req, timeout=120) as r:
-            resp = json.loads(r.read())
-    except urllib.error.HTTPError as e:
-        raise RuntimeError(f"Anthropic HTTP {e.code}: {e.read().decode()[:300]}")
-    text = "".join(b.get("text", "") for b in resp.get("content", []) if b.get("type") == "text")
-    data = _extract_json(text)
+    data = None
+    last_err: Exception | None = None
+    for _attempt in range(2):  # one retry on malformed model JSON
+        try:
+            with urllib.request.urlopen(req, timeout=120) as r:
+                resp = json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            raise RuntimeError(f"Anthropic HTTP {e.code}: {e.read().decode()[:300]}")
+        text = "".join(b.get("text", "") for b in resp.get("content", []) if b.get("type") == "text")
+        try:
+            data = _extract_json(text)
+            break
+        except (ValueError, json.JSONDecodeError) as e:
+            last_err = e
+    if data is None:
+        raise ValueError(f"model JSON unparseable after retry: {last_err}")
     beats = data.get("beats", [])
     if len(beats) != n:
         # tolerate off-by-a-bit but require the reveal beat
