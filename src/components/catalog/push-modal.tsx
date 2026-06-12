@@ -75,16 +75,23 @@ export function PushModal({
 
   const { panelRef, panelProps } = useDialogA11y({ onClose, titleId: TITLE_ID });
 
-  // Load preview per product. Re-runs when the conveyor moves to a new
-  // cloudcart_id; the resets keep stale text/results off the next product.
-  React.useEffect(() => {
-    if (cloudcartId == null) return;
-    let cancelled = false;
+  // When the conveyor moves to a new product, reset during render (React's
+  // documented pattern for prop-derived state) so stale text/results never
+  // flash on the next product.
+  const [loadedId, setLoadedId] = React.useState(cloudcartId);
+  if (loadedId !== cloudcartId) {
+    setLoadedId(cloudcartId);
     setPhase("loading");
     setPreview(null);
     setEditedText("");
     setCommitResult(null);
     setError(null);
+  }
+
+  // Load preview per product; re-runs when the conveyor moves.
+  React.useEffect(() => {
+    if (cloudcartId == null) return;
+    let cancelled = false;
     (async () => {
       try {
         const res = await fetch("/api/cloudcart/push/preview", {
