@@ -24,6 +24,7 @@ export const BRAND_ALIASES = new Map([
   ["даниелз",     "daniels"],
   ["джони",       "johnnie"],
   ["джонни",      "johnnie"],
+  ["john",        "johnnie"], // "John Walker & Sons" = Johnnie Walker premium line
   ["уокър",       "walker"],
   ["уолкър",      "walker"],
   ["джим",        "jim"],

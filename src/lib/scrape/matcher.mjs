@@ -52,10 +52,10 @@ const STOPWORDS = new Set([
   // Container / accessory noise
   "бутилка", "кутия", "подарък", "чаша", "чаши", "тин", "тубус",
   "картонена", "коробка", "box", "tin", "tube",
-  // Label colors — many brands have multiple "label" SKUs (blue/red/black/gold)
-  // and matching purely on color leads to e.g. Walker Blue ↔ Barbayani Blue.
-  "син", "червен", "чер", "черен", "бял", "златен", "сребърен",
-  "blue", "red", "black", "white", "gold", "silver", "green",
+  // "label"/"етикет" themselves say nothing (every color variant has them).
+  // The color WORDS are not stopworded — tokenize() canonicalizes them
+  // (червен → red) so bilingual color SKUs still share a token, and the
+  // colorSet guard in findMatches rejects cross-color matches outright.
   "етикет", "label",
   // Bottle-variant fluff
   "резерва", "reserva", "magnum", "магнум", "miniature", "миниатюра",
@@ -80,6 +80,23 @@ function stripMeasures(s) {
 }
 
 /**
+ * Canonical color forms — cyrillic/inflected color adjectives map to one
+ * Latin token so "Червен Етикет" and "Red Label" share "red". The token
+ * carries low IDF weight (colors are common) but keeps color-only SKUs
+ * like "Beefeater Pink" matchable.
+ */
+const COLOR_CANON = new Map([
+  ["червен", "red"], ["червена", "red"], ["червено", "red"], ["red", "red"],
+  ["син", "blue"], ["синя", "blue"], ["синьо", "blue"], ["blue", "blue"],
+  ["чер", "black"], ["черен", "black"], ["черна", "black"], ["черно", "black"], ["black", "black"],
+  ["бял", "white"], ["бяла", "white"], ["бяло", "white"], ["white", "white"],
+  ["златен", "gold"], ["златна", "gold"], ["златно", "gold"], ["голд", "gold"], ["gold", "gold"],
+  ["сребърен", "silver"], ["сребърна", "silver"], ["силвър", "silver"], ["silver", "silver"],
+  ["зелен", "green"], ["зелена", "green"], ["зелено", "green"], ["green", "green"],
+  ["розов", "pink"], ["розова", "pink"], ["розово", "pink"], ["pink", "pink"],
+]);
+
+/**
  * Tokenize for matching — significant words only.
  *
  * Also expands cyrillic brand transliterations to their Latin canonical form
@@ -92,6 +109,11 @@ function tokenize(name) {
   for (const raw of normalized.split(/[\s/\\-]+/)) {
     const w = raw.replace(/^['"-]+|['"-]+$/g, "");
     if (w.length < 2 || STOPWORDS.has(w)) continue;
+    const color = COLOR_CANON.get(w);
+    if (color) {
+      out.add(color);
+      continue;
+    }
     out.add(w);
     for (const alias of aliasFor(w) ?? []) {
       if (!STOPWORDS.has(alias)) out.add(alias);
@@ -109,14 +131,21 @@ function jaccard(aSet, bSet) {
 }
 
 /**
- * Extract the whisky/spirit age (years) from a product name. We require an
- * adjacent age keyword so we don't pick up vintages (e.g. "2018").
+ * Extract the whisky/spirit age (years) from a product name.
  *
- *   "Macallan 12 Year Old"           → 12
- *   "Macallan 25 г. Old Sherry Oak"  → 25
- *   "Уиски Aberlour 14 years 700ml"  → 14
- *   "Macallan 2025 Edition"          → null   (no age keyword)
- *   "Lagavulin 16y.o."               → 16
+ * Explicit (age keyword adjacent — unambiguous):
+ *   "Macallan 12 Year Old"           → { age: 12, explicit: true }
+ *   "Macallan 25 г. Old Sherry Oak"  → { age: 25, explicit: true }
+ *   "Lagavulin 16y.o."               → { age: 16, explicit: true }
+ *
+ * Bare-number fallback (spirits convention puts the age right after the
+ * brand without a keyword — these caused our worst mismatches, e.g.
+ * "Glen Scotia 15" ↔ "Glen Scotia 10YO"):
+ *   "Glen Scotia 15"                 → { age: 15, explicit: false }
+ *   "Лагавулин 12 Special Release"   → { age: 12, explicit: false }
+ *   "Pastis 51"                      → null (51 > 40 — name, not age)
+ *   "Водка X 0.7 л"                  → null (decimal / volume context)
+ *   "с 6 чаши"                       → null (count of glasses)
  *
  * IMPORTANT: 1-2 digit number only. Three+ digits = volume (cl?) or vintage.
  */
@@ -124,22 +153,138 @@ function parseAge(name) {
   if (!name) return null;
   // Bulgarian forms: г., год., години, годишно
   // English forms:   year, years, yr, yrs, y.o., yo
+  // [\s-]* — hyphenated forms ("13-year-old") count as explicit too.
   const m = name.match(
-    /\b(\d{1,2})\s*(?:year(?:s)?\b|y\.?\s?o\.?|yr\.?|г\.|год\.|години\b|годишно\b)/i,
+    /\b(\d{1,2})[\s-]*(?:year(?:s)?\b|y\.?\s?o\.?|yr\.?|г\.|год\.|години\b|годишно\b)/i,
   );
   if (m) {
     const n = Number(m[1]);
-    if (Number.isFinite(n) && n >= 3 && n <= 70) return n;
+    if (Number.isFinite(n) && n >= 3 && n <= 70) return { age: n, explicit: true };
+  }
+  // Bare standalone 1-2 digit number, 3..40, not a measure/count/decimal.
+  for (const bm of name.matchAll(/(\d{1,2})/g)) {
+    const i = bm.index;
+    const before = i > 0 ? name[i - 1] : " ";
+    const after = name.slice(i + bm[1].length);
+    if (!/[\s„"(]/.test(before)) continue;                  // mid-word / №10 / 12/12
+    if (/^[.,]\d/.test(after)) continue;                    // decimal: 4.5l, 43,1%
+    if (/^\s*(?:ml|мл|cl|сл|l\b|л\b|л\.|%|x\b|×)/i.test(after)) continue; // measure
+    if (/^\s*(?:чаш|бутил|глас|бр\b|pack|pcs)/i.test(after)) continue;    // count
+    if (!/^$|^[\s).,]/.test(after)) continue;               // must end the token
+    const n = Number(bm[1]);
+    if (n >= 3 && n <= 40) return { age: n, explicit: false };
   }
   return null;
 }
 
-/** Gift packs / multi-bottle bundles aren't comparable SKUs — skip them. */
+/**
+ * Gift packs / multi-bottle bundles / miniatures aren't comparable SKUs —
+ * skip them. Applied to BOTH sides: a competitor bundle must not match our
+ * bottle, and our gift sets ("Monkey Shoulder с чаша за подарък") must not
+ * be priced against a competitor's plain bottle.
+ *
+ * NOTE: JS \b is ASCII-only — it never fires next to cyrillic letters, so
+ * cyrillic words live in their own non-\b alternations.
+ */
 function isBundle(name) {
   if (!name) return false;
-  return /\b(gift\s*pack|gift\s*box|пакет|bundle|комплект|2\s*bottles?|miniatures?|миниатюра|подаръчен)\b/i.test(
-    name,
+  return (
+    /\b(?:gift\s*pack|gift\s*box|gift\s*set|bundle|2\s*bottles?|miniatures?)\b/i.test(name) ||
+    /(?:пакет|комплект|миниатюра|подаръчен|подарък)/i.test(name) ||
+    /(?:mini|мини)(?=\s|$|[.,)])/i.test(name) ||
+    /чаш(?:а|и)/i.test(name) ||      // "с чаша", "+ 2 Чаши в Кутия"
+    /\+\s*\d/.test(name) ||          // "0.700 + 2 ..."
+    /\d\s*[xх×]\s*\d/i.test(name)    // "2 х 1.0L"
   );
+}
+
+/**
+ * Variant designators that mark a DIFFERENT bottling of the same brand
+ * (Mount Gay Silver ↔ Mount Gay XO; Busnel VSOP ↔ Pere Magloire Heritage).
+ * Tested on the RAW name — "V.S.O.P" tokenizes to single letters after
+ * punctuation stripping, so token-level checks miss it.
+ * Present on exactly one side → not the same SKU.
+ */
+function variantSet(name) {
+  const out = new Set();
+  if (/v\.?\s?s\.?\s?o\.?\s?p/i.test(name) || /всоп/i.test(name)) out.add("vsop");
+  else if (/\bv\.?\s?o\b/i.test(name) || /(?:^|\s)во(?=\s|$|[.,)])/i.test(name)) out.add("vo");
+  if (/\bx\.?\s?o\b/i.test(name) || /(?:^|\s)хо(?=\s|$|[.,)])/i.test(name)) out.add("xo");
+  return out;
+}
+
+/**
+ * Numbered edition: "Tanqueray №10", "Legend No. 5". A number the brand
+ * uses as the product's NAME, not an age. Mismatch = different product.
+ */
+function variantNo(name) {
+  const m = name.match(/(?:№|\bno\.?\s)\s*(\d{1,3})/i);
+  return m ? m[1] : null;
+}
+
+/**
+ * Bottling vintage ("Glen Moray 2006 Rum Cask"). Distinct vintages are
+ * distinct products; a vintage on exactly one side is a strong differ-signal.
+ */
+function parseVintage(name) {
+  const m = name.match(/\b(19[5-9]\d|20[0-3]\d)\b/);
+  return m ? Number(m[1]) : null;
+}
+
+/**
+ * Label colors. STOPWORDS keeps them out of the similarity score (so
+ * "Walker Blue" can't match "Barbayani Blue" on the color), but WITHIN a
+ * brand the color IS the SKU: Johnnie Walker Blue ≠ Red ≠ Black. Extracted
+ * here as a separate guard dimension. Cyrillic adjectives inflect, so we
+ * match stems on the original name.
+ */
+const COLOR_STEMS = [
+  ["red",    /\bred\b|червен/i],
+  ["blue",   /\bblue\b|син(?:ьо|я|и)?(?=\s|$|[.,)])/i],
+  ["black",  /\bblack\b|черен|черна|(?:^|\s)чер(?=\s|$)/i],
+  ["green",  /\bgreen\b|зелен/i],
+  ["gold",   /\bgold\b|злат|голд/i],
+  ["white",  /\bwhite\b|(?:^|\s)бял|бяла/i],
+  ["silver", /\bsilver\b|сребър|силвър/i],
+];
+
+function colorSet(name) {
+  const out = new Set();
+  for (const [canon, re] of COLOR_STEMS) if (re.test(name)) out.add(canon);
+  return out;
+}
+
+/**
+ * Lead (brand-position) tokens of a name. In spirits naming the brand
+ * leads, so requiring the lead token of one side to appear in the other
+ * side's token set kills cross-brand confusions that survive on rare
+ * shared descriptors (Jagermeister ↔ Jameson "Cold Brew", Balvenie ↔
+ * Bushmills "Caribbean Cask Finish").
+ *
+ * Bilingual names ("Бъркшир Данделион / Berkshire Dandelion") get the lead
+ * of EACH "/"-separated segment, so the Latin half is always represented.
+ */
+function leadTokens(name) {
+  const set = new Set();
+  for (const segment of name.split("/")) {
+    const normalized = normalize(stripMeasures(segment));
+    for (const raw of normalized.split(/[\s\\-]+/)) {
+      const w = raw.replace(/^['"-]+|['"-]+$/g, "");
+      if (w.length < 2 || STOPWORDS.has(w) || /^\d+$/.test(w)) continue;
+      if (COLOR_CANON.has(w)) continue; // a color is never the brand
+      set.add(w);
+      for (const a of aliasFor(w) ?? []) set.add(a);
+      break; // first significant token of this segment only
+    }
+  }
+  return set.size > 0 ? set : null;
+}
+
+/** True when the lead set contains a Latin token — i.e. the brand is in a
+ *  comparable script (directly Latin, or cyrillic with a known alias). */
+function leadComparable(set) {
+  for (const t of set) if (/[a-z]/.test(t)) return true;
+  return false;
 }
 
 /**
@@ -172,12 +317,25 @@ export function buildIndex(products) {
   const index = new Map(); // token → Set<productId>
   const productTokens = new Map(); // productId → Set<token>
   const productVolume = new Map(); // productId → ml | null
-  const productAge = new Map(); // productId → years | null
+  const productAge = new Map(); // productId → { age, explicit } | null
+  const productLead = new Map(); // productId → Set<token> | null
+  const productMeta = new Map(); // productId → { variants, no, vintage, isMini }
   for (const p of products) {
+    // Our gift sets / bundles / minis must never be priced against a
+    // competitor's plain bottle — exclude them from the index entirely.
+    if (isBundle(p.name)) continue;
     const tokens = new Set(tokenize(p.name));
     productTokens.set(p.id, tokens);
     productVolume.set(p.id, parseVolumeMl(p.name));
     productAge.set(p.id, parseAge(p.name));
+    productLead.set(p.id, leadTokens(p.name));
+    productMeta.set(p.id, {
+      variants: variantSet(p.name),
+      no: variantNo(p.name),
+      vintage: parseVintage(p.name),
+      colors: colorSet(p.name),
+      isMini: /\b(?:50|100|200|350)\s*(?:ml|мл)\b/i.test(p.name),
+    });
     for (const t of tokens) {
       if (!index.has(t)) index.set(t, new Set());
       index.get(t).add(p.id);
@@ -189,7 +347,7 @@ export function buildIndex(products) {
   for (const [t, set] of index.entries()) {
     tokenWeight.set(t, 1 / Math.log(1 + set.size));
   }
-  return { index, productTokens, productVolume, productAge, tokenWeight };
+  return { index, productTokens, productVolume, productAge, productLead, productMeta, tokenWeight };
 }
 
 /**
@@ -222,6 +380,11 @@ export function findMatches(rawName, rawVolumeMl, products, index, opts = {}) {
   if (rawTokens.size < 2) return [];
 
   const rawAge = parseAge(rawName);
+  const rawLead = leadTokens(rawName);
+  const rawVariants = variantSet(rawName);
+  const rawNo = variantNo(rawName);
+  const rawVintage = parseVintage(rawName);
+  const rawColors = colorSet(rawName);
   // If the scraper didn't store a volume (older rows / drinkstrade pre-fix),
   // parse it from the name ourselves so the volume guard still works.
   const effectiveRawVolume = rawVolumeMl ?? parseVolumeMl(rawName);
@@ -267,15 +430,61 @@ export function findMatches(rawName, rawVolumeMl, products, index, opts = {}) {
     ).length;
     if (distinctiveShared < 2) continue;
 
+    // Lead-token brand containment: the brand leads a spirit name, so one
+    // side's lead token (or a brand alias of it) must appear in the other
+    // side's tokens. Kills cross-brand confusion that survives on rare
+    // shared descriptors (Jagermeister ↔ Jameson "Cold Brew Coffee").
+    // Only enforced when BOTH leads are script-comparable (Latin directly,
+    // or cyrillic with a known alias) — an unaliased cyrillic brand
+    // ("Аберлор") can't be judged against "Aberlour" and must not reject.
+    const productLead = index.productLead.get(productId);
+    if (rawLead && productLead && leadComparable(rawLead) && leadComparable(productLead)) {
+      let leadOk = false;
+      for (const t of productLead) if (rawTokens.has(t)) { leadOk = true; break; }
+      if (!leadOk) for (const t of rawLead) if (productTokenSet.has(t)) { leadOk = true; break; }
+      if (!leadOk) continue;
+    }
+
+    // Variant designators (XO/VSOP/VO), numbered editions (№10) and
+    // vintages on exactly one side (or differing) = different bottling.
+    const meta = index.productMeta.get(productId) ?? {
+      variants: new Set(), no: null, vintage: null, colors: new Set(), isMini: false,
+    };
+    if (rawVariants.size !== meta.variants.size) continue;
+    {
+      let variantsMatch = true;
+      for (const v of rawVariants) if (!meta.variants.has(v)) { variantsMatch = false; break; }
+      if (!variantsMatch) continue;
+    }
+    if (rawNo !== meta.no) continue; // №10 ≠ plain; №10 = №10 passes
+    if (rawVintage != null && meta.vintage != null && rawVintage !== meta.vintage) {
+      continue; // 2006 bottling ≠ 2014 bottling
+    }
+    if ((rawVintage == null) !== (meta.vintage == null)) {
+      score -= 0.15; // vintage on one side only — likely a special bottling
+    }
+
+    // Label colors: both declared and disjoint → different SKU of the same
+    // brand (Johnnie Walker Blue ≠ Red). One side only → mild uncertainty.
+    if (rawColors.size > 0 && meta.colors.size > 0) {
+      let colorShared = false;
+      for (const c of rawColors) if (meta.colors.has(c)) { colorShared = true; break; }
+      if (!colorShared) continue;
+    } else if (rawColors.size !== meta.colors.size) {
+      score -= 0.15;
+    }
+
     // Volume match — crucial for picking the 700ml flagship over a 50ml mini.
     // If both sides know their volume AND they differ by more than 100ml,
     // these aren't the same SKU — reject outright. The earlier soft penalty
     // let a 1L bottle match a 50ml miniature when text was nearly identical.
     const productVolume = index.productVolume.get(productId);
-    const productIsMini = /\b(?:50|100)\s*(?:ml|мл)\b|миниатюра|mini|мини/i.test(
-      products.find((p) => p.id === productId)?.name ?? "",
-    );
-    const rawIsMini = effectiveRawVolume != null && effectiveRawVolume <= 100;
+    // Mini/named-miniature products are excluded from the index by isBundle;
+    // meta.isMini covers volume-pattern names ("X 200ml") that remain.
+    const productIsMini = meta.isMini;
+    // ≤350ml = small format (50/100/200/350 flasks & minis). When the other
+    // side's volume is unknown it's almost always the standard 700ml bottle.
+    const rawIsMini = effectiveRawVolume != null && effectiveRawVolume <= 350;
 
     if (productVolume != null && effectiveRawVolume != null) {
       const dv = Math.abs(productVolume - effectiveRawVolume);
@@ -284,23 +493,38 @@ export function findMatches(rawName, rawVolumeMl, products, index, opts = {}) {
       else score -= volumeBonus; // 5..100ml = soft mismatch
     } else if (rawIsMini && !productIsMini) {
       // Competitor is a miniature, our SKU isn't — wrong comparison even
-      // if the brand+age+cask match. Frina would see "we charge 50лв vs
-      // theirs 8лв" because we're comparing a 700ml to a 50ml.
+      // if the brand+age+cask match. Frina would see "we charge €50 vs
+      // theirs €8" because we're comparing a 700ml to a 50ml.
+      continue;
+    } else if (productIsMini && !rawIsMini) {
+      // Mirror image: our mini against their (assumed-standard) bottle.
       continue;
     } else if (effectiveRawVolume != null && productVolume == null) {
+      // Large competitor formats (1L, 1.5L, 4.5L magnums) must match an
+      // explicit volume on our side — our volume-less names are standard
+      // 700ml bottles ("Chivas Regal 12" ↔ "Chivas Regal 12 1.5L" ≠ same).
+      if (effectiveRawVolume >= 1000) continue;
       score -= 0.03;
+    } else if (productVolume != null && productVolume >= 1000 && effectiveRawVolume == null) {
+      continue; // our magnum vs their (assumed-standard) bottle
     }
 
     // Age is a HARD differentiator: a 12yo and a 25yo Macallan share every
     // significant token except the number. If both sides declare an age and
     // they differ, the bottles are different SKUs even at high text overlap.
     const productAge = index.productAge.get(productId);
-    if (rawAge != null && productAge != null && rawAge !== productAge) {
+    if (rawAge != null && productAge != null && rawAge.age !== productAge.age) {
       continue; // skip this candidate entirely
     }
-    // One side has an age, the other doesn't → mild penalty (less certain).
+    // Age on exactly one side: with the bare-number fallback above, a real
+    // age statement is parsed from BOTH names of a same-SKU pair, so a
+    // keyword-explicit age the other side lacks means a different bottling
+    // ("Johnnie Walker 15 Sherry" ≠ "JW Black Label Sherry Finish") — reject.
+    // A bare-number-only age is less certain → strong penalty instead.
     if ((rawAge == null) !== (productAge == null)) {
-      score -= 0.08;
+      const declared = rawAge ?? productAge;
+      if (declared.explicit) continue;
+      score -= 0.25; // bare number on one side only ("Scottish Leader 25" ≠ "Original")
     }
 
     if (score >= threshold) {
