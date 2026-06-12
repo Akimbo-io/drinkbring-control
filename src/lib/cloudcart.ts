@@ -325,6 +325,48 @@ export async function patchProductDescription(
   throw new Error("CloudCart PATCH: exhausted 429 retries");
 }
 
+/** Attributes accepted by CloudCart's blog-article resource (`/posts`). */
+export type CcBlogPostAttrs = {
+  blog_id: number;
+  author_id: number;
+  name: string;
+  seo_title: string;
+  seo_description: string;
+  url_handle: string;
+  content: string; // raw HTML body — JSON-LD <script> passes through
+  active: "yes" | "no";
+};
+
+/**
+ * Create one blog article (Marketing → Blog → Articles). Only ever called
+ * from the /api/blog publish gate — never bulk, one article per call. The
+ * caller decides `active`: "no" lands it as an inactive article a human
+ * flips in CloudCart admin; "yes" goes straight onto /blog.
+ */
+export async function createBlogPost(
+  attrs: CcBlogPostAttrs,
+): Promise<{ status: number; body: unknown; postId: number | null }> {
+  const e = env();
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    await awaitSlot();
+    const res = await fetch(`${e.base}/posts`, {
+      method: "POST",
+      headers: authHeaders(e.key),
+      body: JSON.stringify({ data: { type: "posts", attributes: attrs } }),
+    });
+    parseHeaders(res.headers);
+    if (res.status === 429 && attempt < 3) {
+      const wait = Number(res.headers.get("retry-after") ?? "30");
+      await sleep((wait + 1) * 1000);
+      continue;
+    }
+    const body = (await res.json().catch(() => ({}))) as { data?: { id?: string } };
+    const postId = body?.data?.id != null ? Number(body.data.id) : null;
+    return { status: res.status, body, postId };
+  }
+  throw new Error("CloudCart posts POST: exhausted 429 retries");
+}
+
 /** Build maps from `included[]` so we can resolve category_id/vendor_id/image_id. */
 export function indexIncluded(included: CcResource[] | undefined): {
   categories: Map<string, string>;
