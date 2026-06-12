@@ -37,7 +37,7 @@ function classify(kw: string): KeywordIntent {
   return "informational";
 }
 
-async function autocomplete(query: string): Promise<string[]> {
+export async function autocomplete(query: string): Promise<string[]> {
   const params = new URLSearchParams({ client: "firefox", hl: "bg", gl: "bg", q: query });
   try {
     const res = await fetch(`${AC}?${params}`, {

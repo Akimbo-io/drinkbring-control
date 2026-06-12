@@ -5,6 +5,12 @@
  * runs Claude over each, writes back via the RPC. Designed to be safe to call
  * repeatedly from a cron — it's a no-op once everything has a description.
  *
+ * Pass `urls: [...]` to REGENERATE specific products instead (overwrites
+ * their existing ai_description — e.g. after a prompt upgrade).
+ *
+ * Per product: a best-effort Google-Autocomplete pass supplies real Bulgarian
+ * search phrases the model may weave in (~1s on top of the ~10s Claude call).
+ *
  *   curl -X POST localhost:3000/api/catalog/enrich -d '{"limit": 20}'
  *
  * Events emitted (one per line):
@@ -14,7 +20,7 @@
  *   {"event":"done", "ok": K, "failed": F}
  */
 import { getSupabaseServerClient } from "@/lib/supabase/server";
-import { generateAiDescription } from "@/lib/ai-enrichment";
+import { generateAiDescription, mineProductKeywords } from "@/lib/ai-enrichment";
 import { getAuthUser, unauthorized } from "@/lib/auth";
 
 export const runtime = "nodejs";
@@ -35,13 +41,16 @@ type Row = {
 
 export async function POST(req: Request) {
   if (!(await getAuthUser())) return unauthorized();
-  let body: { limit?: number } = {};
+  let body: { limit?: number; urls?: string[] } = {};
   try {
     body = await req.json();
   } catch {
     // empty body is fine; treat as defaults
   }
   const limit = Math.min(Math.max(body.limit ?? DEFAULT_LIMIT, 1), MAX_LIMIT);
+  const urls = Array.isArray(body.urls)
+    ? body.urls.map(String).filter(Boolean).slice(0, MAX_LIMIT)
+    : null;
 
   let supabase: Awaited<ReturnType<typeof getSupabaseServerClient>>;
   try {
@@ -53,10 +62,12 @@ export async function POST(req: Request) {
     );
   }
 
-  const { data: rows, error: pickErr } = await supabase
+  let pick = supabase
     .from("products")
-    .select("url, sku, name, category, brand_name, description")
-    .is("ai_description", null)
+    .select("url, sku, name, category, brand_name, description");
+  // Targeted regeneration (urls given) overwrites; default mode fills gaps.
+  pick = urls ? pick.in("url", urls) : pick.is("ai_description", null);
+  const { data: rows, error: pickErr } = await pick
     .order("name", { ascending: true })
     .limit(limit);
 
@@ -85,11 +96,13 @@ export async function POST(req: Request) {
       for (let i = 0; i < queue.length; i++) {
         const p = queue[i];
         try {
+          const keywords = await mineProductKeywords(p.name, p.brand_name, p.category);
           const text = await generateAiDescription({
             name: p.name,
             category: p.category,
             brand_name: p.brand_name,
             original_description: p.description,
+            keywords,
           });
           const { error: saveErr } = await supabase.rpc(
             "products_save_ai_description",
