@@ -1,0 +1,570 @@
+[
+ {
+  "screen": "Пулс (dashboard home) — route /",
+  "summary": "The screen is built on genuinely live Supabase data (no mock-data file exists) and the layout answers Frina's three questions at a glance, but its single most prominent interactive promise is broken: five \"Изравни\" buttons that claim \"моментална корекция\" of live prices are completely dead (server-rendered Button with no handler or link), and both header CTAs (\"Този месец\", \"Дай ми сценарий\") are dead too. On top of that, the headline stat \"Под цената ни: 3\" is computed over an arbitrary 5-product sample, so the page quietly misstates the shop-wide pricing situation while presenting itself as the daily truth.",
+  "worksWell": [
+   "Every number on the screen comes from live Supabase queries (src/lib/products.ts, competitors.ts, push.ts, mail.ts, digest.ts) — no mock-data.ts anywhere in src; empty states render honestly when tables are empty (e.g. \"Няма насрочени публикации\", \"Все още няма лидове.\")",
+   "EUR normalization is handled defensively in src/lib/competitors.ts:31-35 (toEur with the statutory 1.95583 rate), so the price table cannot silently mix лв and €",
+   "The page answers the owner's three core questions in one viewport: prices (Конкурентна цена днес), catalog progress (51/3060 готови, 2% progress bar), and AI publishing (Календар на съдържанието + Новини от бранша)",
+   "Data-source transparency exists in intent: the products tile distinguishes \"от Supabase\" / \"от локален snapshot\" / \"няма данни\" (page.tsx:65-71) — right principle, wrong vocabulary",
+   "Catalog card math is internally consistent and honest: \"3009 продукта чакат AI описание\" + \"51 / 3060 готови · 2%\" derive from the same product_description_status view (products.ts:211-237)",
+   "Bulgarian-first voice mostly holds; the digest summary card reads like a human briefing, exactly the register Frina needs"
+  ],
+  "ownerLens": {
+   "confusions": [
+    "\"от Supabase\" under the 3060 number (page.tsx:67) — Frina does not know what Supabase is; she cannot tell if 3060 is her real shop or some copy. Same for \"RLS активен.\" in the sidebar (sidebar.tsx:90).",
+    "\"Изравни\" buttons next to every price row plus the copy \"Натисни „Изравни“ за моментална корекция\" — she will believe she just changed a live shop price with one tap. Nothing happens at all, and there is no preview/confirm, which contradicts the product's own safety principle (PRODUCT.md: nothing reaches the shop without explicit approval).",
+    "The \"Разлика\" badge: \"+9.84\" in green vs \"-4.05\" in red with no € sign and no words — she must reverse-engineer that plus means \"the competitor is more expensive\" (page.tsx:153-156). On row 1 she may read \"+9.84\" as \"we are 9.84 too expensive\".",
+    "\"Експорт лидове · 0 · отворен пайплайн\" and the \"Open Export\" button — three anglicisms in one card; \"пайплайн\" and \"Open Export\" (English, page.tsx:297) mean nothing to her.",
+    "\"Дай ми сценарий\" — the most prominent button on the page; she has no idea what a \"сценарий\" is here, and pressing it does nothing (page.tsx:53-55).",
+    "Mail card shows 0 / 0 / 0 — she cannot tell whether the inbox is genuinely empty or the mail connection simply is not set up (getMailStats returns zeros when no admin client, mail.ts:54).",
+    "\"Подреден от AI\" under \"Поща на Пламен\" — grammatically wrong (пощата е \"подредена\"), reads like machine output."
+   ],
+   "unmetNeeds": [
+    "No freshness anywhere: the screen claims \"днес\" twice (\"конкуренти ни бият днес\", \"Конкурентна цена днес\") but never shows when prices were last scraped or the catalog last synced — getProductsLastSync() exists in products.ts:193 and is unused on this page. She cannot answer \"is this current?\" from her phone.",
+    "No answer to \"what did the AI actually publish?\" — the calendar shows scheduled/draft posts but nothing distinguishes really-published-to-the-live-shop from drafts on this screen; published blog posts are absent entirely.",
+    "No trend or comparison: \"Този месец\" suggests period filtering but no metric is period-scoped, so she cannot see if catalog work is progressing week over week.",
+    "On the phone the price table needs horizontal scrolling (table.tsx:9 overflow-x-auto) — the one thing she checks from mobile is the hardest to read."
+   ]
+  },
+  "workerLens": {
+   "frictions": [
+    "Clicking \"Изравни\" on the dashboard does nothing (page.tsx:159-161); the real approval flow lives in the PriceSuggestions client component on /competitors. The worker tries the button, nothing happens, then must navigate to /competitors and re-find the same product — pure redone work and learned distrust of the home screen.",
+    "\"Чакат качване: 51\" — the main daily queue — is a non-interactive StatTile (stat-tile.tsx renders a plain div, no link support). Getting from the number to the actual approval list takes sidebar navigation plus on-page hunting instead of one click.",
+    "No unified queue view: the worker's day spans 4 queues (AI descriptions: shown as 51; price suggestions: count computed only on /competitors; blog posts to review: absent from Пулс entirely; mail: shown). They must visit 4 pages just to know what is left.",
+    "\"Под цената ни: 3\" is computed from only the 5 fetched rows (page.tsx:22 getCompetitorPriceRows({limit: 5}), filter at :35-40), so the worker cannot trust it as the size of the pricing backlog.",
+    "Topbar search (\"Търси продукт, конкурент, имейл\") is an unwired Input — no handler, no command palette behind the decorative ⌘K (topbar.tsx:25-31); muscle-memory search attempts go nowhere.",
+    "Greeting is hardcoded \"Добре дошла, Фрина\" (page.tsx:46) — Plamen, the daily user, is greeted as the female owner every single morning."
+   ],
+   "unmetNeeds": [
+    "A \"what's left today\" counter per queue with deep links (descriptions / prices / blog / mail)",
+    "Keyboard or batch entry into approval flows from the dashboard",
+    "A way to see whether the overnight scrape/cron actually ran (last-run timestamps)",
+    "Notification bell that reflects reality — currently a hardcoded always-on dot (topbar.tsx:36-39) over a dead button"
+   ]
+  },
+  "dataHonesty": {
+   "mockData": false,
+   "details": "No mock or hardcoded business data: every figure is fetched live from Supabase (products via products.ts with an explicit snapshot/empty fallback labeled in the UI; pending pushes via push.ts products_pending_push; prices via competitors.ts with EUR normalization; mail/leads/digest likewise), and grep finds no mock-data file in src. However, three honesty defects remain: (1) the \"Под цената ни: 3\" KPI and the \"Top 5 … струват внимание\" table are derived from an arbitrary, unordered 5-product sample (page.tsx:22, competitors.ts:252-261), so real aggregates are misrepresented; (2) the topbar notification dot is hardcoded on (topbar.tsx:36-39) — a fabricated signal; (3) mail 0/0/0 conflates \"not connected\" with \"empty\" (mail.ts:54). Additionally the \"от Supabase\" source label, while honest in intent, is unreadable to the owner persona."
+  },
+  "P2P3": [
+   "P2 Mail card cannot distinguish \"inbox empty\" from \"mail not connected\" — shows 0/0/0 either way",
+   "P2 Hardcoded greeting \"Добре дошла, Фрина\" for every logged-in user",
+   "P2 Fake always-on notification dot over a dead bell button; unwired global search with decorative ⌘K",
+   "P2 \"Разлика\" badge sign convention is unlabeled and inverted from intuition",
+   "P3 \"Активни продукти\" actually counts all products in the database",
+   "P3 Copy and structure nits: \"Подреден от AI\", calendar empty-state points two directions, h2 inside an h3 card"
+  ]
+ },
+ {
+  "screen": "Каталог (catalog upload & AI enrichment) — /catalog",
+  "summary": "The screen is honest about data (real Supabase catalog, source labeled, \"Готови: 51 / 3060\") and the push safety architecture is excellent (master switch, dry-run, preview-proof, audit log). But the header's primary action \"Импортирай CSV\" is a dead button, the safety banner shows raw env-var jargon (\"CLOUDCART_PUSH_ENABLED=false\") to a non-technical owner, and the daily workflow does not scale: 3009 enrichments at 10 per click, ~4 clicks per review with no next-button, dead row checkboxes, and — worst — approvals made in simulation mode are not persisted, so all review work must be redone once live push is enabled.",
+  "worksWell": [
+   "Real data, honestly sourced: products come from Supabase with snapshot fallback and the source is shown in the header (page.tsx:115-121); the snapshot fallback deliberately reports 0 AI descriptions \"so the dashboard surfaces the gap honestly\" (products.ts:229-236).",
+   "Safety architecture is genuinely strong: master env switch, confirmed:true gate, dry-run logging, preview-proof previous_seen comparison with 409/428 re-review and plain-Bulgarian conflict message „Описанието в магазина се е променило, откакто го прегледа…“ (commit/route.ts:96-143), plus audit log and a revert endpoint.",
+   "Review modal shows current shop text vs editable AI text side by side („В момента на drinkbring.com“ / „Новата версия (можеш да я редактираш)“), loads the LIVE shop state before approval (push-modal.tsx:213-240).",
+   "Reassuring owner copy: „AI описанието отива в drinkbring.com само след натискане на „Одобри и качи“ — никога автоматично.“ (push-panel.tsx:38-41).",
+   "Catalog table has working category chips with counts and active state, „изчисти филтри“, search across name/SKU/brand, and state-preserving pagination (page.tsx:96-108, 237-273).",
+   "Honest progress framing in the AI card: „3009 продукта чакат пренаписване“, „Готови: 51 / 3060“ (page.tsx:446-465) — no inflated numbers.",
+   "Enrich button streams real NDJSON progress and disables itself while running (enrich-button.tsx:20-91)."
+  ],
+  "ownerLens": {
+   "confusions": [
+    "The modal safety banner reads „Live PATCH е изключен (CLOUDCART_PUSH_ENABLED=false). „Одобри и качи“ ще симулира — нищо няма да попадне в магазина.“ — Frina does not know what PATCH or an env var is; she only understands the last clause.",
+    "Result lines „Симулация — нищо не е изпратено (env=false). Log #14.“ and „Качено успешно — HTTP 200. Log #…“ — env, HTTP and Log are meaningless to her.",
+    "Header description says „Реален каталог от drinkbring.com (от Supabase)“ — \"Supabase\" is an internal tool name she has never heard.",
+    "Badge „LIVE“ vs „симулация“ on „Готови за качване“ — she cannot tell what exactly is simulated, who turns the real mode on, or whether her „Одобри (симулация)“ click counted for anything (it doesn't persist).",
+    "Stat tile „Категории 50 / топ 12 покрити“ — unparseable; 50 is actually the query cap, not necessarily the real category count.",
+    "„Опашка на каталога“ sounds like work is waiting; it is just the full product table.",
+    "Products are identified as „CloudCart #6552“ — internal IDs she never uses."
+   ],
+   "unmetNeeds": [
+    "One at-a-glance progress answer at the top: how many descriptions are done, approved, actually published — today „Готови: 51 / 3060“ is buried in the third card at the very bottom of the page.",
+    "A view of what really changed on the live shop (push history exists in code — getRecentPushes in push.ts:68 — but is not rendered anywhere on this screen).",
+    "A plain explanation of when real publishing starts and that it is switched on from Настройки, instead of an env-var name.",
+    "A phone-friendly summary: on mobile she must scroll through a 50-row review list before reaching any summary number (PushPanel renders before the stat tiles, page.tsx:147-188)."
+   ]
+  },
+  "workerLens": {
+   "frictions": [
+    "Enrichment backlog of 3009 at a fixed batch of 10 = ~301 manual button presses („Стартирай AI (10)“, page.tsx:127/468, enrich-button.tsx:13). No run-all, no scheduling, no ETA.",
+    "Per-review cost: find row in 50-item list → „Прегледай“ → read → „Одобри (симулация)“ → „Затвори“ → re-find next row. No „следващ“ navigation in the modal, no queue position (\"12 от 50\"), no keyboard shortcut except Escape (push-modal.tsx:83-87, 277-301).",
+    "Approvals done in simulation mode are thrown away: commit/route.ts:96-119 only writes a dry_run log row; the product stays in products_pending_push, so the entire queue must be re-reviewed when live push is enabled — and the UI never warns about this.",
+    "50 dead checkboxes per table page (page.tsx:299-305) — no select-all, no batch bar, ticking them does nothing.",
+    "Queue depth unknown: getPendingPushes(50) silently truncates (page.tsx:82) and getPendingPushCount (push.ts:58) is never used — header „Готови за качване“ shows no count.",
+    "No availability filter UI even though the query supports it (page.tsx:62,76) — to find the 86 „Изчерпани“ items he would have to hand-edit the URL.",
+    "No column sorting (fixed name-ascending, products.ts:101) — cannot sort by price or availability.",
+    "No diff highlighting between „текущо“ and the AI text — he must read both panes word by word.",
+    "Pending list is ordered by ai_enriched_at desc (push.ts:49), so newly enriched items jump to the top after every refresh and he loses his place."
+   ],
+   "unmetNeeds": [
+    "„Одобри и следващ“ conveyor flow with keyboard support.",
+    "Batch approve / batch enrich from the table selection.",
+    "A persistent approved state so review work survives the simulation→live transition.",
+    "Visible queue counters (reviewed/left) and recent-push history for \"did I already do this one?\"."
+   ]
+  },
+  "dataHonesty": {
+   "mockData": false,
+   "details": "No mock data presented as real. Products, facets, counts and the pending queue come from Supabase (real scraped drinkbring.com catalog, ~3060 rows) with an honest labeled fallback chain (products.ts:90-134: supabase → local snapshot → empty), and the source is printed in the header („Реален каталог от drinkbring.com (от Supabase)“). The review modal fetches the LIVE shop description before approval. Three honesty caveats short of mock data: (1) „Категории 50“ is a query-capped number shown as fact (products.ts:147 .limit(50)); (2) „Одобри (симулация)“ implies the approval is stored when only a dry_run log row is written and the item stays pending; (3) the pending list is silently truncated at 50 with no total shown."
+  },
+  "P2P3": [
+   "P2 „Категории 50“ stat is a query-cap artifact with a cryptic hint",
+   "P2 Blank „ТЕКУЩО“ pane when the live shop description is an empty string",
+   "P2 Pending-push queue depth is hidden and silently capped at 50",
+   "P2 Availability filter exists in code but is unreachable from the UI",
+   "P2 Raw SEO-title garbage shown as a category",
+   "P2 Empty state leaks a script path to the UI",
+   "P3 Character counter contradicts the stated word rule",
+   "P3 „Опашка на каталога“ mislabels the full product table",
+   "P3 No sorting controls on the table"
+  ]
+ },
+ {
+  "screen": "Конкуренти (price intelligence) — /competitors",
+  "summary": "The data pipeline is genuinely real (Supabase scrape data, EUR-normalized on read, live CloudCart price fetched in the approval modal) and the write path has exemplary safety rails (confirmed flag, ±50% plausibility guard, preview-proof 409/428, audit log, honest \"Одобри (симулация)\" labeling). But the screen's four header/table action buttons are decorative dead buttons, the approval queue is topped by exactly the bad matches the page's own \"За проверка\" section flags as bogus, and several on-screen claims are untrue (the \"50 следени продукти\" is a query limit, \"Цени днес\" has no date, \"връщането назад е едно натискане\" has no implementation for prices). For the daily worker there is no dismiss, batch, or keyboard flow — 22 items cost ~66 clicks plus 22 network waits, and the queue never shrinks while push is disabled.",
+  "worksWell": [
+   "Real data, honestly sourced: rows come from Supabase (src/lib/competitors.ts:243-355) with BGN→EUR normalization on read (toEur, lines 31-35); the modal fetches the LIVE CloudCart price before approval (price/preview/route.ts) rather than trusting the cache.",
+   "Safety architecture is best-in-class for this codebase: commit requires confirmed:true, refuses >50% moves with a plain-Bulgarian message („Отказано: новата цена … се различава с повече от 50% от живата“), enforces preview-proof (409 „Цената в магазина се е променила, откакто я прегледа“), and logs every attempt to price_push_log (price/commit/route.ts:66-169).",
+   "Simulation mode is honestly labeled at the action itself: the commit button reads „Одобри (симулация)“ when push is off (price-modal.tsx:331), and the result banner says „Симулация — нищо не е изпратено“.",
+   "The „За проверка“ outlier section is excellent data-quality UX: plain-Bulgarian probable causes („конкурентската цена е подозрително ниска — провери дали е същият продукт/обем“, „точно ~1.96× — прилича на лв вместо €“) generated in competitors.ts:165-173.",
+   "Every product and competitor price links out to the actual live page (drinkbring.com / sid-shop.com…), so verification is one click away.",
+   "The suggested price is editable in the modal with live % recalculation against the shop price, and capped suggestions carry an inline warning reason.",
+   "„Правила за реакция“ card states the rules in plain Bulgarian, including what is NOT live yet („Праг на марж — чака доставни цени от Microinvest“) — honest about system limits."
+  ],
+  "ownerLens": {
+   "confusions": [
+    "She clicks the most prominent button „Сравни сега“ — nothing happens, no spinner, no toast. She will believe a fresh comparison ran and the numbers are current.",
+    "„Цени днес“ has no date or time anywhere; if the nightly job missed two days she has no way to know the \"today\" prices are from Tuesday.",
+    "Top of the approval queue proposes cutting Johnnie Walker Red Label from 85.90 € to 64.99 € against a 17.18 € \"competitor\" — the same pair the page's own „За проверка“ table calls „подозрително ниска“. She reads the green „98%“ badge as \"safe to approve\".",
+    "Jargon she cannot parse: „след първия scrape“, „Дневен scrape“, „Live PATCH е изключен (CLOUDCART_PUSH_ENABLED=false)“, „нищо не е изпратено (env=false)“, „Log #…“, empty-state „таблицата 'competitor_shops'“, „CloudCart #5208“.",
+    "Three near-identical numbers with different meanings — 23 „конкуренти ни бият“, 22 „чакат одобрение“, 21 „сравнения“ в „За проверка“ — she cannot tell which is the to-do.",
+    "Cryptic cells: „Позиция 1 / 2“, „Пазар ср / макс 65.84 / 65.84 €“, „7д 0.0% 30д —“ — meaning lives only in hover tooltips, which do not exist on her phone.",
+    "The „Разлика“ badge shows „+9.84 €“ (green) when we are CHEAPER — plus-means-good is the opposite of the arithmetic and of the „Промяна −24.3%“ column above it."
+   ],
+   "unmetNeeds": [
+    "A one-line answer to \"are my prices right?\" — e.g. \"23 продукта са по-скъпи от конкуренцията, 22 предложения чакат\" with a last-checked date.",
+    "A visible record on this screen of what was actually applied to the shop, when, and by whom (price_push_log exists but has no UI).",
+    "A working refresh/compare action she can trigger herself.",
+    "Phone-usable review: on the 390px screenshot the 7-8 column tables force horizontal scrolling to even find the „Прегледай“ button."
+   ]
+  },
+  "workerLens": {
+   "frictions": [
+    "Per approval: click „Прегледай“ → wait for live CloudCart fetch → click „Одобри“ → click „Затвори“. For the 22-item queue that is ~66 clicks plus 22 network waits. No next/previous in the modal, no keyboard except Esc (price-modal.tsx:86-90).",
+    "No „Отхвърли“ / dismiss / snooze: a suggestion he decides is wrong (bad match, deliberate premium pricing) reappears identically every day; the „22 чакат одобрение“ count can never go down while CLOUDCART_PUSH_ENABLED=false.",
+    "Even after a real live approval the row stays in the queue with the old price until the nightly sync, because commit only writes price_push_log and the page recomputes from stale products.price (commit/route.ts:117-132, page.tsx:90-113) — he cannot trust the queue to reflect his work.",
+    "The queue sorts by dropPct descending (page.tsx:113), so the capped, most-suspicious matches float to the TOP — he wades through the worst data first every day.",
+    "„Категория“ filter and „Свали отчет“ are dead; no sort, no search within tables, no pagination on the 50-row „Цени днес“ table.",
+    "„За проверка“ tells him „Провери и поправи при източника“ but offers no action — no \"маркирай като проверено\", so the same 21 rows (with duplicates like Johnnie Walker Red listed twice for two shops) greet him daily.",
+    "router.refresh() after commit re-renders the server page — scroll position in a long table is lost mid-queue."
+   ],
+   "unmetNeeds": [
+    "Batch operations: approve/dismiss several high-confidence suggestions at once, or at minimum auto-advance to the next item after approving.",
+    "Filters: by shop, by confidence, by capped/uncapped, hide already-reviewed.",
+    "A persisted review state (approved/dismissed/needs-source-fix) so a day's work is visibly done."
+   ]
+  },
+  "dataHonesty": {
+   "mockData": false,
+   "details": "No mock or hardcoded data: rows come from Supabase (products + competitor_prices_latest + competitor_shops, src/lib/competitors.ts) with BGN→EUR normalization, and the modal fetches the live CloudCart variant price at review time. Simulation vs live is honestly labeled at the button („Одобри (симулация)“) and in the result banner. Remaining honesty gaps are presentational, not mock-data: „Следени продукти 50“ is the query limit shown as a count (page.tsx:71,83); „Цени днес“ shows no scrape date so stale data looks current; the modal promises a one-click price rollback that has no implementation; and the dead „Обнови“/„Сравни сега“ buttons imply the user can control freshness when they cannot."
+  },
+  "P2P3": [
+   "P2 No reject/dismiss action — the queue can never be cleared while push is disabled",
+   "P2 Review flow: 3 clicks + a network wait per item, no next/prev, no keyboard",
+   "P2 Trend column is mostly dashes and its explanation is hover-only",
+   "P2 Mobile: 7-8 column tables force horizontal scrolling to reach the action button",
+   "P2 aria-label says „лева“ but the currency is euro",
+   "P3 „Симулирай“ and „Одобри (симулация)“ do the same thing when push is disabled",
+   "P3 „За проверка“ has duplicates and no resolution workflow",
+   "P3 Stat tile „Над нашата цена“ is a remainder, not a measurement"
+  ]
+ },
+ {
+  "screen": "Социални (/social) — „Съдържание и публикуване\" (social content & publishing)",
+  "summary": "Structurally honest screen (real Supabase data, real empty state, draft-first flow with server-side gates) but the trust layer leaks badly: the primary button „Одобри и публикувай\" publishes live with a single click and hardcodes confirmed:true (defeating the API's own accident guard), failed posts silently masquerade as „Чернова\" and published ones as „Одобрен\", and English dev jargon (SOCIAL_PUBLISH_ENABLED, BUFFER_API_KEY, kie.ai · gpt-image) surfaces directly in the Bulgarian UI. Two of the five visible buttons („Канал\", „Настрой тон\") are dead, and the worker has no edit/delete/filter despite the card promising „редакция\".",
+  "worksWell": [
+   "Data is genuinely real: posts come from Supabase social_posts (src/lib/social.ts:31-43), stat tiles are computed from actual rows — no invented numbers.",
+   "The empty queue shows an honest empty state („Все още няма публикации\") instead of fake demo posts, and „Хук тест\" honestly says metrics will appear later rather than showing fabricated reach numbers.",
+   "Draft-first safety architecture exists server-side: confirmed:true required, SOCIAL_PUBLISH_ENABLED master switch with dry-run plan, duplicate-publish protection via platform_post_id (409 „вече предаден към Buffer\"), and a loud „НЕ публикувай повторно\" error if the row update fails after a live hand-off (publish/route.ts:48-53, 80-85, 157-165, 196-204).",
+   "The „Нов пост\" modal explains the safety model in plain Bulgarian: „Черновата не публикува нищо… публикуването минава през „Одобри\"\" (new-post-modal.tsx:145-148), has a live character counter, Esc-to-close, and server-side validation (past dates rejected, caption length capped).",
+   "AI-generated visuals are labeled „AI генерирано\" on the image (post-card.tsx:140-144) — good real-vs-AI disclosure.",
+   "Visual design follows the brand direction: serif headings, paper/ink palette, no admin-template stat-card rows."
+  ],
+  "ownerLens": {
+   "confusions": [
+    "„0\" в „Готови за публикуване\" и „Чернови\" изглежда еднакво при празна база, липсващ Supabase конфиг и при срив на връзката — getSocialPosts връща [] и при грешка (src/lib/social.ts:41 `if (error) return []`). Фрина не може да различи „няма постове\" от „панелът е счупен\".",
+    "Ако кликне „Одобри и публикувай\" днес, получава: „Симулация — би отишло в … Публикуването е изключено (SOCIAL_PUBLISH_ENABLED).\" — тя не знае какво е SOCIAL_PUBLISH_ENABLED, нито кой и откъде го включва. Реално ли е публикувано или не остава неясно.",
+    "Публикуван пост се показва със значка „Одобрен\" (page.tsx:28 `published: \"approved\"`), а провален — като „Чернова\" (page.tsx:29 `failed: \"drafted\"`). Тя никога няма да види „това вече е публикувано\" или „това се провали\".",
+    "„Хук тест / Първите 3 секунди / Хук скор и обхват… инсайт данни от Meta/TikTok\" — три англицизма в една карта; за нея това е неразбираем технически блок.",
+    "„Buffer\" в съобщенията („Предадено към Buffer (#…)\", „няма свързан facebook канал в Buffer\") е вътрешно име на инструмент, което тя не познава.",
+    "„Тон на бранда\" с три зелени отметки изглежда като конфигурирана, действаща настройка — но е статичен текст в кода (page.tsx:123-136), който нито един генератор не чете (buildPrompt в social-image.ts:22-28 ползва фиксиран английски STYLE)."
+   ],
+   "unmetNeeds": [
+    "„Какво публикува AI и къде?\" — няма изглед „Публикувани\" с дата, канал и линк към живия пост; публикуваните се крият зад „Одобрен\".",
+    "Няма видим индикатор дали публикуването на живо е ВКЛЮЧЕНО или ИЗКЛЮЧЕНО за цялата система — разбира се едва след клик върху бутона.",
+    "Няма преглед „как ще изглежда постът във Facebook/Instagram\" преди одобрение — само сурова карта."
+   ]
+  },
+  "workerLens": {
+   "frictions": [
+    "Картата обещава „Преглед, редакция и одобрение преди публикуване\" (page.tsx:92), но PostCard няма никакъв бутон за редакция — текстът на чернова не може да се поправи; единственият изход е да публикуваш сгрешеното или да го оставиш завинаги.",
+    "Няма изтриване/отхвърляне на чернова — опашката само расте; провалените постове се връщат в нея като „Чернова\".",
+    "Филтърът „Канал\" е мъртъв бутон (page.tsx:95-97, Button без onClick в server component) — при пълна опашка няма как да видиш само Instagram или само чакащи одобрение.",
+    "След успешна публикация се прави window.location.reload() (post-card.tsx:91) — изгубена позиция на скрола; при обработка на дълга опашка те връща в началото след всеки пост.",
+    "Клик встрани от модала (backdrop) затваря „Нов пост\" без предупреждение и изтрива целия написан текст (new-post-modal.tsx:74-77).",
+    "Генерирането на визуал е синхронно ~1 минута на пост (generate-image route, maxDuration 300) без опашка — за 10 поста това са 10 минути чакане пред екрана.",
+    "„Регенерирай\" презаписва asset_url без undo и без предупреждение, а всяко натискане харчи kie.ai кредити (generate-image/route.ts:13-15, 80-83).",
+    "В dry-run режим „Одобри и публикувай\" не променя нищо в базата (route връща преди update, publish/route.ts:158-165) — работникът мисли, че е одобрил, но постът си остава чернова и броячите не мърдат.",
+    "Списъкът е твърдо ограничен до последните 30 поста без пагинация (page.tsx:55), а броячите се смятат само от тези 30 — по-стари насрочени постове изчезват от изгледа и от сметката."
+   ],
+   "unmetNeeds": [
+    "Групови действия: одобри/насрочи няколко поста наведнъж (publish route е нарочно „Never bulk — one post per call\", но UI няма дори последователен „следващ\" поток).",
+    "Клавиатурен поток (J/K + Enter за одобрение) — всичко е само с мишка.",
+    "Шаблони или AI-генериран текст в композера — бутонът „Нов пост\" е с икона sparkles, но вътре е празна textarea за ръчно писане.",
+    "Viber постове от данните се показват като Facebook (page.tsx:22 `viber: \"Facebook\"`) — работникът би одобрил „Facebook\" пост, който после гърми с „Viber не се поддържа от Buffer\"."
+   ]
+  },
+  "dataHonesty": {
+   "mockData": true,
+   "details": "Постовете и броячите са истински (Supabase social_posts, src/lib/social.ts) и празното състояние е честно — няма фалшиви демо постове. Но: (1) картата „Тон на бранда\" е hardcoded JSX (page.tsx:123-136) с ✓-отметки, представена като действаща конфигурация, докато нито един генератор не я чете и бутонът „Настрой тон\" е мъртъв; (2) статусите се показват неточно — published→„Одобрен\", failed→„Чернова\" (page.tsx:25-30), т.е. реални данни с невярна интерпретация; (3) грешка/липсващ конфиг на базата се рендерира идентично на „няма постове\" (social.ts:41), което прави нулите неразличими от срив; (4) Viber постове се показват като Facebook (page.tsx:22)."
+  },
+  "P2P3": [
+   "P2 Празното състояние обещава поток от Видео студио, който не съществува в кода",
+   "P2 „Тон на бранда\" е декоративен — статичен текст, който нищо не чете",
+   "P2 Viber постове се показват като Facebook",
+   "P2 Броячите се смятат само от последните 30 поста; reload след публикуване губи позицията",
+   "P2 „Регенерирай\" харчи пари без предупреждение и унищожава старjaponeza визуал без undo",
+   "P3 Дребни копи/локал проблеми: mm/dd/yyyy, „Гласа\", пропуснат YouTube, обърната heading-йерархия"
+  ]
+ },
+ {
+  "screen": "Блог (SEO blog agent) — /blog",
+  "summary": "Architecturally one of the most honest screens in the panel: every button is wired to a real API, data comes live from Supabase, and the publish path has a real multi-layer gate (confirm → env switch → inactive-in-CloudCart). The two trust gaps are (a) the review loop is broken — the screen tells the worker to fix a \"[ДАННИ: …]\" placeholder before publishing but offers no way to edit anything, and (b) publishing with open warnings is allowed and \"test mode vs live mode\" is only revealed AFTER clicking Публикувай, with a raw env-var name (BLOG_PUBLISH_ENABLED) leaked into the Bulgarian UI. Fix those and this screen fully delivers the \"approve, don't operate\" promise.",
+  "worksWell": [
+   "No dead buttons: every action (Заглавно изображение, За преглед / Обратно в чернова, Публикувай в CloudCart, Изтрий, Копирай HTML) calls a real API route (src/components/blog/article-card.tsx:66-121) and the routes do real work against Supabase + CloudCart.",
+   "Real data end-to-end: the list and counts come from the Supabase blog_posts table (src/lib/blog.ts:33-46, page.tsx:18-21); the article preview renders the actual stored body_html in a sandboxed iframe (article-card.tsx:194-199) — what you review is exactly what would be published.",
+   "Safety gates are genuinely implemented, not decorative: publish requires confirmed:true, refuses re-publish of already-published posts (409), lands INACTIVE in CloudCart, and published rows cannot be deleted or status-flipped (src/app/api/blog/[id]/publish/route.ts:41-46,74-79; [id]/route.ts:43,71).",
+   "Anti-hallucination guard is real and explained on-screen: \"AI не може да измисли продукт\" matches the code — products not found in the catalog are dropped with a warning (src/lib/blog-generate.ts:451-454), and the article's Купи links point at real drinkbring.com product URLs (visible in the preview snapshot).",
+   "The automated review checklist produces specific, actionable warnings (word count, product count, FAQ count, banned phrases, meta lengths — blog-generate.ts:487-504) and the card shows ✓ Преминава прегледа по стандарта when clean.",
+   "Honest empty state with a next step: \"Все още няма статии … Натисни „Нова статия“\" (page.tsx:48-52), and the publish-but-not-marked failure path warns loudly \"НЕ публикувай повторно\" (publish/route.ts:152-157).",
+   "The composer's 12-week seed calendar (one click fills the whole brief) and free keyword miner reduce the brief-writing work to seconds (composer.tsx:62-70, 75-93)."
+  ],
+  "ownerLens": {
+   "confusions": [
+    "She presses the prominent blue \"Публикувай в CloudCart\", confirms — and may get \"Тестов режим: публикуването е изключено (BLOG_PUBLISH_ENABLED). Планът е валиден — нищо не е изпратено.\" (article-card.tsx:98-100). She has no idea what BLOG_PUBLISH_ENABLED is, and worse, she cannot tell BEFORE clicking whether the button is real or simulated — a direct violation of \"she must always know what is real vs simulated\".",
+    "\"1819 думи · roundup · Подаръци и поводи\" — \"roundup\" is a raw English internal value (article-card.tsx:141) although a Bulgarian label \"Класация\" exists in POST_TYPES (blog-standard.ts:21).",
+    "The warning \"⚠ остана [ДАННИ: …] placeholder — попълни с реално число преди публикуване\" uses the English word \"placeholder\" and tells her to do something the screen gives her no way to do.",
+    "The \"График\" card (\"Седмици 1–12: 2 статии/седмица… Индексиране: първи резултати след 30–45 дни\") is static guidance text, but it sits in a card styled exactly like data cards — she can read it as live status (\"so are we on schedule this week or not?\").",
+    "\"Клъстър\", \"snippet-отговор\", \"JSON-LD схема\" (page.tsx:77, composer.tsx:211) are SEO/dev jargon she does not know.",
+    "Rare-but-possible English errors surface raw in the UI: \"needs SUPABASE_SERVICE_ROLE_KEY configured\", \"confirmed:true required\" (api/blog/[id]/route.ts:37, publish/route.ts:43,50 → rendered by article-card.tsx error box)."
+   ],
+   "unmetNeeds": [
+    "\"What did the AI publish?\" — published articles show only \"CloudCart post #123\"; there is no link to see the article on drinkbring.com or in the CloudCart admin where she would activate it.",
+    "\"Is the blog work progressing?\" — no week-N-of-12 progress, no \"this week: 1 of 2 articles published\" derived from the real cadence promise the screen itself states.",
+    "If the database read fails she sees \"Все още няма генерирани статии\" — an error dressed as an empty catalog (blog.ts:41-44); she would conclude the AI did nothing."
+   ]
+  },
+  "workerLens": {
+   "frictions": [
+    "The review loop dead-ends: the checklist says fix the [ДАННИ] placeholder \"преди публикуване\", but every field (slug, SEO заглавие, SEO описание, тагове, body) is read-only (article-card.tsx:181-199) and the PATCH route only flips status (api/blog/[id]/route.ts:12,27-33). The only out is Копирай HTML → edit elsewhere → nowhere to paste it back, or delete and regenerate (1–3 min + API cost).",
+    "Generation locks the worker into the modal for 1–3 minutes — \"Не затваряй прозореца.\" (composer.tsx:303) — no background job, no doing other queue work in the meantime; closing the tab leaves the outcome unknown.",
+    "A mis-click on the modal backdrop or Escape silently discards a fully typed brief (composer.tsx:124-126, 56-60) — no \"discard?\" guard.",
+    "The seed-calendar dropdown does not mark topics already written — easy to generate a duplicate of week-3's article (composer.tsx:155-161).",
+    "No status filters or clickable counts: \"0 чернови · 1 за преглед · 0 публикувани\" is plain text; at the stated cadence (2/седмица) the hard limit of 25 fetched posts (page.tsx:18) makes both the list and the counts silently wrong after ~3 months.",
+    "After publish, the next mandatory step (activate the inactive article in CloudCart admin) has no link from this screen — the worker must navigate CloudCart manually every time."
+   ],
+   "unmetNeeds": [
+    "Inline editing (at minimum: meta_title, meta_description, tags, and a fill-in for [ДАННИ: …] placeholders).",
+    "A scheduled-publish queue matching the screen's own promise (вторник + четвъртък ~10:00) instead of remembering to publish manually at the right time.",
+    "Per-article history: who reviewed, when published, link to the live URL — to avoid re-checking work already done."
+   ]
+  },
+  "dataHonesty": {
+   "mockData": false,
+   "details": "No mock or hardcoded data presented as real. The list, counts, and article body come live from the Supabase blog_posts table (src/lib/blog.ts:33-46; page.tsx:18-21); the previewed article is the actual stored HTML with real catalog products, prices, and drinkbring.com product links (anti-hallucination guard at blog-generate.ts:451-454). All buttons hit real API routes; publish really POSTs to CloudCart when enabled. Three honesty caveats: (1) when BLOG_PUBLISH_ENABLED is off, the live-looking \"Публикувай в CloudCart\" button silently becomes a simulation, revealed only after confirming; (2) DB errors render as the \"no articles yet\" empty state (blog.ts:41-44); (3) the static \"График\" card is generic guidance styled like a data card and can be misread as live schedule status."
+  },
+  "P2P3": [
+   "P2 Database/API errors masquerade as an empty blog",
+   "P2 Raw internal type value \"roundup\" and English \"placeholder\" shown in the Bulgarian UI",
+   "P2 List hard-capped at 25 with no pagination or status filters — counts will silently lie",
+   "P2 No path to the next mandatory step after publishing (activate in CloudCart / view live)",
+   "P2 Implausible catalog price flows into the article unchecked (Grant's at 1.27 €)",
+   "P3 Composer discards a typed brief on backdrop click or Escape with no guard",
+   "P3 Generation is modal-blocking for 1–3 minutes and the seed calendar doesn't mark used topics",
+   "P3 English server-error strings can surface verbatim in the UI error box"
+  ]
+ },
+ {
+  "screen": "Видео студио (/studio) — генериране на 9:16 продуктови видеа",
+  "summary": "Visually polished screen with genuinely working tech: real products from Supabase/snapshot, a real streamed Python pipeline with Bulgarian step-by-step progress, and real job history in Supabase. But trust and daily usability are undermined by a dev-jargon note rendered in the client UI (\"Файловете живеят локално в /public/studio/jobs — за продукция местим в Supabase Storage\"), a job stuck on \"Генерира\" for 11 days with no stale handling, a \"Виж / генерирай пак\" button that silently re-runs an expensive multi-minute generation instead of showing the existing video, and a hardcoded 9-product Japanese-whisky demo list despite the promise \"Избери продукт\" over a 3,059-product catalog.",
+  "worksWell": [
+   "Generation progress is honest and live: 5 Bulgarian step labels (\"Изграждане на сценарий\", \"Генериране на кадри\", \"Запис на гласа\", \"Музика и монтаж\", \"Финален рендер\") driven by real NDJSON pipeline events, with per-step counters like \"Кадри 3/6\" (video-studio.tsx:23-29, 128-146)",
+   "Data is real, not mock: products come from Supabase (fallback to committed snapshot, then empty) via getProducts (src/lib/products.ts:90-134); \"Моите видеа\" reads real studio_jobs rows from Supabase (src/lib/studio.ts:41-53)",
+   "Good empty state copy: \"Все още няма генерирани видеа — Натисни „Генерирай видео“ върху някой продукт по-горе…\" (page.tsx:88-92)",
+   "Ready videos offer both \"Виж\" (open) and \"Свали\" (download) directly in the history card (page.tsx:130-148)",
+   "Escape closes the modal; re-entrant generation is guarded so double-clicks can't race two paid jobs (video-studio.tsx:61-63, 149-154)",
+   "API route requires auth before spawning anything (route.ts:32), consistent with the safety posture"
+  ],
+  "ownerLens": {
+   "confusions": [
+    "Frina reads \"Генерира\" on a card dated \"2.06.26 г., 16:51\" (11 days ago, visible in screenshot) and believes the AI is still working — the job is actually dead and will say \"Генерира\" forever",
+    "The footer line \"Файловете живеят локално в /public/studio/jobs — за продукция местим в Supabase Storage.\" is pure dev jargon — she doesn't know what /public, jobs or Supabase Storage are; the only thing she can extract is \"something here is not real/finished\", which poisons trust in the whole screen",
+    "She cannot tell whether these 9 products are her whole catalog or a sample — the page says \"Избери продукт\" but silently shows only a curated Japanese-whisky subset (page.tsx:11, 42-45)",
+    "If generation fails she sees raw English: \"HTTP 500\", \"pipeline exited with code 1\" or \"failed to start pipeline: spawn python ENOENT\" (video-studio.tsx:94,120; route.ts:121,133)",
+    "\"6 кадъра · —\" — she won't know what a \"кадър\" is in this context, and the lone \"—\" (missing duration) reads as broken",
+    "\"Choya Sake\" labeled \"Ракия\" (real shop data error surfaced verbatim) makes the catalog look sloppy on her own panel"
+   ],
+   "unmetNeeds": [
+    "\"What did the AI publish?\" — a ready video dead-ends at \"Изтегли\"; no path to Социални/Buffer, no record of whether any video ever reached Instagram/TikTok",
+    "No sense of cost: each click triggers paid image+voice API calls with zero indication",
+    "No reassurance about what is live vs demo — the screen needs one honest sentence in plain Bulgarian about where videos go and that nothing touches the shop"
+   ]
+  },
+  "workerLens": {
+   "frictions": [
+    "Cannot pick a product: only 9 hardcoded Japanese whiskies are offered (JP_RE filter, page.tsx:11,42-45); to make a video for any of the other ~3,050 products there is literally no way on this screen",
+    "Generation is a blocking modal for \"няколко минути\" — the worker must babysit it; clicking \"Генерирай видео\" on a second product during a run is a silent no-op (inFlightRef early return, video-studio.tsx:73-74) with no toast or queue",
+    "Pressing Escape or clicking the backdrop kills the running multi-minute job instantly with no confirmation (close() aborts → route cancel() kills the Python child, video-studio.tsx:65-70,209; route.ts:152-154) — minutes of work and API spend lost to one stray click",
+    "\"Виж / генерирай пак\" re-runs the whole pipeline; there is no way to just re-watch the video from the card — onClick is always start(p) (video-studio.tsx:197-200)",
+    "A finished video does not appear in \"Моите видеа\" until a manual full-page reload (jobs fetched once server-side, page.tsx:37-40; no router.refresh on done); the \"видео готово\" badge is session-memory only and vanishes on refresh (video-studio.tsx:59,141)",
+    "Failed jobs in \"Моите видеа\" show the error text but no retry button — retry requires finding the product card above and starting over",
+    "History is capped at 12 jobs with no \"show more\", no status filter, no search (page.tsx:39)"
+   ],
+   "unmetNeeds": [
+    "A queue: select several products, generate in background, get notified — the studio_jobs table already exists to support exactly this",
+    "Product search/autocomplete over the full catalog",
+    "Direct \"publish to Социални\" handoff so the download-reupload loop disappears"
+   ]
+  },
+  "dataHonesty": {
+   "mockData": false,
+   "details": "No mock/hardcoded data is presented as real: product cards come from Supabase products (fallback: committed snapshot of the live shop) via getProducts (src/lib/products.ts:90-134), and \"Моите видеа\" reads real studio_jobs rows (src/lib/studio.ts:41-53) — the screenshot shows one genuine job. Two honesty caveats short of mock data: (1) the 9-product list is silently demo-curated by a hardcoded Japanese-whisky regex (page.tsx:11,42-45) while the copy implies free product choice; (2) the 11-day-old job still displays \"Генерира\" — real data shown with a false live status due to the missing cancel/stale handling (route.ts:127-154). The visible dev note about /public/studio/jobs also reveals that generated files are local-only, i.e. likely not actually viewable on the hosted deployment."
+  },
+  "P2P3": [
+   "P2 Raw English error strings shown to a Bulgarian, non-technical audience",
+   "P2 Finished video doesn't appear in \"Моите видеа\"; \"видео готово\" badge lost on refresh",
+   "P2 Clicking \"Генерирай видео\" on another product during a run does nothing, silently",
+   "P2 Primary CTA likely cannot work on the production deployment",
+   "P3 History limited to 12 with no pagination, filter, or retry on failed cards",
+   "P3 Modal is not an accessible dialog; dev note is a heading"
+  ]
+ },
+ {
+  "screen": "Експорт (B2B leads) — /export",
+  "summary": "The screen is an honest-looking but entirely non-functional facade: the data layer (src/lib/export.ts) reads real Supabase tables (export_leads, export_markets), yet every single button on the page — including the primary CTA \"Намери лидове\" and the per-row \"Пиши\"/\"Отвори\" actions — has no handler, no href, and no backing API route. The header promises an AI outreach workflow (\"AI пише първото съобщение, ти потвърждаваш, той следи отговорите\") that does not exist anywhere in the codebase, and one empty state leaks a raw database table name ('export_markets') into the Bulgarian UI. Until the discovery/outreach flow is wired or the screen is honestly labeled as \"в подготовка\", this page actively damages trust in the rest of the dashboard.",
+  "worksWell": [
+   "Data is genuinely live: leads and markets come from Supabase (src/lib/export.ts:46-70), so the zeros on screen are real, not faked numbers — consistent with the 'Honesty over polish' principle.",
+   "PII protection is thought through: export_leads is read via service-role because it is no longer anon-readable (src/lib/export.ts:58-59, db/021).",
+   "Both empty states exist and give a next step ('Все още няма лидове — Стартирай търсене на B2B купувачи…'), rather than rendering a blank table.",
+   "The stage taxonomy (Нов / Квалифициране / Изпратена мостра / В преговори / Затворен / Загубен, page.tsx:21-26) maps well to a real B2B sales conversation and uses distinct badge tones.",
+   "Layout follows the 'Хартия' brand: calm serif heading, 4 stat tiles answering Frina's question 'движи ли се това?', responsive grid (grid-cols-2 lg:grid-cols-4), and the table wrapper has overflow-x-auto for phones (table.tsx:9)."
+  ],
+  "ownerLens": {
+   "confusions": [
+    "'Добави целеви пазари в 'export_markets'.' — Frina sees a raw database table name in quotes. She has no idea what export_markets is, where to 'add' anything, and there is no button to do it.",
+    "'Outreach шаблон', 'EN, бран-консистентен', 'Активни хукове' — three English/dev-jargon terms in one small card. 'Хукове' (hooks) is marketing-internal slang; she will read it as a typo or nonsense.",
+    "'Потенциал — претеглена стойност': the code is a plain unweighted sum of value_eur over ALL leads including lost ones (page.tsx:38). 'Претеглена' (weighted) is simply false, and she cannot know what it is weighted by.",
+    "The header claims 'AI пише първото съобщение, ти потвърждаваш, той следи отговорите' — she cannot tell whether an AI is already emailing potential partners on behalf of her company. Nothing on screen says this module is not yet live. Given the project's safety rule (nothing touches the outside world without approval), this ambiguity is a real fright risk.",
+    "'Затворени — спечелени общо' vs stage label 'Затворен' for won: in sales Bulgarian 'затворен' can mean closed-lost too; she may read 'Затворени: 0' as 'no deals fell through' or vice versa."
+   ],
+   "unmetNeeds": [
+    "No way to tell REAL vs PLANNED: she needs a clear status ('Модулът е в подготовка — нищо не се изпраща') or proof of activity (last search run, last message sent).",
+    "No way to add target markets or a lead herself — the screen tells her to start, but gives her no working control to do so.",
+    "No freshness/source indicator (when was this data last updated, where do leads come from)."
+   ]
+  },
+  "workerLens": {
+   "frictions": [
+    "Zero working interactions: 'Намери лидове', 'Свали CSV', 'Етап' (filter), 'Пиши', 'Отвори', 'Редактирай' are all <Button> with no onClick/href in a server component (page.tsx:69-74, 120-122, 175-182, 245-247; grep for onClick/'use client' in the route returns nothing). A daily worker can literally do nothing on this screen.",
+    "The card copy promises 'Кликни ред за пълна история и предложен отговор' (page.tsx:116-117) but <Tr> has no click handler (page.tsx:153, table.tsx:43-53) — clicking a row does nothing, so the worker will retry, then distrust the panel.",
+    "No 'следващо действие' column: next_action and next_action_at are fetched and even used as the sort key (export.ts:64-66) but never rendered, so the worker cannot see what is due today — the single most important thing in a follow-up queue.",
+    "No search within leads, no batch stage change, no manual 'Добави лид', no CSV import — only a (dead) CSV export.",
+    "Stats are computed from the first 50 leads only (getExportLeads(50), page.tsx:30-38), so once the pipeline grows, 'Активни лидове' and 'Потенциал' will silently undercount.",
+    "Table shows raw market_id under the company name (page.tsx:157) instead of the market name + flag_emoji that the markets query already returns."
+   ],
+   "unmetNeeds": [
+    "A lead detail drawer with conversation history, the AI-drafted reply, and one-click stage transitions — the workflow the header copy promises.",
+    "Filter by stage and by overdue next action; keyboard navigation through the queue.",
+    "Visible queue depth per stage ('колко чакат отговор') so he knows when he is done for the day."
+   ]
+  },
+  "dataHonesty": {
+   "mockData": true,
+   "details": "Mixed. The leads/markets data path is genuinely live Supabase (src/lib/export.ts:46-70), so the zeros and empty states in the screenshot are real — good. But two things are dishonest: (1) the 'Outreach шаблон' card presents three hardcoded JSX bullets (page.tsx:241-243) and an 'EN, бран-консистентен' claim as if a real, configured template exists, with a dead 'Редактирай' button; (2) the header describes an AI outreach loop in present tense that has no implementation anywhere (no API route, no handlers), so the entire module's capability is simulated while looking operational. Additionally, loader errors silently collapse into the empty state (export.ts:53,68), so 'no data' can mean 'database down'."
+  },
+  "P2P3": [
+   "P2 'Потенциал — претеглена стойност' is mathematically wrong: unweighted sum including won and lost leads",
+   "P2 Stat tiles computed from a 50-lead page, not from table counts",
+   "P2 Copy promises clickable rows ('Кликни ред за пълна история и предложен отговор') but rows are inert",
+   "P2 Grammar error in the page subtitle: 'по свят' instead of 'по света'",
+   "P2 'won' stage labeled 'Затворен' — ambiguous against 'Загубен' and the 'Затворени' tile",
+   "P3 Table shows raw market_id; market name and flag_emoji are fetched but unused",
+   "P3 'Свали CSV' enabled (and dead) while there are zero leads"
+  ]
+ },
+ {
+  "screen": "Поща (mail triage for Plamen) — /mail",
+  "summary": "The screen is a well-designed facade: the layout, copy, and triage concept are right, and the list genuinely reads from Supabase (mail_messages, currently empty — the zeros are real). But all 10 buttons on the page are dead (server component, zero handlers), there is no Gmail OAuth route, and nothing in the entire codebase ever writes to mail_messages — so the \"Личен агент за Пламен\" the screen describes does not exist yet. The empty state even instructs the user to click the dead \"Свържи Gmail\" button, which is the single worst trust-breaker on the screen.",
+  "worksWell": [
+   "Data is a real Supabase query (src/lib/mail.ts:30-43, table db/006_mail_messages.sql) — no mock-data file feeding fake emails; the zeros on screen are honest",
+   "Priority-first triage concept is correct for the job: 'По приоритет, не по време. Спешните вървят отгоре.' matches how Plamen should work",
+   "Empty state exists and points at the (intended) next step instead of showing a blank card (page.tsx:122-126)",
+   "Stat tiles are derived from the same data window as the list, so tiles and list can't visibly contradict each other (page.tsx:39-51)",
+   "Warm, plain Bulgarian voice that fits the brand: 'AI написа, ти само пращаш', 'чакат твоето око' — no dev jargon in the main copy",
+   "Category color coding (Жалба=red, Доставчик=brass, etc., page.tsx:16-26) gives instant scannability once mail exists",
+   "DB schema is thoughtfully prepared for the real feature: importance index for priority sort, ai_summary/ai_action columns, RLS enabled and later locked down (db/021_lock_sensitive_reads.sql)"
+  ],
+  "ownerLens": {
+   "confusions": [
+    "Frina sees a finished-looking 'Личен агент за Пламен' with categories, signature and stats and will assume the AI mail agent exists and is simply quiet — nothing tells her the feature is not built yet (no writer to mail_messages exists anywhere in the repo)",
+    "She follows the empty-state instruction 'Свържи Gmail на Пламен — AI ще започне да категоризира съобщенията тук.', clicks the blue 'Свържи Gmail' button — and nothing happens. She will conclude the panel is broken",
+    "'Спешни 0 — чакат твоето око': whose eye? She is logged in as Owner but the whole page speaks to Plamen in second person ('твоето око', 'ти само пращаш', 'преди да стигнат до телефона ти')",
+    "'ПОСЛЕДНИТЕ 0' in the 'Категории на AI' card reads as a glitch, not as 'no data yet'",
+    "Visible chrome jargon on this screen: 'RLS активен' in the sidebar and 'OWNER' / '⌘K' in the topbar mean nothing to her (⌘ is a Mac symbol; she may be on Windows or phone)",
+    "'Архивирани — този месец' implies a real monthly count; the code actually counts archived rows inside the last-30-messages window (page.tsx:88-90), so once data exists this number will quietly lie to her"
+   ],
+   "unmetNeeds": [
+    "A one-glance answer to 'is the mail agent set up and working?' — e.g. a connection status pill (Gmail: свързан / не е свързан) and a last-sync timestamp; PRODUCT.md principle 2 demands visible data freshness and there is none",
+    "A clear marker of what is real vs not: the signature card shows 'Пламен Костов / Управител, DrinkBring.com' as if configured, but it is hardcoded JSX (page.tsx:232-233) behind a dead 'Промени подписа' button",
+    "Reassurance about safety: nothing says whether 'Чернови готови — AI написа, ти само пращаш' means AI can send mail by itself or only after human approval"
+   ]
+  },
+  "workerLens": {
+   "frictions": [
+    "Every triage action is a dead button: 'Прегледай чернова', 'Отговори', 'Отвори', 'Архив' have no onClick/href/form action (page.tsx:158-172) — clicks per approval is effectively infinite, the job cannot be done here at all",
+    "'Категория' and 'Търси' filter buttons (page.tsx:112-117) do nothing — once 30+ mails exist there is no way to filter to Жалби or search a sender",
+    "No keyboard flow: zero shortcuts (no j/k navigation, no archive/reply keys) on a screen meant for daily queue processing",
+    "No batch actions — marketing noise ('Маркетинг / шум') can't be bulk-archived, which is the highest-volume daily chore",
+    "Archived mail is never excluded from the inbox query (src/lib/mail.ts:33-40 has no status filter), so even a working 'Архив' button would not remove the message from 'Подредена входяща' — redone work guaranteed",
+    "unread/read status exists in the schema (mail_messages.status) but is never rendered — no bold-unread, no 'what's left' distinction beyond the static tiles",
+    "Sorting contradicts the urgency rule: urgent = жалба OR importance>=1 (page.tsx:39-41,130) but sort is importance-only (mail.ts:38), so a complaint with importance 0 gets the red border yet sits below ordinary importance-1 mail — the promise 'Спешните вървят отгоре' is false",
+    "Hard cap of 30 messages with no pagination; 'Синхронизирай' is also a dead button so there is no manual refresh either"
+   ],
+   "unmetNeeds": [
+    "A reply/draft workspace (view the AI draft, edit, send with the signature) — the core promised loop does not exist",
+    "Queue-completion feedback: 'остават N спешни' that decrements as he works",
+    "Undo after archive (mis-archiving a complaint is costly)",
+    "Filter chips for the actual daily slices: Спешни / Непрочетени / С чернова, rather than a generic category dropdown"
+   ]
+  },
+  "dataHonesty": {
+   "mockData": true,
+   "details": "The inbox list and stat tiles are genuinely real: a live Supabase query on mail_messages (src/lib/mail.ts:30-43; table db/006_mail_messages.sql), currently empty, so the zeros on screen are true and there is no mock-data file. Three honesty problems remain: (1) the signature card 'Пламен Костов / Управител, DrinkBring.com' is hardcoded JSX presented as configured user data behind a dead 'Промени подписа' button (page.tsx:232-237); (2) the screen as a whole simulates a working AI mail agent — nothing in the codebase ever writes to mail_messages (no Gmail OAuth, no sync job; docs/cloudcart.md:115 claims the order webhook feeds it but the webhook route never touches the table) while the copy promises 'Категоризация, отговори и спешни сигнали'; (3) DB errors and missing Supabase config render identically to a real empty inbox (mail.ts:32,41), so 'Входящата кутия е празна' can be false."
+  },
+  "P2P3": [
+   "P2 Hardcoded signature presented as configured user data",
+   "P2 'ПОСЛЕДНИТЕ 0' — nonsense section label when there is no mail",
+   "P2 Category breakdown omits 'Друго' so counts won't sum to the total",
+   "P3 'Архив' action uses a trash-can icon",
+   "P3 Whole page addresses Plamen in second person regardless of who is logged in"
+  ]
+ },
+ {
+  "screen": "Дайджест (industry news digest) — /digest",
+  "summary": "One of the healthiest screens in the panel: real end-to-end pipeline (7 live RSS feeds → Claude curation → Supabase), honest empty state, working \"Генерирай сега\" button, clean 1-click-per-article reading flow. The main problems are trust details, not fakery: the headline count (\"7 избрани от 60 прегледани\") contradicts the Източници panel (~178 заглавия under \"Какво беше прегледано\"), failures surface raw English API errors to a non-technical owner, and there is no generation timestamp or \"today's digest missing\" signal. For the daily worker the screen is read-only dead-end — news cannot be turned into content or marked as processed.",
+  "worksWell": [
+   "Data is fully real: page reads news_digests from Supabase (src/lib/digest.ts:28-40), items link to live article URLs (thedrinksbusiness.com, capital.bg...), and curation is a real Claude call with index-mapping so links cannot be hallucinated (src/lib/news-digest.ts:8-9).",
+   "Honest empty state with exact expectations: \"Натисни „Генерирай сега“ — агентът ще прегледа 7 източника... Всяка сутрин в 08:00 това става автоматично.\" (page.tsx:54-56) — and the cron route really exists (src/app/api/cron/news-digest/route.ts).",
+   "\"Генерирай сега\" is genuinely wired: POST /api/digest/generate, double-click guarded, spinner state \"Генерира се...\", router.refresh() on success (generate-button.tsx:17-34). Re-runs upsert today's row, never duplicate (news-digest.ts:242-249).",
+   "Reading flow is efficient: whole card is one link, opens in new tab with external icon, source + date + EN tag per item (page.tsx:102-140). The \"Накратко\" lead box gives Frina a 10-second skim of the day.",
+   "Failed feeds are honestly badged \"грешка\" instead of showing fake zero counts (page.tsx:176-177); the digest degrades per-feed instead of dying (news.ts:155-166).",
+   "Archive has a truthful placeholder: \"Архивът се пълни от утрешния автоматичен дайджест нататък.\" (page.tsx:200-202) — no padded fake history.",
+   "Layout collapses to one column on mobile (grid-cols-1 lg:grid-cols-3, page.tsx:60), Bulgarian-first copy throughout the happy path, EN headlines translated to BG by the agent."
+  ],
+  "ownerLens": {
+   "confusions": [
+    "Numbers contradict each other: the card says \"7 избрани от 60 прегледани заглавия\" while the Източници panel header says \"Какво беше прегледано\" and its rows sum to ~178 заглавия (28+20+30+30+30+30+10). Which number is the truth?",
+    "On failure she sees a raw English error next to the button — e.g. \"Anthropic HTTP 429: ...\" or \"ANTHROPIC_API_KEY is not set\" (generate-button.tsx:25 passes json.error straight through). Pure dev jargon, instant trust loss.",
+    "\"Генерирай сега\" gives no hint that it takes 20-40 seconds and silently REPLACES today's edition — she may think the panel froze or that she broke the morning digest.",
+    "The page intro says \"Сутрешна селекция за Пламен\" — she may read the screen as not meant for her at all.",
+    "No way to tell WHEN the digest was made or whether the 08:00 automation actually ran — only the date is shown (created_at/updated_at exist in the data, digest.ts:15-16, but are never rendered)."
+   ],
+   "unmetNeeds": [
+    "A one-line health signal that the automation works without her doing anything: \"Генериран автоматично днес в 08:02\".",
+    "A clear warning when today's digest is missing (cron failed) instead of silently showing yesterday's card as the latest.",
+    "Connection to outcomes she cares about — e.g. seeing that the gin-day news became a social post; today the digest is informationally nice but visibly produces nothing."
+   ]
+  },
+  "workerLens": {
+   "frictions": [
+    "The screen is a dead-end: a news item (e.g. \"Световен ден на джина — 13 юни\") cannot be turned into a social/blog draft — Plamen must copy the idea into /social or /blog by hand across tabs.",
+    "No read/processed marking — coming back mid-day he cannot tell which of the 7 articles he already opened; visited-link styling is not used either.",
+    "Feed failure shows only the badge \"грешка\" with no reason and no single-feed retry — the error string is stored in sources[].error (digest.ts:12) but never surfaced, so the only fix attempt is a full 30-40s regeneration.",
+    "Archive is expand-one-day-at-a-time <details> with no search or category filter — finding \"that excise news from last week\" means opening up to 13 collapsibles (page.tsx:204-233).",
+    "Regenerating replaces today's selection with no undo; if the morning edition had a better pick, it is gone (upsert semantics, api/digest/generate/route.ts:5-6)."
+   ],
+   "unmetNeeds": [
+    "Push delivery — a morning digest is more valuable in his inbox/Telegram at 08:00 than behind a panel login he must remember to open.",
+    "Per-item \"create content from this\" shortcut feeding the social/blog queues he already processes daily.",
+    "A visible \"днешният дайджест е готов/не е готов\" status before 08:00, so he knows whether to wait or trigger manually."
+   ]
+  },
+  "dataHonesty": {
+   "mockData": false,
+   "details": "No mock or hardcoded data on this screen. The page reads news_digests from Supabase (src/lib/digest.ts:28-40), items carry real article URLs (thedrinksbusiness.com, capital.bg, economic.bg... verified in the accessibility snapshot), curation is a real Anthropic API call (src/lib/news-digest.ts:125-160), and the button hits a real authenticated route (src/app/api/digest/generate/route.ts). With no Supabase env the page degrades to an honest empty state rather than fabricating content. The only honesty wrinkle is semantic, not fabricated: \"60 прегледани заглавия\" is the prompt cap (MAX_SCANNED_ITEMS=60, news-digest.ts:20) while the Източници panel shows ~178 fetched headlines labeled \"Какво беше прегледано\" — same real pipeline, two conflicting framings."
+  },
+  "P2P3": [
+   "P2 Contradictory counts: \"60 прегледани\" vs Източници panel totaling ~178 заглавия under \"Какво беше прегледано\"",
+   "P2 No generation timestamp and no warning when today's digest is missing",
+   "P3 \"Генерирай сега\" silently replaces today's edition with no hint of duration or replacement",
+   "P3 Feed failure badge \"грешка\" carries no explanation and no retry",
+   "P3 Digest copy addresses \"Пламен\" in third person for every reader",
+   "P3 Heading hierarchy inverted inside the digest card"
+  ]
+ },
+ {
+  "screen": "Настройки — \"Връзки и достъп\" (/settings)",
+  "summary": "The screen's status data is genuinely live (env checks, a real CloudCart ping showing 3068 products, a real Buffer channel probe) and the \"Синхронизирай сега\" button is fully wired with streamed progress — but every other button on the page is dead: \"Тествай всички\", all four \"Настрой\" buttons, and worst of all the \"Свържи\" buttons on the two rows flagged \"Липсва ключ\". Combined with raw env-var names and English dev jargon (\"Source-of-truth\", \"ключ в .env\", \"GOOGLE_OAUTH_CLIENT_ID\") shown to a non-technical owner, the screen looks finished but cannot actually be used to fix anything it reports as broken.",
+  "worksWell": [
+   "Status badges are computed from real checks, not hardcoded: src/lib/integrations.ts runs env-presence checks plus a live CloudCart ping and Buffer channel listing; the visible \"3068 продукта · лимит 100/мин (може до 800)\" is real API data.",
+   "\"Синхронизирай сега\" (src/components/settings/resync-button.tsx) is a real, well-built action: streams NDJSON progress (\"страница 3/31 · 300 обновени\"), shows errors, disables while running, refreshes the page on completion, and the API route checks auth server-side (src/app/api/cloudcart/resync/route.ts:19).",
+   "Buffer probe has an honest intermediate state: \"ключ ОК, но няма свързани канали в Buffer\" (integrations.ts:72) distinguishes key-present from actually-usable.",
+   "The Екип card is honestly labeled: \"Засега работим в демо режим\" and the disabled \"Покани член (скоро)\" button doesn't pretend to work.",
+   "Clear 4-group layout (Магазин и каталог / AI и автоматизация / Поща / Социални канали) maps to what each connection is FOR, and header copy \"Ключовете се пазят само на сървъра.\" is good plain reassurance.",
+   "Four-state badge system (Свързан / Чака свързване / Липсва ключ / Грешка) with distinct tones is the right model."
+  ],
+  "ownerLens": {
+   "confusions": [
+    "\"липсват: GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET\" and \"липсват: BUFFER_API_KEY\" — Frina has no idea what these strings are or who is supposed to provide them (integrations.ts:47, visible in screenshot).",
+    "\"Source-of-truth\", \"Phase 1: pull, Phase 2: AI-описания push\", \"OAuth, read + send\", \"ключ в .env\", \"База данни и RLS политики\", \"Достъп с Supabase Auth + RLS\" — six pieces of English dev jargon / internal phasing codenames on one screen; she cannot tell what any of them mean (page.tsx:40,45,76,100,171; integrations.ts:85).",
+    "Contradiction on the same viewport: sidebar says \"Сесия защитена. RLS активен…\" while the Екип card says \"Екипният достъп още не е свързан… Засега работим в демо режим.\" — is her data protected or is this a demo? (sidebar.tsx:87-90 vs page.tsx:178-181).",
+    "\"Тествай всички\" implies the checks haven't run yet, but statuses are already shown — and clicking it does nothing, so she can't tell whether what she sees is current.",
+    "\"Свързан\" on Anthropic/OpenAI/Supabase only means a key string exists (\"ключ в .env\", integrations.ts:84-85) — she reads it as \"verified working\", which is stronger than what was checked.",
+    "\"лимит 100/мин (може до 800)\" — a rate-limit negotiation note meaningful only to the dev team."
+   ],
+   "unmetNeeds": [
+    "No freshness anywhere: no \"последна проверка\" time for the statuses and no \"последна синхронизация на каталога\" time — her core question \"is the catalog work current?\" is unanswered.",
+    "No plain statement of consequence: what stops working while Gmail/Buffer show \"Липсва ключ\"? (e.g. \"пощата не се обработва автоматично\").",
+    "No path to action: when something is broken she needs \"who do I call / what do I do\", not a dead Свържи button."
+   ]
+  },
+  "workerLens": {
+   "frictions": [
+    "Re-checking connection health requires a full browser reload (server component re-render) because \"Тествай всички\" has no handler — and nothing tells you F5 is the workaround (page.tsx:89-91).",
+    "To actually connect Buffer or Gmail there is zero on-screen path: \"Свържи\" is dead, and the real fix (set env vars on Vercel, redeploy) is documented nowhere on the page — Plamen cannot self-serve, he must ping Anchor Media out-of-band.",
+    "Resync progress is ephemeral: navigate away or reload and there is no record of the last run, its duration, or errors; if the Vercel 300s cap kills a full 3068-product sync mid-stream, the progress line silently disappears with no \"done\" and no error (resync-button.tsx:101 condition hides the line; route.ts:16 comment admits full resync runs from CLI).",
+    "Integration rows have hover styling (hover:bg-surface-2/60, page.tsx:215) suggesting they're clickable, but clicking does nothing — wasted clicks.",
+    "Errors surface in raw English: \"ping fail\" (integrations.ts:54), raw Buffer exception text (integrations.ts:77), and \"HTTP 401\" from ResyncButton if the session expired (resync-button.tsx:37) — undecipherable mid-shift.",
+    "No per-integration re-test action, so diagnosing \"mail agent down — is it the key?\" means reloading the whole page and re-running the CloudCart network ping too."
+   ],
+   "unmetNeeds": [
+    "A \"last successful sync\" timestamp on the CloudCart row so he knows whether to bother resyncing before catalog work.",
+    "Links from each connection to the screen it powers (Gmail row → /mail, Buffer row → /social) to jump from diagnosis to the affected queue.",
+    "A visible history of the last few resync runs (when, how many updated, errors)."
+   ]
+  },
+  "dataHonesty": {
+   "mockData": false,
+   "details": "The integration statuses are genuinely computed: env-var presence checks plus a live CloudCart API ping (the visible \"3068 продукта · лимит 100/мин\" comes from real API responses, integrations.ts:52-63) and a live Buffer channel probe (integrations.ts:65-78). Nothing on this screen is rendered from src/lib/mock-data.ts. Two honesty caveats short of mock data: (1) \"Свързан\" on Anthropic/OpenAI/Supabase reflects only key presence, not a verified connection (integrations.ts:80-85); (2) the topbar bell shows a hardcoded unread dot (topbar.tsx:36-39) implying notifications that don't exist. The Екип card explicitly self-labels as not yet real (\"Засега работим в демо режим\"), which is honest, though it contradicts the sidebar's \"RLS активен\" claim."
+  },
+  "P2P3": [
+   "P2 \"Свързан\" badge overstated for Anthropic / OpenAI / Supabase (no live check)",
+   "P2 Same-screen contradiction: \"Сесия защитена / RLS активен\" vs \"Засега работим в демо режим\"",
+   "P2 Resync can die silently: stream end without \"done\" leaves no message at all",
+   "P2 Error states leak raw English strings to the UI",
+   "P3 False affordances: hoverable non-clickable rows, fake unread dot on the bell",
+   "P3 No freshness timestamp for the status checks"
+  ]
+ }
+]

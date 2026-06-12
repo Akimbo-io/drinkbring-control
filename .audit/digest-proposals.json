@@ -1,0 +1,874 @@
+[
+ {
+  "src": "Пулс",
+  "title": "Replace dead row buttons with a real \"преглед и одобрение\" path",
+  "what": "On each price row, swap the dead \"Изравни\" for a link into the existing PriceSuggestions approval queue on /competitors, pre-scrolled/filtered to that product (\"Виж предложение →\"). Card description becomes: \"Петте най-големи разлики. Всяка корекция минава през преглед и одобрение — нищо не се променя в магазина автоматично.\"",
+  "why": "Restores trust in the home screen for Frina (safety made visible in words) and saves the worker the navigate-and-re-find loop — the wired flow already exists, this is routing plus copy.",
+  "effort": "S",
+  "impact": "high"
+ },
+ {
+  "src": "Пулс",
+  "title": "Single \"За одобрение днес\" queue card",
+  "what": "Replace the dead \"Дай ми сценарий\"/\"Този месец\" header buttons with one card listing every approval queue with live counts and deep links: \"AI описания: 51 → Каталог\", \"Ценови предложения: N → Конкуренти\", \"Блог чернови: K → Блог\", \"Спешни писма: M → Поща\". Counts come from getPendingPushCount, the suggestions builder already in competitors/page.tsx:89-113, blog drafts, and mailStats.urgent.",
+  "why": "This is the worker's entire morning in one glance and one click per queue; it also answers Frina's \"is the work progressing\" without her touching four screens.",
+  "effort": "M",
+  "impact": "high"
+ },
+ {
+  "src": "Пулс",
+  "title": "Freshness line on every data card",
+  "what": "Add \"обновено: днес 06:12\" / \"обновено: преди 3 дни\" under the price table (from the anchorDate already computed in competitors.ts:287-293) and on the products tile (getProductsLastSync, products.ts:193 — currently unused). Stale-over-24h gets a warning tone: \"данните са от 14 юни — проверката не е минала\".",
+  "why": "Directly implements the 'honesty over polish' principle; lets Frina trust \"днес\" claims from her phone and lets the worker detect a failed overnight cron without opening Supabase.",
+  "effort": "S",
+  "impact": "high"
+ },
+ {
+  "src": "Пулс",
+  "title": "Make stat tiles tappable deep links",
+  "what": "Extend StatTile (stat-tile.tsx) with an optional href; wire \"Чакат качване\" → /catalog (pending-push view), \"Под цената ни\" → /competitors, \"Активни продукти\" → /catalog. Whole tile is the touch target.",
+  "why": "Touch-friendly for Frina on mobile (PRODUCT.md accessibility note) and removes one navigation step per queue for the worker, several times a day.",
+  "effort": "S",
+  "impact": "medium"
+ },
+ {
+  "src": "Пулс",
+  "title": "De-jargon pass with concrete Bulgarian copy",
+  "what": "Apply these exact strings: \"от Supabase\" → \"живи данни от магазина\"; \"Експорт лидове / отворен пайплайн\" → \"Запитвания за износ / в активен разговор\"; \"Open Export\" → \"Отвори износ\"; \"RLS активен. …\" → \"Защитена сесия. Данните се виждат само от вашия екип.\"; \"Подреден от AI\" → \"Подредена от AI\"; \"Owner\" → \"Собственик\"; drop the „Дръпни“ sentence.",
+  "why": "PRODUCT.md lists English jargon as an anti-reference and the owner persona treats any internal codename as a failure; this is an hour of string edits that removes every such failure on the home screen.",
+  "effort": "S",
+  "impact": "high"
+ },
+ {
+  "src": "Пулс",
+  "title": "Honest top-5 and shop-wide undercut count",
+  "what": "Add a count query for products where lowest competitor price < our price (or reuse the /competitors limit-50 fetch) and order the dashboard table by largest undercut first; tile hint becomes \"от N наблюдавани продукта\".",
+  "why": "The owner's #1 question is \"are my prices right?\" — today the answer is computed from 5 arbitrary rows; this makes the headline number true.",
+  "effort": "M",
+  "impact": "high"
+ },
+ {
+  "src": "Пулс",
+  "title": "Mobile: stacked price cards instead of a scrolling 5-column table",
+  "what": "Below the sm breakpoint render each price row as a card: product name, \"Ние: 56.00 € · Sid-shop: 65.84 €\", a worded difference chip, and the action link — no horizontal scroll.",
+  "why": "Frina checks prices from her phone; the current table (overflow-x-auto, table.tsx:9) hides the action column and the difference off-screen on 375px.",
+  "effort": "M",
+  "impact": "medium"
+ },
+ {
+  "src": "Каталог",
+  "title": "Remove or wire „Импортирай CSV“",
+  "what": "Delete the dead header button, or replace with a disabled button + tooltip explaining the import goes through the existing bulk-upload pipeline. If import is wanted, build a real file-picker → preview → confirm flow.",
+  "why": "A dead primary action is the fastest way to teach both personas that buttons on this panel can't be trusted — fatal for an approval tool.",
+  "effort": "S",
+  "impact": "high"
+ },
+ {
+  "src": "Каталог",
+  "title": "Plain-Bulgarian mode banner + honest mode badge",
+  "what": "Replace the env-var banner with: „Тестов режим — одобренията тук НЕ променят магазина. Истинското качване се включва от Настройки → Качване към магазина.“ Replace badges „LIVE“/„симулация“ with „на живо“/„тестов режим“. Move CLOUDCART_PUSH_ENABLED / HTTP / Log # into a collapsible „технически детайли“ line.",
+  "why": "Frina must always know real vs simulated in her own language; today the answer is written in env-var. This is the PRODUCT.md honesty principle applied to copy.",
+  "effort": "S",
+  "impact": "high"
+ },
+ {
+  "src": "Каталог",
+  "title": "Persist approvals across the simulation→live boundary",
+  "what": "On „Одобри“ store approved_text/approved_at on the product (any mode). Pending list shows „Одобрено ✓ — чака включване на качването“; when live mode turns on, offer „Качи одобрените (N)“ which replays each with the existing preview-proof check.",
+  "why": "Stops the silent destruction of the worker's review effort (currently a dry_run log row only — commit/route.ts:96-119) and gives Frina a meaningful number: how much is approved and ready.",
+  "effort": "M",
+  "impact": "high"
+ },
+ {
+  "src": "Каталог",
+  "title": "Review conveyor: „Одобри и следващ“ + keyboard + progress",
+  "what": "Modal gains prev/next arrows, position „12 от 50“, primary button „Одобри и следващ“, Enter/Esc keyboard mapping, and word-count + simple diff highlight between current and new text.",
+  "why": "Cuts the worker's core loop from ~4 clicks + visual hunt to 1 keypress per product; 50-item sessions become minutes, not an hour.",
+  "effort": "M",
+  "impact": "high"
+ },
+ {
+  "src": "Каталог",
+  "title": "„Обработи всички“ enrichment run with progress and stop",
+  "what": "Next to „Стартирай AI (10)“ add „Обработи всички (3009)“ → streamed progress bar (NDJSON plumbing already exists), ETA, pause/stop, and a completion summary „Готови 3060/3060“. Optionally a nightly auto-run toggle with a daily limit.",
+  "why": "The backlog is the whole point of this screen; 301 manual clicks means the catalog work Frina is paying for visibly stalls at 51/3060.",
+  "effort": "M",
+  "impact": "high"
+ },
+ {
+  "src": "Каталог",
+  "title": "Actionable, honest stat row at the top",
+  "what": "Move stat tiles above the pending list; add tile „AI описания: 51 / 3060“ with a progress bar; make „Изчерпани“ link to ?availability=OutOfStock; fix „Категории“ to the true count with hint „различни категории“.",
+  "why": "Frina's first question — „докъде стигна работата по каталога?“ — gets answered in the first viewport, on phone too, instead of after 50 review rows.",
+  "effort": "S",
+  "impact": "medium"
+ },
+ {
+  "src": "Каталог",
+  "title": "„Последни качвания“ history strip",
+  "what": "Render getRecentPushes (already implemented, unused on this screen) under the pending panel: product name, „Качено / Тест / Грешка / Върнато“, relative time, link to the product page — plus an „Върни“ button using the existing revert endpoint.",
+  "why": "Gives Frina the missing „what did the AI actually publish?“ answer and gives the worker dedup confidence (\"did I already push this one?\") — using code that already exists server-side.",
+  "effort": "M",
+  "impact": "medium"
+ },
+ {
+  "src": "Конкуренти",
+  "title": "Wire or remove the four dead buttons; make „Сравни сега“ actually compare",
+  "what": "Hook „Сравни сега“ to a job-trigger endpoint (scrape+match run) with an in-button progress state and completion toast „Сравнението приключи — 3 нови предложения“; „Обнови“ → revalidate; „Свали отчет“ → CSV of the comparison table; „Категория“ → real filter. Anything not buildable now gets deleted from the JSX.",
+  "why": "Dead primary actions are the fastest way to lose Frina's trust in the whole panel; the worker also needs the report and filter daily.",
+  "effort": "M",
+  "impact": "high"
+ },
+ {
+  "src": "Конкуренти",
+  "title": "Quarantine outlier pairs out of the suggestion engine",
+  "what": "In page.tsx/price-rules.ts, drop suggestion inputs whose comp/our ratio ≤ 0.5 (the same band getPriceOutliers uses) and recompute from the next-lowest credible offer; sort capped rows last; change the capped row copy to „⚠ Съмнително съвпадение — виж „За проверка“ преди да одобриш“.",
+  "why": "Today the queue's top three rows propose 21-24% cuts justified by comparisons the page itself labels suspicious — the single biggest money-risk on this screen, dressed in a green 98% badge.",
+  "effort": "S",
+  "impact": "high"
+ },
+ {
+  "src": "Конкуренти",
+  "title": "Freshness header + true totals",
+  "what": "Above the stat tiles render „Последна проверка: 12 юни, 06:30 · 12 магазина · N следени продукта“ from max(scrape_date) and an exact count query; warn when the date isn't today („Днешното сканиране липсва — данните са от вчера“). Replace limit-derived „50“ and show „Показани първите 50 от N“ on the table.",
+  "why": "Directly answers Frina's \"are my prices right, right now?\" and fixes the limit-as-count dishonesty; costs almost nothing since scrape_date is already fetched.",
+  "effort": "S",
+  "impact": "high"
+ },
+ {
+  "src": "Конкуренти",
+  "title": "Fast review loop: dismiss, auto-advance, applied-state",
+  "what": "Add „Отхвърли“ (with reason, persisted) on each suggestion row; in the modal, after Одобри/Отхвърли auto-load the next item („Следващ →“, Enter=одобри, Esc=затвори); after a live push, tag the row „Приложена днес в 14:02“ immediately (update products.price or overlay price_push_log) instead of leaving it pending until nightly sync.",
+  "why": "Cuts the worker's daily cost from ~66 clicks + 22 waits to roughly one decision per item, makes the queue count trustworthy, and prevents double-processing.",
+  "effort": "M",
+  "impact": "high"
+ },
+ {
+  "src": "Конкуренти",
+  "title": "Plain-Bulgarian copy sweep for the approval surface",
+  "what": "Replace: modal banner → „Прилагането към магазина е изключено от настройките. „Одобри“ ще запише само симулация — цената в магазина няма да се промени.“; result line → „Симулация — нищо не е изпратено към магазина. Запис №14 в дневника.“; „след първия scrape“ → „от първото сканиране“; „Дневен scrape, исторически архив 90 дни“ → „Проверяваме цените всяка нощ. Пазим история 90 дни.“; empty states → „Добави магазини за следене от Настройки и пусни проверка на цените.“; fix aria-label → „Нова цена в евро“.",
+  "why": "The owner approves price changes on this exact surface; CLOUDCART_PUSH_ENABLED, PATCH, env=false and 'scrape' are persona-rule failures at the moment of highest stakes.",
+  "effort": "S",
+  "impact": "medium"
+ },
+ {
+  "src": "Конкуренти",
+  "title": "Price revert: deliver the promised one-click undo",
+  "what": "Build /api/cloudcart/price/revert mirroring push/revert (price_push_log already stores previous_price_eur), add „Върни предишната цена“ in the modal's committed state and a small „Последни промени“ list (last 5 pushes with revert buttons) under the queue.",
+  "why": "The UI already promises „връщането назад е едно натискане“; shipping it converts a false claim into a genuine safety feature and gives Frina the \"what did the AI change?\" view she lacks.",
+  "effort": "M",
+  "impact": "medium"
+ },
+ {
+  "src": "Конкуренти",
+  "title": "Mobile card layout for the approval queue",
+  "what": "Below the sm breakpoint render suggestions as stacked cards: product name, „85.90 € → 64.99 € (−24.3%)“, shop + confidence badge, full-width „Прегледай“; keep the wide tables desktop-only.",
+  "why": "Frina reviews from her phone; today the action button sits off-screen behind horizontal scroll on every row.",
+  "effort": "M",
+  "impact": "medium"
+ },
+ {
+  "src": "Социални",
+  "title": "Преглед-преди-публикуване модал с ясен режим НА ЖИВО / СИМУЛАЦИЯ",
+  "what": "Кликът върху „Одобри и публикувай\" отваря модал с платформена мокап-визия (канал, час, изображение, пълен текст) и постоянен банер: зелен „🔴 НА ЖИВО — постът ще излезе във Facebook\" или сив „Симулация — нищо няма да бъде изпратено\". Потвърждението е вторият клик. Същият банер (малка значка „Публикуване: изключено\") стои постоянно в хедъра на „Опашка за публикуване\", за да се вижда режимът без да кликаш.",
+  "why": "Затваря P0 (един клик до живо публикуване) и най-голямото объркване на Фрина (реално vs симулирано), в синхрон с PRODUCT.md принцип 1.",
+  "effort": "M",
+  "impact": "high"
+ },
+ {
+  "src": "Социални",
+  "title": "Честни статуси + нов ред „Публикувани\"",
+  "what": "1:1 статус mapping (Чернова/Планиран/Публикуван/Неуспешен), червена карта с причина и „Опитай пак\" за неуспешните, и отделна секция/таб „Публикувани\" с дата, канал и линк към живия пост (Buffer връща id). Брояч „Неуспешни: N\" до другите два, ако N>0.",
+  "why": "Фрина пита точно „какво публикува AI\" — днес отговорът е скрит зад грешен етикет „Одобрен\". Работникът пък изобщо не разбира за провали.",
+  "effort": "M",
+  "impact": "high"
+ },
+ {
+  "src": "Социални",
+  "title": "Инструменти за опашката: редакция, изтриване, работещ филтър, без reload",
+  "what": "Inline „Редактирай\" и „Изтрий\" на черновите (PATCH/DELETE endpoint), работещ филтър „Канал + Статус\" в URL params, router.refresh() с optimistic update вместо window.location.reload(), и count-базирани броячи вместо сметка от последните 30 реда.",
+  "why": "Това е ежедневният екран на Пламен — днес една правописна грешка прави черновата вечен боклук, а всяко одобрение го връща в началото на страницата.",
+  "effort": "M",
+  "impact": "high"
+ },
+ {
+  "src": "Социални",
+  "title": "Пълна де-жаргонизация на съобщенията (само копи, без логика)",
+  "what": "Речник на замените: „SOCIAL_PUBLISH_ENABLED\" → „публикуването на живо е изключено от оператора\"; „BUFFER_API_KEY не е конфигуриран…\" → „Каналите за публикуване още не са свързани. Свържете се с Anchor Media.\"; „KIE_API_KEY not configured\" → „Генерирането на изображения не е настроено.\"; „kie.ai · gpt-image\" → „AI визуал · около 1 минута\"; „Предадено към Buffer (#123)\" → „Изпратено за публикуване във Facebook ✓\"; „Хук тест / Хук скор\" → „Първите 3 секунди — задържане на вниманието\".",
+  "why": "Изричен критерий на персоната: всяка английска env/vendor дума пред Фрина е провал. Това е най-евтиното високо-доверително подобрение.",
+  "effort": "S",
+  "impact": "high"
+ },
+ {
+  "src": "Социални",
+  "title": "Празно състояние с действие + честна връзка със Студиото",
+  "what": "В празната опашка: бутон „＋ Нов пост\" и линк „Отвори Видео студио →\". Копито става „Създай пост — той ще се появи тук за одобрение.\" докато Студиото реално не започне да вкарва чернови в social_posts; тогава се връща обещанието.",
+  "why": "Днес обещанието „генерирай от Видео студио… ще се появи тук\" е невярно (нищо в repo-то не пише в social_posts от студиото) и първата среща с екрана завършва в задънена улица.",
+  "effort": "S",
+  "impact": "medium"
+ },
+ {
+  "src": "Социални",
+  "title": "„Тон на бранда\" да стане истинска настройка",
+  "what": "Малка таблица settings (key=brand_tone, три реда текст), форма зад „Настрой тон\", и инжектиране на тона в buildPrompt за визуалите и в бъдещите текст-генератори. Дотогава — етикет „Насоки (ориентировъчно)\".",
+  "why": "Премахва декоративна карта, която симулира конфигурация, и дава на Фрина реален лост върху гласа на марката — нейната зона на интерес.",
+  "effort": "M",
+  "impact": "medium"
+ },
+ {
+  "src": "Социални",
+  "title": "Защита на платените генерации + undo на визуала",
+  "what": "Потвърждение преди „Регенерирай\" („Ще замени сегашния визуал, отнема ~1 мин\"), запазване на предишния URL в asset_url_prev с бутон „Върни предишния\", и предупреждение при затваряне на „Нов пост\" с написан текст („Изхвърляне на черновата?\").",
+  "why": "Спира тихото харчене на кредити, необратимата загуба на добри визуали и загубата на написан текст от случаен клик встрани — три малки, но повтарящи се ежедневни загуби.",
+  "effort": "S",
+  "impact": "medium"
+ },
+ {
+  "src": "Блог",
+  "title": "Closed-loop review: inline editing + [ДАННИ] fill-in",
+  "what": "Make meta_title, meta_description, tags, category editable in the expanded card; extend PATCH to accept them; detect [ДАННИ: …] tokens and render a dedicated input \"Попълни: стандартен срок за доставка\" that substitutes into body_html and clears the warning.",
+  "why": "Unblocks the worker's core job (currently impossible to finish a flagged review in-tool) and removes the contradiction the owner sees between the warning text and the available actions.",
+  "effort": "M",
+  "impact": "high"
+ },
+ {
+  "src": "Блог",
+  "title": "Honest publish gate: warnings in the dialog + visible test mode",
+  "what": "Replace window.confirm with a styled dialog that lists open warnings and requires an extra checkbox when any exist; block when [ДАННИ:] remains. Read BLOG_PUBLISH_ENABLED server-side: when off, button becomes \"Тестово публикуване\" with banner \"Тестов режим — нищо не се изпраща към магазина.\"",
+  "why": "Real-vs-simulated must be visible BEFORE the click (owner trust), and broken text must not be able to reach CloudCart (safety principle).",
+  "effort": "S",
+  "impact": "high"
+ },
+ {
+  "src": "Блог",
+  "title": "Finish-the-flow links: CloudCart admin + live article",
+  "what": "After publish, render \"Отвори в CloudCart (активирай) →\" next to the post id; once the article is active, \"Виж в магазина →\" (drinkbring.com/blog/<slug>). Replace \"(post 123)\" with \"статия №123 в блога на магазина\".",
+  "why": "Step 5 of the screen's own process (\"активира се ръчно\") gets a one-click path, and Frina's \"what did the AI publish?\" gets a clickable answer.",
+  "effort": "S",
+  "impact": "high"
+ },
+ {
+  "src": "Блог",
+  "title": "Bulgarian-only visible copy sweep",
+  "what": "Concrete rewrites: \"roundup\" → \"класация\" (use POST_TYPES label); warning → \"⚠ остана непопълнено поле [ДАННИ: …] — въведи реалното число преди публикуване\"; dry-run notice → \"Тестов режим: публикуването към магазина е изключено. Проверката мина успешно — нищо не е изпратено.\"; \"Клъстър\" → \"Тематична група\"; \"snippet-отговор, FAQ, JSON-LD схема\" → \"кратък отговор за Google, въпроси и отговори, технически данни за търсачките\"; server errors mapped to \"Сървърът не е конфигуриран — пиши на Anchor Media.\"",
+  "why": "PRODUCT.md names English jargon as an explicit failure; this is the cheapest trust win for the owner.",
+  "effort": "S",
+  "impact": "medium"
+ },
+ {
+  "src": "Блог",
+  "title": "Live plan progress in the График card + used-topic markers",
+  "what": "Compute from blog_posts: \"Седмица 3 от 12 · тази седмица: 1 от 2 статии · общо публикувани: 5\". In the composer's seed dropdown, suffix already-written topics with \"✓ написана\".",
+  "why": "Turns static guidance the owner can misread as data into the actual answer to \"is the catalog/blog work progressing?\", and stops the worker duplicating topics.",
+  "effort": "M",
+  "impact": "medium"
+ },
+ {
+  "src": "Блог",
+  "title": "Status filters, true counts, and pagination",
+  "what": "Make \"чернови / за преглед / публикувани\" clickable filter chips driven by Supabase count queries (not the 25-row slice); add \"Покажи още\" pagination.",
+  "why": "Keeps the worker's queue view (\"what's left for review\") and the owner's totals correct beyond the first ~3 months of the stated 2-per-week cadence.",
+  "effort": "S",
+  "impact": "medium"
+ },
+ {
+  "src": "Блог",
+  "title": "Background generation jobs",
+  "what": "On Генерирай чернова, insert a placeholder row (status \"пише се…\") and run generation server-side; the modal closes immediately and the card updates on completion (poll or refresh).",
+  "why": "Frees the worker from a 1–3 minute modal lock per article and makes outcomes deterministic if the tab closes.",
+  "effort": "M",
+  "impact": "medium"
+ },
+ {
+  "src": "Видео студио",
+  "title": "Product search + curated suggestions row",
+  "what": "Autocomplete field \"Търси сред 3 059 продукта…\" above the grid, backed by the existing getProducts({search}) Supabase path; keep the 9 cards but label them \"Предложени за видео\".",
+  "why": "Unblocks the worker's actual job (videos for any product) and removes the hidden demo curation that misleads both personas.",
+  "effort": "M",
+  "impact": "high"
+ },
+ {
+  "src": "Видео студио",
+  "title": "Background generation with live job cards",
+  "what": "On \"Генерирай видео\", insert a 'queued' card into \"Моите видеа\" immediately and let the pipeline run detached; poll/refresh status (studio_jobs already has queued/running/ready/failed). Closing the modal stops watching, not the job. Allow up to N queued jobs.",
+  "why": "Kills the three worst worker frictions at once: blocking 5-minute modal, accidental-Escape job loss, and the silent one-at-a-time limit. Infrastructure (jobs table + RPCs) already exists.",
+  "effort": "L",
+  "impact": "high"
+ },
+ {
+  "src": "Видео студио",
+  "title": "Split \"Виж\" from \"Генерирай ново\" + cost-aware confirm",
+  "what": "Ready cards get two buttons: \"Виж видеото\" (opens existing mp4 instantly) and \"Генерирай ново\" with confirm copy: \"Ще създадем ново видео — отнема няколко минути. Продължи?\"",
+  "why": "Stops accidental paid regenerations and makes the label honest; smallest fix with the biggest per-click saving for the worker.",
+  "effort": "S",
+  "impact": "high"
+ },
+ {
+  "src": "Видео студио",
+  "title": "Publish bridge to Социални",
+  "what": "On every ready video add \"Публикувай в Социални\" that pre-fills a social post (video + product name + link) in the existing /social flow (Buffer), plus a \"Публикувано\" badge on the job card once sent.",
+  "why": "Answers Frina's core question \"what did the AI publish?\" and removes the worker's download-then-reupload loop. The header already promises \"готови за Reels, TikTok и Stories\" — deliver the last step.",
+  "effort": "M",
+  "impact": "high"
+ },
+ {
+  "src": "Видео студио",
+  "title": "Honest status copy: stale jobs + storage note rewrite",
+  "what": "Replace the dev note with \"Клиповете се пазят тук 30 дни — свали важните.\"; render any running/queued job older than 15 min as \"Прекъснато\" with \"Опитай пак\"; write 'cancelled' from the route's cancel handler.",
+  "why": "Restores the 'Honesty over polish' principle — Frina must never see an 11-day-old \"Генерира\" or /public/studio/jobs.",
+  "effort": "S",
+  "impact": "high"
+ },
+ {
+  "src": "Видео студио",
+  "title": "Bulgarian error surface",
+  "what": "Single friendly failure message everywhere: \"Видеото не се получи. Опитай отново — ако пак не стане, пиши на екипа.\" Technical details (HTTP codes, stderr) go to server logs / a collapsed \"Технически детайли\" section.",
+  "why": "Removes the last English jargon path on the screen; per persona rules English errors are an outright failure for Frina.",
+  "effort": "S",
+  "impact": "medium"
+ },
+ {
+  "src": "Видео студио",
+  "title": "Duration + readable metadata on job cards",
+  "what": "Replace \"6 кадъра · —\" with \"6 сцени · 0:42\" once duration is known, and hide the duration slot entirely while pending; use relative time (\"преди 3 дни\") next to the absolute date.",
+  "why": "\"кадъра\" and a bare em-dash read as broken to Frina; relative time makes stale jobs self-evident.",
+  "effort": "S",
+  "impact": "low"
+ },
+ {
+  "src": "Експорт",
+  "title": "Honest 'В подготовка' mode for the whole module",
+  "what": "Until lead discovery and outreach are actually built: add a status banner under the header — 'Този модул е в подготовка. Все още не търсим партньори и не изпращаме съобщения.' — disable 'Намери лидове'/'Свали CSV' with tooltips, relabel the template card 'Примерен шаблон', and rewrite the subtitle in future tense ('AI ще подготвя първото съобщение, а ти ще одобряваш всяко преди изпращане').",
+  "why": "Frina must always know real vs simulated; today the screen claims a live AI outreach loop that doesn't exist. This is one day of copy/state work that removes every P0/P1 trust issue at once.",
+  "effort": "S",
+  "impact": "high"
+ },
+ {
+  "src": "Експорт",
+  "title": "Lead drawer: history + AI draft + stage actions",
+  "what": "Client-side drawer opened by row click / 'Отвори': conversation timeline, AI-drafted reply with 'Одобри и изпрати' / 'Редактирай' (behind the same explicit-approval pattern as CloudCart push), and stage buttons (Квалифициране → Мостра → Преговори → Спечелен/Загубен). Keep list scroll position on close.",
+  "why": "This is the promised core workflow ('Кликни ред за пълна история и предложен отговор') and the worker's daily unit of work; without it the queue cannot be processed.",
+  "effort": "L",
+  "impact": "high"
+ },
+ {
+  "src": "Експорт",
+  "title": "Wire 'Намери лидове' to a real discovery job with visible progress",
+  "what": "API route that enqueues a lead-discovery run per selected market, a progress state on the button ('Търсим… 12 намерени'), and a 'последно търсене: преди 2 дни' line under the pipeline title. Results land as stage 'Нов'.",
+  "why": "Turns the screen from facade into the actual top of the funnel; the 'последно търсене' timestamp also doubles as a freshness indicator for Frina.",
+  "effort": "L",
+  "impact": "high"
+ },
+ {
+  "src": "Експорт",
+  "title": "'Добави пазар' and 'Добави лид' manual entry",
+  "what": "Replace the 'export_markets' dev-copy with an 'Добави пазар' button (modal: държава, бележка) and add 'Добави лид' next to the table (компания, имейл, пазар, стойност). Both write to the existing Supabase tables.",
+  "why": "Plamen already gets inbound B2B enquiries by mail; today he has nowhere to put them. Also removes the worst jargon leak on the screen and lets the module deliver value before AI discovery ships.",
+  "effort": "M",
+  "impact": "high"
+ },
+ {
+  "src": "Експорт",
+  "title": "Truthful metrics: full-table counts and renamed 'Потенциал'",
+  "what": "Tiles from Supabase count queries per stage (not the first 50 rows); 'Потенциал' sums only open stages with hint 'сума на отворените сделки'; rename won → 'Спечелен' and the tile → 'Спечелени'.",
+  "why": "Owner-facing money numbers must be correct at any scale; current code undercounts past 50 leads and the 'претеглена' claim is false.",
+  "effort": "S",
+  "impact": "medium"
+ },
+ {
+  "src": "Експорт",
+  "title": "'Следващо действие' column + 'Просрочени' filter",
+  "what": "Render next_action / next_action_at (already fetched and used as sort key) as the second column, highlight overdue dates in red, and make the 'Етап' button a working filter with an extra quick chip 'Просрочени'.",
+  "why": "Follow-up timing is the whole game in B2B outreach; the data is already in the query — pure rendering work that gives the worker a real daily queue.",
+  "effort": "S",
+  "impact": "high"
+ },
+ {
+  "src": "Експорт",
+  "title": "Distinct error state for failed loads",
+  "what": "Loaders return {data, error}; on error render 'Грешка при зареждане на лидовете — данните може да са непълни.' with a retry button instead of the happy 'Все още няма лидове' empty state.",
+  "why": "An outage must never masquerade as an empty pipeline — that is the project's own 'honesty over polish' rule.",
+  "effort": "S",
+  "impact": "medium"
+ },
+ {
+  "src": "Поща",
+  "title": "Honest setup banner + status pill instead of dead 'Свържи Gmail'",
+  "what": "Until OAuth exists: top-of-page banner 'Пощата още не е свързана. Тук ще виждаш писмата на Пламен, подредени от AI — спешните най-отгоре. Свързването на Gmail се прави еднократно от Настройки.' Header shows a status pill driven by getIntegrationStatuses() ('Gmail: не е свързан'), and the dead buttons are removed or disabled with 'очаквайте'. Empty-state copy becomes 'Пощата още не е свързана' instead of instructing a dead click.",
+  "why": "Restores the product's core promise (always know what's real) for Frina at near-zero cost; stops the worst trust-breaker on the screen.",
+  "effort": "S",
+  "impact": "high"
+ },
+ {
+  "src": "Поща",
+  "title": "Build the minimal real loop: Gmail OAuth + sync + AI categorization",
+  "what": "/api/auth/google OAuth route storing a refresh token; a sync job (cron + the 'Синхронизирай' button) pulling new mail into mail_messages; Claude categorizer filling category/importance/ai_summary. Ship read-only triage first (no sending).",
+  "why": "This is the screen's entire reason to exist; without ingestion every other fix is cosmetic. Read-only first respects the 'nothing touches the outside world without approval' safety rule.",
+  "effort": "L",
+  "impact": "high"
+ },
+ {
+  "src": "Поща",
+  "title": "Wire triage actions as server actions with optimistic UI and undo",
+  "what": "'Архив' = status update + row slides out + toast 'Архивирано — Върни'; 'Отвори' = right-side drawer with full body; 'Прегледай чернова' = modal showing ai_action draft, editable, with explicit 'Изпрати' kept behind the approval switch. Exclude archived from the inbox query and bold unread rows.",
+  "why": "Turns the screen from a brochure into Plamen's daily tool; one click per archive, two per approved reply, no redone work.",
+  "effort": "L",
+  "impact": "high"
+ },
+ {
+  "src": "Поща",
+  "title": "Keyboard + batch speed pack for Plamen",
+  "what": "J/K row navigation, E = архивирай, Enter = отвори, O = чернова; checkbox multi-select with 'Архивирай избраните (N)'; replace the dead 'Категория' button with always-visible filter chips: Спешни / Непрочетени / С чернова / Жалби / Маркетинг·шум.",
+  "why": "Marketing noise is the daily volume; batch-archive plus shortcuts cuts triage time by an order of magnitude for the daily user.",
+  "effort": "M",
+  "impact": "high"
+ },
+ {
+  "src": "Поща",
+  "title": "Truthful stats via getMailStats() + freshness line",
+  "what": "Tiles read the existing exact-count helper (mail.ts:52-83); labels corrected to 'Архивирани — общо' and 'В кутията — показани последните 30'; header gains 'Последна синхронизация: преди 12 мин' (or 'няма синхронизация' before launch).",
+  "why": "Frina's 'is the work progressing?' question gets numbers that can be trusted; freshness is an explicit PRODUCT.md principle currently unmet.",
+  "effort": "S",
+  "impact": "medium"
+ },
+ {
+  "src": "Поща",
+  "title": "Distinct error state for DB/config failures",
+  "what": "getMailMessages returns ok/error; on failure render 'Връзката с базата не успя. Опитай отново.' with a retry button instead of the empty-inbox state.",
+  "why": "A silent outage that looks like 'inbox zero' is how a complaint gets missed for days — operationally the most dangerous failure mode of this screen.",
+  "effort": "S",
+  "impact": "medium"
+ },
+ {
+  "src": "Поща",
+  "title": "Make urgency consistent end-to-end",
+  "what": "One urgency definition shared by sort, red border, and the 'Спешни' tile (complaints always urgent, sorted first); add 'Друго' to the category breakdown so it sums; same archive icon everywhere.",
+  "why": "The triage promise 'Спешните вървят отгоре' must be literally true the day real mail arrives, or Plamen stops trusting the ordering and rescans everything manually.",
+  "effort": "S",
+  "impact": "medium"
+ },
+ {
+  "src": "Дайджест",
+  "title": "\"Създай съдържание\" shortcut on every digest item",
+  "what": "Per-item secondary action „→ Пост“ / „→ Блог тема“ that opens /social or /blog with the headline + summary prefilled as the topic (e.g. the Световен ден на джина item becomes a gin-promo post draft in one click).",
+  "why": "Closes the loop from news to the queues Plamen already processes daily — today he copy-pastes across tabs; for Frina it makes the digest visibly produce business output instead of being read-only.",
+  "effort": "M",
+  "impact": "high"
+ },
+ {
+  "src": "Дайджест",
+  "title": "Freshness line + missing-today warning",
+  "what": "Render „Генериран автоматично днес в 08:02“ from created_at, and an amber banner „Днешният дайджест още не е генериран — показваме {дата}.“ whenever digest_date < today (data already fetched, digest.ts:34).",
+  "why": "Answers Frina's core question \"is the automation working?\" at a glance and stops a failed cron from being silently masked by yesterday's edition.",
+  "effort": "S",
+  "impact": "high"
+ },
+ {
+  "src": "Дайджест",
+  "title": "Plain-Bulgarian error mapping for generation",
+  "what": "Replace raw json.error in generate-button.tsx with fixed copy: „Дайджестът не се генерира — опитай пак след минута. Ако продължава, пиши на Anchor Media.“; keep the technical message in a tooltip.",
+  "why": "Removes the single worst jargon leak on the screen; protects owner trust on the only interactive element here.",
+  "effort": "S",
+  "impact": "high"
+ },
+ {
+  "src": "Дайджест",
+  "title": "Reconcile the two \"прегледани\" numbers",
+  "what": "Източници panel: description → „Изтеглени заглавия от всеки източник“, plus footnote „От тях 60-те най-нови влязоха в подбора.“; alternatively store and show scanned-per-source.",
+  "why": "Eliminates the visible numeric contradiction (60 vs ~178) that makes honest data look fabricated.",
+  "effort": "S",
+  "impact": "medium"
+ },
+ {
+  "src": "Дайджест",
+  "title": "Morning push delivery to mail/Telegram",
+  "what": "After the 08:00 cron succeeds, send the lead + linked headlines to Plamen (the panel already has a mail module and the digest HTML is trivial to template); panel stays the archive/recovery view.",
+  "why": "A pull-only morning digest depends on remembering to open the panel; pushed, it gets read every day and raises the perceived value of the whole automation.",
+  "effort": "M",
+  "impact": "medium"
+ },
+ {
+  "src": "Дайджест",
+  "title": "Button affordance: duration + replacement notice",
+  "what": "Helper text under „Генерирай сега“: „Замества днешния дайджест · ~30 сек“; show elapsed seconds while running instead of just „Генерира се...“.",
+  "why": "Prevents accidental discarding of the morning edition and stops the 30-40s wait from reading as a hang.",
+  "effort": "S",
+  "impact": "medium"
+ },
+ {
+  "src": "Дайджест",
+  "title": "Archive permalinks and category filter",
+  "what": "Give each archived day a linkable anchor/route (?date=2026-06-11) and a simple category chip filter over the latest digest (Пазар / Конкуренция / Регулации / Брандове).",
+  "why": "Lets workers share \"look at Wednesday's excise item\" and skim only their lane; today recall means opening up to 13 collapsibles.",
+  "effort": "M",
+  "impact": "low"
+ },
+ {
+  "src": "Настройки — \"Връзки и достъп\"",
+  "title": "Wire \"Тествай всички\" + per-row re-check with visible timestamp",
+  "what": "New GET /api/integrations/check returning the same IntegrationCheck map; make the header button and a small per-row refresh icon call it client-side with spinners, then show \"Последна проверка: 14:32\" under the header. Reuse getIntegrationStatuses() as-is.",
+  "why": "Turns the page's primary action from a trust-destroying no-op into the owner's one-tap \"is everything OK?\" gesture and the worker's diagnosis tool without full reloads.",
+  "effort": "M",
+  "impact": "high"
+ },
+ {
+  "src": "Настройки — \"Връзки и достъп\"",
+  "title": "Replace dead \"Свържи\"/\"Настрой\" with an honest connect flow",
+  "what": "For Gmail/Buffer: a dialog explaining in plain Bulgarian what's needed and a \"Поискай свързване\" button that opens a prefilled mail to the operators (or, phase 2, a key-paste form posting to a server route). Delete the four \"Настрой\" buttons outright until they have a destination.",
+  "why": "Removes every dead button from the screen in one pass; the broken-integration path becomes actionable for Plamen and comprehensible for Frina instead of a silent click.",
+  "effort": "M",
+  "impact": "high"
+ },
+ {
+  "src": "Настройки — \"Връзки и достъп\"",
+  "title": "Plain-Bulgarian copy pass with collapsed technical detail",
+  "what": "Concrete rewrites: \"Source-of-truth\" → \"Основен източник на каталога\"; CloudCart desc → \"Каталогът и наличностите идват оттук. AI-описанията се публикуват обратно само след твое одобрение.\"; \"OAuth, read + send\" → \"Четене и изпращане на имейли\"; \"ключ в .env\" → \"Ключът е въведен на сървъра\"; \"липсват: GOOGLE_OAUTH_CLIENT_ID…\" → \"Чака се ключ за достъп от Google\" + expandable \"Технически детайли\" row holding the var names; \"База данни и RLS политики\" → \"Вътрешната база на панела\"; \"Достъп с Supabase Auth + RLS\" → \"Кой има достъп до панела\".",
+  "why": "Directly enforces the product's own \"no English jargon\" rule; this is currently the most jargon-dense screen in the panel and the one Frina will open when worried.",
+  "effort": "S",
+  "impact": "high"
+ },
+ {
+  "src": "Настройки — \"Връзки и достъп\"",
+  "title": "\"Последна синхронизация\" line + persisted sync history on the CloudCart row",
+  "what": "Store each resync run (started, finished, pages, upserted, error) in a Supabase table; render \"Последна синхронизация: днес 06:00 · 3068 продукта · без грешки\" under the CloudCart row, with the last 3 runs on expand. Detect and label interrupted runs (\"спряна на страница 14/31\").",
+  "why": "Answers Frina's \"is the catalog current?\" and saves Plamen redundant resyncs; also fixes the silent-timeout black hole since interrupted runs become visible.",
+  "effort": "M",
+  "impact": "high"
+ },
+ {
+  "src": "Настройки — \"Връзки и достъп\"",
+  "title": "Honest badge tiers: \"Свързан\" only when live-verified",
+  "what": "Three visual tiers: green \"Свързан\" (live probe passed — CloudCart, Buffer), neutral \"Ключ наличен\" (env present, not probed — Anthropic, OpenAI, Supabase), red \"Грешка\" with Bulgarian explanation. Optionally add cheap probes to promote Anthropic/OpenAI to true green.",
+  "why": "Keeps the \"Honesty over polish\" promise: the owner can trust that green literally means \"checked and working right now\".",
+  "effort": "S",
+  "impact": "medium"
+ },
+ {
+  "src": "Настройки — \"Връзки и достъп\"",
+  "title": "Link each connection to the screen it powers",
+  "what": "Per-row link: Gmail → \"Управлявай пощата →\" (/mail), Buffer → \"Социални публикации →\" (/social), CloudCart → \"Каталог →\" (/catalog), Anthropic → \"AI-описания →\" (/catalog enrich queue). When status is \"Липсва ключ\", add the consequence inline: \"Пощата не се обработва автоматично, докато връзката липсва.\"",
+  "why": "Closes the diagnose→act loop for the worker (one click from broken connection to affected queue) and tells the owner the business consequence in her own terms.",
+  "effort": "S",
+  "impact": "medium"
+ },
+ {
+  "src": "Настройки — \"Връзки и достъп\"",
+  "title": "Reconcile the Екип card with the sidebar security claim",
+  "what": "Rewrite Екип card: \"В момента панелът се ползва с един защитен акаунт (nicky@drinkbring.dev — Собственик). Покани за членове на екипа — скоро.\" Remove \"Засега работим в демо режим\" (auth + RLS are real per the infra), keep the disabled invite button with its \"(скоро)\" label, and translate the topbar role \"Owner\" → \"Собственик\".",
+  "why": "One consistent security story; \"демо режим\" wording currently undermines the very trust the sidebar badge tries to build.",
+  "effort": "S",
+  "impact": "medium"
+ },
+ {
+  "src": "cross:navigation-ia",
+  "title": "Account menu with logout, real name and Bulgarian role",
+  "what": "Turn the topbar avatar into a dropdown (email, role \"Собственик\"/\"Екип\", \"Изход\" → supabase.auth.signOut() → /login). Mirror it as a footer in the mobile drawer. Derive greeting and role from the session/profile instead of hardcoded \"Фрина\"/\"Owner\".",
+  "why": "Closes the only-way-out-is-cookie-clearing hole for Frina on shared devices and stops greeting Plamen as his boss every morning. The i18n key \"Изход\" already exists — this is pure wiring.",
+  "effort": "S",
+  "impact": "high"
+ },
+ {
+  "src": "cross:navigation-ia",
+  "title": "⌘K command palette over the existing Supabase caches",
+  "what": "Replace the dead input with a real palette: fuzzy product search (3,059 cached products), competitor shops, mail subjects, and nav jump actions (\"Отиди в Конкуренти\"). Open via click or ⌘K/Ctrl+K; Enter navigates to the entity's review screen.",
+  "why": "For Plamen this is the largest clicks-per-task reduction available — jump straight from anywhere to a product's price row or mail thread. It also converts the current P0 trust hole into the shell's best feature. All data sources already exist server-side (getProducts, getCompetitorPriceRows, mail lib).",
+  "effort": "M",
+  "impact": "high"
+ },
+ {
+  "src": "cross:navigation-ia",
+  "title": "Live queue counts in the sidebar instead of static \"ново\"",
+  "what": "Fetch counts in (dashboard)/layout.tsx (pending push, pending price corrections, blog drafts, urgent mail — all helper functions already exist on the Pulse page) and render them as small numeric badges on Каталог/Конкуренти/Блог/Поща in Sidebar + MobileNav. Drop the hardcoded \"ново\" strings.",
+  "why": "Plamen's core question — \"what's left?\" — becomes answerable from any screen without navigation. Frina gets an at-a-glance \"is work piling up\" signal. Removes the never-expiring badge noise at the same time.",
+  "effort": "M",
+  "impact": "high"
+ },
+ {
+  "src": "cross:navigation-ia",
+  "title": "IA consolidation to 8 items: \"Съдържание\" hub, Дайджест demoted, \"B2B сделки\" rename",
+  "what": "Merge Социални/Блог/Видео студио into one \"Съдържание\" item with tabs (URLs preserved as /social, /blog, /studio for deep links). Move Дайджест out of nav — keep the Pulse card and a link from Поща. Rename Експорт to \"B2B сделки\" and place it under Операции; \"Растеж\" group becomes \"Съдържание\".",
+  "why": "Frina scans 8 plain-Bulgarian items whose labels predict their content; Plamen reviews all AI content in one area instead of three nav trips. Resolves the \"Експорт = download?\" ambiguity flagged against PRODUCT.md's recognition-over-recall principle.",
+  "effort": "M",
+  "impact": "medium"
+ },
+ {
+  "src": "cross:navigation-ia",
+  "title": "Plain-Bulgarian sweep + real/simulated data marker in the shell",
+  "what": "One pass replacing RLS/токен/Supabase/snapshot/scrape/\"Open Export\" with plain Bulgarian, plus a standard freshness chip pattern (\"на живо от магазина · 08:12\" vs \"локално копие · не на живо\") used by Topbar and all StatTiles, driven by the existing productPage.source field.",
+  "why": "Directly serves PRODUCT.md's two hardest rules for Frina: no English jargon, and always distinguishable real vs simulated data. Today the only real/mock marker is the unreadable \"от локален snapshot\".",
+  "effort": "S",
+  "impact": "high"
+ },
+ {
+  "src": "cross:navigation-ia",
+  "title": "Login recovery path and Bulgarian error mapping",
+  "what": "Add \"Забравена парола?\" (resetPasswordForEmail + /reset-password page with Bulgarian email template), map Supabase auth errors to inline Bulgarian messages under the form, and reword the two \"Supabase Auth\" config strings to non-technical copy with a contact instruction.",
+  "why": "The owner currently has zero self-service recovery — one forgotten password means a support call to Anchor Media. Inline Bulgarian errors stop the vanishing-English-toast failure on wrong password.",
+  "effort": "S",
+  "impact": "medium"
+ },
+ {
+  "src": "cross:consistency",
+  "title": "Wire-or-strip pass over the decorative layer",
+  "what": "Inventory every <Button> in server components (the issue list above is the inventory); for each: wire it to the real API/flow, convert to a Link to the screen that does it, or remove/disable with „(скоро)\". Gate with a lint rule or test that fails on Button without onClick/asChild/type=submit in app/(dashboard).",
+  "why": "Owner value: Frina's trust in the panel survives her first click. Worker value: Plamen stops re-clicking dead „Синхронизирай\"/„Прегледай чернова\" buttons in his daily mail screen.",
+  "effort": "M",
+  "impact": "high"
+ },
+ {
+  "src": "cross:consistency",
+  "title": "One ApprovalModal contract for everything that touches live",
+  "what": "Extract the push-modal/price-modal pattern (Radix Dialog, env-warning banner, preview pane, Откажи / Симулирай / Одобри и <verb>) into a shared component; adopt it for blog publish (replacing window.confirm) and social publish (currently one-click). Standardize the verb table: качи = descriptions, приложи = prices, публикувай = content.",
+  "why": "This is the panel's safety promise (\"nothing reaches the live shop without explicit approval\") made visible and identical everywhere — the single highest-leverage consistency fix for the owner.",
+  "effort": "M",
+  "impact": "high"
+ },
+ {
+  "src": "cross:consistency",
+  "title": "Plain-Bulgarian copy sweep with a jargon blacklist",
+  "what": "One pass replacing the ~15 leaks (scrape, snapshot, RLS, 'competitor_shops', 'export_markets', .mjs path, /public/studio/jobs, Хук скор, инсайт, Source-of-truth, Open Export, kie.ai) with operator language; add the blacklist to AGENTS.md so future agents don't reintroduce them.",
+  "why": "PRODUCT.md success criterion is literally \"a non-technical team can run operations safely\" — every codename in an empty-state is a support call to Anchor Media.",
+  "effort": "S",
+  "impact": "high"
+ },
+ {
+  "src": "cross:consistency",
+  "title": "formatEur() money helper + unit on every delta",
+  "what": "Single Intl-based formatter (bg-BG, EUR) used by pulse, competitors, catalog, export, modals; add € to the pulse diff badge; fix the „в лева\" aria-label; decide prefix vs suffix once (suffix „85,90 €\" matches Bulgarian convention and 4 of 5 current screens).",
+  "why": "Price comparison is the product's core job; one notation makes the three big tables instantly cross-readable and removes the euros-or-percent ambiguity in „Разлика\".",
+  "effort": "S",
+  "impact": "medium"
+ },
+ {
+  "src": "cross:consistency",
+  "title": "Reconcile PRODUCT.md brand vs the shipped Banker's Navy theme",
+  "what": "Put the question to the client once (Frina chose „Хартия\"): accept Banker's Navy and update PRODUCT.md, or retheme via globals.css tokens (warm paper bg, ink-red --color-brass, Lora as --font-display). Either path also cleans the stale gold hsl(38…) literals in sidebar/StatTile/login.",
+  "why": "Removes the standing spec-vs-product contradiction that every future design decision (and every auditing agent) trips over.",
+  "effort": "S",
+  "impact": "medium"
+ },
+ {
+  "src": "cross:consistency",
+  "title": "De-template the stat rows",
+  "what": "Keep the 4-tile row only on Конкуренти (where under/over-cut counts drive action); on Каталог/Поща/Експорт/Пулс fold counts into the PageHeader description or card headers; give Пулс a single composed \"what needs you today\" strip (чакат качване N · под цената ни N · спешни писма N) linking to each queue.",
+  "why": "Kills the hero-metric template and the wall-of-zeros on empty screens; the owner lands on answers, not dashboard furniture.",
+  "effort": "M",
+  "impact": "medium"
+ },
+ {
+  "src": "cross:consistency",
+  "title": "Mobile review pass (the owner's actual usage mode)",
+  "what": "Stacked-card rendering for the three big tables under sm (product name + our/lowest price + diff badge + Прегледай button), scroll-fade affordance on any remaining overflow tables, single-column or shortened stat labels under 400px, localized date field in Нов пост.",
+  "why": "PRODUCT.md: \"owner may check from a phone/tablet\" — today the one actionable control of the pulse table is off-screen on a phone, so mobile review-and-approve simply doesn't work.",
+  "effort": "M",
+  "impact": "medium"
+ },
+ {
+  "src": "cross:consistency",
+  "title": "Accessibility hardening: dialogs, contrast tokens, heading order",
+  "what": "Move the three hand-rolled modals to Radix Dialog with dirty-close guard; darken cream-faint and warning-text tokens to AA; SectionLabel → non-h2; translate aria-labels; archive icon fix.",
+  "why": "Cheap, token-level fixes that make the stated WCAG AA requirement true rather than aspirational, and protect operators' edited text from misclicks.",
+  "effort": "S",
+  "impact": "medium"
+ },
+ {
+  "src": "cross:data-honesty",
+  "title": "Whole-catalog price-position aggregate (single SQL view) feeding Пулс and Конкуренти KPIs",
+  "what": "Add db/028_competitor_summary.sql: a view returning total tracked products, undercut count, above-market count, and suggestion-eligible count over competitor_prices_latest joined to products (EUR-normalized, same toEur logic pushed into SQL). Point the Пулс tile and all four Конкуренти tiles at it; keep row queries only for tables.",
+  "why": "Fixes both P0s at the root: Frina sees the true \"274 продукта под цената\" instead of a 5-row sample, and Plamen's queue size is the real backlog. One view, no per-page sampling drift.",
+  "effort": "S",
+  "impact": "high"
+ },
+ {
+  "src": "cross:data-honesty",
+  "title": "Order, count and paginate the competitor price table + suggestion queue",
+  "what": "getCompetitorPriceRows gains { count: 'exact' }, `order` by undercut size desc, offset/limit; UI gets \"Показваме 1–50 от N\" + Назад/Напред (copy the working pattern from catalog/page.tsx:360-384). Suggestions become their own query over ALL eligible rows, sorted by dropPct, with a queue counter that is the true total.",
+  "why": "Worker value: deterministic queue he can actually finish, no silently reshuffled 50-row window, no redone work. This is the daily-bread screen for pricing approvals.",
+  "effort": "M",
+  "impact": "high"
+ },
+ {
+  "src": "cross:data-honesty",
+  "title": "Dead-control purge: every rendered button gets a handler or gets deleted",
+  "what": "Remove/replace the ~30 dead controls inventoried in the issues (Пулс 3, Каталог 2, Конкуренти 4, Социални 2, Експорт 6, Поща 10, Настройки 3, Topbar 2). Wire the two that have ready backends: Пулс \"Изравни\" → existing PriceModal; Topbar search → /catalog?q=. Add an ESLint/code-review convention: no <Button> in a server component without asChild/form.",
+  "why": "Both personas: Frina stops being shown simulated capabilities as real; Plamen stops wasting clicks. It also restores meaning to the genuinely-safe buttons (Одобри и качи / Одобри и приложи) that the product's safety story depends on.",
+  "effort": "M",
+  "impact": "high"
+ },
+ {
+  "src": "cross:data-honesty",
+  "title": "Honest feature-state banners for Поща and Експорт",
+  "what": "A reusable <FeatureState> strip (\"⏳ Очаква свързване: тази страница ще се напълни, когато свържем Gmail на Пламен / стартираме лидогенерацията. Данните по-долу са само ръчно въведени.\") rendered whenever the backing pipeline is absent, controlled by the same integration checks settings already runs.",
+  "why": "PRODUCT.md principle 2 (\"Honesty over polish — never present mock or stale data as real\"). Frina can tell at a glance which screens are live operations vs. prepared shells, without anyone deleting the future UX.",
+  "effort": "S",
+  "impact": "high"
+ },
+ {
+  "src": "cross:data-honesty",
+  "title": "Real identity in the chrome: session-based greeting, role, and sign-out",
+  "what": "Pass the auth user into PageHeader (\"Добре дошли, {име}\") with name from user metadata; replace hardcoded \"Owner\" with a role from a profiles table (owner/operator/staff); add \"Изход\" (supabase.auth.signOut) to the topbar chip — the i18n keys already exist.",
+  "why": "Owner trust + audit truth: the push log already records user_id per approval (db/022); the UI should stop telling everyone they are Фрина. Also unblocks per-role UI later (e.g. hiding Настройки from staff).",
+  "effort": "S",
+  "impact": "medium"
+ },
+ {
+  "src": "cross:data-honesty",
+  "title": "Make \"Тествай всички\" real and bilingual-proof the status details",
+  "what": "POST /api/integrations/test that re-runs getIntegrationStatuses with live probes for Anthropic (models list) and Supabase (head:true select), returns per-key results; button shows spinner + per-row refreshed badges. Translate detail strings to plain Bulgarian and move env-var names into title tooltips for operators.",
+  "why": "Frina's \"is everything connected?\" check becomes trustworthy — today a dead AI key shows green. Cheap because the probe framework (integrations.ts) already exists for CloudCart/Buffer.",
+  "effort": "S",
+  "impact": "medium"
+ },
+ {
+  "src": "cross:data-honesty",
+  "title": "Failure visibility for social publishing",
+  "what": "Surface social_posts.status='failed' with a danger badge + stored error message + \"Опитай отново\" on the card; add a small \"неуспешни: N\" counter tile. Same pattern as studio's failed-job rendering (studio/page.tsx:149-153), which already does this right.",
+  "why": "Closes the only place in the content flow where the panel actively misreports an outcome (failed → \"Чернова\"). Frina's \"what did the AI publish?\" then has a complete, honest answer.",
+  "effort": "S",
+  "impact": "medium"
+ },
+ {
+  "src": "cross:trust-safety",
+  "title": "Global mode indicator: „Тренировка / На живо“ pill in the topbar + „Безопасност“ card in Настройки",
+  "what": "One persistent pill next to the avatar driven by isLivePushEnabled() (push.ts:83) and the social/blog flags: amber „ТРЕНИРОВКА — магазинът не се променя“ when any master switch is off, green „НА ЖИВО“ when on. A new Настройки → Безопасност card lists the three switches in plain Bulgarian (Описания → магазина / Цени → магазина / Публикации → социални и блог) with status „включено/изключено“ and the note „превключва се от Anchor Media“. The per-modal banners then just echo the global state with the same word.",
+  "why": "Frina's #1 trust question ('is this real?') currently requires opening a modal and parsing an env var. A single always-visible answer also fixes the social/blog 'find out after the click' gap at the layout level, for every future feature.",
+  "effort": "M",
+  "impact": "high"
+ },
+ {
+  "src": "cross:trust-safety",
+  "title": "„Дневник на промените“ — visible audit trail with per-row undo",
+  "what": "New page (nav: Инструменти → Дневник) merging products_push_log, price_push_log and blog/social publish logs: Кога / Какво (продукт + before→after diff or price 85.90→64.99) / Кой / Режим (проба·на живо) / Статус, filterable by module and date. Each live row gets „Върни“ wired to the existing /api/cloudcart/push/revert and a new price/revert. Start recording the approver's email in the *_log_insert RPCs. Reuse getRecentPushes (already written, never rendered).",
+  "why": "Directly answers Frina's 'what did the AI publish, what changed, when, by whom' and makes the twice-promised „одитен дневник“ and 'one-click undo' true instead of aspirational. For Plamen it prevents double-processing of the queue across days/colleagues.",
+  "effort": "L",
+  "impact": "high"
+ },
+ {
+  "src": "cross:trust-safety",
+  "title": "Fast review mode for the approval queues (Plamen's daily grind)",
+  "what": "In PushModal and PriceModal: „Одобри и следващ“ button, ←/→ (or J/K) navigation through the pending list, Enter=approve, a „3 от 17“ counter in the modal header, and the list row updates without full close/reopen. Add a „Прескочи“ action that marks a suggestion dismissed (logged as 'rejected' — the status already exists in push.ts:20) so skipped items leave the queue instead of reappearing tomorrow.",
+  "why": "Today each approval costs Прегледай → wait for live fetch → Одобри → Затвори → find next row (~4 clicks + 2 loads) and 50 pending items means ~200 clicks. Keeping the per-item preview (safety) while batching the navigation (speed) honors 'Approve, don't operate — optimize flows for fast review' (PRODUCT.md principle 5).",
+  "effort": "M",
+  "impact": "high"
+ },
+ {
+  "src": "cross:trust-safety",
+  "title": "One simulation vocabulary + shared <ModeBadge/> component",
+  "what": "Extract the badge from push-panel.tsx:34-36 into a shared component with exactly two states: „тренировка“ (amber, shield icon) / „на живо“ (green, dot). Mount it on: catalog „Готови за качване“, competitors „Предложени корекции“, social page header, blog page header, and inside both modals' footers next to the commit button. Rename all commit buttons consistently: „Одобри и качи“ / „Одобри (тренировка)“, „Одобри и приложи“ / „Одобри (тренировка)“, „Публикувай“ / „Публикувай (тренировка)“. Delete the strings „Тестов режим“, „LIVE“, „env=false“, „SOCIAL_PUBLISH_ENABLED“, „BLOG_PUBLISH_ENABLED“, „CLOUDCART_PUSH_ENABLED“ from JSX.",
+  "why": "Recognition over recall: Frina learns one symbol once and it means the same thing on every screen. Also removes the last env-var leaks in one sweep.",
+  "effort": "S",
+  "impact": "high"
+ },
+ {
+  "src": "cross:trust-safety",
+  "title": "Honest empty states and data-freshness labels",
+  "what": "Rewrite the 6 developer-instruction empty states (competitor_shops ×2, export_markets, scripts/scrape-drinkbring.mjs, /public/studio/jobs, „след първия scrape“) into owner-language with a clear who-does-what („изисква настройка от Anchor Media — пиши ни“), and replace „(от Supabase)/(локален snapshot)“ with a freshness chip: „данни обновени преди 2 ч“ / „архивни данни от 12.06 — възможно е да не са актуални“ (relativeTime() already exists in catalog/page.tsx:28).",
+  "why": "Empty states are what Frina sees on day one and after any data hiccup; today they read as engineer-to-engineer notes and break the premium 'well-set wine catalog' voice. Freshness labels deliver PRODUCT.md principle 2 (show data freshness and source) without naming infrastructure.",
+  "effort": "S",
+  "impact": "medium"
+ },
+ {
+  "src": "cross:trust-safety",
+  "title": "Outcome confirmation with verification link, not protocol receipts",
+  "what": "Standardize the post-approval success block across all four flows: ✓ headline („Качено в магазина“ / „Цената е приложена“ — already good), one verification link „Виж на drinkbring.com“ (already present in modals), and „Записано в дневника → виж“ linking into the new Дневник filtered to that entry. Drop „HTTP 200“ and bare „Log #12“.",
+  "why": "Trust at the moment of commitment comes from verifiability ('see it live yourself') and traceability ('it's in the journal'), not from status codes. The link into the journal also teaches users the audit trail exists.",
+  "effort": "S",
+  "impact": "medium"
+ },
+ {
+  "src": "cross:heuristics",
+  "title": "Dead-control triage: wire, honestly disable, or delete",
+  "what": "Sweep the 14+ inert controls (header CTAs, filters, search, bell, checkboxes). Wire the ones with existing APIs (competitors \"Обнови\" → resync route, mail \"Синхронизирай\"), convert near-future ones to the existing honest pattern \"(скоро)\" + disabled (settings/page.tsx:183), and delete pure decoration (\"Дай ми сценарий\", \"Този месец\", fake ⌘K hint, hardcoded bell dot).",
+  "why": "Single biggest trust repair for Frina — every silent click teaches her the panel is broken — and unblocks Plamen's filters. Cheaper than building features: most of this is deletion.",
+  "effort": "S",
+  "impact": "high"
+ },
+ {
+  "src": "cross:heuristics",
+  "title": "Plain-Bulgarian status layer over all infra jargon",
+  "what": "Replace every env-var/DB/infra string visible in UI with operator Bulgarian: simulation banners (\"Режим преглед — нищо не стига до магазина. Включването на живо става от Анкор Медия.\"), sidebar \"Сесия защитена\" without \"RLS активен\", login footer, \"от Supabase/snapshot\" → \"данни от магазина, обновени преди X\", Settings env names behind a collapsible \"Технически детайли\" block for operators.",
+  "why": "PRODUCT.md defines any English dev jargon as a failure for Frina; today it appears on login, every page (sidebar), and inside both approval modals — exactly her decision points.",
+  "effort": "S",
+  "impact": "high"
+ },
+ {
+  "src": "cross:heuristics",
+  "title": "Fast review queue: reject action, auto-advance, keyboard, batch",
+  "what": "Add \"Отхвърли\" (with reason) to price suggestions so bad matches leave the queue; after Одобри, auto-load the next item with \"5 от 22\" position; J/K navigation, Enter=approve, X=reject; \"Одобри всички със 100% сигурност\" batch with one summary confirmation. Same pattern for the 50-item description push queue.",
+  "why": "Plamen does this daily: current cost is ~4 clicks + 2 network waits per item across 70+ items, and wrong suggestions can never be cleared, so the queue count never reaches zero — he redoes triage every visit.",
+  "effort": "M",
+  "impact": "high"
+ },
+ {
+  "src": "cross:heuristics",
+  "title": "Suggestion sanity gate before the queue",
+  "what": "In src/lib/price-rules.ts exclude or red-flag: competitor price <50% of ours (\"съмнително съвпадение — провери продукта\"), our live price 0.00, stock 0, and show the competitor listing link in the row. Cap the displayed confidence for implausible ratios.",
+  "why": "Protects Frina's revenue the day CLOUDCART_PUSH_ENABLED goes true — the JW Red Label case (85.90 € → 64.99 € off a 17.18 € mismatch at \"98%\") is sitting in the queue right now.",
+  "effort": "S",
+  "impact": "high"
+ },
+ {
+  "src": "cross:heuristics",
+  "title": "One source of truth for numbers + freshness chip on every page",
+  "what": "Compute Pulse KPIs from the full dataset (undercut count currently derives from a limit-5 fetch, page.tsx:22), reconcile the 3060 vs 3068 product counts to one canonical figure with source label, and put the catalog's \"обновено преди X ч\" chip pattern on Competitors, Mail and Pulse.",
+  "why": "Frina's whole use case is glancing at numbers a few times a week; contradictory counts between screens make every number untrustworthy.",
+  "effort": "M",
+  "impact": "medium"
+ },
+ {
+  "src": "cross:heuristics",
+  "title": "Honor or remove the rollback promise — audit log screen",
+  "what": "Build a simple \"Дневник\" view over the existing push/price commit logs (previous_text/previous_price_eur are already returned and stored) with a one-click \"Върни предишната стойност\" that goes through the same preview-proof modal. Until then, delete the \"връщането назад е едно натискане\" sentence (price-modal.tsx:269-270).",
+  "why": "Gives both personas real safety instead of a claimed one, and gives Frina her \"what did the AI publish?\" answer in one place (descriptions, prices, blog posts, with real/simulated badges).",
+  "effort": "M",
+  "impact": "high"
+ },
+ {
+  "src": "cross:heuristics",
+  "title": "Bulgarian formats and mobile card layout",
+  "what": "Format prices via Intl.NumberFormat(\"bg-BG\") (56,00 €), replace the native mm/dd/yyyy datetime-local with a bg-formatted picker, translate \"Open Export\"/\"Owner\"/\"LIVE\"→\"НА ЖИВО\", and render Pulse/Competitors tables as stacked cards under 768px so the difference badge and action are visible on phones.",
+  "why": "Frina is mobile-some-of-the-time and Bulgarian-all-of-the-time; today the phone view hides exactly the price-gap column she came for.",
+  "effort": "M",
+  "impact": "medium"
+ },
+ {
+  "src": "cross:detector",
+  "title": "Implement the global search the topbar already promises",
+  "what": "Back the existing topbar field with a real search: client-side palette (products by name/SKU, competitors, mail subjects) opening on ⌘K and routing to the right screen with the query applied. Data sources already exist (getProducts, getCompetitorPriceRows, getMailStats).",
+  "why": "Plamen and shop workers navigate 3,059 products daily; jumping straight from any screen to a product or undercut row is the single biggest time-saver, and it converts a currently fake affordance into the panel's fastest path.",
+  "effort": "M",
+  "impact": "high"
+ },
+ {
+  "src": "cross:detector",
+  "title": "Make Pulse stat tiles tappable deep links",
+  "what": "Wrap each StatTile in a Link: \"Чакат качване\" → catalog push queue, \"Под цената ни\" → competitors filtered to undercut rows, \"Експорт лидове\" → export pipeline. Add hover/active states to card-varnish.",
+  "why": "PRODUCT.md says the owner checks from a phone/tablet — counts that are also touch targets turn the overview into a triage launcher instead of a read-only poster, supporting \"approve, don't operate\" fast-review flows.",
+  "effort": "S",
+  "impact": "medium"
+ },
+ {
+  "src": "cross:detector",
+  "title": "Make the blog preview iframe render like the live shop",
+  "what": "Load the drinkbring.com blog's actual font stack and base typography CSS into the previewDoc srcdoc (article-card.tsx:21-28) instead of the generic -apple-system/Segoe UI/Arial stack — even a static copied stylesheet snapshot would do.",
+  "why": "The publish gate's promise is \"preview-proof before PATCH\" (PRODUCT.md): the closer the preview matches what readers see on CloudCart, the more trustworthy the approve step is for the non-technical reviewer. Also retires the detector's only font finding at the source.",
+  "effort": "S",
+  "impact": "medium"
+ },
+ {
+  "src": "cross:detector",
+  "title": "One shared Bulgarian ConfirmDialog for all live-shop actions",
+  "what": "Extract the push-modal confirmation pattern into a reusable component (title, target system, consequence note, explicit Bulgarian confirm button) and use it for blog publish/delete, price corrections, and any future PATCH path — replacing window.confirm.",
+  "why": "\"Safety visible\" works best when every dangerous action has one recognizable look; workers learn one ritual for anything that can touch the shop, and operators get a single audit point for confirmation copy.",
+  "effort": "S",
+  "impact": "medium"
+ },
+ {
+  "src": "cross:detector",
+  "title": "Close the brand-direction question with Frina, then codify tokens",
+  "what": "One short approval message: current \"Banker's Navy\" screenshots vs. the originally chosen \"Хартия\" palette. Whichever she picks, update PRODUCT.md and rename globals.css tokens to role-based names in the same pass (fixing the cream/ink/brass inversion).",
+  "why": "The owner chose the brand direction personally; shipping a silently different one risks a costly retheme later. Doing the token rename in the same pass means future AI edits stop tripping over inverted names.",
+  "effort": "S",
+  "impact": "medium"
+ }
+]

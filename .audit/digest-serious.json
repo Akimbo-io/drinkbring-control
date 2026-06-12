@@ -1,0 +1,522 @@
+[
+ {
+  "screen": "Пулс (dashboard home) — route /",
+  "sev": "P0",
+  "title": "Five dead \"Изравни\" buttons promise instant live-price correction and do nothing",
+  "verdict": "confirmed",
+  "vnote": "Every element of the claim verifies. src/app/(dashboard)/page.tsx (route \"/\") is an async server component (no \"use client\"); lines 159-161 contain exactly <Button size=\"sm\" variant=\"secondary\">Изравни</Button> with no onClick, no asChild link, no form, and no server action — and the Button primitive (src/components/ui/button.tsx) renders a plain <button> styled with cursor-pointer, so it looks in",
+  "evidence": "page.tsx:159-161 — <Button size=\"sm\" variant=\"secondary\">Изравни</Button> in an async server component: no onClick, no asChild link, no form. On-screen copy at page.tsx:103-104: \"Натисни „Изравни“ за моментална корекция\". The real approval flow exists only on /competitors (PriceSuggestions, \"use cli",
+  "why": "This is the page's core action and it is fake. Worse, its copy advertises a one-tap change to live shop prices with no preview/confirmation — directly violating the product's own safety principle (\"nothing touches the live shop without explicit approval\"). One failed click teaches both personas the ",
+  "fix": "Replace the dead button with a link into the real flow: <Button asChild><Link href=\"/competitors#predlozheniya\">Виж предложение</Link></Button>, and rewrite the card description: \"Top 5 разлики в цените. Всяка корекция минава през преглед и одобрение.\" Only show the button on rows where the suggestion engine actually produced a suggestion."
+ },
+ {
+  "screen": "Пулс (dashboard home) — route /",
+  "sev": "P0",
+  "title": "Headline KPI \"Под цената ни: 3 конкуренти ни бият днес\" is computed from an arbitrary 5-product sample",
+  "verdict": "confirmed",
+  "vnote": "Every element of the claim checks out against the code and rendered UI. src/app/(dashboard)/page.tsx:22 calls getCompetitorPriceRows({ limit: 5 }); lines 35-40 compute the \"undercut\" count by filtering those rows for lowestPrice < ourPrice; lines 81-87 render it as the \"Под цената ни\" StatTile with hint \"конкуренти ни бият днес\". In src/lib/competitors.ts:252-261 the PostgREST query is from(\"produ",
+  "evidence": "page.tsx:22 getCompetitorPriceRows({ limit: 5 }) feeding the filter at page.tsx:35-40; competitors.ts:252-261 has .limit(limit) with no .order(), so the 5 products are whatever PostgREST returns first. Visible UI: tile \"Под цената ни · 3 · конкуренти ни бият днес\".",
+  "why": "The tile presents a shop-wide number that mathematically can never exceed 5 and ignores every other tracked product. Frina makes pricing judgments from a number that is wrong by construction — this is fake-looking data dressed as a KPI.",
+  "fix": "Compute the undercut count with a dedicated count query (or fetch all rows like /competitors does with limit 50+ and a proper ORDER BY price gap DESC), and make the \"Top 5\" actually the five largest undercuts. If only a sample is shown, say so: \"3 от 47 наблюдавани продукта\"."
+ },
+ {
+  "screen": "Пулс (dashboard home) — route /",
+  "sev": "P1",
+  "title": "Both header CTAs are dead: \"Този месец\" and \"Дай ми сценарий\"",
+  "verdict": "confirmed",
+  "vnote": "Evidence holds exactly as stated. src/app/(dashboard)/page.tsx:50-55 (the \"/\" route) renders two <Button> elements (\"Този месец\" with Icons.calendar, \"Дай ми сценарий\" with Icons.sparkles) inside PageHeader's actions prop, with no onClick, no asChild/Link, and no form context. PulsePage is an async server component (no \"use client\"), so handlers are impossible there; the Button component (src/comp",
+  "evidence": "page.tsx:50-55 — two <Button> elements with icons and no handler/link in a server component. Visible as the only two buttons in the page header next to \"Добре дошла, Фрина\".",
+  "why": "The primary (filled) button of the whole screen does nothing. \"Дай ми сценарий\" is also meaningless copy for Frina; \"Този месец\" implies period filtering that no metric on the page supports.",
+  "fix": "Remove both until they have behavior. If a daily-plan feature is wanted, replace with a real link: \"Какво да одобря днес\" → an approvals overview (see proposals). Do not ship decorative buttons on an ops tool."
+ },
+ {
+  "screen": "Пулс (dashboard home) — route /",
+  "sev": "P1",
+  "title": "Card copy references a button that does not exist anywhere: „Дръпни“",
+  "verdict": "confirmed",
+  "vnote": "Verified. src/app/(dashboard)/page.tsx:103-104 contains the CardDescription \"Натисни „Изравни“ за моментална корекция, или „Дръпни“ за стратегическо надценяване.\" A case-insensitive repo-wide grep for the stem \"дръпн\" returns only that single line — no button, menu item, or any control labeled „Дръпни“ exists in any component, including the /competitors page the card links to (its only action copy",
+  "evidence": "page.tsx:103-104: \"…или „Дръпни“ за стратегическо надценяване.\" Grep across src finds „Дръпни“ only in this description string — no such control exists in any component.",
+  "why": "Instructional copy teaching users to press a nonexistent button guarantees confusion and makes the panel look unfinished to the client.",
+  "fix": "Delete the „Дръпни“ clause. New description: \"Петте най-големи ценови разлики спрямо конкурентите. Корекциите се преглеждат и одобряват в Конкуренти.\""
+ },
+ {
+  "screen": "Пулс (dashboard home) — route /",
+  "sev": "P1",
+  "title": "English/dev jargon on a screen for a non-technical Bulgarian owner: \"от Supabase\", \"Open Export\", \"лидове\", \"пайплайн\", \"RLS активен\", \"Owner\"",
+  "verdict": "confirmed",
+  "vnote": "All cited evidence verified verbatim. src/app/(dashboard)/page.tsx:67 contains \"от Supabase\" (with sibling jargon \"от локален snapshot\" at :69); :297 contains the untranslated button \"Open Export\"; :89-91 contain \"Експорт лидове\" / \"отворен пайплайн\". src/components/layout/sidebar.tsx:90 contains \"RLS активен. Цените и поръчките са видими само за вашия екип.\" Topbar \"Owner\" is hardcoded English at",
+  "evidence": "page.tsx:67 \"от Supabase\"; page.tsx:297 \"Open Export\"; page.tsx:89-91 \"Експорт лидове\" / \"отворен пайплайн\"; sidebar.tsx:90 \"RLS активен. Цените и поръчките са видими само за вашия екип.\"; topbar shows \"Owner\" and \"nicky@drinkbring.dev\" (a11y snapshot e180-e181).",
+  "why": "PRODUCT.md explicitly lists \"English tech jargon leaking into the Bulgarian UI\" as an anti-reference, and the persona rule says any internal codename is a failure. \"от Supabase\" also fails the honesty goal it was written for — Frina can't map it to \"real shop data\".",
+  "fix": "\"от Supabase\" → \"живи данни · обновени днес в 06:00\" (use getProductsLastSync, products.ts:193); \"Open Export\" → \"Отвори износ\"; \"Експорт лидове\" → \"Запитвания за износ\"; \"отворен пайплайн\" → \"активни разговора\"; sidebar → \"Защитена сесия. Данните се виждат само от вашия екип.\"; \"Owner\" → \"Собственик\"."
+ },
+ {
+  "screen": "Пулс (dashboard home) — route /",
+  "sev": "P1",
+  "title": "\"Стартирай AI обогатяване\" does not start anything — it is a navigation link",
+  "verdict": "confirmed",
+  "vnote": "Verified in code and rendered output. src/app/(dashboard)/page.tsx:255-259 is exactly as cited: <Button variant=\"secondary\" size=\"sm\" className=\"w-full\" asChild> wrapping <Link href=\"/catalog\"><Icons.wand /> Стартирай AI обогатяване</Link>, inside the card titled \"Каталог\" (line 232). The href is a bare /catalog with no params, and the catalog page does not auto-start enrichment on load — enrichme",
+  "evidence": "page.tsx:255-259 — Button asChild wrapping <Link href=\"/catalog\">Стартирай AI обогатяване</Link>. Visible UI: full-width button in the Каталог card.",
+  "why": "A verb like \"Стартирай\" on an AI job is exactly the kind of action the safety model says must be deliberate. Frina pressing it expects a job to begin (and may fear she triggered something costly); in reality it just navigates.",
+  "fix": "Relabel to what it does: \"Към каталога → AI описания\" or \"Прегледай чакащите описания (3 009)\". Reserve \"Стартирай\" wording for the actual run-control on /catalog."
+ },
+ {
+  "screen": "Каталог (catalog upload & AI enrichment) — /catalog",
+  "sev": "P0",
+  "title": "Dead primary header button „Импортирай CSV“",
+  "verdict": "confirmed",
+  "vnote": "Evidence holds exactly. src/app/(dashboard)/catalog/page.tsx:124-126 contains the cited <Button variant=\"secondary\" size=\"sm\"><Icons.sheet /> Импортирай CSV</Button> inside the PageHeader actions slot of an async server component — no onClick, no asChild link, no form (PageHeader renders actions in a plain div, so the native button's implicit type=\"submit\" has nothing to submit; Button in src/comp",
+  "evidence": "page.tsx:124-126 — <Button variant=\"secondary\" size=\"sm\"><Icons.sheet /> Импортирай CSV</Button> in a server component with no onClick, no link, no form; grep across src finds no CSV import handler anywhere.",
+  "why": "It is the first action button on the page. Frina or Plamen clicks it and nothing happens — instant trust damage, and it falsely advertises a capability (the title is literally „Качване и обогатяване“).",
+  "fix": "Remove the button until import exists, or replace with a disabled state + tooltip „очаквайте скоро“. If import is the Valentin pipeline, link to it instead."
+ },
+ {
+  "screen": "Каталог (catalog upload & AI enrichment) — /catalog",
+  "sev": "P1",
+  "title": "Approval in simulation mode is not persisted — review work will be redone",
+  "verdict": "confirmed",
+  "vnote": "All cited evidence verified. push-modal.tsx:299 reads exactly `{liveEnabled ? \"Одобри и качи\" : \"Одобри (симулация)\"}` and the button calls callCommit(false) — operator intent is a real approval. commit/route.ts:96-119 is the `if (dryRun || !liveEnabled)` block: with CLOUDCART_PUSH_ENABLED!==\"true\" every commit is logged as a products_push_log row with status \"dry_run\" and the handler returns; pro",
+  "evidence": "push-modal.tsx:299 button „Одобри (симулация)“; commit/route.ts:96-119 — when CLOUDCART_PUSH_ENABLED!=true every commit is downgraded to a dry_run log row; the product stays in products_pending_push and reappears with the same „Прегледай“ button.",
+  "why": "The word „Одобри“ promises the approval counts. A worker who reviews all 50 pending items in simulation mode has produced nothing reusable; when live push is switched on, every product must be re-reviewed. Hidden rework is the most expensive kind.",
+  "fix": "Add an approved state (e.g. products.approved_text + approved_at written on „Одобри“ regardless of mode), show approved items as „Одобрено — чака включване на качването“, and offer „Качи одобрените (N)“ once live is enabled (still per-product preview-proofed)."
+ },
+ {
+  "screen": "Каталог (catalog upload & AI enrichment) — /catalog",
+  "sev": "P1",
+  "title": "Env-var and protocol jargon in owner-facing copy",
+  "verdict": "confirmed",
+  "vnote": "All four citations verified exactly. push-modal.tsx:173-180 renders \"Live PATCH е изключен (CLOUDCART_PUSH_ENABLED=false). „Одобри и качи\" ще симулира…\" (visible verbatim in .audit/screens/02b-catalog-review-modal.png); push-modal.tsx:252-266 contains both \"Симулация — нищо не е изпратено (env=false). Log #{log_id}.\" and \"Качено успешно — HTTP {http_status}. Log #{log_id}.\"; push-panel.tsx:35 has ",
+  "evidence": "push-modal.tsx:176-179 — „Live PATCH е изключен (CLOUDCART_PUSH_ENABLED=false). „Одобри и качи“ ще симулира — нищо няма да попадне в магазина.“; push-modal.tsx:255-265 — „нищо не е изпратено (env=false). Log #14.“ and „Качено успешно — HTTP 200. Log #…“; push-panel.tsx:35 English badge „LIVE“; page.",
+  "why": "Directly violates PRODUCT.md („no untranslated technical strings“, „no internal codenames“). Frina cannot tell what state the system is in from „CLOUDCART_PUSH_ENABLED=false“ — exactly the trust question this screen exists to answer.",
+  "fix": "Banner: „Тестов режим — одобренията тук НЕ променят магазина. Истинското качване се включва от Настройки.“ Result: „Тест — нищо не е изпратено към магазина. Записано в дневника.“ Success: „Качено успешно в магазина.“ Badge: „на живо“ / „тестов режим“. Keep env/HTTP details in a collapsible „технически детайли“ row for operators."
+ },
+ {
+  "screen": "Каталог (catalog upload & AI enrichment) — /catalog",
+  "sev": "P1",
+  "title": "Dead row checkboxes with no select-all and no batch actions",
+  "verdict": "confirmed",
+  "vnote": "Evidence holds exactly. src/app/(dashboard)/catalog/page.tsx:299-305 renders <input type=\"checkbox\" aria-label={`Избери ${p.name}`}> per row inside an async server component — no \"use client\", no useState/onChange/checked anywhere in the route, no `name` attribute, and the table isn't in a form, so selection is impossible to capture. Header cell above the column (line 279) is an empty <Th classNam",
+  "evidence": "page.tsx:299-305 — <input type=\"checkbox\" aria-label={`Избери ${p.name}`}> rendered for every row; no state, no header checkbox, no action bar anywhere on the page.",
+  "why": "50 interactive controls per page that do nothing. The worker ticks ten rows expecting a batch enrich/approve and discovers the selection is decorative — wasted effort and another fake affordance.",
+  "fix": "Either remove the checkbox column, or wire it: select-all header checkbox + sticky bar „Избрани: N — Обогати с AI / Експортирай“."
+ },
+ {
+  "screen": "Каталог (catalog upload & AI enrichment) — /catalog",
+  "sev": "P1",
+  "title": "3009 enrichments at a fixed batch of 10 — ~301 clicks to clear the backlog",
+  "verdict": "confirmed",
+  "vnote": "All cited evidence verified exactly. Snapshot line 1499 reads \"3009 продукта чакат пренаписване\"; the same snapshot shows \"Готови: 51 / 3060\" and button \"Стартирай AI (10)\". src/app/(dashboard)/catalog/page.tsx lines 127 and 468 both render <EnrichButton batchSize={10} />; the label comes from src/components/catalog/enrich-button.tsx:87 (\"Стартирай AI ({batchSize})\"). Math holds: 3060−51=3009 pend",
+  "evidence": "Snapshot line 1499: „3009 продукта чакат пренаписване“; page.tsx:127 and 468 <EnrichButton batchSize={10} />; button label „Стартирай AI (10)“.",
+  "why": "The screen's own copy admits the backlog, then offers a teaspoon. A daily-use worker physically cannot finish; the catalog enrichment promised to the client stalls at 51/3060.",
+  "fix": "Add „Обработи всички (3009)“ with streamed progress, ETA, and a stop button (the NDJSON streaming already exists), or a nightly auto-run toggle with a daily cap. Keep the 10-batch as a test run."
+ },
+ {
+  "screen": "Каталог (catalog upload & AI enrichment) — /catalog",
+  "sev": "P1",
+  "title": "Review modal has no next/previous — full close-and-hunt cycle per product",
+  "verdict": "partial",
+  "vnote": "Core claim CONFIRMED, severity rationale overstated. All cited evidence is exact: push-panel.tsx:68 is the per-row „Прегледай\" button (setActive opens one product; modal at lines 78-85 takes only onClose); push-modal.tsx:277-304 footer offers only Откажи/Затвори + Симулирай + Одобри и качи — no next/previous control or keyboard nav exists anywhere in the modal (only Escape=close, lines 83-87); aft",
+  "evidence": "push-panel.tsx:68 opens one product; push-modal.tsx:277-301 footer offers only „Откажи / Симулирай / Одобри…“; after commit the only path is „Затвори“ then visually re-finding the next row in a 50-item list.",
+  "why": "This is the worker's core daily loop. ~4 clicks + a visual search per item, ×50+ items, with the list reordering after refresh (push.ts:49 orders by ai_enriched_at desc) — he loses his place constantly.",
+  "fix": "Add „Одобри и следващ“ as the primary button, ←/→ navigation, a position indicator „12 от 50“, and keyboard mapping (Enter = одобри и следващ, Esc = затвори)."
+ },
+ {
+  "screen": "Конкуренти (price intelligence) — /competitors",
+  "sev": "P0",
+  "title": "Header actions „Обнови“ and „Сравни сега“ are dead buttons",
+  "verdict": "confirmed",
+  "vnote": "Evidence holds exactly as stated. src/app/(dashboard)/competitors/page.tsx:123-128 renders both <Button> elements (\"Обнови\" secondary, \"Сравни сега\" primary) inside PageHeader's `actions` prop with no onClick, no href/asChild, no form action. CompetitorsPage is an async server component (no \"use client\"), so handlers could not be passed from it anyway. The Button primitive (src/components/ui/butto",
+  "evidence": "page.tsx:123-128 — both <Button> elements rendered in a server component with no onClick, no form action, no link; visible as „Обнови“ / „Сравни сега“ in 03-competitors.png and snapshot lines 101-106.",
+  "why": "„Сравни сега“ is the page's primary CTA. Clicking it does nothing and gives no feedback — Frina believes a fresh comparison ran; trust collapses the first time someone notices the numbers didn't move.",
+  "fix": "Wire „Сравни сега“ to a compare/scrape trigger endpoint with a running state and completion toast, and „Обнови“ to router.refresh()/revalidate. Until then, remove them — a missing button is honest, a dead one is not."
+ },
+ {
+  "screen": "Конкуренти (price intelligence) — /competitors",
+  "sev": "P1",
+  "title": "„Категория“ filter and „Свали отчет“ are dead buttons",
+  "verdict": "confirmed",
+  "vnote": "Evidence holds exactly as stated. src/app/(dashboard)/competitors/page.tsx lines 175-180 contain the two cited Buttons (\"Категория\" ghost, \"Свали отчет\" secondary) with no onClick/asChild/href and no wrapping form; the page is an async server component, so handlers are impossible to attach there at all. The Button component (src/components/ui/button.tsx) renders a bare <button> with cursor-pointer",
+  "evidence": "page.tsx:175-180 — ghost/secondary Buttons with no handlers; visible above „Цени днес“ table (snapshot lines 538-543).",
+  "why": "They promise filtering and a report export the worker needs daily; both silently no-op.",
+  "fix": "Implement category filter (products carry categories from sync) and CSV export of the comparison rows; or delete the buttons until they exist."
+ },
+ {
+  "screen": "Конкуренти (price intelligence) — /competitors",
+  "sev": "P1",
+  "title": "Approval queue is topped by matches the page itself flags as bogus",
+  "verdict": "confirmed",
+  "vnote": "All cited evidence checks out. (1) Snapshot page-2026-06-12T21-13-47-503Z.yml line 149: row 1 of „Предложени корекции\" is exactly \"Уиски Johnnie Walker - Red Label 1л. 40% … 85.90 € / 17.18 € DrinksTrade / 64.99 € / −24.3% / 98%\"; lines 2216-2239: the same product+competitor pair appears in „За проверка\" with ×0.20 and the \"подозрително ниска\" hint (twice — DrinksTrade AND Sid-shop both at 17.18 €",
+  "evidence": "Same pair appears twice on one screen: „Предложени корекции“ row 1 „Уиски Johnnie Walker - Red Label 1л. 40% … 85.90 € / 17.18 € DrinksTrade / 64.99 € / −24.3% / 98%“ AND „За проверка“ „×0.20 … конкурентската цена е подозрително ниска — провери дали е същият продукт/обем“. price-rules.ts:92-101 caps",
+  "why": "A −24.3% cut on an 85.90 € whisky justified by what is almost certainly a 50ml mini is a real-money trap; the green „98%“ confidence badge actively encourages approving it. The commit route's ±50% guard will NOT stop a −24% move.",
+  "fix": "In the suggestion builder, exclude pairs whose ratio falls in the outlier band (comp/our ≤ 0.5) — route them to „За проверка“ only — and compute the suggestion from the next-lowest credible competitor. Sort capped rows to the bottom with a red, not warning, treatment."
+ },
+ {
+  "screen": "Конкуренти (price intelligence) — /competitors",
+  "sev": "P1",
+  "title": "„Следени продукти 50“ is the query limit, not a real count — all four stat tiles and the queue count are computed on a truncated sample",
+  "verdict": "confirmed",
+  "vnote": "Confirmed, and worse than stated. All cited evidence is verbatim-accurate: page.tsx:71 calls getCompetitorPriceRows({ limit: 50 }); competitors.ts:248/261 applies .limit(50) to the products query with NO .order(), so the 50 rows are an arbitrary truncation; page.tsx:76-83 computes undercut/above/tracked from those rows; page.tsx:90 builds the approval queue from the same rows. Screenshots + playwr",
+  "evidence": "page.tsx:71 getCompetitorPriceRows({ limit: 50 }); page.tsx:83 const tracked = rows.length; UI shows „Следени продукти 50 / след първия scrape“ and „22 чакат одобрение“ derived from the same 50 rows.",
+  "why": "If the matcher tracks more than 50 products, „Под нашата цена 23“, „Над нашата цена 27“ and the pending-22 are all undercounts presented as totals — data dishonesty by accident, and suggestions beyond row 50 are invisible and never reviewed.",
+  "fix": "Run a count query (head:true, count:'exact') for tracked products and compute suggestions over the full set; show „Показани първите 50 от N“ with pagination on the table."
+ },
+ {
+  "screen": "Конкуренти (price intelligence) — /competitors",
+  "sev": "P1",
+  "title": "No data freshness anywhere — „Цени днес“ may silently be days old",
+  "verdict": "confirmed",
+  "vnote": "All cited evidence verified. page.tsx:169 is exactly `<CardTitle>Цени днес</CardTitle>`; competitors.ts:283-296 computes anchorDate = max(scrape_date) with the comment \"so a missed cron day doesn't silently shift the comparison window\" — yet CompetitorPriceRow exposes no date field and a project-wide grep shows anchorDate/scrape_date never reach any component. page.tsx:407-410 renders the static c",
+  "evidence": "page.tsx:169 title „Цени днес“; competitors.ts:285-296 deliberately anchors trends to the newest scrape_date because the cron can miss days — but that date is never rendered. „Следени магазини“ claims „Дневен scrape, исторически архив 90 дни“ with no evidence on screen.",
+  "why": "Violates PRODUCT.md principle #2 (show freshness and source). Frina cannot distinguish \"checked this morning\" from \"job has been broken for a week\" — the exact failure mode the anchorDate code anticipates.",
+  "fix": "Surface anchorDate in the header: „Последна проверка: 12 юни, 06:30 · 12 магазина“. If anchorDate < today, show a warning chip „Данните са от {дата} — днешното сканиране липсва“."
+ },
+ {
+  "screen": "Конкуренти (price intelligence) — /competitors",
+  "sev": "P1",
+  "title": "Modal promises one-click rollback that does not exist for prices",
+  "verdict": "confirmed",
+  "vnote": "Evidence holds exactly as stated. (1) The quoted Bulgarian copy exists verbatim at src/components/competitors/price-modal.tsx:267-271 and renders in the live modal (.audit/screens/03b-competitors-review-modal.png), which offers only Откажи/Симулирай/Одобри buttons. (2) The sole revert endpoint, src/app/api/cloudcart/push/revert/route.ts, is description-only — it calls patchProductDescription() res",
+  "evidence": "price-modal.tsx:267-271: „Записва се в одитния дневник с предишната стойност — връщането назад е едно натискане.“ Only src/app/api/cloudcart/push/revert/route.ts exists (description pushes); there is no price revert endpoint and no revert button anywhere.",
+  "why": "The owner approves cuts partly because she is told undo is trivial. When a mistake happens, the promised one-click undo is not there — direct trust damage at the worst possible moment.",
+  "fix": "Either build /api/cloudcart/price/revert (the log already stores previous_price_eur) plus a „Върни предишната цена“ button in the committed state, or change the copy to „Записва се в одитния дневник с предишната стойност.“ until revert ships."
+ },
+ {
+  "screen": "Конкуренти (price intelligence) — /competitors",
+  "sev": "P1",
+  "title": "After a real approval the row stays in the queue with the old price until nightly sync",
+  "verdict": "confirmed",
+  "vnote": "All three evidence citations are accurate. (1) commit/route.ts:117-132 is the writeLog closure — sb.rpc(\"price_push_log_insert\") — and the route's only other write is the CloudCart PATCH (patchVariantPrice, line 175); Supabase products.price is never touched, and price_push_log is read by no other file, so the queue never learns about pushes. (2) price-modal.tsx:121-123 is exactly setPhase(\"commit",
+  "evidence": "commit/route.ts:117-132 writes only price_push_log, never products.price; price-modal.tsx:121-123 router.refresh() recomputes suggestions from the stale Supabase price (page.tsx:90-113).",
+  "why": "Worker approves, queue still shows the item as pending with the pre-change price — looks like the approval failed, invites double-processing, and makes „22 чакат одобрение“ wrong all day.",
+  "fix": "On a successful pushed commit, update products.price in Supabase (or left-join price_push_log when building suggestions and tag rows „Приложена днес в 14:02“ instead of listing them as pending)."
+ },
+ {
+  "screen": "Конкуренти (price intelligence) — /competitors",
+  "sev": "P1",
+  "title": "English dev jargon in owner-facing copy",
+  "verdict": "confirmed",
+  "vnote": "All six citations verified character-exact in code: price-modal.tsx:168-170 renders \"Live PATCH е изключен (CLOUDCART_PUSH_ENABLED=false)…\" as a warning banner; :289 \"нищо не е изпратено (env=false)\"; :291 \". Log #{log_id}.\"; page.tsx:152 hint \"след първия scrape\"; :409 \"Дневен scrape, исторически архив 90 дни.\"; empty states :188/:419 both reference the raw table name 'competitor_shops'. Rendered",
+  "evidence": "price-modal.tsx:168-171 „Live PATCH е изключен (CLOUDCART_PUSH_ENABLED=false)“; :289 „нищо не е изпратено (env=false)“; :291 „Log #…“; page.tsx:152 „след първия scrape“; :409 „Дневен scrape, исторически архив 90 дни“; empty states :188/:419 reference „таблицата 'competitor_shops'“.",
+  "why": "Persona rule: any env var / English dev jargon is a failure for Frina. The modal banner is shown at the exact moment she decides whether a price change is real or simulated — it must be in her language.",
+  "fix": "Banner: „Прилагането към магазина е изключено от настройките. „Одобри“ ще запише само симулация — цената в магазина няма да се промени.“ Result: „Симулация — нищо не е изпратено към магазина. Запис №14 в дневника.“ Stat hint: „от първото сканиране“. Shops card: „Проверяваме цените всяка нощ; пазим история 90 дни.“ Empty states: „Добави магазини от Настройки и пусни проверка на цените.“"
+ },
+ {
+  "screen": "Социални (/social) — „Съдържание и публикуване\" (social content & publishing)",
+  "sev": "P0",
+  "title": "„Одобри и публикувай\" публикува на живо с един клик — UI hardcode-ва confirmed:true и убива собствения accident guard на API-то",
+  "verdict": "confirmed",
+  "vnote": "Evidence holds exactly as stated. post-card.tsx:67 contains the verbatim quoted line hardcoding confirmed:true; the \"Одобри и публикувай\" button is at lines 190-200 with onClick={triggerPublish} firing the POST directly — no modal, no window.confirm, no second step anywhere in the component. publish/route.ts:48-53 rejects without confirmed:true with the exact hint \"this prevents accidental publish",
+  "evidence": "post-card.tsx:67 `body: JSON.stringify({ post_id: Number(post.id), confirmed: true })` и бутона на ред 190-200; publish/route.ts:48-52 изисква confirmed:true „this prevents accidental publishes\" — но UI винаги го праща. Няма модал за потвърждение, няма преглед.",
+  "why": "Нарушава директно PRODUCT.md принцип 1 („preview first, and require explicit confirmation\"). Щом SOCIAL_PUBLISH_ENABLED стане true, едно случайно докосване (Фрина на телефон) публикува реален пост във Facebook/Instagram без преглед и без връщане назад.",
+  "fix": "Двустъпков поток: кликът отваря модал „Преглед преди публикуване\" с канал, час, визуал и пълен текст + ясен банер „НА ЖИВО\" или „СИМУЛАЦИЯ\", и чак бутонът в модала праща confirmed:true. Дотогава бутонът на картата да се казва „Преглед и одобрение\"."
+ },
+ {
+  "screen": "Социални (/social) — „Съдържание и публикуване\" (social content & publishing)",
+  "sev": "P1",
+  "title": "Провалени постове се показват като „Чернова\", публикувани — като „Одобрен\": статусите лъжат",
+  "verdict": "confirmed",
+  "vnote": "All cited evidence holds exactly. src/app/(dashboard)/social/page.tsx:25-30 contains STATUS_LABEL = { draft: \"drafted\", scheduled: \"scheduled\", published: \"approved\", failed: \"drafted\" }, applied at line 47 via toCard(); src/lib/social.ts:7 confirms \"failed\" and \"published\" are real DB statuses. src/components/social/post-card.tsx:29 has published → \"Публикуван\" (neutral tone), and it is genuinely",
+  "evidence": "page.tsx:25-30 `STATUS_LABEL = { draft: \"drafted\", scheduled: \"scheduled\", published: \"approved\", failed: \"drafted\" }`; PostCard има статус „published\" → „Публикуван\" (post-card.tsx:29), но той е недостижим през този mapping.",
+  "why": "Провал се скрива напълно (никаква червена значка, никаква причина) — никой не разбира, че пост не е излязъл. Публикуваното се брои в „Готови за публикуване / одобрени + насрочени\" — Фрина мисли, че чака, а то вече е живо.",
+  "fix": "Картирай 1:1: published → „Публикуван\" (с дата и линк), failed → нова значка „Неуспешен\" в червено + причина + бутон „Опитай пак\". Извади published от брояча „Готови за публикуване\"."
+ },
+ {
+  "screen": "Социални (/social) — „Съдържание и публикуване\" (social content & publishing)",
+  "sev": "P1",
+  "title": "Грешка в базата/конфигурацията изглежда като празна опашка с нули",
+  "verdict": "confirmed",
+  "vnote": "All cited evidence is exact. src/lib/social.ts:23-29: client() returns null on missing NEXT_PUBLIC_SUPABASE_URL and the try/catch swallows getSupabaseServerClient() failures into null; line 33 `if (!sb) return [];`; line 41 is verbatim `if (error) return [];` — query errors silently discarded (no log, no throw). page.tsx computes ready/drafts from that array, so every failure path renders StatTile",
+  "evidence": "src/lib/social.ts:23-29 (липсващ env → return null → []), ред 41 `if (error) return [];` — и в двата случая екранът показва „0\", „0\" и „Все още няма публикации\". Няма error.tsx/loading.tsx в src/app/(dashboard)/social/.",
+  "why": "Нарушава „Honesty over polish\". Фрина гледа нули и решава, че няма съдържание (или че агентът не работи), докато реално връзката е счупена. Невъзможно е да се различи празно от повредено.",
+  "fix": "getSocialPosts да връща {posts, error} ; при error екранът показва банер „⚠ Връзката с данните не работи — показаното може да не е актуално\" вместо празно състояние, плюс ред „Обновено: преди X мин\" под броячите."
+ },
+ {
+  "screen": "Социални (/social) — „Съдържание и публикуване\" (social content & publishing)",
+  "sev": "P1",
+  "title": "Два мъртви бутона: „Канал\" (филтър) и „Настрой тон\"",
+  "verdict": "confirmed",
+  "vnote": "Evidence holds exactly as stated. src/app/(dashboard)/social/page.tsx lines 95-97 (\"Канал\" with Icons.filter) and 137-139 (\"Настрой тон\" with Icons.cog) are Buttons with no onClick/href/asChild/form action, inside an async server component (line 54) where handlers are impossible. The Button primitive (src/components/ui/button.tsx) renders a plain <button> with cursor-pointer, so both appear clicka",
+  "evidence": "page.tsx:95-97 `<Button variant=\"ghost\" size=\"sm\"><Icons.filter /> Канал</Button>` и page.tsx:137-139 `<Button …><Icons.cog /> Настрой тон</Button>` — и двата без onClick/href в server component; grep потвърждава, че „Настрой тон\" няма цел никъде в src.",
+  "why": "Видими, кликаеми контроли, които не правят нищо — пряко удря доверието („какво друго тук не работи?\") и реална нужда на работника (филтриране на пълна опашка).",
+  "fix": "Краткосрочно: премахни ги. Правилно: „Канал\" → работещ филтър по канал и статус (URL search params, за да преживява refresh); „Настрой тон\" → форма в Настройки, която записва тона в базата."
+ },
+ {
+  "screen": "Социални (/social) — „Съдържание и публикуване\" (social content & publishing)",
+  "sev": "P1",
+  "title": "Английски dev-жаргон и вътрешни имена директно в българския UI",
+  "verdict": "confirmed",
+  "vnote": "All four citations are exact and the UI flow holds. (1) post-card.tsx:84 contains verbatim \"Публикуването е изключено (SOCIAL_PUBLISH_ENABLED).\" — shown in the publishNote box (line 236) on every \"Одобри и публикувай\" click while the env switch is off, which is the default dry-run path (publish/route.ts:157-164). (2) publish/route.ts:100-101 returns \"BUFFER_API_KEY не е конфигуриран. Свържи канали",
+  "evidence": "post-card.tsx:84 „…Публикуването е изключено (SOCIAL_PUBLISH_ENABLED).\"; publish/route.ts:101 „BUFFER_API_KEY не е конфигуриран… добави личния API ключ в env.\" (показва се в publishNote); social-image.ts:39 „KIE_API_KEY not configured\" (показва се в картата при грешка, post-card.tsx:113); post-card.",
+  "why": "Изричен критерий за провал в персоната на Фрина: env имена, API ключове и доставчици нямат място пред нетехнически потребител. „kie.ai · gpt-image\" дори се показва по време на нормална, успешна операция.",
+  "fix": "Преведи и абстрахирай: „Симулация: публикуването на живо е изключено от оператора. Нищо не е изпратено.\"; „Каналите за публикуване не са свързани — пишете на Anchor Media.\"; „Генерирането на изображения не е настроено.\"; баджът да стане само „Генерира визуал · ~1 мин\"."
+ },
+ {
+  "screen": "Социални (/social) — „Съдържание и публикуване\" (social content & publishing)",
+  "sev": "P1",
+  "title": "Опашката обещава „редакция\", но няма редакция, нито изтриване",
+  "verdict": "confirmed",
+  "vnote": "All three evidence points verified against the code. (1) src/app/(dashboard)/social/page.tsx:92 contains the exact copy \"Преглед, редакция и одобрение преди публикуване.\" under the \"Опашка за публикуване\" card (also visible in .audit/screens/04-social.png). (2) src/components/social/post-card.tsx footer spans exactly lines 188-221 and contains only \"Одобри и публикувай\" (drafted posts, POSTs to /a",
+  "evidence": "page.tsx:92 „Преглед, редакция и одобрение преди публикуване.\" — а в post-card.tsx footer (ред 188-221) има само „Одобри и публикувай\" и „Регенерирай\". Никакъв edit/delete; /api/social/posts има само POST.",
+  "why": "Ежедневният работен цикъл е счупен: правописна грешка в чернова = или я публикуваш сгрешена, или я зарязваш завинаги в опашката (и тя брои в „чакат одобрение\" до безкрай).",
+  "fix": "Добави „Редактирай\" (inline textarea на картата) и „Изтрий\" с потвърждение; PATCH/DELETE на /api/social/posts/[id] (чернови само — публикуваните остават неизменими)."
+ },
+ {
+  "screen": "Блог (SEO blog agent) — /blog",
+  "sev": "P1",
+  "title": "Review instructs a fix that the screen makes impossible (no editing anywhere)",
+  "verdict": "confirmed",
+  "vnote": "All cited evidence verified exactly. (1) src/lib/blog-generate.ts:496-498 pushes the exact warning \"остана [ДАННИ: …] placeholder — попълни с реално число преди публикуване\" when body HTML contains \"[ДАННИ:\"; snapshot ref e216 (line 130 of page-2026-06-12T21-15-17-942Z.yml) shows it rendered. (2) Snapshot ref f1e116 (line 274) contains the literal unfilled placeholder \"[ДАННИ: стандартен срок за д",
+  "evidence": "Visible warning: \"⚠ остана [ДАННИ: …] placeholder — попълни с реално число преди публикуване\" (snapshot e216; generated at src/lib/blog-generate.ts:497). The unfilled placeholder is literally in the article FAQ: \"доставката обичайно е в рамките на [ДАННИ: стандартен срок за доставка DrinkBring]\" (sn",
+  "why": "The worker's core daily job on this screen — fix and approve — cannot be completed in the tool. Only escape hatches are Копирай HTML (with no paste-back) or delete + regenerate. This blocks adoption of the whole review flow.",
+  "fix": "Add inline editing: editable meta fields + a body editor (even a plain HTML/textarea pass), PATCH route extended to accept them. Quick win: detect [ДАННИ: …] tokens and render a one-field \"попълни стойността\" prompt that string-replaces into body_html."
+ },
+ {
+  "screen": "Блог (SEO blog agent) — /blog",
+  "sev": "P1",
+  "title": "Publish is allowed with open warnings; the confirm dialog never mentions them",
+  "verdict": "confirmed",
+  "vnote": "Every cited detail checks out. (1) article-card.tsx:86-88 contains exactly the quoted confirm text; it never mentions warnings, and the publish handler (lines 84-105) plus the \"Публикувай в CloudCart\" button (line 232, gated only by disabled={!!busy}) never consult post.warnings — the button even renders for draft status, not just in_review. (2) publish/route.ts:107 has `open_warnings: post.warnin",
+  "evidence": "Confirm text is only \"Публикуване на „…“ в CloudCart (Marketing → Blog)?…\" (article-card.tsx:86-88); publish/route.ts merely counts open_warnings into the plan (line 107) and never blocks. The screenshot shows the same article carrying \"1 ПРЕДУПР.\" with an enabled \"Публикувай в CloudCart\" button.",
+  "why": "An article containing the literal text \"[ДАННИ: …]\" can land in CloudCart. It arrives inactive, but the person activating it in the admin (per step 5 of \"Как работи\") may not re-read 1,800 words — broken text can reach the live shop. Violates \"nothing destructive reaches the live shop\" in spirit.",
+  "fix": "If warnings.length > 0: require a second, explicit confirmation that LISTS the warnings (\"Статията има 1 отворено предупреждение: остана непопълнено [ДАННИ]. Публикувай въпреки това?\"), and block outright when a [ДАННИ:] placeholder remains."
+ },
+ {
+  "screen": "Блог (SEO blog agent) — /blog",
+  "sev": "P1",
+  "title": "Test mode is invisible until after the click, and leaks an env-var name into the Bulgarian UI",
+  "verdict": "confirmed",
+  "vnote": "Every element of the claim checks out. (1) src/components/blog/article-card.tsx:98-100 contains the exact Bulgarian dry-run notice including the raw env-var name \"(BLOG_PUBLISH_ENABLED)\", and it is only set after the publish API responds with dry_run:true — i.e., after the click. (2) The publish button (lines 232-235) reads \"Публикувай в CloudCart\" with no mode hint; snapshot page-2026-06-12T21-15",
+  "evidence": "article-card.tsx:98-100: \"Тестов режим: публикуването е изключено (BLOG_PUBLISH_ENABLED). Планът е валиден — нищо не е изпратено.\" The button before that reads \"Публикувай в CloudCart\" with no mode hint (snapshot e240).",
+  "why": "Frina cannot tell real from simulated before acting — the PRODUCT.md principle \"Safety visible / Honesty over polish\" requires the mode to be visible up front, and \"BLOG_PUBLISH_ENABLED\" is exactly the English dev jargon defined as a failure for her.",
+  "fix": "Expose the switch state to the page (server component reads the env) and when off: relabel the button \"Тестово публикуване\" + show a persistent banner \"Тестов режим — нищо не се изпраща към магазина. Включва се от Настройки.\" Rewrite the notice without the env name: \"Тестов режим: публикуването към магазина е изключено. Проверката мина успешно — нищо не е изпратено.\""
+ },
+ {
+  "screen": "Видео студио (/studio) — генериране на 9:16 продуктови видеа",
+  "sev": "P0",
+  "title": "Dev TODO note rendered in the client-facing UI",
+  "verdict": "confirmed",
+  "vnote": "Every part of the evidence holds. (1) src/app/(dashboard)/studio/page.tsx lines 160-164: when jobs.length > 0, a SectionLabel renders the exact text \"Файловете живеят локално в /public/studio/jobs — за продукция местим в Supabase Storage.\" (text at line 162; cited 161-163 range accurate). (2) SectionLabel (src/components/ui/sectiontitle.tsx:49-57) renders an <h2>, so the note is a level-2 heading ",
+  "evidence": "page.tsx:161-163 renders SectionLabel \"Файловете живеят локално в /public/studio/jobs — за продукция местим в Supabase Storage.\" — visible at the bottom of the screenshot and exposed as a level-2 heading in the accessibility tree (snapshot line 174)",
+  "why": "Direct violation of the product rules (\"no internal codenames\", \"English tech jargon leaking into the Bulgarian UI\" is an anti-reference). For Frina it is unreadable and signals 'this screen is unfinished'; it also publicly admits videos are stored somewhere temporary. This is a trust/adoption block",
+  "fix": "Delete the SectionLabel. If a storage caveat is genuinely needed, replace with plain Bulgarian: \"Клиповете се пазят 30 дни — свали тези, които искаш да запазиш.\" Move the Supabase Storage TODO to code comments or the repo issue tracker."
+ },
+ {
+  "screen": "Видео студио (/studio) — генериране на 9:16 продуктови видеа",
+  "sev": "P1",
+  "title": "Jobs stuck on \"Генерира\" forever — stale status shown as live activity",
+  "verdict": "confirmed",
+  "vnote": "All cited evidence holds. Snapshot lines 167-168 show badge \"Генерира\" + \"2.06.26 г., 16:51\" (11 days before today); screenshot matches (Akashi Blue Blended card). route.ts:127-150 is the child.on(\"close\") handler, and in both terminal branches controller.enqueue runs BEFORE finishStudioJob (line 130 buffer flush; line 134 send() before finishStudioJob at 135; line 130 before the 'ready' write at ",
+  "evidence": "Screenshot + snapshot lines 167-168: badge \"Генерира\" with timestamp \"2.06.26 г., 16:51\" (11 days before today). Root cause: route.ts:127-150 — when the client cancels, controller.enqueue inside the 'close' handler throws (stream already cancelled), so finishStudioJob is never reached; nothing ever ",
+  "why": "Frina sees a 11-day-old \"Генерира\" and concludes either the AI is still working or the system is broken. Violates 'Honesty over polish'.",
+  "fix": "1) In route.ts wrap send() in try/catch and call finishStudioJob({status:'cancelled'}) from the stream cancel() handler; 2) in getStudioJobs (or the page) display any 'running'/'queued' job older than ~15 min as \"Прекъснато\" with a re-run action."
+ },
+ {
+  "screen": "Видео студио (/studio) — генериране на 9:16 продуктови видеа",
+  "sev": "P1",
+  "title": "\"Виж / генерирай пак\" never shows the video — it silently regenerates",
+  "verdict": "confirmed",
+  "vnote": "Evidence holds exactly as cited. video-studio.tsx:197-200 contains the quoted Button with onClick={() => start(p)} and label `ready ? \"Виж / генерирай пак\" : \"Генерирай видео\"`. start() (lines 72-126) unconditionally sets phase to \"generating\", clears videoUrl, and POSTs /api/studio/generate — it never checks results[productKey(p)]. The results map stores the ready URL (line 141) but is only truth",
+  "evidence": "video-studio.tsx:197-200: <Button onClick={() => start(p)}>…{ready ? \"Виж / генерирай пак\" : \"Генерирай видео\"}. start() always sets phase to \"generating\" and POSTs /api/studio/generate; results[productKey] holds the ready URL but is never opened.",
+  "why": "The \"Виж\" half of the label is false. A worker who wants to re-watch the clip they just made instead triggers a fresh multi-minute paid generation. Mislabeled destructive-ish button = P1 by the audit rules.",
+  "fix": "Two actions on a ready card: \"Виж видеото\" opens the modal directly in phase 'ready' with the stored URL; \"Генерирай ново\" starts a run, ideally with a one-line confirm: \"Ще създадем ново видео (отнема няколко минути). Продължи?\""
+ },
+ {
+  "screen": "Видео студио (/studio) — генериране на 9:16 продуктови видеа",
+  "sev": "P1",
+  "title": "Escape / backdrop click kills a multi-minute job with no confirmation and no background continuation",
+  "verdict": "confirmed",
+  "vnote": "Evidence holds exactly as stated. video-studio.tsx: close() (lines 65-70) unconditionally aborts the in-flight fetch; the full-viewport backdrop div (208-211) has onClick={close}, and an Escape keydown handler (149-154) calls close() too — no confirmation dialog exists anywhere in the component, and the listener is active mid-generation. Server route.ts lines 152-154 are verbatim `cancel() { child",
+  "evidence": "video-studio.tsx:65-70 close() aborts the fetch; backdrop div onClick={close} (line 209-211) and Escape handler (149-154); route.ts:152-154 cancel() kills the Python child",
+  "why": "One stray click destroys minutes of waiting and paid API calls, and (combined with the bug above) leaves a permanently-\"Генерира\" row in Supabase. Workers will hit this daily.",
+  "fix": "While phase==='generating', require confirmation to close (\"Видеото още се прави. Спри генерирането?\") — or better, let close() detach instead of abort: the job continues server-side and surfaces in \"Моите видеа\" when done (studio_jobs already tracks it)."
+ },
+ {
+  "screen": "Видео студио (/studio) — генериране на 9:16 продуктови видеа",
+  "sev": "P1",
+  "title": "No product picker — \"Избери продукт\" offers only 9 hardcoded Japanese whiskies out of 3,059 products",
+  "verdict": "confirmed",
+  "vnote": "All cited evidence verified. src/app/(dashboard)/studio/page.tsx line 11 has JP_RE exactly as quoted; lines 42-45 filter the first 500 products and slice(0,9); line 38 calls getProducts({limit:500}) which orders by name ascending (src/lib/products.ts:101), so \"first 500 by name\" is accurate; line 71 has the exact header copy. VideoStudio (src/components/studio/video-studio.tsx) has no search/filte",
+  "evidence": "page.tsx:11 JP_RE = /японск|taketsuru|yoichi|akashi|…|sake/i; lines 42-45 filter rows (first 500 by name) and slice(0,9). Header copy on screen: \"Избери продукт и създай разказно видео…\"",
+  "why": "The screen's promise is broken for the daily worker: videos for anything outside this demo subset are impossible. The curation is also invisible — neither persona can tell why these 9 appear. Bonus bug: the Taketsuru/Yoichi 'story product first' sort runs AFTER slice(0,9) (lines 48-52), so on alphab",
+  "fix": "Add a search/autocomplete (\"Търси сред 3 059 продукта…\") backed by the existing getProducts({search}) and keep the curated row as \"Предложени за видео\". Move the sort before the slice if curation stays."
+ },
+ {
+  "screen": "Експорт (B2B leads) — /export",
+  "sev": "P0",
+  "title": "Primary CTA 'Намери лидове' is a dead button — and the empty state instructs the user to press it",
+  "verdict": "confirmed",
+  "vnote": "Confirmed on all points. (1) C:/Users/babas/OneDrive/Documents/Coding/Alcohol/src/app/(dashboard)/export/page.tsx lines 72-74 contain exactly `<Button size=\"sm\"><Icons.target /> Намери лидове</Button>` — no onClick, no asChild/Link, no wrapping form. The page is an async React Server Component (no \"use client\"), so it cannot attach a handler at all; Button (src/components/ui/button.tsx) renders a ",
+  "evidence": "page.tsx:72-74 (<Button size=\"sm\"><Icons.target /> Намери лидове</Button> — no onClick, no form, no Link); empty state copy page.tsx:128-129: 'Стартирай търсене на B2B купувачи — AI ще започне да попълва пайплайна тук.' No /api/export/* route exists (src/app/api has no export/leads endpoint).",
+  "why": "The screen's entire value proposition funnels into this button. Both personas click it, nothing happens, and the whole module reads as fake — exactly the 'dead button' trust killer.",
+  "fix": "Either wire it to a real lead-discovery job (API route + job row + progress toast), or disable it with honest copy: button disabled + tooltip 'В подготовка', plus a banner 'Този модул е в подготовка — все още не търси партньори и не изпраща съобщения.'"
+ },
+ {
+  "screen": "Експорт (B2B leads) — /export",
+  "sev": "P0",
+  "title": "Per-row worker actions 'Пиши' / 'Отвори' do nothing",
+  "verdict": "confirmed",
+  "vnote": "Evidence holds exactly as cited. src/app/(dashboard)/export/page.tsx is an async server component (no \"use client\"); lines 174-182 render the \"Пиши\"/\"Отвори\" buttons with no onClick, no link (no asChild/href), and no form/server action — and the shared Button (src/components/ui/button.tsx) is a bare styled <button> with no intrinsic behavior, so clicking does nothing. Glob src/components/**/*expor",
+  "evidence": "page.tsx:174-182 — both buttons rendered inside a server component with no handler; no client component for export exists (Glob src/components/**/*export* → no files).",
+  "why": "These are the daily unit of work for Plamen (send first AI message / open conversation). With them dead, the queue cannot be processed at all — the screen has zero throughput.",
+  "fix": "Build a lead drawer (client component): row click or 'Отвори' opens history + AI draft; 'Пиши' opens the draft in approve-then-send mode behind the existing approval pattern used by CloudCart push."
+ },
+ {
+  "screen": "Експорт (B2B leads) — /export",
+  "sev": "P1",
+  "title": "Raw database table name leaks into the UI: 'export_markets'",
+  "verdict": "confirmed",
+  "vnote": "Evidence holds on all points. (1) src/app/(dashboard)/export/page.tsx:207 contains exactly description=\"Добави целеви пазари в 'export_markets'.\" as the EmptyState text for the \"Топ пазари\" card when markets.length === 0. (2) The string is visible in .audit/screens/07-export.png and in the playwright snapshot (lines 156-157), and since the captured state has zero markets, this is the actual render",
+  "evidence": "page.tsx:207 / visible on screen: 'Добави целеви пазари в 'export_markets'.'",
+  "why": "Direct violation of 'no internal codenames' (PRODUCT.md design principle 3) and of the persona rule that any dev jargon for Frina is a failure. It is also a dead-end instruction — there is no UI to add markets.",
+  "fix": "Replace with: 'Добави целеви пазари — например Германия, Полша, Нидерландия.' and add an 'Добави пазар' button writing to export_markets (small modal: име, бележка)."
+ },
+ {
+  "screen": "Експорт (B2B leads) — /export",
+  "sev": "P1",
+  "title": "'Outreach шаблон' card shows hardcoded content as if it were the live template, with a dead 'Редактирай' button",
+  "verdict": "confirmed",
+  "vnote": "Evidence holds exactly as stated. src/app/(dashboard)/export/page.tsx:239-247 verified: the three \"Активни хукове\" bullets are literal JSX strings (lines 241-243), and the \"Редактирай\" Button (245-247) has no onClick/asChild/href — and cannot have one, since the page is an async server component; ui/button.tsx renders a plain <button> with no default behavior. No template data exists anywhere: the",
+  "evidence": "page.tsx:239-247 — the three 'Активни хукове' bullets ('Кратко въведение, единствена реколта', 'Цена FOB Бургас, минимум 12 каси', 'Линк към продуктов каталог') are literal JSX strings, not loaded from anywhere; 'Редактирай' has no handler.",
+  "why": "Presents mock data as real configuration — violates 'Honesty over polish'. Frina believes an English outreach template already exists and is brand-approved; the worker believes he can edit it.",
+  "fix": "Load the template from a settings/DB record and wire 'Редактирай' to an editor; until then label the card 'Примерен шаблон (още не е активен)' and remove the edit button."
+ },
+ {
+  "screen": "Експорт (B2B leads) — /export",
+  "sev": "P1",
+  "title": "DB errors are silently swallowed — an outage is indistinguishable from an empty pipeline",
+  "verdict": "confirmed",
+  "vnote": "Evidence holds exactly as stated. src/lib/export.ts lines 48/60 are `if (!sb) return [];` and lines 53/68 are `if (error) return [];` — verbatim; additionally lines 41-43 swallow client-construction exceptions via bare `catch { return null; }`, and there is no console.error/warn anywhere in the file. The page (src/app/(dashboard)/export/page.tsx) branches only on `leads.length === 0` (line 125), r",
+  "evidence": "export.ts:48, 53, 60, 68 — `if (!sb) return []` and `if (error) return []`; the page then renders 'Все още няма лидове' and all-zero tiles.",
+  "why": "If Supabase is misconfigured or the query fails, the owner sees 'no leads' and believes work stopped or data vanished. Breaks the 'show data freshness and source' principle.",
+  "fix": "Propagate an error flag from the loaders and render a distinct state: 'Грешка при зареждане на лидовете — данните може да са непълни. Опитай отново.' with a retry, never the happy empty state."
+ },
+ {
+  "screen": "Експорт (B2B leads) — /export",
+  "sev": "P1",
+  "title": "Header promises an AI outreach loop that does not exist, with no 'not live yet' marker",
+  "verdict": "confirmed",
+  "vnote": "Every element of the claim verified. (1) The quoted header text exists verbatim at src/app/(dashboard)/export/page.tsx:66 and renders on screen per .audit/screens/07-export.png. (2) No sending pipeline: grep across src/scripts/db for nodemailer/smtp/resend/sendgrid/mailgun/sendMail/outreach finds nothing but the on-page card title \"Outreach шаблон\". (3) No follow-up tracker: no reply/IMAP/inbox co",
+  "evidence": "page.tsx:66 / on-screen: 'Намираме партньори по свят. AI пише първото съобщение, ти потвърждаваш, той следи отговорите.' — no sending pipeline, no follow-up tracker, no API route exists.",
+  "why": "For an app whose core promise is 'nothing reaches the outside world without approval', describing autonomous email outreach in present tense with zero status indication is the worst kind of real-vs-simulated ambiguity for the owner.",
+  "fix": "Until built, change to future/explicit-status copy: 'Тук ще намираме B2B партньори. AI ще подготвя първото съобщение, а ти ще одобряваш всяко преди изпращане.' plus a visible 'В подготовка' badge next to the title."
+ },
+ {
+  "screen": "Поща (mail triage for Plamen) — /mail",
+  "sev": "P0",
+  "title": "Primary CTA 'Свържи Gmail' is dead and the empty state instructs users to use it",
+  "verdict": "confirmed",
+  "vnote": "All three evidence items hold exactly as cited, and the claim is if anything understated.\n\n1. Dead CTA — confirmed. C:/Users/babas/OneDrive/Documents/Coding/Alcohol/src/app/(dashboard)/mail/page.tsx lines 64-66 contain literally `<Button size=\"sm\"><Icons.link /> Свържи Gmail</Button>` with no onClick, no href, no asChild/Link wrapper, and no form. The page is an async Server Component (no \"use cli",
+  "evidence": "page.tsx:64-66 (<Button size=\"sm\"><Icons.link /> Свържи Gmail</Button> — no handler, no href); empty state copy page.tsx:125: 'Свържи Gmail на Пламен — AI ще започне да категоризира съобщенията тук.'; Glob of src/app/api/**/route.ts shows no auth/google or mail route exists",
+  "why": "The screen's only path forward sends both personas into a click that does nothing. For Frina this reads as 'the panel is broken'; for Plamen it blocks the entire feature.",
+  "fix": "Until OAuth exists, replace the button with an honest status pill ('Gmail: не е свързан — настройва се от Anchor Media') and change the empty-state copy to 'Пощата още не е свързана. Свързването на Gmail се прави еднократно от Настройки.' When building it, add /api/auth/google OAuth route + token storage and make the button start that flow."
+ },
+ {
+  "screen": "Поща (mail triage for Plamen) — /mail",
+  "sev": "P0",
+  "title": "The mail agent has no backend at all — screen is a facade over an empty table",
+  "verdict": "partial",
+  "vnote": "The factual evidence is accurate, but two key framings are overstated, so the claim is real-but-mischaracterized.\n\nCONFIRMED facts:\n1. Zero writers exist for mail_messages anywhere in the repo. Repo-wide grep hits only: C:/Users/babas/OneDrive/Documents/Coding/Alcohol/src/lib/mail.ts (read-only: getMailMessages select at line 34, head:true count queries at lines 58-75), db/006_mail_messages.sql (D",
+  "evidence": "Grep for mail_messages across the repo: only reader is src/lib/mail.ts; no writer in src/app/api or scripts/; docs/cloudcart.md:115 claims 'order webhook → row in mail_messages' but src/app/api/cloudcart/webhook/route.ts never references the table",
+  "why": "Categorization, AI summaries, drafts, urgent alerts — everything the header promises ('Категоризация, отговори и спешни сигнали преди да стигнат до телефона ти') is unimplemented. Violates PRODUCT.md 'Honesty over polish'.",
+  "fix": "Either build the minimal ingestion path (Gmail OAuth + sync job writing mail_messages + AI categorizer), or visibly label the screen as upcoming: a banner 'Този модул се подготвя — още не получава писма.' Do not ship a polished shell that implies a running agent."
+ },
+ {
+  "screen": "Поща (mail triage for Plamen) — /mail",
+  "sev": "P1",
+  "title": "All remaining buttons on the page are also dead (9 more)",
+  "verdict": "confirmed",
+  "vnote": "All 6 line citations in src/app/(dashboard)/mail/page.tsx match exactly: 61-63 Синхронизирай, 112-114 Категория, 115-117 Търси, 158-172 Прегледай чернова/Отговори/Отвори/Архив, 216-218 Правила за категоризация, 235-237 Промени подписа — exactly 9 distinct buttons beyond Свържи Gmail (64-66). MailPage is an async server component with no \"use client\"; grep confirms zero onClick/action/href/<form> i",
+  "evidence": "page.tsx:61-63 'Синхронизирай', 112-114 'Категория', 115-117 'Търси', 158-172 'Прегледай чернова'/'Отговори'/'Отвори'/'Архив', 216-218 'Правила за категоризация', 235-237 'Промени подписа' — server component, zero onClick/action/href anywhere on the page",
+  "why": "Every affordance is a lie; Plamen cannot perform a single unit of work, and discovering 10 dead controls one by one destroys adoption.",
+  "fix": "Wire row actions as server actions (archive = status update + revalidate; open = detail drawer; draft = modal with edit/send). Remove or disable-with-tooltip ('очаквайте') any control that cannot work yet."
+ },
+ {
+  "screen": "Поща (mail triage for Plamen) — /mail",
+  "sev": "P1",
+  "title": "DB errors and missing config render as 'Входящата кутия е празна'",
+  "verdict": "confirmed",
+  "vnote": "All cited evidence verified exactly. src/lib/mail.ts:32 is `if (!sb) return [];` and :41 is `if (error) return [];` — the Supabase error object is silently discarded (no logging, no throw, no error sentinel), so both missing env config and DB errors return [] identical to a genuinely empty table. src/app/(dashboard)/mail/page.tsx:121-126 renders EmptyState \"Входящата кутия е празна\" solely on mess",
+  "evidence": "src/lib/mail.ts:32 'if (!sb) return [];' and :41 'if (error) return [];' — both collapse to the empty state (page.tsx:121-126)",
+  "why": "A Supabase outage or env misconfiguration is indistinguishable from a genuinely clean inbox; Plamen would think he's done while complaints pile up unseen.",
+  "fix": "Return a discriminated result ({ ok, messages } | { ok: false, error }) and render a distinct error state: 'Връзката с базата не успя. Опитай отново.' with a retry button."
+ },
+ {
+  "screen": "Поща (mail triage for Plamen) — /mail",
+  "sev": "P1",
+  "title": "Stat tile labels don't match what is computed",
+  "verdict": "confirmed",
+  "vnote": "All evidence verified against source. (1) page.tsx:88-90: 'Архивирани' tile counts m.status===\"archived\" within messages from getMailMessages(30) — a 30-row window ordered by importance desc then received_at desc (src/lib/mail.ts:33-40) with no date filter — while the hint says 'този месец'. Worse than stated: the window is importance-sorted, so archived rows may not even appear in it, allowing th",
+  "evidence": "page.tsx:88-90 'Архивирани' counts archived rows within the 30-message window but hint says 'този месец'; page.tsx:94-98 'Общо съобщения' is messages.length capped at the query limit of 30 ('последните 30' would show 30 even with 500 mails); exact-count helper getMailStats() exists (src/lib/mail.ts:",
+  "why": "Once real mail flows, Frina's first question ('is work progressing?') gets answered with quietly wrong numbers.",
+  "fix": "Use getMailStats() for the tiles; relabel honestly: 'Архивирани — общо' (or add a real month filter on received_at), 'В кутията — показани последните 30'."
+ },
+ {
+  "screen": "Поща (mail triage for Plamen) — /mail",
+  "sev": "P1",
+  "title": "Archived mail is not excluded from the inbox and status is never shown",
+  "verdict": "confirmed",
+  "vnote": "Evidence holds. (1) src/lib/mail.ts:33-40 getMailMessages queries mail_messages with only importance/received_at ordering and a limit — no status filter whatsoever, so archived rows are returned; the sole caller (src/app/(dashboard)/mail/page.tsx:38) renders every returned row via messages.map with no client-side status filtering. (2) Per-message status is never rendered: the only m.status referen",
+  "evidence": "src/lib/mail.ts:33-40 — no .neq('status','archived') filter; MailStatus 'unread'/'read'/'replied' defined (mail.ts:13) but never rendered in page.tsx",
+  "why": "Archive will appear broken (message stays in list), and Plamen can't see what's already handled vs new — guaranteed redone work.",
+  "fix": "Filter archived out of getMailMessages, bold-style unread rows, and add a small status chip ('отговорено') on replied mail."
+ },
+ {
+  "screen": "Поща (mail triage for Plamen) — /mail",
+  "sev": "P1",
+  "title": "Urgency badge and sort order disagree — 'Спешните вървят отгоре' is not guaranteed",
+  "verdict": "partial",
+  "vnote": "Core finding is real; the cited counterexample is wrong. Verified: page.tsx:39-41 and :130 define urgent as complaint OR importance>=1; page.tsx:137 applies the red left border on that predicate; page.tsx:108 promises 'Спешните вървят отгоре'; mail.ts:38-39 sorts by importance desc then received_at desc with category never a sort key; db/006_mail_messages.sql:24 confirms importance defaults to 0. ",
+  "evidence": "page.tsx:39-41/130 define urgent as complaint OR importance>=1; mail.ts:38 sorts by importance only — a жалба with importance 0 gets the red left border (page.tsx:137) but sorts below non-urgent importance-1 mail; copy at page.tsx:108: 'Спешните вървят отгоре.'",
+  "why": "The one promise the card header makes would be visibly false on the first complaint with default importance.",
+  "fix": "Sort by the same urgency predicate (e.g. order by (category='complaint')::int + importance desc, or bump complaint importance at ingest)."
+ },
+ {
+  "screen": "Дайджест (industry news digest) — /digest",
+  "sev": "P1",
+  "title": "Raw English API errors shown to the user on generation failure",
+  "verdict": "confirmed",
+  "vnote": "Every cited line exists verbatim and the leak path is fully wired with no sanitization layer. src/lib/news-digest.ts throws English errors at exactly the cited lines — 127 (\"ANTHROPIC_API_KEY is not set\"), 150 (`Anthropic HTTP ${status}: ` + up to 200 chars of raw API body), 111 (\"model response has no JSON object: ...\"), 250 (`news_digest_upsert: ${error.message}`, leaking the RPC name + raw Post",
+  "evidence": "generate-button.tsx:25 setError(json.error ?? `Грешка (HTTP ${res.status})`) renders whatever the pipeline returns; news-digest.ts produces English strings like \"ANTHROPIC_API_KEY is not set\" (line 127), \"Anthropic HTTP 429: ...\" (line 150), \"model response has no JSON object\" (line 111), \"news_dige",
+  "why": "Frina is the declared persona who must never see English dev jargon (design principle 3); a failed click currently shows her internal API plumbing and erodes trust in the whole panel.",
+  "fix": "Map all failures to one plain-Bulgarian message in the button component — „Дайджестът не се генерира. Опитай отново след минута.“ — and put the technical string only in title= tooltip / console for operators."
+ },
+ {
+  "screen": "Настройки — \"Връзки и достъп\" (/settings)",
+  "sev": "P0",
+  "title": "\"Свържи\" buttons on broken integrations do nothing",
+  "verdict": "confirmed",
+  "vnote": "Evidence holds exactly as stated. C:/Users/babas/OneDrive/Documents/Coding/Alcohol/src/app/(dashboard)/settings/page.tsx lines 243-245 contain `<Button size=\"sm\" variant=\"secondary\"><Icons.link /> Свържи</Button>` with no onClick, no href, no asChild/Link wrapper, no form/server action anywhere in the file. The page is an async server component (no \"use client\"), so no client handler could exist; ",
+  "evidence": "page.tsx:243-245 — <Button size=\"sm\" variant=\"secondary\"><Icons.link /> Свържи</Button> with no onClick/href, rendered for Gmail and Buffer rows that display \"Липсва ключ\". Visible in screenshot on both rows.",
+  "why": "This is the screen's repair path: it tells the user something is broken (\"Липсва ключ\") and offers a fix button that is dead. Frina clicks, nothing happens, she concludes the panel is broken; Plamen has no way to restore mail/social automation. Dead button on the failure path is the single worst tru",
+  "fix": "Either wire it (open a dialog with a key-paste field that POSTs to a server route writing to Vercel env via API, or an OAuth start URL for Gmail) or replace with an honest non-button: \"Ключът се добавя от техническия екип — Поискай свързване\" that sends a prefilled request email to Anchor Media."
+ },
+ {
+  "screen": "Настройки — \"Връзки и достъп\" (/settings)",
+  "sev": "P1",
+  "title": "\"Тествай всички\" — the page's primary header action is a dead button",
+  "verdict": "confirmed",
+  "vnote": "Verified exactly as stated. src/app/(dashboard)/settings/page.tsx lines 88-92: the \"Тествай всички\" Button (secondary/sm, Icons.refresh) is passed as the PageHeader actions prop with no onClick, no form, no asChild link — inside `export default async function SettingsPage()` (line 80), an async server component with no \"use client\", so no handler could exist there. Button (src/components/ui/button",
+  "evidence": "page.tsx:89-91 — <Button variant=\"secondary\" size=\"sm\"><Icons.refresh /> Тествай всички</Button> inside an async server component, no handler anywhere (grep over src finds only this occurrence).",
+  "why": "It is the most prominent action on the screen and silently does nothing. It also implants a false mental model that tests must be triggered manually, when checks actually run on every page load.",
+  "fix": "Make it a client component that calls a new GET /api/integrations/check and re-renders rows with per-row spinners, then shows \"Последна проверка: 14:32\". Until built, remove the button — the page already self-checks on load."
+ },
+ {
+  "screen": "Настройки — \"Връзки и достъп\" (/settings)",
+  "sev": "P1",
+  "title": "All four \"Настрой\" buttons are dead",
+  "verdict": "confirmed",
+  "vnote": "Evidence holds exactly as stated. src/app/(dashboard)/settings/page.tsx lines 238-241 render <Button variant=\"ghost\" size=\"sm\"><Icons.cog /> Настрой</Button> for every row with actualStatus === \"connected\", with no onClick/asChild/href/form — and the file is an async server component (no \"use client\"), so no handler could exist there at all. The Button component (src/components/ui/button.tsx) is a",
+  "evidence": "page.tsx:239-241 — <Button variant=\"ghost\" size=\"sm\"><Icons.cog /> Настрой</Button> rendered for every connected row (CloudCart, Supabase, Anthropic, OpenAI); no onClick.",
+  "why": "Four more no-op buttons teach both personas that buttons on this panel can't be trusted, which bleeds into screens where buttons DO touch the live shop.",
+  "fix": "Remove them until there is something to configure. If kept for CloudCart, point it at a real config surface (e.g. sync schedule / page-size settings dialog)."
+ },
+ {
+  "screen": "Настройки — \"Връзки и достъп\" (/settings)",
+  "sev": "P1",
+  "title": "Raw env-var names and English dev jargon shown to the non-technical owner",
+  "verdict": "confirmed",
+  "vnote": "Every cited string exists at the exact file:line claimed and renders on screen. Code: src/lib/integrations.ts:47 builds `липсват: ${missing.join(\", \")}` from raw env-var names; integrations.ts:85 returns \"ключ в .env\"; src/app/(dashboard)/settings/page.tsx has \"Source-of-truth\" (:100), \"Каталог + наличности (Phase 1: pull, Phase 2: AI-описания push).\" (:40), \"OAuth, read + send\" (:45), \"Достъп с S",
+  "evidence": "Visible copy: \"липсват: GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET\" (integrations.ts:47), \"ключ в .env\" (integrations.ts:85), \"Source-of-truth\" (page.tsx:100), \"Каталог + наличности (Phase 1: pull, Phase 2: AI-описания push).\" (page.tsx:40), \"OAuth, read + send\" (page.tsx:45), \"Достъп с Supa",
+  "why": "PRODUCT.md explicitly bans English tech jargon and internal codenames (\"Recognition over recall\"); Frina does not know what an env var, OAuth, RLS or \"Phase 1: pull\" is. This screen currently reads as written for the dev team, not the client.",
+  "fix": "Plain Bulgarian first, tech detail collapsed: \"Чака се ключ за достъп от Google — добавя се от техническия екип\" with the var names behind a small \"технически детайли\" expander. Replace \"Source-of-truth\" → \"Основен източник на каталога\"; CloudCart desc → \"Каталогът и наличностите идват оттук. AI-описания се публикуват обратно само след одобрение.\"; \"ключ в .env\" → \"ключът е въведен на сървъра\"; Ек"
+ }
+]

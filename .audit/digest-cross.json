@@ -1,0 +1,939 @@
+[
+ {
+  "key": "navigation-ia",
+  "summary": "Shell audit of DrinkBring Control (nav, IA, topbar, login, mobile). The skeleton is solid: 10 Bulgarian-labeled items in 3 groups (Операции / Растеж / Инструменти, nav-config.ts), consistent page identity via PageHeader eyebrows that match nav labels on all 10 pages, working active-state in the sidebar, and a real mobile drawer (mobile-nav.tsx, hamburger visible in 12-mobile-competitors.png). Auth gating is correctly enforced in middleware (src/lib/supabase/middleware.ts revalidates via getUser()).\n\nBut the chrome over-promises: the topbar search (\"Търси продукт, конкурент, имейл\" + ⌘K) is 100% dead — no handler, no ⌘K listener anywhere; the bell shows a permanent fake unread dot wired to nothing; the account chip has no menu, so THERE IS NO WAY TO LOG OUT in the entire app (\"auth.signout\": \"Изход\" exists in i18n.ts:25 but is never rendered). The home page greets everyone as \"Добре дошла, Фрина\" (hardcoded), labels everyone \"Owner\" (English, hardcoded), and its two header CTAs (\"Този месец\", \"Дай ми сценарий\") plus the \"Изравни\" row action do nothing. Login has no password reset, surfaces raw English Supabase errors as transient toasts, and reassures Frina with \"RLS политики и токен с кратък живот\" — exactly the jargon PRODUCT.md bans. The \"ново\" badges on Блог/Видео студио are hardcoded strings that never expire, and the nav shows zero queue counts, so Plamen can't see what's left without visiting each page.\n\nIA verdict: the 3-group shape is right, but 10 items is one too many. Дайджест doesn't earn top-level (it's a read-only morning page already surfaced as the \"Новини от бранша\" card on Пулс); Социални/Блог/Видео студио are three identical generate→review→publish queues that should be one \"Съдържание\" area; \"Експорт\" (actually B2B leads: \"B2B доставчици и купувачи\") is mislabeled and mis-grouped under \"Растеж\" next to content tools, and reads like \"download CSV\".",
+  "issues": [
+   {
+    "severity": "P0",
+    "title": "Global search is dead UI — promises product/competitor/mail search with ⌘K, does nothing",
+    "evidence": "src/components/layout/topbar.tsx:20-32 — Input with placeholder=\"Търси продукт, конкурент, имейл\" has no value/onChange/onKeyDown/form; the ⌘K <kbd> is a static decoration. Grep for metaKey/KeyK across src/ finds only Escape handlers in modals — no global ⌘K listener exists. Visible in 01-pulse.png and on mobile (12-mobile-competitors.png) where the dead field eats half the topbar.",
+    "why": "Both personas hit this daily: Plamen would use search as the fastest path to a product/email; Frina types a brand name and gets silence. A prominently promised feature that silently does nothing is the single worst trust signal in the shell (PRODUCT.md: 'Honesty over polish').",
+    "fix": "Either ship a ⌘K command palette (products from Supabase cache, competitor shops, mail subjects, plus nav jump actions) or remove the field and kbd entirely until it exists. Interim: make Enter navigate to /catalog?q=<term>."
+   },
+   {
+    "severity": "P0",
+    "title": "No logout and no account menu anywhere in the app",
+    "evidence": "src/components/layout/topbar.tsx:41-49 — the avatar/email block is a static <div>, no dropdown, no onClick. \"auth.signout\": \"Изход\" exists in src/lib/i18n.ts:25 but grep shows it is never rendered; supabase.auth.signOut() is called nowhere in src/. On mobile the block is hidden entirely (className=\"hidden sm:flex\"), so a phone user can't even see who is logged in.",
+    "why": "This is an authenticated panel showing prices, margins and customer mail. Frina on a shared/family device cannot end her session; switching from Frina's account to Plamen's requires manually clearing cookies — impossible for non-technical users. The audit question 'can the user log out?' — answer: no, by no means.",
+    "fix": "Make the avatar a dropdown: signed-in email, role from a profile table (not hardcoded), \"Изход\" calling supabase.auth.signOut() + redirect to /login. Render a compact version inside the mobile drawer footer too."
+   },
+   {
+    "severity": "P1",
+    "title": "Notification bell is fake: permanent unread dot, wired to nothing",
+    "evidence": "src/components/layout/topbar.tsx:34-40 — <Button aria-label=\"Notifications\"> has no onClick/popover; the brass dot is hardcoded JSX (aria-hidden span with bg-brass), so it shows 'unread' forever. Grep for any notifications source finds none. Dot visible top-right in 01-pulse.png.",
+    "why": "Frina sees a glowing 'something new' indicator every visit, clicks it, nothing happens. Permanent false signals train both personas to ignore real ones — and the panel's whole job is surfacing things needing approval.",
+    "fix": "Remove the bell until there is a notifications feed, or back it with real events (pending price corrections, blog drafts, urgent mail — counts already exist via getPendingPushCount/getMailStats) and show the dot only when count > 0, opening a popover listing them."
+   },
+   {
+    "severity": "P1",
+    "title": "Identity is hardcoded: everyone is greeted as Frina and labeled \"Owner\"",
+    "evidence": "src/app/(dashboard)/page.tsx:46 — title=\"Добре дошла, Фрина\" regardless of the session user (screenshot 01-pulse.png shows it while logged in as nick@...). src/components/layout/topbar.tsx:46-47 — fallback name \"Frina\" and role badge hardcoded as English \"Owner\" for every user.",
+    "why": "Plamen uses the panel daily and is greeted with a feminine-gendered welcome addressed to his boss; any future staff account shows \"Owner\". Breaks the honesty principle and the no-English rule (PRODUCT.md anti-reference: English jargon in the Bulgarian UI).",
+    "fix": "Greet from the session: gender-neutral \"Здравей, {first name}\" (or \"Добро утро\" by time of day); map role per user (Собственик / Екип) in Bulgarian; fallback to the email's local part, never to \"Frina\"/\"Owner\"."
+   },
+   {
+    "severity": "P1",
+    "title": "Login failure UX: raw English Supabase error, colloquial toast, no password reset",
+    "evidence": "src/app/login/login-form.tsx:33 — toast.error(\"Не успях да те вкарам\", { description: error.message }) shows the untranslated Supabase string (e.g. \"Invalid login credentials\") as a transient bottom-right toast, not inline by the field. No \"Забравена парола?\" link exists; grep for resetPasswordForEmail across src/ returns nothing (\"auth.magic\": \"Изпрати магическа връзка\" in i18n.ts:24 is dead, unused). Misconfiguration path shows \"Supabase Auth не е настроен на този сървър.\" (login-form.tsx:24,78).",
+    "why": "Frina mistypes her password a few times → English error she can't read, vanishing before she registers it, and zero recovery path. She is locked out until a developer intervenes. \"Не успях да те вкарам\" ('couldn't get you in') is too slangy for a premium brand, and \"Supabase Auth\" means nothing to her.",
+    "fix": "Map auth errors to inline Bulgarian copy under the password field (\"Грешен имейл или парола. Опитай отново.\"), keep the field values, add a \"Забравена парола?\" link using supabase.auth.resetPasswordForEmail with a Bulgarian email template, and reword the config error to \"Входът временно не работи — пиши на екипа на Anchor Media.\""
+   },
+   {
+    "severity": "P1",
+    "title": "Dev jargon in owner-facing chrome: RLS, токен, Supabase, snapshot, scrape, English buttons",
+    "evidence": "src/components/layout/sidebar.tsx:87-91 — permanent footer card \"Сесия защитена / RLS активен. Цените и поръчките са видими само за вашия екип.\"; src/app/login/page.tsx:66 — \"Защитен достъп, ограничен с RLS политики и токен с кратък живот.\"; src/app/(dashboard)/page.tsx:66-71 — stat hint \"от локален snapshot\"; page.tsx:118 and competitors tile (12-mobile-competitors.png) — \"След първия scrape\" / \"след първия scrape\"; page.tsx:297-299 — button literally labeled \"Open Export\" on the Bulgarian home page.",
+    "why": "PRODUCT.md explicitly bans English tech jargon and internal terms ('no untranslated technical strings'). Frina does not know what RLS, токен, snapshot or scrape are — these strings make the 'reassurance' box do the opposite. \"от локален snapshot\" is also the only real/simulated data marker, and it's unreadable to her.",
+    "fix": "Rewrite in plain Bulgarian: sidebar/login → \"Данните се виждат само от вашия екип.\"; \"от локален snapshot\" → \"от локално копие (не на живо)\" with a date; \"след първия scrape\" → \"след първото сканиране на цените\"; \"Open Export\" → \"Отвори Експорт\". Sweep the rest of the UI for Latin-script strings."
+   },
+   {
+    "severity": "P1",
+    "title": "Home page header CTAs are dead: \"Този месец\", \"Дай ми сценарий\", and \"Изравни\" do nothing",
+    "evidence": "src/app/(dashboard)/page.tsx:50-56 — both PageHeader action Buttons render in a server component with no onClick/asChild/href; page.tsx:158-162 — the \"Изравни\" button on every competitor price row likewise has no handler. All three are prominently visible in 01-pulse.png (\"Дай ми сценарий\" is the only primary/brass button on the home page).",
+    "why": "The single most prominent action on the landing screen does nothing, and \"Дай ми сценарий\" is also cryptic copy (scenario of what?). Worse, \"Изравни\" looks like it changes a live shop price — a dead button here teaches users that price actions are inert, which is dangerous the day they become real (PRODUCT.md: safety must be visible and deliberate).",
+    "fix": "Remove \"Този месец\" and \"Дай ми сценарий\" until they exist (or link the latter to /studio with a clear label like \"Създай съдържание\"). Make \"Изравни\" open the same review/confirm modal used on /competitors (price-modal.tsx) — never a one-click price change."
+   },
+   {
+    "severity": "P2",
+    "title": "IA: Дайджест doesn't earn top-level; Социални/Блог/Видео студио should be one \"Съдържание\" area; \"Експорт\" mislabeled and mis-grouped",
+    "evidence": "src/components/layout/nav-config.ts:16-42 — 10 items / 3 groups. Дайджест (/digest) is a read-only news page already fully surfaced as the Pulse card \"Новини от бранша\" with link \"Целият дайджест\" (page.tsx:343-368). Социални, Блог, Видео студио are three sibling generate→review→publish queues. \"Експорт\" sits in \"Растеж\" beside content tools, but its page is a B2B sales pipeline: eyebrow \"Експорт\", title \"B2B доставчици и купувачи\" (export/page.tsx:64-66) — while the same word is used for data export elsewhere (\"Свали CSV\", export/page.tsx:70).",
+    "why": "For Frina, 10 items is above the comfortable scan threshold and the labels don't predict content (\"Експорт\" reads as 'download my data'). For Plamen, the three content queues fragment one daily review workflow across three nav trips. Items that earn their place: Пулс, Каталог, Конкуренти, Поща, Настройки — these map 1:1 to the personas' questions.",
+    "fix": "Target 8 items: merge Социални/Блог/Видео студио into a \"Съдържание\" item with tabs (keep deep links); demote Дайджест to the Pulse card + a link inside Поща (it's \"Сутрешна селекция за Пламен\" per digest/page.tsx:45); rename Експорт to \"B2B сделки\" and move it to Операции."
+   },
+   {
+    "severity": "P2",
+    "title": "Nav badge \"ново\" is a hardcoded string that never expires; no queue counts anywhere in nav",
+    "evidence": "src/components/layout/nav-config.ts:29-30 — badge: \"ново\" hardcoded on Блог and Видео студио; no date logic, no dismissal, rendered verbatim in sidebar.tsx:70-74. Meanwhile real queue numbers exist (e.g. \"22 ЧАКАТ ОДОБРЕНИЕ\" chip on /competitors, visible in 12-mobile-competitors.png; getPendingPushCount/getMailStats on Pulse) but none reach the nav.",
+    "why": "Answer to the audit question: it expires never — Блог shipped 2026-06-12 and will still say \"ново\" next year, becoming permanent noise. For Plamen the badge slot is wasted on marketing instead of the one thing he needs: how much work is left in each queue without clicking through.",
+    "fix": "Give badges an expiry (addedAt + 14 days in nav-config, hide after). Better: replace with live counts — Каталог (чакат качване), Конкуренти (чакат одобрение), Поща (спешни), Блог (чернови) — fetched server-side in (dashboard)/layout.tsx and passed to Sidebar/MobileNav."
+   },
+   {
+    "severity": "P2",
+    "title": "Mobile shell loses identity and session controls",
+    "evidence": "src/components/layout/topbar.tsx:41 — account block is \"hidden sm:flex\", so on a phone (11-mobile-pulse.png) there is no indication of who is signed in and (combined with the missing menu) no path to sign out; the dead search field still consumes most of the mobile topbar. The mobile drawer (mobile-nav.tsx:44-82) has nav only — no account footer, no \"Сесия защитена\" equivalent.",
+    "why": "Frina is explicitly a sometimes-from-phone user (PRODUCT.md: 'owner may check from a phone/tablet'). On mobile she gets a hamburger that works (good) but an anonymous session she cannot end.",
+    "fix": "Add a drawer footer to MobileNav with avatar, email, role and \"Изход\"; on <sm replace the dead search input with a search icon button that opens the (future) palette full-screen."
+   },
+   {
+    "severity": "P3",
+    "title": "Every page shares one browser-tab title; eyebrow \"SEO Блог\" diverges from nav label \"Блог\"",
+    "evidence": "src/app/layout.tsx:22-26 — metadata title \"DrinkBring Control\" is the only title in the app; no (dashboard) page exports its own metadata, so tabs/history/bookmarks are indistinguishable. src/app/(dashboard)/blog/page.tsx:26 — eyebrow=\"SEO Блог\" vs nav.blog=\"Блог\" (i18n.ts:9); \"SEO\" is unexplained jargon for Frina. In-app identity is otherwise good: every page has a PageHeader eyebrow matching its nav label, plus sidebar active state — breadcrumbs are not needed at this flat depth.",
+    "why": "Plamen keeps multiple tabs open while processing queues; identical tab titles cost him re-orientation time. Minor, but cheap to fix.",
+    "fix": "Export metadata per page (\"Каталог — DrinkBring Control\" etc.) via generateMetadata or static metadata objects; change the blog eyebrow to \"Блог\"."
+   },
+   {
+    "severity": "P3",
+    "title": "i18n layer is vestigial: EN dictionary and locale switching are dead code; page copy bypasses t() entirely",
+    "evidence": "src/lib/i18n.ts:42-79 — full English dictionary; src/components/layout/locale-provider.tsx:25-31 — setLocale persists to localStorage, but grep shows no UI ever calls setLocale, and only Sidebar/MobileNav use t() (sidebar.tsx:19, mobile-nav.tsx:21). All page copy is hardcoded Bulgarian.",
+    "why": "Not user-visible today, but it misleads future agents into thinking the app is localized, and the unused \"auth.*\" keys (auth.signout, auth.magic) mask the fact that logout and magic-link were planned and never wired (see P0/P1 above).",
+    "fix": "Either delete the EN dictionary + locale plumbing and keep a flat BG strings module, or commit to it: route PageHeader/login copy through t() and add a language toggle in the (future) account menu."
+   }
+  ],
+  "proposals": [
+   {
+    "title": "Account menu with logout, real name and Bulgarian role",
+    "what": "Turn the topbar avatar into a dropdown (email, role \"Собственик\"/\"Екип\", \"Изход\" → supabase.auth.signOut() → /login). Mirror it as a footer in the mobile drawer. Derive greeting and role from the session/profile instead of hardcoded \"Фрина\"/\"Owner\".",
+    "why": "Closes the only-way-out-is-cookie-clearing hole for Frina on shared devices and stops greeting Plamen as his boss every morning. The i18n key \"Изход\" already exists — this is pure wiring.",
+    "effort": "S",
+    "impact": "high"
+   },
+   {
+    "title": "⌘K command palette over the existing Supabase caches",
+    "what": "Replace the dead input with a real palette: fuzzy product search (3,059 cached products), competitor shops, mail subjects, and nav jump actions (\"Отиди в Конкуренти\"). Open via click or ⌘K/Ctrl+K; Enter navigates to the entity's review screen.",
+    "why": "For Plamen this is the largest clicks-per-task reduction available — jump straight from anywhere to a product's price row or mail thread. It also converts the current P0 trust hole into the shell's best feature. All data sources already exist server-side (getProducts, getCompetitorPriceRows, mail lib).",
+    "effort": "M",
+    "impact": "high"
+   },
+   {
+    "title": "Live queue counts in the sidebar instead of static \"ново\"",
+    "what": "Fetch counts in (dashboard)/layout.tsx (pending push, pending price corrections, blog drafts, urgent mail — all helper functions already exist on the Pulse page) and render them as small numeric badges on Каталог/Конкуренти/Блог/Поща in Sidebar + MobileNav. Drop the hardcoded \"ново\" strings.",
+    "why": "Plamen's core question — \"what's left?\" — becomes answerable from any screen without navigation. Frina gets an at-a-glance \"is work piling up\" signal. Removes the never-expiring badge noise at the same time.",
+    "effort": "M",
+    "impact": "high"
+   },
+   {
+    "title": "IA consolidation to 8 items: \"Съдържание\" hub, Дайджест demoted, \"B2B сделки\" rename",
+    "what": "Merge Социални/Блог/Видео студио into one \"Съдържание\" item with tabs (URLs preserved as /social, /blog, /studio for deep links). Move Дайджест out of nav — keep the Pulse card and a link from Поща. Rename Експорт to \"B2B сделки\" and place it under Операции; \"Растеж\" group becomes \"Съдържание\".",
+    "why": "Frina scans 8 plain-Bulgarian items whose labels predict their content; Plamen reviews all AI content in one area instead of three nav trips. Resolves the \"Експорт = download?\" ambiguity flagged against PRODUCT.md's recognition-over-recall principle.",
+    "effort": "M",
+    "impact": "medium"
+   },
+   {
+    "title": "Plain-Bulgarian sweep + real/simulated data marker in the shell",
+    "what": "One pass replacing RLS/токен/Supabase/snapshot/scrape/\"Open Export\" with plain Bulgarian, plus a standard freshness chip pattern (\"на живо от магазина · 08:12\" vs \"локално копие · не на живо\") used by Topbar and all StatTiles, driven by the existing productPage.source field.",
+    "why": "Directly serves PRODUCT.md's two hardest rules for Frina: no English jargon, and always distinguishable real vs simulated data. Today the only real/mock marker is the unreadable \"от локален snapshot\".",
+    "effort": "S",
+    "impact": "high"
+   },
+   {
+    "title": "Login recovery path and Bulgarian error mapping",
+    "what": "Add \"Забравена парола?\" (resetPasswordForEmail + /reset-password page with Bulgarian email template), map Supabase auth errors to inline Bulgarian messages under the form, and reword the two \"Supabase Auth\" config strings to non-technical copy with a contact instruction.",
+    "why": "The owner currently has zero self-service recovery — one forgotten password means a support call to Anchor Media. Inline Bulgarian errors stop the vanishing-English-toast failure on wrong password.",
+    "effort": "S",
+    "impact": "medium"
+   }
+  ]
+ },
+ {
+  "key": "consistency",
+  "summary": "The component system itself is genuinely consistent: every screen uses the same PageHeader (eyebrow + serif h1 + description + actions), the same Card/Badge/Table/EmptyState primitives, serif display headings, and one badge tone system — and the dual use of „Прегледай\" on Каталог and Конкуренти is GOOD, not confusing: both mean exactly \"open the review-and-approve modal for a pending AI suggestion\", with the same eye icon, same secondary variant, and near-identical modal footers („Откажи / Симулирай / Одобри…\"). The real inconsistencies are elsewhere: (1) a large decorative layer — roughly 25 buttons across 7 screens (including the visually-primary CTA on Пулс, Конкуренти, Поща and Експорт) are server-rendered <Button>s with no handler and do nothing; (2) the action that touches the live shop has four different confirmation patterns (rich modal with Симулирай ×2, window.confirm ×1, one-click no-confirm ×1), undermining the \"safety visible\" principle; (3) the shipped theme is \"Banker's Navy\" (cool grey-blue, royal-blue CTAs, Source Serif 4, hex) while PRODUCT.md specifies \"Хартия\" (warm paper, ink-red, Lora, OKLCH); (4) internal codenames ('competitor_shops', scripts/scrape-drinkbring.mjs, \"/public/studio/jobs\", RLS, scrape) leak into Bulgarian UI copy; (5) the impeccable design laws are violated by side-stripe borders (mail, blog warnings, sidebar), a repeated 4-stat hero-metric row on 5 of 9 screens, and a grid of 7+ identical primary buttons in Видео студио; (6) EUR formatting splits between \"85.90 €\" and \"€0/€12k\". Mobile mostly holds (tiles reflow 2×2, nav becomes a proper Radix drawer) but stat labels wrap to 3 lines and the tables' action column goes off-canvas with no scroll affordance. (Note: the black \"N\" circle in screenshots is the Next.js dev-tools button, not app UI.)",
+  "issues": [
+   {
+    "severity": "P1",
+    "title": "~25 dead controls, including the visually-primary CTA on 4 screens",
+    "evidence": "All in server components with no onClick/href: „Сравни сега\"/„Обнови\" C:/Users/babas/OneDrive/Documents/Coding/Alcohol/src/app/(dashboard)/competitors/page.tsx:123-129 (+ „Категория\"/„Свали отчет\" :175-181); „Свържи Gmail\"/„Синхронизирай\" src/app/(dashboard)/mail/page.tsx:61-67 (+ row actions „Прегледай чернова\"/„Отговори\"/„Отвори\"/„Архив\" :157-173, „Правила за категоризация\" :216, „Промени подписа\" :235); „Намери лидове\"/„Свали CSV\" src/app/(dashboard)/export/page.tsx:69-75 (+ „Етап\" :120, „Пиши\"/„Отвори\" :173-183, „Редактирай\" :245); „Дай ми сценарий\"/„Този месец\" src/app/(dashboard)/page.tsx:50-56 and „Изравни\" ×5 :159-161; „Импортирай CSV\" src/app/(dashboard)/catalog/page.tsx:124-126 and row checkboxes with no bulk bar :300-304; „Тествай всички\"/„Свържи\"/„Настрой\" src/app/(dashboard)/settings/page.tsx:89-92,238-246; „Канал\"/„Настрой тон\" src/app/(dashboard)/social/page.tsx:95-97,137-139",
+    "why": "Violates PRODUCT.md \"Honesty over polish\". Non-technical Frina/Plamen will click „Свържи Gmail\" or „Сравни сега\" and conclude the panel is broken; the screen's filled-navy primary button is the one thing that does nothing on Пулс, Конкуренти, Поща and Експорт.",
+    "fix": "Wire each button to its real flow, or remove it, or use the existing honest pattern from settings („Покани член (скоро)\" disabled, settings/page.tsx:183-185). Never render variant=primary without a handler."
+   },
+   {
+    "severity": "P1",
+    "title": "Same price-correction flow has two labels; copy promises a button („Дръпни\") that does not exist",
+    "evidence": "Pulse card copy: „Натисни „Изравни\" за моментална корекция, или „Дръпни\" за стратегическо надценяване.\" src/app/(dashboard)/page.tsx:103-104; the dead „Изравни\" button :160; the same flow on Конкуренти is „Прегледай\" (works, opens PriceModal) src/components/competitors/price-suggestions.tsx:114-116; grep confirms „Дръпни\" appears only in that sentence",
+    "why": "Identical action, different verb across screens — exactly the inconsistency the „Прегледай\" pair avoids. „моментална корекция\" also contradicts the approve-first safety model: nothing is momentary, everything goes through the modal.",
+    "fix": "Rename the pulse row button to „Прегледай\", make it open the same PriceModal, and delete the „Дръпни\" sentence (or build the markup-suggestion feature first)."
+   },
+   {
+    "severity": "P1",
+    "title": "Four different confirmation patterns for actions that touch the live shop/socials",
+    "evidence": "Descriptions: modal + „Симулирай\" + „Одобри и качи\"/„Одобри (симулация)\" src/components/catalog/push-modal.tsx:284-300; Prices: modal + „Симулирай\" + „Одобри и приложи\" src/components/competitors/price-modal.tsx:316-332; Blog: native window.confirm (English OK/Cancel chrome) + „Публикувай в CloudCart\", no Симулирай button src/components/blog/article-card.tsx:84-91,232-235; Social: „Одобри и публикувай\" fires immediately with confirmed:true, no confirm, no preview src/components/social/post-card.tsx:59-98,189-200",
+    "why": "Design principle #1 \"Safety visible\": the operator learns the Симулирай/Одобри contract in catalog, then blog uses a browser popup and social publishes on a single click. Visible in 02b/03b screenshots: „Live PATCH е изключен (CLOUDCART_PUSH_ENABLED=false)… ще симулира\" — that warning banner exists only in 2 of the 4 flows.",
+    "fix": "Extract one ApprovalModal contract (preview pane → Симулирай → Одобри и <качи|приложи|публикувай>, with the env-switch warning banner) and use it for blog publish and social publish too."
+   },
+   {
+    "severity": "P1",
+    "title": "Shipped theme contradicts the client-chosen brand direction in PRODUCT.md",
+    "evidence": "PRODUCT.md:29 — \"«Хартия»… warm paper background + ink-red accent, Lora serif headings, OKLCH color\"; vs C:/Users/babas/OneDrive/Documents/Coding/Alcohol/src/app/globals.css:4-7 \"Banker's Navy… pale cool grey paper, royal-blue CTAs\", --color-ink #F4F6FA (cool, not warm) :17, --color-brass #1E40AF (royal blue, not ink-red) :33, all hex not OKLCH; src/app/layout.tsx:16 loads Source_Serif_4, not Lora. Every screenshot (00–12) is blue-on-grey",
+    "why": "The client picked „Хартия\" from claude.design exploration; the panel she sees is a different brand. Either the spec is stale or the theme silently drifted — both are consistency failures for a client deliverable.",
+    "fix": "Decide once: if Banker's Navy is the accepted evolution, update PRODUCT.md's Brand Personality section; if not, retheme tokens in globals.css (warm paper hue, oxblood/ink-red as --color-brass, swap font to Lora) — the token architecture makes this a contained change."
+   },
+   {
+    "severity": "P1",
+    "title": "Internal codenames, file paths and dev jargon leak into Bulgarian UI copy",
+    "evidence": "„Добави магазини в таблицата 'competitor_shops' и пусни scrape\" src/app/(dashboard)/competitors/page.tsx:188 (also :419); „Добави целеви пазари в 'export_markets'.\" src/app/(dashboard)/export/page.tsx:207 (visible in 07-export.png); „Стартирай сканирането на drinkbring.com: scripts/scrape-drinkbring.mjs\" src/app/(dashboard)/catalog/page.tsx:196; „Файловете живеят локално в /public/studio/jobs — за продукция местим в Supabase Storage.\" src/app/(dashboard)/studio/page.tsx:161-163 (visible at bottom of 06-studio.png); „kie.ai · gpt-image\" src/components/social/post-card.tsx:268; „RLS активен.\" src/components/layout/sidebar.tsx:90; „Source-of-truth\" settings/page.tsx:100; „след първия scrape\" competitors:152 (visible in 12-mobile-competitors.png); „Хук скор… инсайт данни\" social/page.tsx:153-154; „от локален snapshot\" page.tsx:69",
+    "why": "PRODUCT.md \"Recognition over recall — plain Bulgarian labels, no internal codenames\" and anti-reference \"English tech jargon leaking into the Bulgarian UI\". A shop worker cannot act on 'competitor_shops' or a .mjs path.",
+    "fix": "Copy pass replacing each: e.g. „Добави магазини за следене от Настройки\", „Очаква първото сканиране на цени\", „Скоро: статистика за първите 3 секунди от Meta/TikTok\"; move dev notes (/public/studio/jobs) to code comments."
+   },
+   {
+    "severity": "P2",
+    "title": "Hero-metric template: identical 4-StatTile row opens 5 of 9 screens",
+    "evidence": "src/app/(dashboard)/page.tsx:60-95, catalog/page.tsx:159-188, competitors/page.tsx:133-162, mail/page.tsx:71-100, export/page.tsx:79-108 — all `grid grid-cols-2 lg:grid-cols-4 gap-4` of the same StatTile with one variant=\"primary\"; 07-export.png renders it as „АКТИВНИ ЛИДОВЕ 0 · В ПРЕГОВОРИ 0 · ПОТЕНЦИАЛ €0 · ЗАТВОРЕНИ 0\" — a wall of zeros above an empty pipeline",
+    "why": "Direct violation of the impeccable laws (\"no hero-metric template, no identical card grids\") and of PRODUCT.md anti-reference \"identical stat cards\". When data is empty the row actively wastes the most valuable screen area.",
+    "fix": "Keep tiles only where the numbers drive a decision (Конкуренти); elsewhere fold the counts into the PageHeader description or the relevant card header (Поща already repeats the same numbers in its inbox card)."
+   },
+   {
+    "severity": "P2",
+    "title": "Side-stripe borders (explicit design-law violation) in three places",
+    "evidence": "Urgent mail: `border-l-2 border-l-oxblood-strong` src/app/(dashboard)/mail/page.tsx:137; blog warnings: `border-l-2 border-warning` src/components/blog/article-card.tsx:171; sidebar active item: 3px absolute left stripe with glow src/components/layout/sidebar.tsx:57-62",
+    "why": "The impeccable laws ban side-stripe borders; mail and blog already carry tone via Badge and tinted backgrounds, so the stripe is redundant decoration.",
+    "fix": "Mail/blog: drop the left border, keep the tinted bg + badge (`bg-oxblood/5 border-oxblood/30` full border). Sidebar: the active state already has bg-surface-2 + ring + colored icon — remove the stripe span."
+   },
+   {
+    "severity": "P2",
+    "title": "Stale gold accent hardcoded under the blue theme (token/value drift)",
+    "evidence": "--color-brass is royal blue (globals.css:33) but gold hsl(38…) is hardcoded in: sidebar active glow `shadow-[0_0_10px_hsl(38_72%_60%/0.55)]` sidebar.tsx:60; StatTile primary ring `shadow-[0_0_0_1px_hsl(38_72%_60%/0.06)]` src/components/dashboard/stat-tile.tsx:55; .brass-rule gold gradient globals.css:121-131 (visible as the warm divider on 00-login.png); login radial `hsl(38 60% 92%)` src/app/login/page.tsx:16",
+    "why": "Two accent systems render at once — blue tokens plus leftover gold literals from the previous \"brass\" palette — so focus/active emphasis is inconsistent between screens.",
+    "fix": "Replace hardcoded hsl(38…) values with var(--color-gold)/var(--color-brass) deliberately: keep gold only for the brand-mark and .brass-rule if it is the intended \"premium touch\", and make the sidebar/StatTile glows use the brass (blue) token."
+   },
+   {
+    "severity": "P2",
+    "title": "EUR formatting splits into two conventions; one badge omits the currency; aria-label still says „лева\"",
+    "evidence": "Prefix style „€0\"/„€12k\": src/app/(dashboard)/export/page.tsx:40,58,148-151 (visible „ПОТЕНЦИАЛ €0\" in 07-export.png); suffix style „85.90 €\" everywhere else: competitors/page.tsx:240,251, catalog/page.tsx:50-54, price-modal.tsx:363; pulse Разлика badge has no € at all (page.tsx:153-156) while the identical badge on Конкуренти has it (competitors/page.tsx:285-288); price input aria-label=\"Нова цена в лева\" src/components/competitors/price-modal.tsx:247 — wrong currency post-euro-adoption; counts use bg-BG („3 060\") but prices use dot decimals („85.90\" not „85,90\")",
+    "why": "Money is the core object of this panel; two notations plus a unitless diff make the top-5 table genuinely ambiguous (is -10.21 euros or percent?). The aria-label actively misinforms screen-reader users about the currency being changed on the live shop.",
+    "fix": "One `formatEur(n)` helper (Intl.NumberFormat('bg-BG', {style:'currency', currency:'EUR'})) used by all five surfaces; fix the aria-label to „Нова цена в евро\"."
+   },
+   {
+    "severity": "P2",
+    "title": "Numeric columns left-aligned on the pulse top-5 table, right-aligned on every other table",
+    "evidence": "src/app/(dashboard)/page.tsx:124-128 — Th „Нашата\"/„Най-ниска у конкурента\"/„Разлика\" have no text-right and Td :145-157 are left-aligned; competitors/page.tsx:195-201 and price-suggestions.tsx:67-72 and catalog/page.tsx:283 all right-align numerics with tabular-nums",
+    "why": "The three big tables were explicitly designed as one pattern (same THead uppercase style, same row hover); the misaligned pulse table breaks scanability of the price comparison it exists for.",
+    "fix": "Add className=\"text-right\" to the three numeric Th/Td pairs on the pulse table."
+   },
+   {
+    "severity": "P2",
+    "title": "Decorative trust/status signals: fake notification dot, static „RLS активен\" claim, hardcoded greeting to the wrong user",
+    "evidence": "Always-on unread dot on the bell src/components/layout/topbar.tsx:34-40; sidebar „Сесия защитена / RLS активен. Цените и поръчките са видими само за вашия екип.\" hardcoded src/components/layout/sidebar.tsx:84-92 while settings admits „Засега работим в демо режим\" settings/page.tsx:181; „Добре дошла, Фрина\" hardcoded src/app/(dashboard)/page.tsx:46 while the topbar in 01-pulse.png shows the actual login nicky@drinkbring.dev",
+    "why": "PRODUCT.md \"Honesty over polish — never present mock or stale data as real\". A security claim that doesn't reflect state is worse than no claim; greeting the owner by name when an operator is logged in misattributes actions.",
+    "fix": "Derive greeting from the session user (or use neutral „Добре дошли\"); bind the dot to a real unread count; show the RLS banner only when Supabase auth is actually active."
+   },
+   {
+    "severity": "P2",
+    "title": "Failed social posts display as „Чернова\" and Viber posts as Facebook",
+    "evidence": "src/app/(dashboard)/social/page.tsx:29 `failed: \"drafted\"` and :22 `viber: \"Facebook\" // PostCard doesn't model Viber`; PostCard statusMeta has no failure tone src/components/social/post-card.tsx:22-30",
+    "why": "An operator reviewing the „Опашка за публикуване\" cannot see that a publish failed — the failed post quietly re-offers „Одобри и публикувай\" as if untouched. Channel mislabeling breaks \"Recognition over recall\".",
+    "fix": "Add `failed: { tone: \"danger\", label: \"Грешка\" }` and a Viber channel entry; surface the failure reason on the card."
+   },
+   {
+    "severity": "P2",
+    "title": "Global search and ⌘K hint are decorative",
+    "evidence": "src/components/layout/topbar.tsx:20-32 — bare Input with placeholder „Търси продукт, конкурент, имейл\" and a ⌘K kbd, no form, no handler; grep for metaKey/cmdk/KeyK across src returns nothing; same on every screenshot's top bar",
+    "why": "The most prominent persistent affordance in the app does nothing; ⌘K is also Mac-only notation for a Windows-based team.",
+    "fix": "Minimum: submit to /catalog?q=… (the catalog search already works via that param, catalog/page.tsx:211-234). Otherwise remove the field and the kbd hint until a real palette ships."
+   },
+   {
+    "severity": "P2",
+    "title": "WCAG AA contrast failures in the two most-used text tokens",
+    "evidence": "--color-cream-faint #6F7E92 (globals.css:30) ≈4.1:1 on white, used at 10–11px for table headers (src/components/ui/table.tsx:23), StatTile labels/hints (stat-tile.tsx:62,101) and meta text everywhere; --color-warning #C68A1D (globals.css:47) as badge text ≈3.0:1 on its warning/10 tint (badge.tsx:17) — e.g. „симулация\" badge (push-panel.tsx:34-36), „Чака свързване\" (settings/page.tsx:23)",
+    "why": "PRODUCT.md explicitly requires WCAG AA; 11px uppercase tracking-wide text needs ≥4.5:1, and the warning badge is the one telling operators whether a push is real or simulated.",
+    "fix": "Darken tokens: cream-faint to ~#5B6A7E, warning text to ~#8F6312 (keep the light tint backgrounds); verify with a contrast check on the badge tones."
+   },
+   {
+    "severity": "P2",
+    "title": "Hand-rolled modals: no dialog semantics, and a backdrop misclick destroys the operator's edited text",
+    "evidence": "src/components/catalog/push-modal.tsx:146-152 — overlay div with onClick={onClose}, no role=\"dialog\"/aria-modal/focus trap, while the operator may have edited the description textarea (:231-235); same pattern price-modal.tsx:137-144 and new-post-modal.tsx:74-81; meanwhile mobile-nav.tsx:29-43 already uses Radix Dialog correctly",
+    "why": "Inconsistent with the app's own Radix usage, fails the touch-friendly/a11y requirements, and losing a hand-edited AI description to a stray click directly costs worker time in the panel's core flow.",
+    "fix": "Rebuild the three modals on @radix-ui/react-dialog (already a dependency) and guard close with a dirty-state confirm."
+   },
+   {
+    "severity": "P2",
+    "title": "Catalog: 50-row push queue renders above the stats and the catalog table",
+    "evidence": "src/app/(dashboard)/catalog/page.tsx:147-157 places PushPanel before the stats section (:159) and main table; getPendingPushes(50) :82; push-panel.tsx:53-73 renders all rows with no cap — 02-catalog.png shows ~10 screen-heights of queue before „Опашка на каталога\" appears",
+    "why": "Violates \"One job per screen… primary action prominently\": the screen's orientation data (counts, filters, table) is buried below a wall of identical rows on exactly the screen workers use daily.",
+    "fix": "Cap the panel at 5 visible rows with „Виж всички (N)\" expansion, or give it a max-height scroll area; keep the LIVE/симулация badge header visible."
+   },
+   {
+    "severity": "P2",
+    "title": "Mobile: stat labels wrap to 3 lines, table action column goes off-canvas with no affordance, US-format dark date picker",
+    "evidence": "12-mobile-competitors.png — „ПОД НАШАТА ЦЕНА\" wraps to 3 lines next to its icon chip, tiles become unequal heights; 11-mobile-pulse.png — the top-5 table's „Действие\"/„Изравни\" column is cut off beyond the right edge (Table relies on bare overflow-x-auto, src/components/ui/table.tsx:9, no scroll shadow/hint); 04b-social-new-post.png — datetime field shows „mm/dd/yyyy --:-- --\" and the input forces `[color-scheme:dark]` in this light theme src/components/social/new-post-modal.tsx:137-142",
+    "why": "PRODUCT.md says the owner checks from a phone/tablet; on mobile the single actionable element of the pulse table is invisible, and the only date control in the app renders dark-on-light with an English US placeholder.",
+    "fix": "Shorten tile labels (e.g. „Под нас\"/„Над нас\") or switch tiles to grid-cols-1 under 380px; add a right-edge fade or collapse tables to stacked cards <sm; drop [color-scheme:dark] and add a bg-format helper text under the date field."
+   },
+   {
+    "severity": "P3",
+    "title": "English strings in visible UI and the accessibility tree",
+    "evidence": "„OWNER\" role label src/components/layout/topbar.tsx:47 (visible in every desktop screenshot); „Open Export\" button src/app/(dashboard)/page.tsx:298; aria-label=\"Notifications\" topbar.tsx:34; \"Open menu\"/\"Close menu\"/\"Navigation\" src/components/layout/mobile-nav.tsx:31,43,47; raw Supabase error.message shown untranslated in the login toast src/app/login/login-form.tsx:33; „EN, бран-консистентен\" (typo, missing д) export/page.tsx:234",
+    "why": "PRODUCT.md: \"Bulgarian language throughout; no untranslated technical strings\" — and aria strings are what screen readers actually announce.",
+    "fix": "„Собственик\", „Отвори Експорт\", „Известия\", „Отвори меню\"/„Затвори меню\"/„Навигация\"; map common Supabase auth errors to Bulgarian; fix „бранд-консистентен\"."
+   },
+   {
+    "severity": "P3",
+    "title": "„Архив\" action uses a trash icon",
+    "evidence": "src/app/(dashboard)/mail/page.tsx:170-172 — `<Icons.trash /> Архив`",
+    "why": "Icon says delete, label says archive — exactly the recognition error a triage tool must avoid (a complaint email „archived\" by someone who thinks they deleted it, or avoided because it looks destructive).",
+    "fix": "Use an archive/box icon; reserve Icons.trash for „Изтрий\" (as blog already does, article-card.tsx:236-238)."
+   },
+   {
+    "severity": "P3",
+    "title": "Naming and casing drift: three product names, two badge case conventions, one off-brand serif",
+    "evidence": "Brand tagline \"Control\" (English) src/components/layout/brand-mark.tsx:59-61 vs „Контролен център\" src/lib/i18n.ts:5 vs „Командният център\" login/page.tsx:24 + layout.tsx:25; blog badges lowercase („чернова\"/„за преглед\" article-card.tsx:15-19) vs capitalized everywhere else („Чернова\" post-card.tsx:26, „Нов\" export/page.tsx:21); Plamen's signature preview uses Tailwind `font-serif` (Georgia/Times stack) instead of the brand .display font src/app/(dashboard)/mail/page.tsx:231; loading copy mixes \"...\" and \"…\" (generate-button.tsx:46 vs resync-button.tsx:93)",
+    "why": "Small individually, but together they read as three different products; the serif slip is the only place the brand typeface breaks.",
+    "fix": "Standardize on „команден център\" + „DrinkBring Control\" wordmark; badges sentence-case via one shared meta map; use the `display` class for the signature; pick „…\"."
+   },
+   {
+    "severity": "P3",
+    "title": "Heading hierarchy inverted: SectionLabel renders h2 nested under CardTitle h3",
+    "evidence": "src/components/ui/sectiontitle.tsx:57 (SectionLabel = h2) used inside CardContent under CardTitle = h3 (src/components/ui/card.tsx:41), e.g. „Активни\" under „Правила за реакция\" competitors/page.tsx:456, „Топ пазари\" under „Експорт сделки\" page.tsx:272",
+    "why": "Screen-reader outline jumps h1 → h3 → h2; trivially fixable in one component.",
+    "fix": "Change SectionLabel's element to <p> or <h4> (visual style is class-driven, nothing else changes)."
+   },
+   {
+    "severity": "P3",
+    "title": "Mild glassmorphism on chrome surfaces; locale system is dead weight",
+    "evidence": "Translucent blurred topbar `bg-ink/80 backdrop-blur-lg` src/components/layout/topbar.tsx:15 and sidebar `bg-ink-2/60 backdrop-blur` sidebar.tsx:25 (impeccable law: no glassmorphism); i18n dictionary ships full en strings (src/lib/i18n.ts:42-79) but only nav labels go through t() — switching locale would produce a mixed-language UI since every page hardcodes Bulgarian",
+    "why": "The blur is subtle on a flat paper background (low risk, but it is the banned pattern and costs paint time); the half-wired i18n invites a future broken EN toggle.",
+    "fix": "Make topbar/sidebar opaque (bg-ink / bg-ink-2); either delete the en dictionary + LocaleProvider or commit to routing all copy through it — don't keep the middle state."
+   }
+  ],
+  "proposals": [
+   {
+    "title": "Wire-or-strip pass over the decorative layer",
+    "what": "Inventory every <Button> in server components (the issue list above is the inventory); for each: wire it to the real API/flow, convert to a Link to the screen that does it, or remove/disable with „(скоро)\". Gate with a lint rule or test that fails on Button without onClick/asChild/type=submit in app/(dashboard).",
+    "why": "Owner value: Frina's trust in the panel survives her first click. Worker value: Plamen stops re-clicking dead „Синхронизирай\"/„Прегледай чернова\" buttons in his daily mail screen.",
+    "effort": "M",
+    "impact": "high"
+   },
+   {
+    "title": "One ApprovalModal contract for everything that touches live",
+    "what": "Extract the push-modal/price-modal pattern (Radix Dialog, env-warning banner, preview pane, Откажи / Симулирай / Одобри и <verb>) into a shared component; adopt it for blog publish (replacing window.confirm) and social publish (currently one-click). Standardize the verb table: качи = descriptions, приложи = prices, публикувай = content.",
+    "why": "This is the panel's safety promise (\"nothing reaches the live shop without explicit approval\") made visible and identical everywhere — the single highest-leverage consistency fix for the owner.",
+    "effort": "M",
+    "impact": "high"
+   },
+   {
+    "title": "Plain-Bulgarian copy sweep with a jargon blacklist",
+    "what": "One pass replacing the ~15 leaks (scrape, snapshot, RLS, 'competitor_shops', 'export_markets', .mjs path, /public/studio/jobs, Хук скор, инсайт, Source-of-truth, Open Export, kie.ai) with operator language; add the blacklist to AGENTS.md so future agents don't reintroduce them.",
+    "why": "PRODUCT.md success criterion is literally \"a non-technical team can run operations safely\" — every codename in an empty-state is a support call to Anchor Media.",
+    "effort": "S",
+    "impact": "high"
+   },
+   {
+    "title": "formatEur() money helper + unit on every delta",
+    "what": "Single Intl-based formatter (bg-BG, EUR) used by pulse, competitors, catalog, export, modals; add € to the pulse diff badge; fix the „в лева\" aria-label; decide prefix vs suffix once (suffix „85,90 €\" matches Bulgarian convention and 4 of 5 current screens).",
+    "why": "Price comparison is the product's core job; one notation makes the three big tables instantly cross-readable and removes the euros-or-percent ambiguity in „Разлика\".",
+    "effort": "S",
+    "impact": "medium"
+   },
+   {
+    "title": "Reconcile PRODUCT.md brand vs the shipped Banker's Navy theme",
+    "what": "Put the question to the client once (Frina chose „Хартия\"): accept Banker's Navy and update PRODUCT.md, or retheme via globals.css tokens (warm paper bg, ink-red --color-brass, Lora as --font-display). Either path also cleans the stale gold hsl(38…) literals in sidebar/StatTile/login.",
+    "why": "Removes the standing spec-vs-product contradiction that every future design decision (and every auditing agent) trips over.",
+    "effort": "S",
+    "impact": "medium"
+   },
+   {
+    "title": "De-template the stat rows",
+    "what": "Keep the 4-tile row only on Конкуренти (where under/over-cut counts drive action); on Каталог/Поща/Експорт/Пулс fold counts into the PageHeader description or card headers; give Пулс a single composed \"what needs you today\" strip (чакат качване N · под цената ни N · спешни писма N) linking to each queue.",
+    "why": "Kills the hero-metric template and the wall-of-zeros on empty screens; the owner lands on answers, not dashboard furniture.",
+    "effort": "M",
+    "impact": "medium"
+   },
+   {
+    "title": "Mobile review pass (the owner's actual usage mode)",
+    "what": "Stacked-card rendering for the three big tables under sm (product name + our/lowest price + diff badge + Прегледай button), scroll-fade affordance on any remaining overflow tables, single-column or shortened stat labels under 400px, localized date field in Нов пост.",
+    "why": "PRODUCT.md: \"owner may check from a phone/tablet\" — today the one actionable control of the pulse table is off-screen on a phone, so mobile review-and-approve simply doesn't work.",
+    "effort": "M",
+    "impact": "medium"
+   },
+   {
+    "title": "Accessibility hardening: dialogs, contrast tokens, heading order",
+    "what": "Move the three hand-rolled modals to Radix Dialog with dirty-close guard; darken cream-faint and warning-text tokens to AA; SectionLabel → non-h2; translate aria-labels; archive icon fix.",
+    "why": "Cheap, token-level fixes that make the stated WCAG AA requirement true rather than aspirational, and protect operators' edited text from misclicks.",
+    "effort": "S",
+    "impact": "medium"
+   }
+  ]
+ },
+ {
+  "key": "data-honesty",
+  "issues": [
+   {
+    "severity": "P0",
+    "title": "Пулс KPI \"Под цената ни\" counts undercuts in an arbitrary 5-product sample — real number is ~274",
+    "evidence": "src/app/(dashboard)/page.tsx:22 (`getCompetitorPriceRows({ limit: 5 })`) feeding page.tsx:35-40 (`undercut = priceRows.filter(...)`), rendered at page.tsx:81-87 as \"Под цената ни: 3 — конкуренти ни бият днес\". The query in src/lib/competitors.ts:252-261 has `.limit(limit)` with NO `.order()`, so it is 5 arbitrary PostgREST rows. Git commit 06af45e states the live truth: \"847 pairs ... 274 genuine undercuts surfaced\".",
+    "why": "Frina's #1 question is \"are my prices right?\". The dashboard tells her ~3 products are undercut when ~274 are. This is a real Supabase query, so it LOOKS live and trustworthy — which makes it worse than mock data. The same card claims \"Top 5 продукти, които струват внимание\" (page.tsx:103) but the 5 rows are not top-by-anything.",
+    "fix": "Compute the KPI from a whole-catalog aggregate (a `competitor_price_summary` SQL view or a head:true count query of products where lowest latest competitor price < our price), and order the top-5 table by largest undercut (`order by (our-lowest) desc limit 5`)."
+   },
+   {
+    "severity": "P0",
+    "title": "Конкуренти screen: all KPIs, the price table and the approval queue are silently truncated to an arbitrary 50 of ~847 matched pairs",
+    "evidence": "src/app/(dashboard)/competitors/page.tsx:71 (`getCompetitorPriceRows({ limit: 50 })`) → page.tsx:76-84 KPIs \"Под нашата цена\", \"Над нашата цена\", \"Следени продукти\" (will always show ≤50), and page.tsx:89-113 builds the \"Предложени корекции\" queue from the same 50 rows. src/lib/competitors.ts:252-261: `.limit(50)`, no `.order()`, no total count. Commit 06af45e: 847 live pairs, 274 undercuts. UI shows \"{rows.length} чакат одобрение\" (price-suggestions.tsx:60) as if it were the full queue; the table \"Цени днес\" has no pagination and no \"showing X of Y\".",
+    "why": "Owner: \"Следени продукти: 50\" understates a 847-pair monitoring network ~17x. Worker (Plamen): he clears the visible suggestion queue and believes pricing work is DONE, while ~80% of undercut products were never shown — and which 50 appear can change between loads, so work is silently redone/missed.",
+    "fix": "Add `{ count: \"exact\" }` + deterministic ordering (biggest undercut first) + pagination to getCompetitorPriceRows; compute KPIs from a dedicated aggregate view; show \"Показваме 1–50 от N\" exactly like the Каталог table already does (catalog/page.tsx:208)."
+   },
+   {
+    "severity": "P1",
+    "title": "Hardcoded identity: every user is greeted \"Добре дошла, Фрина\" and labeled \"Owner\"",
+    "evidence": "src/app/(dashboard)/page.tsx:46 `title=\"Добре дошла, Фрина\"` (static string in a server component). src/components/layout/topbar.tsx:46-47: `{userEmail ?? \"Frina\"}` + hardcoded `<div ...>Owner</div>` — confirmed by the reported session where nicky@drinkbring.dev was shown as \"Owner\". The real auth user IS available (layout.tsx:16-20 fetches it) but only the email is used.",
+    "why": "The panel fakes who is logged in and what their role is. When Plamen or Valentin log in they are \"Фрина / Owner\". Frina can't trust the panel knows who did what (the push audit log does track user_id — db/022 — but the UI pretends everyone is the owner). Also there is no sign-out control anywhere (i18n key \"auth.signout\" exists at src/lib/i18n.ts:25 but is never rendered).",
+    "fix": "Derive the greeting from the session (e.g. \"Добре дошли\" + display name from user metadata), drop the hardcoded \"Owner\" badge or map it from a real role column, and add an \"Изход\" button to the topbar user chip."
+   },
+   {
+    "severity": "P1",
+    "title": "Поща screen is a non-existent feature dressed as a live AI agent — 10 dead buttons, no ingestion pipeline anywhere",
+    "evidence": "Header copy (mail/page.tsx:57-58): \"Категоризация, отговори и спешни сигнали преди да стигнат до телефона ти\". No code in the repo writes to mail_messages (grep across src/, scripts/, db/ — only SELECTs in src/lib/mail.ts) and zero Gmail integration code exists (only an env-var presence check, integrations.ts:27). Dead buttons: \"Синхронизирай\" (61-63), \"Свържи Gmail\" (64-66), \"Категория\" (112-114), \"Търси\" (115-117), per-message \"Прегледай чернова\" (159-161), \"Отговори\" (163-165), \"Отвори\" (167-169), \"Архив\" (170-172), \"Правила за категоризация\" (216-218), \"Промени подписа\" (235-237). The \"Подпис на Пламен\" card (231-234) shows a hardcoded signature as if configured. KPI hint \"Архивирани … този месец\" (88-92) is actually all-time within the last-30-by-importance sample.",
+    "why": "If the table is empty Frina sees zeros under a narrative claiming an active agent; if anyone ever inserted demo rows, she sees fake emails as real customer mail. Plamen clicks \"Прегледай чернова\" daily-workflow buttons that do literally nothing.",
+    "fix": "Until Gmail ingestion exists, put an explicit state banner on the page (\"Очаква свързване с Gmail — все още не чете истинска поща\"), remove every button without a handler, and delete the hardcoded signature card."
+   },
+   {
+    "severity": "P1",
+    "title": "Експорт screen claims AI lead-outreach that doesn't exist, and mislabels its money KPI",
+    "evidence": "export/page.tsx:66: \"AI пише първото съобщение, ти потвърждаваш, той следи отговорите\" — no outreach/lead-gen code exists in the repo; nothing writes to export_leads. KPI \"Потенциал — претеглена стойност\" (96-100) is actually `leads.reduce((s,l) => s + (l.value_eur ?? 0), 0)` (line 38): a raw unweighted sum INCLUDING won and lost leads. \"Затворени — спечелени общо\" (102-107) counts only within the 50-row sample. Dead buttons: \"Свали CSV\" (69-71), \"Намери лидове\" (72-74), \"Етап\" (120-122), per-row \"Пиши\" (175-177) and \"Отвори\" (179-181), \"Редактирай\" (245-247). \"Outreach шаблон — Активни хукове\" (239-244) is hardcoded text presented as live config. Table copy promises \"Кликни ред за пълна история и предложен отговор\" (116-117) — rows are not clickable.",
+    "why": "Today the table is honest-empty (0 leads — matches the Пулс screenshot), but the framing tells Frina an AI sales agent is working her export pipeline. \"претеглена стойност\" is a factual mislabel the moment any lead gets a value.",
+    "fix": "Label the screen as pipeline-tracking only (\"ръчно водене на лидове\"), rename the KPI to \"Обща стойност (отворени)\" and exclude won/lost, and remove the dead action buttons until the features exist."
+   },
+   {
+    "severity": "P1",
+    "title": "Настройки: \"Тествай всички\" tests nothing, and Anthropic/OpenAI/Supabase show \"Свързан\" purely because an env key exists",
+    "evidence": "settings/page.tsx:89-91: `<Button ...><Icons.refresh /> Тествай всички</Button>` — server component, no onClick, no form: pressing it does nothing. src/lib/integrations.ts:80-85: for supabase/anthropic/openai `return { status: \"connected\", detail: \"ключ в .env\" }` — no API call is made. Also dead: per-integration \"Настрой\" (239-241) and \"Свържи\" (243-245). Missing-key details print raw env-var names to the UI: integrations.ts:47 `детайл: \"липсват: GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET\"`.",
+    "why": "An expired/revoked Anthropic key would still show green \"Свързан\" — the exact failure mode a status page exists to catch. CloudCart and Buffer ARE genuinely probed (integrations.ts:52-79), so the screen mixes real checks and env-presence theater with identical badges. Frina cannot read \"ключ в .env\" or \"GOOGLE_OAUTH_CLIENT_ID\".",
+    "fix": "Wire \"Тествай всички\" to a route that re-runs getIntegrationStatuses with real pings (Anthropic: cheap models.list call), distinguish \"ключът е валиден\" from \"ключ наличен (непроверен)\", and translate detail strings to plain Bulgarian (\"липсва ключ за Gmail връзката\")."
+   },
+   {
+    "severity": "P1",
+    "title": "Failed social publishes are silently displayed as \"Чернова\"",
+    "evidence": "src/app/(dashboard)/social/page.tsx:29: `failed: \"drafted\"` in STATUS_LABEL — a social_posts row with status='failed' renders with the brass \"Чернова\" badge (post-card.tsx:26) and even re-offers the \"Одобри и публикувай\" button as if never attempted.",
+    "why": "Plamen approves a post, Buffer publish fails server-side, and the queue shows it as an innocent draft — no error, no retry context. Frina asking \"what did the AI publish?\" can never see that something failed.",
+    "fix": "Add a 'failed' entry to PostStatus/statusMeta with a danger tone (\"Грешка при публикуване\") and surface the stored error; keep the publish button as an explicit \"Опитай отново\"."
+   },
+   {
+    "severity": "P1",
+    "title": "Dead buttons on the real screens promise live actions: \"Изравни\", \"Сравни сега\", \"Обнови\", \"Свали отчет\", \"Импортирай CSV\"",
+    "evidence": "Пулс page.tsx:159-161 \"Изравни\" (no handler) under copy explicitly promising \"Натисни „Изравни“ за моментална корекция\" (page.tsx:103-104); page.tsx:50-55 \"Този месец\" and \"Дай ми сценарий\" — dead. Конкуренти page.tsx:123-128 \"Обнови\" and \"Сравни сега\" — dead; 175-180 \"Категория\" and \"Свали отчет\" — dead. Каталог page.tsx:124-126 \"Импортирай CSV\" — dead; per-row checkboxes (300-304) select nothing (no batch action exists). Социални page.tsx:95-97 \"Канал\" and 137-139 \"Настрой тон\" — dead. All are server-component <Button> with no onClick/asChild/form.",
+    "why": "A real price-correction flow EXISTS (PriceSuggestions → PriceModal → preview/commit API), but the most prominent \"Изравни\" button on the owner's landing screen is a decoy. Workers learn that buttons randomly do nothing, which erodes trust in the buttons that do (the safety-critical approve flows).",
+    "fix": "Wire \"Изравни\" to open the existing PriceModal for that row; delete \"Този месец\", \"Дай ми сценарий\", \"Сравни сега\", \"Обнови\", \"Категория\", \"Свали отчет\", \"Импортирай CSV\", \"Канал\", \"Настрой тон\" and the catalog checkboxes until each has a real handler. Adopt a rule: no rendered control without an action."
+   },
+   {
+    "severity": "P2",
+    "title": "Topbar is decorative: fake global search with fake ⌘K shortcut and a hardcoded notification dot",
+    "evidence": "topbar.tsx:20-32: Input \"Търси продукт, конкурент, имейл\" with a ⌘K kbd badge — no onChange/onSubmit handler and no keydown listener for meta+K exists anywhere in src/ (grep metaKey/cmdk: only modal Escape handlers). topbar.tsx:34-40: bell button with a permanently rendered brass dot (`<span ... bg-brass>` at 36-39) implying unread notifications; clicking does nothing.",
+    "why": "The owner on her phone sees \"you have a notification\" forever; the worker tries the promised search/⌘K daily and gets nothing — both are simulated affordances presented as live.",
+    "fix": "Remove the bell and the ⌘K badge; either delete the search input or wire it to /catalog?q= (the catalog search at catalog/page.tsx:211-234 already works server-side)."
+   },
+   {
+    "severity": "P2",
+    "title": "Пулс \"Календар на съдържанието — Следващите 7 дни\" actually shows the 4 most recently CREATED posts, any date, any status",
+    "evidence": "page.tsx:176 claims \"Следващите 7 дни\"; data comes from page.tsx:23 `getSocialPosts(4)` which is `order(\"created_at\", { ascending: false }).limit(4)` (src/lib/social.ts:39-40) — no filter on scheduled_at, includes unscheduled drafts and past posts.",
+    "why": "Frina reads this as her upcoming content plan; it is actually a recency feed. A post scheduled for tomorrow can be invisible while a month-old draft shows.",
+    "fix": "Query posts where scheduled_at between now and now+7d ordered ascending, plus drafts in a separate \"чакат одобрение\" line; rename the card if behavior stays."
+   },
+   {
+    "severity": "P2",
+    "title": "Dev jargon and internal codenames leak into the Bulgarian UI on 7 screens",
+    "evidence": "Sidebar (sidebar.tsx:87-91): \"RLS активен. Цените и поръчките са видими само за вашия екип.\"; Видео студио (studio/page.tsx:162): \"Файловете живеят локално в /public/studio/jobs — за продукция местим в Supabase Storage.\"; empty states tell Frina to run scripts/edit tables: \"Стартирай сканирането...: scripts/scrape-drinkbring.mjs\" (catalog/page.tsx:196), \"Добави магазини в таблицата 'competitor_shops'\" (competitors/page.tsx:188 и 419), \"Добави целеви пазари в 'export_markets'\" (export/page.tsx:207); publish note exposes an env switch: \"Публикуването е изключено (SOCIAL_PUBLISH_ENABLED)\" (post-card.tsx:84); English button \"Open Export\" on Пулс (page.tsx:298); vendor string \"kie.ai · gpt-image\" in the generating overlay (post-card.tsx:268); source hints \"от Supabase\" (page.tsx:67, catalog/page.tsx:117); Settings \"Source-of-truth\" (settings/page.tsx:100) and \"Достъп с Supabase Auth + RLS\" (171).",
+    "why": "PRODUCT.md design principle 3 (\"no internal codenames... plain Bulgarian\") and the anti-reference \"English tech jargon leaking into the Bulgarian UI\" are violated. Frina cannot act on any of these strings; several (script paths, table names) are instructions for a developer shown to the shop owner.",
+    "fix": "Replace each with plain-Bulgarian equivalents (\"Свържи се с разработчика за първоначално сканиране\", \"Публикуването е в режим симулация — включва се от оператор\"), translate \"Open Export\" → \"Отвори Експорт\", and keep source/freshness labels but phrase them as \"живи данни от магазина / локално копие\"."
+   },
+   {
+    "severity": "P2",
+    "title": "Видео студио generation cannot work on the deployed dashboard but the UI presents it as one-click available",
+    "evidence": "src/app/api/studio/generate/route.ts:64-69 spawns local `python` running tools/content-studio/pipeline/generate.py (needs ffmpeg, fonts, KIE/ElevenLabs keys) and writes output under /public/studio/jobs (studio/page.tsx:162 confirms). On drinkbring-dashboard.vercel.app (prod, per infra memory) there is no python/ffmpeg and /public is immutable — every \"Генерирай видео\" press will end in a pipeline-spawn error after the user watches the staged progress UI.",
+    "why": "Frina or Plamen on the production panel sees a first-class \"Генерирай видео\" feature; pressing it always fails. Only operators running the panel locally can use it — nothing communicates that.",
+    "fix": "Detect capability server-side (env flag, e.g. STUDIO_PIPELINE_AVAILABLE) and render the generate buttons disabled with \"Генерира се от оператор — поискай видео\" on prod; long-term move execution to a worker + Supabase Storage as the UI note already admits."
+   },
+   {
+    "severity": "P2",
+    "title": "Counts on Социални and Поща KPI tiles are computed over a truncated sample without saying so consistently",
+    "evidence": "social/page.tsx:55-58: \"Готови за публикуване\" and \"Чернови — чакат одобрение\" are filters over `getSocialPosts(30)` (last 30 by created_at) — no \"последните 30\" qualifier on those tiles. mail/page.tsx:38-51: all four tiles + the \"Категории на AI\" panel derive from `getMailMessages(30)` (top 30 by importance), while the Пулс mail card uses true whole-table counts (src/lib/mail.ts:52-83) — the two screens can show different numbers for the same metric.",
+    "why": "Plamen sizes his day by these queues; once volume exceeds 30 the \"what's left\" answer becomes wrong, and Пулс vs Поща disagreeing teaches users that numbers in the panel are approximate.",
+    "fix": "Use head:true count queries for tile values (as getMailStats already does) on both screens, and keep the list as a paginated window clearly labeled \"последните 30\"."
+   },
+   {
+    "severity": "P3",
+    "title": "Каталог tile \"Категории: N — топ 12 покрити\" shows up to 50 while claiming 12, and snapshot fallback can silently show stale data",
+    "evidence": "catalog/page.tsx:182-187: value = `facets.categories.length` (Supabase view limited to 50, products.ts:147) with hint \"топ 12 покрити\" (only 12 are rendered as filter chips, catalog/page.tsx:252). Fallback chain in products.ts:90-134: on ANY Supabase error the page silently serves data/products.json with only the small \"(локален snapshot)\" suffix (catalog/page.tsx:115-121) — honest-ish, but the last-sync line still renders \"никога не е синхронизиран\" semantics from a different source (products.ts:193-209 returns null without Supabase).",
+    "why": "Minor numeric/label incoherence; the snapshot label exists (good honesty pattern) but is easy to miss on a phone, and a Supabase outage downgrades the whole catalog to a stale file with no warning color.",
+    "fix": "Make the hint dynamic (\"показани топ 12 от N\"), and when source !== \"supabase\" render the sync line in warning tone: \"Показваме локално копие от <дата> — не е на живо\"."
+   }
+  ],
+  "proposals": [
+   {
+    "title": "Whole-catalog price-position aggregate (single SQL view) feeding Пулс and Конкуренти KPIs",
+    "what": "Add db/028_competitor_summary.sql: a view returning total tracked products, undercut count, above-market count, and suggestion-eligible count over competitor_prices_latest joined to products (EUR-normalized, same toEur logic pushed into SQL). Point the Пулс tile and all four Конкуренти tiles at it; keep row queries only for tables.",
+    "why": "Fixes both P0s at the root: Frina sees the true \"274 продукта под цената\" instead of a 5-row sample, and Plamen's queue size is the real backlog. One view, no per-page sampling drift.",
+    "effort": "S",
+    "impact": "high"
+   },
+   {
+    "title": "Order, count and paginate the competitor price table + suggestion queue",
+    "what": "getCompetitorPriceRows gains { count: 'exact' }, `order` by undercut size desc, offset/limit; UI gets \"Показваме 1–50 от N\" + Назад/Напред (copy the working pattern from catalog/page.tsx:360-384). Suggestions become their own query over ALL eligible rows, sorted by dropPct, with a queue counter that is the true total.",
+    "why": "Worker value: deterministic queue he can actually finish, no silently reshuffled 50-row window, no redone work. This is the daily-bread screen for pricing approvals.",
+    "effort": "M",
+    "impact": "high"
+   },
+   {
+    "title": "Dead-control purge: every rendered button gets a handler or gets deleted",
+    "what": "Remove/replace the ~30 dead controls inventoried in the issues (Пулс 3, Каталог 2, Конкуренти 4, Социални 2, Експорт 6, Поща 10, Настройки 3, Topbar 2). Wire the two that have ready backends: Пулс \"Изравни\" → existing PriceModal; Topbar search → /catalog?q=. Add an ESLint/code-review convention: no <Button> in a server component without asChild/form.",
+    "why": "Both personas: Frina stops being shown simulated capabilities as real; Plamen stops wasting clicks. It also restores meaning to the genuinely-safe buttons (Одобри и качи / Одобри и приложи) that the product's safety story depends on.",
+    "effort": "M",
+    "impact": "high"
+   },
+   {
+    "title": "Honest feature-state banners for Поща and Експорт",
+    "what": "A reusable <FeatureState> strip (\"⏳ Очаква свързване: тази страница ще се напълни, когато свържем Gmail на Пламен / стартираме лидогенерацията. Данните по-долу са само ръчно въведени.\") rendered whenever the backing pipeline is absent, controlled by the same integration checks settings already runs.",
+    "why": "PRODUCT.md principle 2 (\"Honesty over polish — never present mock or stale data as real\"). Frina can tell at a glance which screens are live operations vs. prepared shells, without anyone deleting the future UX.",
+    "effort": "S",
+    "impact": "high"
+   },
+   {
+    "title": "Real identity in the chrome: session-based greeting, role, and sign-out",
+    "what": "Pass the auth user into PageHeader (\"Добре дошли, {име}\") with name from user metadata; replace hardcoded \"Owner\" with a role from a profiles table (owner/operator/staff); add \"Изход\" (supabase.auth.signOut) to the topbar chip — the i18n keys already exist.",
+    "why": "Owner trust + audit truth: the push log already records user_id per approval (db/022); the UI should stop telling everyone they are Фрина. Also unblocks per-role UI later (e.g. hiding Настройки from staff).",
+    "effort": "S",
+    "impact": "medium"
+   },
+   {
+    "title": "Make \"Тествай всички\" real and bilingual-proof the status details",
+    "what": "POST /api/integrations/test that re-runs getIntegrationStatuses with live probes for Anthropic (models list) and Supabase (head:true select), returns per-key results; button shows spinner + per-row refreshed badges. Translate detail strings to plain Bulgarian and move env-var names into title tooltips for operators.",
+    "why": "Frina's \"is everything connected?\" check becomes trustworthy — today a dead AI key shows green. Cheap because the probe framework (integrations.ts) already exists for CloudCart/Buffer.",
+    "effort": "S",
+    "impact": "medium"
+   },
+   {
+    "title": "Failure visibility for social publishing",
+    "what": "Surface social_posts.status='failed' with a danger badge + stored error message + \"Опитай отново\" on the card; add a small \"неуспешни: N\" counter tile. Same pattern as studio's failed-job rendering (studio/page.tsx:149-153), which already does this right.",
+    "why": "Closes the only place in the content flow where the panel actively misreports an outcome (failed → \"Чернова\"). Frina's \"what did the AI publish?\" then has a complete, honest answer.",
+    "effort": "S",
+    "impact": "medium"
+   }
+  ],
+  "summary": "DATA-HONESTY AUDIT — DrinkBring dashboard (branch audit-fixes, 2026-06-13). The vault claim \\\"most pages still render mock data\\\" is OUTDATED: src/lib/mock-data.ts does not exist and zero imports of it remain; every screen now queries Supabase (often via service-role/anon client with env-gated fallbacks). Screen map — Пулс: REAL queries but two KPIs distorted by sampling (undercut counted over an arbitrary 5-row sample → shows ~3 vs ~274 real undercuts per commit 06af45e) and a hardcoded greeting \\\"Добре дошла, Фрина\\\" (page.tsx:46) + hardcoded \\\"Owner\\\" chip (topbar.tsx:47); \\\"3060 активни\\\" (real count), \\\"51 чакат качване\\\" (real products_pending_push count), \\\"0 експорт лидове\\\" (real query, honest-empty). Каталог: REAL — \\\"Синхронизация с CloudCart: преди 18 ч\\\" is a genuine max(cloudcart_synced_at) from Supabase (products.ts:193-209), enrich/push flows real with honest LIVE/симулация badges. Конкуренти: REAL data but KPIs/table/approval queue silently truncated to an unordered 50 of 847 pairs. Социални: REAL (social_posts + Buffer publish with honest dry-run messaging), except failed posts render as \\\"Чернова\\\". Блог: REAL (Supabase blog_posts, CloudCart publisher behind env gate). Видео студио: REAL pipeline locally, cannot work on the Vercel prod deploy (spawns local python, writes /public). Дайджест: REAL (news_digests + working Генерирай сега; 08:00 pg_cron documented in db/024). Експорт and Поща: HONEST-EMPTY data but VAPORWARE narrative — no ingestion/outreach code exists anywhere, and together they carry 16 dead buttons. Настройки: MIXED — CloudCart/Buffer genuinely probed; Anthropic/OpenAI/Supabase show \\\"Свързан\\\" purely on env presence; \\\"Тествай всички\\\" is a dead button. Auth is real (middleware revalidates via getUser; demo-cookie gate from HANDOFF is gone) but there is no sign-out control. Total dead/decorative controls found: ~30, listed with file:line in the issues. Biggest risks: the two sampling P0s (owner sees falsely tiny undercut numbers as live data) and the dead \\\"Изравни\\\"/\\\"Тествай всички\\\"/\\\"Свържи Gmail\\\" buttons that simulate capabilities the product doesn't have."
+ },
+ {
+  "key": "trust-safety",
+  "summary": "Trust & Safety UX audit of the DrinkBring dashboard (branch audit-fixes). The BACKEND safety story is genuinely strong — every write path (description push, price commit) requires auth, confirmed:true, a preview-proof of the live state, a plausibility cap, and the CLOUDCART_PUSH_ENABLED master switch, and everything is logged to products_push_log / price_push_log. But the UI COMMUNICATION of that guarantee fails both personas: (1) the simulation/live state is explained to Frina in env-var jargon (\"Live PATCH е изключен (CLOUDCART_PUSH_ENABLED=false)\", \"env=false\", \"HTTP 200\", \"Log #12\"); (2) the same state is communicated four different ways across catalog (badge \"LIVE/симулация\" + \"Одобри (симулация)\"), competitors (no badge on the suggestions card), social (nothing until AFTER the click, then \"SOCIAL_PUBLISH_ENABLED\") and blog (\"Тестов режим\", \"BLOG_PUBLISH_ENABLED\"); (3) the Пулс home page actively undermines trust: its copy promises \"Натисни „Изравни\" за моментална корекция\" — a 1-click price change that would violate the safety principle — while the button in fact has no handler and does nothing (no 1-click price change exists anywhere; the real flow is always preview→approve); (4) the UI twice promises an \"одитен дневник\" and one-click rollback (\"връщането назад е едно натискане\") but no history view exists anywhere (getRecentPushes is dead code), no price-revert endpoint exists, and the description-revert endpoint has no UI; (5) ~14 dev-leak strings (table names 'competitor_shops'/'export_markets', script path scripts/scrape-drinkbring.mjs, /public/studio/jobs, Supabase/RLS/scrape/snapshot/kie.ai·gpt-image) and ~12 dead controls (fake notification bell, non-working ⌘K search, \"Сравни сега\", \"Импортирай CSV\", row checkboxes with no bulk bar) blur the line between real and mock — exactly what PRODUCT.md principle 2 (\"Honesty over polish\") forbids.",
+  "issues": [
+   {
+    "severity": "P1",
+    "title": "Env-var and protocol jargon in the approval modals — Frina cannot tell what mode she is in",
+    "evidence": "src/components/catalog/push-modal.tsx:176-179 and src/components/competitors/price-modal.tsx:168-171 render: „Live PATCH е изключен (CLOUDCART_PUSH_ENABLED=false). „Одобри и качи“ ще симулира — нищо няма да попадне в магазина.“ (visible in .audit/screens/02b-catalog-review-modal.png and 03b-competitors-review-modal.png). After action: push-modal.tsx:257 / price-modal.tsx:289 „нищо не е изпратено (env=false)“; push-modal.tsx:264 „Качено успешно — HTTP 200. Log #…“; price-modal.tsx:296 „Приложено — HTTP … Log #…“.",
+    "why": "Frina does not know what an env var, PATCH, HTTP status or 'Log #' is (PRODUCT.md: 'no untranslated technical strings'). The single most important trust message — 'is this real or an exercise?' — is encoded for developers. The second half of the sentence is good plain Bulgarian; the first half destroys it.",
+    "fix": "Replace the banner with plain Bulgarian + keep the shield icon and amber treatment: „Тренировъчен режим — магазинът не се променя. Можеш спокойно да преглеждаш и одобряваш: всичко се записва в дневника като проба, а drinkbring.com остава непокътнат. Живият режим се включва от Настройки → Безопасност.“ Post-action (dry-run): „Пробно одобрение — нищо не е изпратено към магазина. Записано в дневника (№12).“ Live success: „Качено в магазина ✓ Записано в дневника (№12).“ — drop HTTP codes and env names entirely (keep them in the API/log layer only)."
+   },
+   {
+    "severity": "P1",
+    "title": "Пулс „Изравни“ button: copy promises a 1-click instant price change (safety violation), button actually does nothing (mock presented as real)",
+    "evidence": "src/app/(dashboard)/page.tsx:103-104 card description: „Натисни „Изравни“ за моментална корекция, или „Дръпни“ за стратегическо надценяване.“ — and page.tsx:159-161: <Button size=\"sm\" variant=\"secondary\">Изравни</Button> with no onClick, no asChild/Link. A „Дръпни“ button does not exist anywhere in the table.",
+    "why": "Double failure. For Frina: the copy advertises exactly the behavior the product forbids — an instant price change with no preview/approval. For Plamen: the button is dead, so clicking yields silent nothing and erodes trust in every other button. (Verified: no 1-click price path exists anywhere — /api/cloudcart/price/commit requires confirmed:true + previous_seen_eur preview-proof, route.ts:66-71,152-169 — so the COPY is the violation, not the system.)",
+    "fix": "Wire the button to open the existing PriceModal (it already takes cloudcartId/suggestedEur — compute suggestion via suggestPrice as competitors/page.tsx:92 does), rename it „Прегледай“, and rewrite the description: „Top 5 продукти, при които конкурент ни бие. Натисни „Прегледай“ — виждаш живата цена и одобряваш преди каквато и да е промяна.“ Delete the „Дръпни“ sentence until that feature exists."
+   },
+   {
+    "severity": "P1",
+    "title": "UI promises one-click rollback that does not exist",
+    "evidence": "src/components/competitors/price-modal.tsx:267-271 visible text: „Записва се в одитния дневник с предишната стойност — връщането назад е едно натискане.“ (visible in 03b-competitors-review-modal.png). But: no /api/cloudcart/price/revert route exists (only price/commit + price/preview); /api/cloudcart/push/revert (descriptions) exists but is called by zero UI components (grep: only self-reference).",
+    "why": "This is a written safety guarantee shown at the exact moment of approval — and it is false. If Frina approves a wrong price trusting 'undo is one click', there is no undo button anywhere; recovery requires the CloudCart admin or a developer. A false safety affordance is worse than none.",
+    "fix": "Short term: change the copy to what is true — „Записва се в дневника с предишната стойност (85.90 €), за да може да се възстанови.“ Real fix: add /api/cloudcart/price/revert mirroring push/revert (previous_price_eur is already logged, price/commit/route.ts:127), and surface a „Върни предишната цена“ button in the post-commit success state and in the history view."
+   },
+   {
+    "severity": "P1",
+    "title": "No audit trail / history view anywhere in the UI, despite copy referencing an „одитен дневник“",
+    "evidence": "src/app/(dashboard)/competitors/page.tsx:476-479: „Всяка корекция минава през ръчно одобрение и се записва в одитния дневник.“ — but no page renders any log. src/lib/push.ts:5,68: getRecentPushes() documented as 'recent log entries for the history sidebar' is never imported by any component (dead code). products_push_log and price_push_log exist only as DB tables.",
+    "why": "Frina's core questions — 'what did the AI publish?', 'what changed and when?' — are unanswerable in the UI. Plamen cannot tell what a colleague already approved (risk of redoing work). The dневник is cited twice as the trust anchor yet is invisible, making the safety story unverifiable by the very people it protects.",
+    "fix": "Add a „Дневник“ view (own page or panel on Пулс): one merged feed from products_push_log + price_push_log + blog/social publishes with columns Кога / Какво / Преди → След / Кой / Статус (проба · на живо · върнато · грешка) and a „Върни“ action per row. Show 'кой' from auth user email (it is already available in layout.tsx:20 — start logging it in the *_log_insert RPCs)."
+   },
+   {
+    "severity": "P1",
+    "title": "Simulation-vs-live communicated inconsistently across the four publish surfaces; social and blog reveal it only AFTER the click",
+    "evidence": "Catalog: push-panel.tsx:34-36 badge „LIVE“/„симулация“ + push-modal.tsx:299 „Одобри (симулация)“. Competitors: price-suggestions.tsx header has NO mode badge (only „{n} чакат одобрение“); mode appears only inside the modal. Social: post-card.tsx:197 button always says „Одобри и публикувай“; only after click → post-card.tsx:84 „Симулация — би отишло в … Публикуването е изключено (SOCIAL_PUBLISH_ENABLED).“ Blog: article-card.tsx:234 „Публикувай в CloudCart“; only after confirm → article-card.tsx:99 „Тестов режим: публикуването е изключено (BLOG_PUBLISH_ENABLED)…“. Three different terms for the same state: „симулация“, „Тестов режим“, „LIVE“.",
+    "why": "Frina must ALWAYS be able to tell real vs simulated before acting. On /social and /blog she clicks a button labeled as a real publish and only afterwards learns it was a drill — the exact inversion of 'preview first'. The shifting vocabulary (симулация/тестов режим/LIVE) forces her to re-learn the concept per page.",
+    "fix": "Pick ONE word pair and use it everywhere — recommend „Тренировка“ (amber) / „На живо“ (green). Pass the publish-enabled flag server-side to /social and /blog pages (they already read it in their API routes), render the same badge component on every queue card, and suffix every commit button in drill mode: „Одобри (тренировка)“, „Публикувай (тренировка)“. Strip the env-var names from all three after-click notes."
+   },
+   {
+    "severity": "P2",
+    "title": "Dev leakage sweep: table names, script paths, infra vendors and English dev terms in visible Bulgarian UI",
+    "evidence": "competitors/page.tsx:188 „Добави магазини в таблицата 'competitor_shops' и пусни scrape…“; :419 „Попълни 'competitor_shops' с домейните…“; :152 hint „след първия scrape“; :409 „Дневен scrape, исторически архив 90 дни.“ export/page.tsx:207 „Добави целеви пазари в 'export_markets'.“ catalog/page.tsx:196 „Стартирай сканирането на drinkbring.com: scripts/scrape-drinkbring.mjs“; catalog/page.tsx:117-119 и page.tsx:67-69 „(от Supabase)“ / „(локален snapshot)“. studio/page.tsx:162 „Файловете живеят локално в /public/studio/jobs — за продукция местим в Supabase Storage.“ sidebar.tsx:90 (every page) „RLS активен.“ settings/page.tsx:100 „Source-of-truth“, :171 „Достъп с Supabase Auth + RLS“, :40 „Phase 1: pull, Phase 2: AI-описания push“, :45 „OAuth, read + send“. post-card.tsx:268 generating overlay „kie.ai · gpt-image“. page.tsx:298 English button „Open Export“. topbar.tsx:47 role label „Owner“. page.tsx:218 raw English post statuses (only \"draft\" is translated; „approved/scheduled/published“ render verbatim).",
+    "why": "PRODUCT.md anti-reference #3 is literally 'English tech jargon leaking into the Bulgarian UI'. Table names and script paths are instructions for developers placed in empty states that Frina will see first (empty states are the first-run experience). 'kie.ai · gpt-image' exposes an internal vendor on a screen she may show to others.",
+    "fix": "Replace each: empty states → „Все още няма следени магазини. Свържи се с Anchor Media, за да добавим конкурентите ти.“ / „Каталогът още не е зареден — изисква първоначална настройка от екипа.“; data-source hints → „данни от {дата/час} (на живо)“ vs „архивни данни от {дата}“; sidebar → „Защитена сесия — данните са видими само за вашия екип.“; studio note → delete (internal TODO belongs in code comments); overlay → „Генерира визуал · около 1 минута“; „Open Export“ → „Отвори Експорт“; topbar role → „Собственик“; translate post statuses."
+   },
+   {
+    "severity": "P2",
+    "title": "Dead controls presented as live functionality (mock UI not distinguishable from real)",
+    "evidence": "Пулс page.tsx:50-55 „Този месец“ и „Дай ми сценарий“ — no handlers. competitors/page.tsx:123-128 „Обнови“ и „Сравни сега“ — no handlers (server component, no asChild); :175-180 „Категория“ filter и „Свали отчет“ — no handlers. catalog/page.tsx:124-126 „Импортирай CSV“ — no handler; :300-304 per-row checkboxes with no bulk-action bar anywhere. settings/page.tsx:89-91 „Тествай всички“, :239-246 „Настрой“/„Свържи“ — no handlers. topbar.tsx:34-40 notification bell with permanent brass dot, no panel; :25-31 search input with „⌘K“ kbd — no form, no handler, no command palette (grep cmdk/metaKey: 0 matches).",
+    "why": "For Plamen these are daily time-wasters (he will click „Сравни сега“ expecting a fresh scrape and get silence; he will tick 10 checkboxes and find no batch button). For Frina the permanently-lit bell manufactures false urgency. Mixed real/fake controls mean users must test every button — the opposite of trust.",
+    "fix": "Triage each: (a) wire it (the „Обнови“/„Сравни сега“ pattern already exists — ResyncButton streams progress, reuse it), (b) mark it „(скоро)“ + disabled like settings' „Покани член (скоро)“ (settings/page.tsx:183-185, the one honest example), or (c) delete it (bell, ⌘K kbd, checkboxes, „Дай ми сценарий“). Never ship an enabled-looking control with no behavior."
+   },
+   {
+    "severity": "P2",
+    "title": "Settings says the panel runs in „демо режим“, contradicting the rest of the product's real-data claims",
+    "evidence": "settings/page.tsx:179-181: „След като свържем Supabase Auth, поканените членове и техните роли ще се появят тук. Засега работим в демо режим.“ — while catalog header (catalog/page.tsx:115) simultaneously says „Реален каталог от drinkbring.com“.",
+    "why": "Unscoped, „демо режим“ reads as 'this whole panel is a demo' — Frina can no longer tell whether the prices and queues she reviewed elsewhere were real. It also contradicts the per-action 'симулация' framing: is it the team feature that's demo, or everything?",
+    "fix": "Scope it precisely: „Екипните покани още не са активни — в момента всички влизат с общ достъп. Всичко останало в панела работи с реални данни от drinkbring.com.“"
+   },
+   {
+    "severity": "P3",
+    "title": "Hardcoded identity: greeting „Добре дошла, Фрина“ and role „Owner“ shown to every logged-in user",
+    "evidence": "page.tsx:46 title=\"Добре дошла, Фрина\" (static). topbar.tsx:46-47: name falls back to „Frina\", role is the hardcoded English string „Owner“ regardless of the authenticated user (layout.tsx:20 fetches the real email).",
+    "why": "When Plamen — the daily user — opens the panel he is greeted as Фрина and labeled Owner. Beyond polish, this kills 'by whom' accountability: if everyone is rendered as the owner, an approval can't be attributed, weakening the audit-trail story.",
+    "fix": "Greet from the session („Добре дошъл/дошла“ + name from user metadata, or a neutral „Добър ден“), translate the role chip („Собственик“ / „Екип“), and derive it from the actual user."
+   }
+  ],
+  "proposals": [
+   {
+    "title": "Global mode indicator: „Тренировка / На живо“ pill in the topbar + „Безопасност“ card in Настройки",
+    "what": "One persistent pill next to the avatar driven by isLivePushEnabled() (push.ts:83) and the social/blog flags: amber „ТРЕНИРОВКА — магазинът не се променя“ when any master switch is off, green „НА ЖИВО“ when on. A new Настройки → Безопасност card lists the three switches in plain Bulgarian (Описания → магазина / Цени → магазина / Публикации → социални и блог) with status „включено/изключено“ and the note „превключва се от Anchor Media“. The per-modal banners then just echo the global state with the same word.",
+    "why": "Frina's #1 trust question ('is this real?') currently requires opening a modal and parsing an env var. A single always-visible answer also fixes the social/blog 'find out after the click' gap at the layout level, for every future feature.",
+    "effort": "M",
+    "impact": "high"
+   },
+   {
+    "title": "„Дневник на промените“ — visible audit trail with per-row undo",
+    "what": "New page (nav: Инструменти → Дневник) merging products_push_log, price_push_log and blog/social publish logs: Кога / Какво (продукт + before→after diff or price 85.90→64.99) / Кой / Режим (проба·на живо) / Статус, filterable by module and date. Each live row gets „Върни“ wired to the existing /api/cloudcart/push/revert and a new price/revert. Start recording the approver's email in the *_log_insert RPCs. Reuse getRecentPushes (already written, never rendered).",
+    "why": "Directly answers Frina's 'what did the AI publish, what changed, when, by whom' and makes the twice-promised „одитен дневник“ and 'one-click undo' true instead of aspirational. For Plamen it prevents double-processing of the queue across days/colleagues.",
+    "effort": "L",
+    "impact": "high"
+   },
+   {
+    "title": "Fast review mode for the approval queues (Plamen's daily grind)",
+    "what": "In PushModal and PriceModal: „Одобри и следващ“ button, ←/→ (or J/K) navigation through the pending list, Enter=approve, a „3 от 17“ counter in the modal header, and the list row updates without full close/reopen. Add a „Прескочи“ action that marks a suggestion dismissed (logged as 'rejected' — the status already exists in push.ts:20) so skipped items leave the queue instead of reappearing tomorrow.",
+    "why": "Today each approval costs Прегледай → wait for live fetch → Одобри → Затвори → find next row (~4 clicks + 2 loads) and 50 pending items means ~200 clicks. Keeping the per-item preview (safety) while batching the navigation (speed) honors 'Approve, don't operate — optimize flows for fast review' (PRODUCT.md principle 5).",
+    "effort": "M",
+    "impact": "high"
+   },
+   {
+    "title": "One simulation vocabulary + shared <ModeBadge/> component",
+    "what": "Extract the badge from push-panel.tsx:34-36 into a shared component with exactly two states: „тренировка“ (amber, shield icon) / „на живо“ (green, dot). Mount it on: catalog „Готови за качване“, competitors „Предложени корекции“, social page header, blog page header, and inside both modals' footers next to the commit button. Rename all commit buttons consistently: „Одобри и качи“ / „Одобри (тренировка)“, „Одобри и приложи“ / „Одобри (тренировка)“, „Публикувай“ / „Публикувай (тренировка)“. Delete the strings „Тестов режим“, „LIVE“, „env=false“, „SOCIAL_PUBLISH_ENABLED“, „BLOG_PUBLISH_ENABLED“, „CLOUDCART_PUSH_ENABLED“ from JSX.",
+    "why": "Recognition over recall: Frina learns one symbol once and it means the same thing on every screen. Also removes the last env-var leaks in one sweep.",
+    "effort": "S",
+    "impact": "high"
+   },
+   {
+    "title": "Honest empty states and data-freshness labels",
+    "what": "Rewrite the 6 developer-instruction empty states (competitor_shops ×2, export_markets, scripts/scrape-drinkbring.mjs, /public/studio/jobs, „след първия scrape“) into owner-language with a clear who-does-what („изисква настройка от Anchor Media — пиши ни“), and replace „(от Supabase)/(локален snapshot)“ with a freshness chip: „данни обновени преди 2 ч“ / „архивни данни от 12.06 — възможно е да не са актуални“ (relativeTime() already exists in catalog/page.tsx:28).",
+    "why": "Empty states are what Frina sees on day one and after any data hiccup; today they read as engineer-to-engineer notes and break the premium 'well-set wine catalog' voice. Freshness labels deliver PRODUCT.md principle 2 (show data freshness and source) without naming infrastructure.",
+    "effort": "S",
+    "impact": "medium"
+   },
+   {
+    "title": "Outcome confirmation with verification link, not protocol receipts",
+    "what": "Standardize the post-approval success block across all four flows: ✓ headline („Качено в магазина“ / „Цената е приложена“ — already good), one verification link „Виж на drinkbring.com“ (already present in modals), and „Записано в дневника → виж“ linking into the new Дневник filtered to that entry. Drop „HTTP 200“ and bare „Log #12“.",
+    "why": "Trust at the moment of commitment comes from verifiability ('see it live yourself') and traceability ('it's in the journal'), not from status codes. The link into the journal also teaches users the audit trail exists.",
+    "effort": "S",
+    "impact": "medium"
+   }
+  ]
+ },
+ {
+  "key": "heuristics",
+  "summary": "TOTAL: 20/40. The DrinkBring dashboard has a genuinely strong safety core (preview-proof approve flows, dry-run/simulation badges, capped price drops, placeholder warnings before blog publish) and a distinctive, calm paper-and-serif visual system that matches the brand brief. It is dragged down by two systemic failures: (1) a large share of visible controls are dead decoration — at least 14 buttons/inputs including \"Свържи Gmail\", \"Сравни сега\", \"Обнови\", \"Импортирай CSV\", \"Свали CSV\", \"Тествай всички\", \"Изравни\", \"Дай ми сценарий\", the global search with fake ⌘K hint, the notification bell with a hardcoded unread dot, and all \"Категория/Етап/Канал\" filters — which destroys trust for the non-technical owner and blocks the worker's daily flow; (2) raw dev jargon leaks into the Bulgarian UI everywhere Frina looks (CLOUDCART_PUSH_ENABLED=false, RLS, Supabase, 'export_markets', GOOGLE_OAUTH_CLIENT_ID, /public/studio/jobs, \"от локален snapshot\", scripts/scrape-drinkbring.mjs). For the worker, every approval costs a modal + network preview + 3 clicks with no dismiss/reject, no batch, no keyboard, no auto-advance across a 22-item price queue and a 50-item description queue. Data honesty also wobbles: Pulse says 3 undercuts while Competitors says 23, Settings says 3068 products while Pulse says 3060, an obviously wrong competitor match (Johnnie Walker Red Label 1л at 17.18 € vs our 85.90 €) is shown with a reassuring green \"98%\" confidence, and the price modal promises one-click rollback that does not exist anywhere in the code. Heuristic scores: H1:2 H2:1 H3:2 H4:2 H5:3 H6:2 H7:1 H8:3 H9:2 H10:2. Cognitive load: 4/8 pass (fails: progressive disclosure, one primary action, no unexplained jargon, status always visible).",
+  "issues": [
+   {
+    "severity": "P3",
+    "title": "H1 Visibility of system status: 2/4",
+    "evidence": "Good: \"Синхронизация с CloudCart: преди 18 ч\" (catalog/page.tsx:132-145), streamed progress \"0/10\" (enrich-button.tsx:72-76), \"СИМУЛАЦИЯ\" badge (push-panel.tsx:34-36). Bad: notification bell renders a hardcoded always-on unread dot with no notifications surface (topbar.tsx:34-40); studio job shows badge \"ГЕНЕРИРА\" dated \"2.06.26 г., 16:51\" — 10 days stale with no stuck/error state (06-studio.png); Competitors page has no last-scrape timestamp, only \"след първия scrape\" (competitors/page.tsx:152).",
+    "why": "The owner cannot tell what is fresh, running, stuck, or fake; a permanently-lit bell trains her to ignore status signals.",
+    "fix": "Remove the hardcoded bell dot until notifications exist; add \"обновено преди X\" chips to Competitors/Pulse; mark studio jobs older than ~30 min as \"прекъснато\" with a retry action."
+   },
+   {
+    "severity": "P1",
+    "title": "H2 Match between system and real world: 1/4",
+    "evidence": "On-screen Bulgarian UI contains: \"Live PATCH е изключен (CLOUDCART_PUSH_ENABLED=false)\" (push-modal.tsx:176-178, price-modal.tsx:168-170); \"RLS активен.\" in the sidebar on every page (sidebar.tsx:90); login footer \"Защитен достъп, ограничен с RLS политики и токен с кратък живот.\" (00-login.png); stat hint \"от Supabase\" / \"от локален snapshot\" (page.tsx:67-69); empty states \"Добави целеви пазари в 'export_markets'.\" (export/page.tsx:207) and \"…пусни scrape — таблицата 'competitor_shops'\" (competitors/page.tsx:188); \"Файловете живеят локално в /public/studio/jobs — за продукция местим в Supabase Storage.\" (studio/page.tsx:162); Settings shows \"липсват: GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET\" and \"Phase 1: pull, Phase 2: AI-описания push\" (settings/page.tsx:40, 10-settings.png).",
+    "why": "PRODUCT.md explicitly defines Frina as someone who does not know what an env var, RLS or Supabase is; every one of these strings is a comprehension failure on her primary screens, including login.",
+    "fix": "Replace each with plain Bulgarian (\"Качването на живо е изключено — режим преглед. Включва се от Анкор Медия.\"); move env-var names behind a collapsible \"Технически детайли\" section visible only to operator role."
+   },
+   {
+    "severity": "P3",
+    "title": "H3 User control and freedom: 2/4",
+    "evidence": "price-modal.tsx:267-271 promises \"Записва се в одитния дневник с предишната стойност — връщането назад е едно натискане.\" but grep across src finds no rollback/undo/\"върни\" control anywhere; price suggestions have only \"Прегледай\" (price-suggestions.tsx:113-117) — no way to reject/dismiss a wrong suggestion, it stays in the queue forever. Good: Escape closes all modals, \"Откажи\" everywhere, AI text and price editable before approve.",
+    "why": "A false undo promise is worse than none — the owner will approve more aggressively believing she can revert; the worker cannot clear bad matches, so the queue never shrinks to zero.",
+    "fix": "Either build the one-click rollback from the already-logged previous values (commit responses carry previous_text/previous_price_eur) or delete the claim; add an \"Отхвърли\" action on each suggestion row."
+   },
+   {
+    "severity": "P3",
+    "title": "H4 Consistency and standards: 2/4",
+    "evidence": "English leaks: button \"Open Export\" (page.tsx:297) next to Bulgarian \"Отвори поща\"; \"Owner\" role label and aria-label \"Notifications\" (topbar.tsx:34,47); \"Source-of-truth\" (settings/page.tsx:100). Pulse copy promises a \"Дръпни\" button (page.tsx:103-104) that is rendered nowhere. Blog uses native window.confirm (article-card.tsx:86,108) while every other flow uses styled modals. Scheduling input shows US \"mm/dd/yyyy --:-- --\" in the Bulgarian UI (04b-social-new-post.png; new-post-modal.tsx:138). aria-label says \"Нова цена в лева\" while the field shows € (price-modal.tsx:247).",
+    "why": "Each mismatch forces re-learning and undermines the otherwise rigorous design system; the BGN label is a leftover from the EUR migration.",
+    "fix": "Translate the four English strings, remove or implement \"Дръпни\", swap window.confirm for the house modal, use a bg-BG-formatted datetime control, fix the aria-label to \"в евро\"."
+   },
+   {
+    "severity": "P3",
+    "title": "H5 Error prevention: 3/4",
+    "evidence": "Strong: preview-proof commits send previous_seen and re-preview on 409/428 (push-modal.tsx:122-135, price-modal.tsx:115-127); blog blocks careless publish with \"⚠ остана [ДАННИ: ...] placeholder — попълни с реално число преди публикуване\" (05b-blog-article.png) and confirm explains \"Статията ще е НЕАКТИВНА\" (article-card.tsx:87). Weak: \"Уиски Johnnie Walker - Red Label 1л. 40%\" with our 85.90 € vs competitor 17.18 € (DrinksTrade) is still offered as a 64.99 € suggestion with a green \"98%\" badge (03-competitors.png; price-suggestions.tsx:111); a row with our price \"0.00 €\" gets a +14.09 suggestion and the modal target has \"наличност 0\" (03b-competitors-review-modal.png).",
+    "why": "The dangerous path is excellently guarded, but the suggestion engine feeds it implausible inputs dressed in high confidence — one tired approval with push enabled means a wrong live price.",
+    "fix": "Add a sanity gate: competitor price <50% of ours, our price 0.00, or stock 0 ⇒ exclude or badge \"съмнително съвпадение\" in red and require a second confirmation."
+   },
+   {
+    "severity": "P3",
+    "title": "H6 Recognition rather than recall: 2/4",
+    "evidence": "\"Стартирай AI (10)\" gives no hint what (10) means or that it costs API money (enrich-button.tsx:87); the availability filter exists only as a URL param with no on-screen control (catalog/page.tsx:76 reads sp.availability, nothing renders it); \"Сигурност 98%\" badge has no tooltip explaining match confidence; fixing integrations requires recalling env-var names (\"липсват: BUFFER_API_KEY\", 10-settings.png).",
+    "why": "Non-technical users must understand every screen without training (PRODUCT.md principle 3); these all require outside knowledge.",
+    "fix": "Rename to \"Напиши 10 описания\", add visible availability filter chips next to category chips, add a one-line tooltip to the confidence badge."
+   },
+   {
+    "severity": "P1",
+    "title": "H7 Flexibility and efficiency of use: 1/4",
+    "evidence": "Global search is an inert Input with no handler and a fake ⌘K kbd hint — no keydown/cmdk handler exists in src (topbar.tsx:25-31; grep for metaKey/cmdk returns only modal Escape handlers). All queue work is one-at-a-time: 22 price suggestions and 50 pending descriptions each need Прегледай → wait for live preview fetch → Одобри → Затвори, with no batch action, no auto-advance, no next/prev, no keyboard. Filter buttons \"Канал\" (social/page.tsx:95-97), \"Категория\" (competitors/page.tsx:175-177; mail/page.tsx:112-114), \"Етап\" (export/page.tsx:120-122) are all dead; catalog row checkboxes (catalog/page.tsx:300-304) select nothing — no bulk bar exists.",
+    "why": "Plamen processes these queues daily; at ~4 clicks plus 2 network waits per item, 72 queue items is a 30-45 minute chore that could be minutes.",
+    "fix": "Implement queue navigation (auto-advance after approve, J/K + Enter/Esc keys), \"Одобри всички ≥95%\" batch with summary confirm, working filters, and either wire or remove search/checkboxes."
+   },
+   {
+    "severity": "P3",
+    "title": "H8 Aesthetic and minimalist design: 3/4",
+    "evidence": "Coherent paper/serif system across all 17 screenshots, no admin-template look, restrained color. Noise: placeholder cards \"Хук тест — Хук скор и обхват ще се появят след първите публикации с инсайт данни от Meta/TikTok\" (social/page.tsx:146-155) and static \"Тон на бранда\" with dead \"Настрой тон\" button occupy a third of the Social screen; Competitors is a single 7,774px scroll stacking three dense tables (03-competitors.png).",
+    "why": "Decorative cards dilute the \"one job per screen\" principle and the long page hides the approval queue, the page's real job.",
+    "fix": "Drop or collapse the placeholder cards until they have data; split Competitors into tabs (Предложения / Всички цени / Под наблюдение)."
+   },
+   {
+    "severity": "P3",
+    "title": "H9 Help users recognize, diagnose, recover from errors: 2/4",
+    "evidence": "Good: 409/428 conflict re-loads the live state so the operator reviews reality before retrying (price-modal.tsx:124-127); live-price load failure shows a notice (price-modal.tsx:260-265). Bad: errors surface raw — setError((e as Error).message) renders \"HTTP 500\" to the user (push-modal.tsx:64,72-73; enrich-button.tsx:33,63); modal error phase offers no retry, only close; a Toaster is mounted globally (app/layout.tsx:40-48) but toast() is used only in login-form.tsx, so background failures elsewhere have no channel.",
+    "why": "\"HTTP 500\" tells Frina nothing and gives Plamen no recovery path mid-queue.",
+    "fix": "Map fetch failures to Bulgarian messages with a \"Опитай пак\" button; use the existing toaster for action results."
+   },
+   {
+    "severity": "P3",
+    "title": "H10 Help and documentation: 2/4",
+    "evidence": "Blog has a genuine \"Как работи\" 5-step explainer and \"График\" cadence card (05-blog.png; blog page sidebar). Nothing equivalent exists on Catalog, Competitors, Mail or Export; the only \"help\" in the catalog empty state is \"Стартирай сканирането на drinkbring.com: scripts/scrape-drinkbring.mjs\" (catalog/page.tsx:196) — a dev command. No global help, no tooltips on confidence/позиция columns.",
+    "why": "The two screens with real money consequences (Catalog push, Competitors pricing) are exactly the ones with no \"Как работи\" explainer.",
+    "fix": "Clone the blog's \"Как работи\" card pattern onto Catalog and Competitors, written for Frina (what is simulated, what touches the shop, what the rules are)."
+   },
+   {
+    "severity": "P2",
+    "title": "Cognitive load #2 FAIL — no progressive disclosure on work screens",
+    "evidence": "02-catalog.png is 7,736px tall: a 50-item flat \"Готови за качване\" list, then a paginated 50-row product table, then three info cards — all expanded at once; 03-competitors.png is 7,774px with three stacked tables.",
+    "why": "Both daily-work screens demand scanning everything to find anything; queue and reference data compete on one scroll.",
+    "fix": "Collapse the push queue to top-5 with \"Виж всички (51)\", paginate or virtualize, move reference cards behind tabs."
+   },
+   {
+    "severity": "P2",
+    "title": "Cognitive load #3 FAIL — more than one primary action per screen",
+    "evidence": "Catalog header offers dead \"Импортирай CSV\" + \"Стартирай AI (10)\", and the same EnrichButton repeats in the \"AI обогатяване\" card (catalog/page.tsx:124-127 and 466-470); Pulse's visually-primary button \"Дай ми сценарий\" (page.tsx:53-55) does nothing while the real work (51 чакат качване) is one click away.",
+    "why": "PRODUCT.md principle 4 is \"one job per screen\"; duplicated and dead CTAs make the screen's job ambiguous.",
+    "fix": "One primary CTA per screen: Catalog ⇒ review queue; Pulse ⇒ deep-link tiles to the queues; delete the rest."
+   },
+   {
+    "severity": "P2",
+    "title": "Cognitive load #4 FAIL — unexplained jargon at decision points",
+    "evidence": "The exact banner the user reads while deciding whether to approve: \"Live PATCH е изключен (CLOUDCART_PUSH_ENABLED=false). „Одобри и качи“ ще симулира — нищо няма да попадне в магазина.\" (02b-catalog-review-modal.png; push-modal.tsx:176-178); simulation result reads \"нищо не е изпратено (env=false). Log #…\" (push-modal.tsx:255-259); blog dry-run notice: \"Тестов режим: публикуването е изключено (BLOG_PUBLISH_ENABLED).\" (article-card.tsx:99).",
+    "why": "Jargon lands precisely at the moment of highest cognitive load — the approve decision.",
+    "fix": "The second halves of these sentences are already perfect plain Bulgarian; delete the env-var halves."
+   },
+   {
+    "severity": "P2",
+    "title": "Cognitive load #6 FAIL — status indicators contradict each other",
+    "evidence": "Pulse tile \"Под цената ни 3 — конкуренти ни бият днес\" is computed from only the 5 fetched rows (page.tsx:22, 35-40) while Competitors shows \"Под нашата цена 23\" (12-mobile-competitors.png); Settings CloudCart card says \"3068 продукта\" (10-settings.png) while Pulse/Catalog say \"3060\"; bell dot is hardcoded on (topbar.tsx:36-39).",
+    "why": "When numbers disagree, Frina cannot answer her core question \"are my prices right?\" — she stops believing any of them.",
+    "fix": "Compute the undercut KPI from the full dataset server-side; show one canonical product count with its source and timestamp."
+   },
+   {
+    "severity": "P1",
+    "title": "Dead primary CTAs across the app — at least 14 visible controls do nothing",
+    "evidence": "No onClick/asChild/form on: \"Свържи Gmail\" and \"Синхронизирай\" (mail/page.tsx:61-66), \"Сравни сега\" and \"Обнови\" (competitors/page.tsx:123-128), \"Свали CSV\" and \"Намери лидове\" (export/page.tsx:69-74), \"Импортирай CSV\" (catalog/page.tsx:124-126), \"Тествай всички\" (settings/page.tsx:88-91), \"Дай ми сценарий\" и \"Този месец\" (page.tsx:50-55), row-level \"Изравни\" (page.tsx:159-161), \"Свали отчет\" (competitors/page.tsx:178-180), \"Настрой тон\", \"Правила за категоризация\", \"Промени подписа\", \"Редактирай\" (social:137, mail:216,235, export:245), plus the inert global search (topbar.tsx:25-31).",
+    "why": "These are styled identically to working buttons. Frina clicking \"Свържи Gmail\" and getting silence is indistinguishable from a broken app; Plamen clicking \"Изравни\" believes he corrected a price when nothing happened — direct violation of \"Honesty over polish\".",
+    "fix": "Triage every control: wire it (resync API already exists for \"Обнови\"), disable it with \"(скоро)\" like \"Покани член (скоро)\" (settings/page.tsx:183-184) honestly does, or delete it."
+   },
+   {
+    "severity": "P1",
+    "title": "Wrong product match presented with 98% green confidence in the price queue",
+    "evidence": "Queue row and modal: \"Уиски Johnnie Walker - Red Label 1л. 40%\" — ЖИВО 85.90 € / НАЙ-НИСКА 17.18 € (DrinksTrade) / ПРЕДЛОЖЕНА 64.99 € / СИГУРНОСТ 98% (03-competitors.png, 03b-competitors-review-modal.png; confidence badge logic price-suggestions.tsx:77-79,111 tones ≥70% green).",
+    "why": "17.18 € for a 1L Red Label is an impossible market price (wrong bottle/listing match). The green 98% actively tells the approver to trust it; with CLOUDCART_PUSH_ENABLED=true this is a one-click 24% price cut on the live shop based on garbage data.",
+    "fix": "Cross-check confidence against price plausibility: if lowest < 50% of our live price, cap displayed confidence, badge \"съмнително съвпадение\" in red, and link the competitor listing for eyeball verification (matcher quality pass already tracks 21 known-bad pairs)."
+   },
+   {
+    "severity": "P2",
+    "title": "Mock content presented as real configuration",
+    "evidence": "\"Подпис на Пламен — Пламен Костов / Управител, DrinkBring.com\" is hardcoded JSX, not stored config (mail/page.tsx:232-233), and its \"Промени подписа\" button is dead (mail/page.tsx:235-236); \"Тон на бранда\" voice rules are a static list (social/page.tsx:123-136) with dead \"Настрой тон\"; team card admits \"Засега работим в демо режим\" only deep in Settings (10-settings.png).",
+    "why": "PRODUCT.md: \"never present mock or stale data as real\". Frina cannot distinguish the hardcoded signature from a configured one — she will assume mail drafts already carry it.",
+    "fix": "Badge static content \"примерно — още не е свързано\" the same way the push queue badges \"СИМУЛАЦИЯ\", or hide the cards until backed by data."
+   },
+   {
+    "severity": "P2",
+    "title": "Mobile: pulse price table clipped, key columns unreachable",
+    "evidence": "11-mobile-pulse.png (380px wide): the \"Конкурентна цена днес\" table shows only Продукт/Нашата/Най-ниска — the Разлика badge and action column are cut off; long product names wrap to 5 lines per row.",
+    "why": "Frina checks from her phone (PRODUCT.md); on mobile she cannot see the one number that answers \"are my prices right?\" nor act on it.",
+    "fix": "On <md, render the top-5 as stacked cards: name, our-vs-lowest on one line, difference badge prominent."
+   }
+  ],
+  "proposals": [
+   {
+    "title": "Dead-control triage: wire, honestly disable, or delete",
+    "what": "Sweep the 14+ inert controls (header CTAs, filters, search, bell, checkboxes). Wire the ones with existing APIs (competitors \"Обнови\" → resync route, mail \"Синхронизирай\"), convert near-future ones to the existing honest pattern \"(скоро)\" + disabled (settings/page.tsx:183), and delete pure decoration (\"Дай ми сценарий\", \"Този месец\", fake ⌘K hint, hardcoded bell dot).",
+    "why": "Single biggest trust repair for Frina — every silent click teaches her the panel is broken — and unblocks Plamen's filters. Cheaper than building features: most of this is deletion.",
+    "effort": "S",
+    "impact": "high"
+   },
+   {
+    "title": "Plain-Bulgarian status layer over all infra jargon",
+    "what": "Replace every env-var/DB/infra string visible in UI with operator Bulgarian: simulation banners (\"Режим преглед — нищо не стига до магазина. Включването на живо става от Анкор Медия.\"), sidebar \"Сесия защитена\" without \"RLS активен\", login footer, \"от Supabase/snapshot\" → \"данни от магазина, обновени преди X\", Settings env names behind a collapsible \"Технически детайли\" block for operators.",
+    "why": "PRODUCT.md defines any English dev jargon as a failure for Frina; today it appears on login, every page (sidebar), and inside both approval modals — exactly her decision points.",
+    "effort": "S",
+    "impact": "high"
+   },
+   {
+    "title": "Fast review queue: reject action, auto-advance, keyboard, batch",
+    "what": "Add \"Отхвърли\" (with reason) to price suggestions so bad matches leave the queue; after Одобри, auto-load the next item with \"5 от 22\" position; J/K navigation, Enter=approve, X=reject; \"Одобри всички със 100% сигурност\" batch with one summary confirmation. Same pattern for the 50-item description push queue.",
+    "why": "Plamen does this daily: current cost is ~4 clicks + 2 network waits per item across 70+ items, and wrong suggestions can never be cleared, so the queue count never reaches zero — he redoes triage every visit.",
+    "effort": "M",
+    "impact": "high"
+   },
+   {
+    "title": "Suggestion sanity gate before the queue",
+    "what": "In src/lib/price-rules.ts exclude or red-flag: competitor price <50% of ours (\"съмнително съвпадение — провери продукта\"), our live price 0.00, stock 0, and show the competitor listing link in the row. Cap the displayed confidence for implausible ratios.",
+    "why": "Protects Frina's revenue the day CLOUDCART_PUSH_ENABLED goes true — the JW Red Label case (85.90 € → 64.99 € off a 17.18 € mismatch at \"98%\") is sitting in the queue right now.",
+    "effort": "S",
+    "impact": "high"
+   },
+   {
+    "title": "One source of truth for numbers + freshness chip on every page",
+    "what": "Compute Pulse KPIs from the full dataset (undercut count currently derives from a limit-5 fetch, page.tsx:22), reconcile the 3060 vs 3068 product counts to one canonical figure with source label, and put the catalog's \"обновено преди X ч\" chip pattern on Competitors, Mail and Pulse.",
+    "why": "Frina's whole use case is glancing at numbers a few times a week; contradictory counts between screens make every number untrustworthy.",
+    "effort": "M",
+    "impact": "medium"
+   },
+   {
+    "title": "Honor or remove the rollback promise — audit log screen",
+    "what": "Build a simple \"Дневник\" view over the existing push/price commit logs (previous_text/previous_price_eur are already returned and stored) with a one-click \"Върни предишната стойност\" that goes through the same preview-proof modal. Until then, delete the \"връщането назад е едно натискане\" sentence (price-modal.tsx:269-270).",
+    "why": "Gives both personas real safety instead of a claimed one, and gives Frina her \"what did the AI publish?\" answer in one place (descriptions, prices, blog posts, with real/simulated badges).",
+    "effort": "M",
+    "impact": "high"
+   },
+   {
+    "title": "Bulgarian formats and mobile card layout",
+    "what": "Format prices via Intl.NumberFormat(\"bg-BG\") (56,00 €), replace the native mm/dd/yyyy datetime-local with a bg-formatted picker, translate \"Open Export\"/\"Owner\"/\"LIVE\"→\"НА ЖИВО\", and render Pulse/Competitors tables as stacked cards under 768px so the difference badge and action are visible on phones.",
+    "why": "Frina is mobile-some-of-the-time and Bulgarian-all-of-the-time; today the phone view hides exactly the price-gap column she came for.",
+    "effort": "M",
+    "impact": "medium"
+   }
+  ]
+ },
+ {
+  "key": "detector",
+  "summary": "Ran `npx -y impeccable --json --fast src/components src/app` (exit 2 = findings exist). The detector returned only 2 findings, both in src/components/blog/article-card.tsx: (1) \"side-tab accent border\" at line 171 — partially valid, it is a 2px semantic warning callout, not the classic AI side-stripe card, but it IS inconsistent with the sibling notice/error callouts in the same component; (2) \"single font: arial\" at line 24 — FALSE POSITIVE: that line is the sandboxed iframe srcDoc used to preview CloudCart blog HTML; the dashboard itself loads Inter + Source Serif 4 + Geist Mono via next/font (src/app/layout.tsx:6-20, globals.css:12-14). A manual sweep for the 27-pattern classics confirms the codebase is largely free of AI-slop (no gradient text, gradients are confined to skeleton shimmers/progress fills, mail's urgent left-stripe at src/app/(dashboard)/mail/page.tsx:137 is intentional semantics). However, reading the flagged files against PRODUCT.md surfaced higher-value real issues the detector cannot see: dead buttons presented as live actions on the Pulse page (including a price-changing \"Изравни\" with copy promising \"моментална корекция\" and a \"Дръпни\" button that doesn't exist anywhere), a fully decorative global search with a fake ⌘K hint, a permanent fake notification dot, a hardcoded \"Добре дошла, Фрина\" greeting in a panel Plamen uses daily, English strings (\"Open Export\", \"Owner\") in the Bulgarian UI, and an implemented theme (\"Banker's Navy\", royal blue, Source Serif) that contradicts the client-chosen \"Хартия\" direction (warm paper, ink-red, Lora, OKLCH) documented in PRODUCT.md:29. No files were modified; no servers or external APIs were touched.",
+  "issues": [
+   {
+    "severity": "P1",
+    "title": "Dead price-action button \"Изравни\" on Pulse page, plus copy promising a non-existent \"Дръпни\" button",
+    "evidence": "src/app/(dashboard)/page.tsx:159-161 — <Button size=\"sm\" variant=\"secondary\">Изравни</Button> has no onClick/href (server component, cannot have one). Card copy at page.tsx:103-104: \"Натисни „Изравни“ за моментална корекция, или „Дръпни“ за стратегическо надценяване.\" — grep confirms „Дръпни“ appears nowhere else in src/, and the only real \"Изравни\" flow lives in src/app/(dashboard)/competitors/page.tsx:460 behind a confirmation modal.",
+    "why": "Violates PRODUCT.md principles 1 and 2 (\"Safety visible\", \"Honesty over polish\"): a price-changing control that does nothing, with copy that promises *instant* correction — the opposite of the suggest-then-approve safety model. Frina/Plamen clicking it get silent nothing.",
+    "fix": "Either wire the button to the existing competitors price-modal flow (deep-link to /competitors with the product preselected) or replace it with a \"Виж в Конкуренти\" link. Rewrite the description to drop „Дръпни“ and the word „моментална“ — pricing is always preview-then-approve."
+   },
+   {
+    "severity": "P2",
+    "title": "Global search is fully decorative, including a fake ⌘K shortcut hint",
+    "evidence": "src/components/layout/topbar.tsx:25-31 — <Input placeholder=\"Търси продукт, конкурент, имейл\" /> with a <kbd>⌘K</kbd> badge; the Input has no onChange/onSubmit/form, and grep for cmdk/metaKey/global keydown across src/ finds handlers only inside modals (Escape-to-close). Rendered persistently on every page.",
+    "why": "A daily user (Plamen) will type into it and press ⌘K; nothing happens. Fake affordances on every screen erode trust in which controls are real — critical in a panel where some buttons genuinely touch the live shop.",
+    "fix": "Short term: remove the search field and ⌘K kbd from Topbar until implemented. Proper fix: implement product/competitor/mail search (even a simple client-side route to /catalog?q=...)."
+   },
+   {
+    "severity": "P2",
+    "title": "Dead header CTAs \"Дай ми сценарий\" and \"Този месец\" on the Pulse page",
+    "evidence": "src/app/(dashboard)/page.tsx:50-55 — <Button variant=\"secondary\" size=\"sm\"><Icons.calendar /> Този месец</Button> and primary <Button size=\"sm\"><Icons.sparkles /> Дай ми сценарий</Button>; no onClick, no asChild/Link, inside an async server component.",
+    "why": "The page's most prominent primary button (\"Дай ми сценарий\") does nothing. \"Този месец\" looks like a period filter but filters nothing — implies the stats below are period-scoped when they are not (honesty principle).",
+    "fix": "Remove both until backed by behavior, or wire \"Дай ми сценарий\" to the social/blog composer and drop \"Този месец\" (the tiles are point-in-time counts, not monthly)."
+   },
+   {
+    "severity": "P2",
+    "title": "Permanent fake notification dot on a bell that does nothing",
+    "evidence": "src/components/layout/topbar.tsx:34-40 — bell Button (aria-label=\"Notifications\") with a hardcoded <span className=\"...size-1.5 rounded-full bg-brass\" /> dot; no onClick, no notifications data source anywhere in src/.",
+    "why": "Always-on \"you have notifications\" signal that can never be cleared trains users to ignore status indicators — dangerous in a panel whose job is surfacing things that need attention (pending pushes, undercut prices).",
+    "fix": "Remove the bell or bind the dot to a real count (e.g. pendingPush + urgent mail from getMailStats), opening a dropdown that links to those screens."
+   },
+   {
+    "severity": "P2",
+    "title": "Implemented theme \"Banker's Navy\" contradicts the client-chosen \"Хартия\" brand direction in PRODUCT.md",
+    "evidence": "src/app/globals.css:4-7 — header comment \"DrinkBring Control , Banker's Navy ... pale cool paper, white cards, navy ink, royal-blue CTAs\"; accent --color-brass: #1E40AF (royal blue, globals.css:33), bg #F4F6FA cool grey (line 17), hex colors throughout, headings = Source_Serif_4 (src/app/layout.tsx:16). PRODUCT.md:29 specifies: \"warm paper background + ink-red accent, Lora serif headings, OKLCH color\" chosen by the client.",
+    "why": "Either the doc is stale or the implementation silently drifted from what Frina approved on claude.design. All four concrete brand decisions (warmth, accent hue, heading font, color space) diverge — this is a client-facing approval question, not a taste question.",
+    "fix": "Confirm with Frina which direction is current. If Banker's Navy was approved, update PRODUCT.md's Brand Personality section; if not, retheme tokens in globals.css to warm paper + ink-red and swap Source_Serif_4 for Lora in layout.tsx. (Per project rules: do not change anything client-facing without approval.)"
+   },
+   {
+    "severity": "P2",
+    "title": "Hardcoded greeting \"Добре дошла, Фрина\" and hardcoded English role \"Owner\" for every user",
+    "evidence": "src/app/(dashboard)/page.tsx:46 — title=\"Добре дошла, Фрина\" (feminine, named). src/components/layout/topbar.tsx:43-47 — avatar fallback \"F\", name fallback \"Frina\", role label literally <div ...>Owner</div> regardless of who is logged in.",
+    "why": "PRODUCT.md lists Plamen (daily user) and shop workers as primary users; they are all greeted as the female owner and labeled \"Owner\" in English. Misgendered/misnamed greeting plus English jargon — both explicit anti-references.",
+    "fix": "Derive name from the session (userEmail is already passed to Topbar) or use a neutral \"Добро утро\"-style greeting; translate/derive the role (\"Собственик\" / \"Оператор\") from auth metadata instead of hardcoding."
+   },
+   {
+    "severity": "P2",
+    "title": "English strings leak into the Bulgarian UI: \"Open Export\", raw English statuses and post types",
+    "evidence": "src/app/(dashboard)/page.tsx:297 — button text \"Open Export\" (sits next to fully Bulgarian buttons \"Отвори поща\", \"Стартирай AI обогатяване\"). page.tsx:218 — {p.status === \"draft\" ? \"чернова\" : p.status} renders e.g. \"scheduled\"/\"published\" untranslated. src/components/blog/article-card.tsx:141-145 — {post.post_type} and {post.cluster} shown raw in the meta row.",
+    "why": "PRODUCT.md anti-reference: \"English tech jargon leaking into the Bulgarian UI\"; accessibility section requires \"no untranslated technical strings\". Non-technical staff must understand every label without training.",
+    "fix": "page.tsx:297 → \"Отвори Експорт\". Map all social-post statuses through a Bulgarian STATUS label map (same pattern already used in article-card.tsx STATUS_META lines 15-19). Add a Bulgarian label map for post_type values."
+   },
+   {
+    "severity": "P3",
+    "title": "Blog publish/delete use native window.confirm instead of the app's styled confirmation modals",
+    "evidence": "src/components/blog/article-card.tsx:86-91 — window.confirm(`Публикуване на „${post.title}“ в CloudCart (Marketing → Blog)?...`) and line 108 window.confirm for delete; meanwhile catalog push uses a full styled modal with preview (src/components/catalog/push-modal.tsx).",
+    "why": "Inconsistent confirmation language for live-shop actions weakens the \"safety actions look different\" principle; native confirms render in the browser chrome's language/style and can't show the preview-proof the catalog flow has.",
+    "fix": "Reuse the push-modal pattern: a styled Bulgarian confirm dialog showing title, target (CloudCart → Blog), and the \"ще е НЕАКТИВНА\" note before POSTing confirmed:true."
+   },
+   {
+    "severity": "P3",
+    "title": "Detector hit (side-tab): warning callouts use a left-stripe style inconsistent with sibling notice/error callouts",
+    "evidence": "src/components/blog/article-card.tsx:171 — \"rounded-md border-l-2 border-warning bg-warning/5\" for ⚠ warnings, vs. lines 202 and 208 in the same expanded card: \"border border-brass/30 bg-brass/5\" (notice) and \"border border-danger/30 bg-danger/5\" (error) — full hairline borders.",
+    "why": "The impeccable detector flagged this as the side-tab antipattern; as a 2px semantic callout it is mild, but three callout types in one component using two different border treatments is a real inconsistency.",
+    "fix": "Pick one callout treatment — match the notice/error style: \"rounded-md border border-warning/30 bg-warning/5\" — and drop border-l-2."
+   },
+   {
+    "severity": "P3",
+    "title": "Semantically inverted design tokens: --color-cream is navy text, --color-ink is a pale background, --color-brass is royal blue",
+    "evidence": "src/app/globals.css:17 --color-ink: #F4F6FA (pale page bg), :28 --color-cream: #0A2540 (deep navy primary text), :33 --color-brass: #1E40AF (royal blue). So `text-cream` renders navy and `bg-ink` renders near-white across ~all components. The file's own comment (line 7) admits the utilities are legacy-named.",
+    "why": "In an all-AI-coded repo (per the owner's workflow) misleading token names are a recurring bug source: any future edit reading `bg-ink` as dark or `text-cream` as light will produce contrast bugs.",
+    "fix": "Rename to role-based tokens (--color-bg, --color-surface, --color-text, --color-accent) with Tailwind utilities bg-page/text-fg/bg-accent; a mechanical find-replace across src/ keeps visuals identical."
+   },
+   {
+    "severity": "P3",
+    "title": "Pulse opens with a 4-up hero-metric row — explicitly listed in the project's own anti-references",
+    "evidence": "src/app/(dashboard)/page.tsx:60-95 — grid of four StatTile cards (\"Активни продукти\", \"Чакат качване\", \"Под цената ни\", \"Експорт лидове\") rendered by the uniform component src/components/dashboard/stat-tile.tsx. PRODUCT.md:33+36 anti-references: \"identical stat cards\" and \"AI-slop tells: ... hero-metric rows\".",
+    "why": "Mitigated (tiles carry real counts, accent colors, and honest data-source hints like \"от Supabase\" / \"от локален snapshot\"), but it is the documented anti-pattern and the tiles are not actionable — they name problems (\"Под цената ни: конкуренти ни бият днес\") without offering the path to act.",
+    "fix": "Make each tile a Link to its screen (catalog push queue, competitors filtered to undercuts, export pipeline) and visually differentiate the alert tiles (warning/oxblood) from the plain count tiles, or fold counts into their respective section cards."
+   },
+   {
+    "severity": "P3",
+    "title": "Mild glassmorphism and a gradient avatar despite \"paper, not a tech tool\" direction",
+    "evidence": "src/components/layout/topbar.tsx:15 — \"bg-ink/80 backdrop-blur-lg\" sticky header; src/components/layout/sidebar.tsx:25 — \"bg-ink-2/60 backdrop-blur\"; topbar.tsx:42 — avatar \"bg-gradient-to-br from-brass to-brass-strong\". PRODUCT.md:36 lists glassmorphism among AI-slop tells; PRODUCT.md:29 wants a calm paper feel.",
+    "why": "Low visual impact on a light theme, but translucent blurred chrome is the documented anti-reference; solid paper surfaces would be truer to the chosen direction and cheaper to render.",
+    "fix": "Make topbar/sidebar opaque (bg-ink / bg-ink-2 with the existing border-b/border-r hairlines) and the avatar a flat bg-brass disc."
+   },
+   {
+    "severity": "P3",
+    "title": "English aria-labels in a lang=\"bg\" document",
+    "evidence": "src/components/layout/mobile-nav.tsx:31 aria-label=\"Open menu\", :47 aria-label=\"Close menu\"; src/components/layout/topbar.tsx:34 aria-label=\"Notifications\"; sidebar.tsx:30 aria-label=\"DrinkBring Control home\" — while src/app/layout.tsx:35 sets <html lang=\"bg\">.",
+    "why": "Screen readers will voice English labels with Bulgarian pronunciation rules; PRODUCT.md requires Bulgarian throughout including assistive text.",
+    "fix": "Translate: \"Отвори менюто\", \"Затвори менюто\", \"Известия\", \"Начало — DrinkBring Control\"."
+   }
+  ],
+  "proposals": [
+   {
+    "title": "Implement the global search the topbar already promises",
+    "what": "Back the existing topbar field with a real search: client-side palette (products by name/SKU, competitors, mail subjects) opening on ⌘K and routing to the right screen with the query applied. Data sources already exist (getProducts, getCompetitorPriceRows, getMailStats).",
+    "why": "Plamen and shop workers navigate 3,059 products daily; jumping straight from any screen to a product or undercut row is the single biggest time-saver, and it converts a currently fake affordance into the panel's fastest path.",
+    "effort": "M",
+    "impact": "high"
+   },
+   {
+    "title": "Make Pulse stat tiles tappable deep links",
+    "what": "Wrap each StatTile in a Link: \"Чакат качване\" → catalog push queue, \"Под цената ни\" → competitors filtered to undercut rows, \"Експорт лидове\" → export pipeline. Add hover/active states to card-varnish.",
+    "why": "PRODUCT.md says the owner checks from a phone/tablet — counts that are also touch targets turn the overview into a triage launcher instead of a read-only poster, supporting \"approve, don't operate\" fast-review flows.",
+    "effort": "S",
+    "impact": "medium"
+   },
+   {
+    "title": "Make the blog preview iframe render like the live shop",
+    "what": "Load the drinkbring.com blog's actual font stack and base typography CSS into the previewDoc srcdoc (article-card.tsx:21-28) instead of the generic -apple-system/Segoe UI/Arial stack — even a static copied stylesheet snapshot would do.",
+    "why": "The publish gate's promise is \"preview-proof before PATCH\" (PRODUCT.md): the closer the preview matches what readers see on CloudCart, the more trustworthy the approve step is for the non-technical reviewer. Also retires the detector's only font finding at the source.",
+    "effort": "S",
+    "impact": "medium"
+   },
+   {
+    "title": "One shared Bulgarian ConfirmDialog for all live-shop actions",
+    "what": "Extract the push-modal confirmation pattern into a reusable component (title, target system, consequence note, explicit Bulgarian confirm button) and use it for blog publish/delete, price corrections, and any future PATCH path — replacing window.confirm.",
+    "why": "\"Safety visible\" works best when every dangerous action has one recognizable look; workers learn one ritual for anything that can touch the shop, and operators get a single audit point for confirmation copy.",
+    "effort": "S",
+    "impact": "medium"
+   },
+   {
+    "title": "Close the brand-direction question with Frina, then codify tokens",
+    "what": "One short approval message: current \"Banker's Navy\" screenshots vs. the originally chosen \"Хартия\" palette. Whichever she picks, update PRODUCT.md and rename globals.css tokens to role-based names in the same pass (fixing the cream/ink/brass inversion).",
+    "why": "The owner chose the brand direction personally; shipping a silently different one risks a costly retheme later. Doing the token rename in the same pass means future AI edits stop tripping over inverted names.",
+    "effort": "S",
+    "impact": "medium"
+   }
+  ]
+ }
+]
