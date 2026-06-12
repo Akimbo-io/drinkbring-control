@@ -21,9 +21,13 @@ export function MobileNav() {
   const { t } = useLocale();
   const [open, setOpen] = React.useState(false);
 
-  React.useEffect(() => {
-    setOpen(false);
-  }, [pathname]);
+  // Close the sheet on navigation — render-time "derived state" pattern;
+  // the effect version trips react-hooks/set-state-in-effect.
+  const [prevPath, setPrevPath] = React.useState(pathname);
+  if (prevPath !== pathname) {
+    setPrevPath(pathname);
+    if (open) setOpen(false);
+  }
 
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>

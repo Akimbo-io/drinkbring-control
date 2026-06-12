@@ -62,8 +62,10 @@ export function PriceModal({
   const [error, setError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
 
+  // No sync setState at the top: phase already starts as "loading" and the
+  // mount effect is the first caller (react-hooks/set-state-in-effect).
+  // Event-handler re-callers flip the phase themselves.
   const loadPreview = React.useCallback(async () => {
-    setPhase("loading");
     try {
       const res = await fetch("/api/cloudcart/price/preview", {
         method: "POST",
@@ -81,6 +83,9 @@ export function PriceModal({
   }, [cloudcartId]);
 
   React.useEffect(() => {
+    // False positive: every setState inside loadPreview happens after the
+    // first `await` (i.e. asynchronously) — nothing fires during the effect.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadPreview();
   }, [loadPreview]);
 
@@ -124,6 +129,7 @@ export function PriceModal({
         router.refresh();
       } else if (res.status === 409 || res.status === 428) {
         // Shop repriced since the preview — show the operator the real state.
+        setPhase("loading");
         await loadPreview();
       }
     } catch (e) {

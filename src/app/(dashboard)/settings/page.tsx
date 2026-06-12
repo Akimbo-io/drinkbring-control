@@ -1,4 +1,4 @@
-import { PageHeader, SectionLabel } from "@/components/ui/sectiontitle";
+import { PageHeader } from "@/components/ui/sectiontitle";
 import {
   Card,
   CardContent,

@@ -122,14 +122,6 @@ function tokenize(name) {
   return [...out];
 }
 
-/** Jaccard similarity over token sets. */
-function jaccard(aSet, bSet) {
-  let inter = 0;
-  for (const t of aSet) if (bSet.has(t)) inter += 1;
-  const union = aSet.size + bSet.size - inter;
-  return union > 0 ? inter / union : 0;
-}
-
 /**
  * Extract the whisky/spirit age (years) from a product name.
  *
