@@ -28,6 +28,20 @@ function postTypeLabel(type: string): string {
   return POST_TYPES[type as PostType]?.label ?? type;
 }
 
+/**
+ * Bulgarian-only errors (same idiom as post-card): already-Bulgarian server
+ * messages pass through, known config errors get a friendly explanation,
+ * raw English dev strings and network failures fall back to `fallback`.
+ */
+function humanizeError(raw: string | null | undefined, fallback: string): string {
+  const msg = (raw ?? "").trim();
+  if (/[А-Яа-я]/.test(msg)) return msg;
+  if (msg.includes("SUPABASE_SERVICE_ROLE_KEY")) {
+    return "Системата още не е настроена докрай. Свържи се с Anchor Media.";
+  }
+  return fallback;
+}
+
 function previewDoc(body: string): string {
   return (
     "<!doctype html><html lang='bg'><head><meta charset='utf-8'></head>" +
@@ -80,7 +94,12 @@ export function ArticleCard({
         );
       return data;
     } catch (e) {
-      setError((e as Error).message);
+      setError(
+        humanizeError(
+          (e as Error).message,
+          "Заявката не мина. Опитай пак след малко.",
+        ),
+      );
       return null;
     } finally {
       setBusy(null);
@@ -149,6 +168,7 @@ export function ArticleCard({
     <div className="rounded-md border border-line bg-surface-2/40">
       <button
         onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
         className="w-full flex items-start justify-between gap-3 p-4 text-left cursor-pointer"
       >
         <div className="min-w-0">
@@ -224,13 +244,19 @@ export function ArticleCard({
           />
 
           {notice ? (
-            <div className="rounded-md border border-brass/30 bg-brass/5 p-3 text-xs text-cream-muted">
+            <div
+              role="status"
+              className="rounded-md border border-brass/30 bg-brass/5 p-3 text-xs text-cream-muted"
+            >
               {busy ? <Icons.loader className="inline size-3.5 mr-1.5 text-brass animate-spin" /> : null}
               {notice}
             </div>
           ) : null}
           {error ? (
-            <div className="rounded-md border border-danger/30 bg-danger/5 p-3 text-xs text-cream-muted">
+            <div
+              role="alert"
+              className="rounded-md border border-danger/30 bg-danger/5 p-3 text-xs text-cream-muted"
+            >
               <Icons.x className="inline size-3.5 mr-1.5 text-danger" />
               {error}
             </div>

@@ -55,6 +55,7 @@ export function Tr(props: React.HTMLAttributes<HTMLTableRowElement>) {
 export function Th(props: React.ThHTMLAttributes<HTMLTableCellElement>) {
   return (
     <th
+      scope="col"
       {...props}
       className={cn(
         "h-11 px-3 text-left align-middle font-medium",

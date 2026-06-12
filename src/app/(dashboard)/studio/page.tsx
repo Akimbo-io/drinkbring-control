@@ -140,6 +140,7 @@ export default async function StudioPage() {
                             <Link
                               href={j.video_url}
                               target="_blank"
+                              rel="noopener noreferrer"
                               className="inline-flex items-center gap-1 text-[11px] text-brass hover:underline"
                             >
                               <Icons.playCircle className="size-3" />

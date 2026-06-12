@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Icons } from "@/components/ui/icons";
 import { ModeBanner } from "@/components/ui/mode-badge";
+import { useDialogA11y } from "@/components/ui/use-dialog-a11y";
 
 type PreviewResponse = {
   cloudcart_id: number;
@@ -31,30 +32,59 @@ type CommitResponse = {
   log_id?: number;
 };
 
-type Phase = "loading" | "ready" | "committed" | "error";
+type Phase = "loading" | "ready" | "error";
+
+/** One stop on the review conveyor. PushPanelProduct satisfies this. */
+export type PushQueueItem = {
+  cloudcart_id: number;
+  name: string;
+  url: string;
+};
+
+const TITLE_ID = "push-review-title";
 
 export function PushModal({
-  cloudcartId,
-  name,
+  queue,
+  index,
   liveEnabled,
+  onNavigate,
   onClose,
 }: {
-  cloudcartId: number;
-  name: string;
+  /** The filtered/ordered queue the operator is reviewing. */
+  queue: PushQueueItem[];
+  /** Position in `queue` of the product currently on screen. */
+  index: number;
   liveEnabled: boolean;
+  onNavigate: (index: number) => void;
   onClose: () => void;
 }) {
   const router = useRouter();
+  const current = queue[index];
+  const cloudcartId = current?.cloudcart_id;
+  const hasPrev = index > 0;
+  const hasNext = index < queue.length - 1;
+
   const [phase, setPhase] = React.useState<Phase>("loading");
   const [preview, setPreview] = React.useState<PreviewResponse | null>(null);
   const [editedText, setEditedText] = React.useState<string>("");
   const [commitResult, setCommitResult] = React.useState<CommitResponse | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
+  // Set after approving the LAST item in the queue — shows the completion view.
+  const [done, setDone] = React.useState(false);
 
-  // Load preview once
+  const { panelRef, panelProps } = useDialogA11y({ onClose, titleId: TITLE_ID });
+
+  // Load preview per product. Re-runs when the conveyor moves to a new
+  // cloudcart_id; the resets keep stale text/results off the next product.
   React.useEffect(() => {
+    if (cloudcartId == null) return;
     let cancelled = false;
+    setPhase("loading");
+    setPreview(null);
+    setEditedText("");
+    setCommitResult(null);
+    setError(null);
     (async () => {
       try {
         const res = await fetch("/api/cloudcart/push/preview", {
@@ -80,12 +110,31 @@ export function PushModal({
     };
   }, [cloudcartId]);
 
-  // Close on Escape
+  // ←/→ move the conveyor — but never while the operator is typing in a
+  // text field, and never mid-commit.
   React.useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      const t = e.target;
+      if (
+        t instanceof HTMLTextAreaElement ||
+        t instanceof HTMLInputElement ||
+        (t instanceof HTMLElement && t.isContentEditable)
+      ) {
+        return;
+      }
+      if (busy || done) return;
+      if (e.key === "ArrowLeft" && hasPrev) {
+        e.preventDefault();
+        onNavigate(index - 1);
+      } else if (e.key === "ArrowRight" && hasNext) {
+        e.preventDefault();
+        onNavigate(index + 1);
+      }
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [busy, done, hasPrev, hasNext, index, onNavigate]);
 
   // Re-pull the live shop state (keeps the operator's edited text). Used when a
   // live commit is refused because the shop changed since the preview.
@@ -125,15 +174,27 @@ export function PushModal({
         }),
       });
       const data = (await res.json()) as CommitResponse;
-      setCommitResult(data);
-      if (data.ok && !data.dry_run) {
-        setPhase("committed");
-        // pending list will drop this product after refresh
-        router.refresh();
-      } else if (res.status === 409 || res.status === 428) {
-        // Shop changed since the preview (or none loaded) — refresh the
-        // "current" pane so the operator reviews the real state before retrying.
-        await reloadPreview();
+      if (!dryRun && data.ok) {
+        // Approved (live push, or training approval when live is off).
+        // pending list will drop a live-pushed product after refresh
+        if (!data.dry_run) router.refresh();
+        if (hasNext) {
+          // Conveyor: straight to the next product. The footer button that
+          // held focus unmounts during loading — park focus on the panel so
+          // it stays inside the dialog (and Enter can't chain-approve).
+          panelRef.current?.focus();
+          onNavigate(index + 1);
+        } else {
+          setCommitResult(data);
+          setDone(true);
+        }
+      } else {
+        setCommitResult(data);
+        if (res.status === 409 || res.status === 428) {
+          // Shop changed since the preview (or none loaded) — refresh the
+          // "current" pane so the operator reviews the real state before retrying.
+          await reloadPreview();
+        }
       }
     } catch (e) {
       setError((e as Error).message);
@@ -143,32 +204,69 @@ export function PushModal({
     }
   };
 
+  if (!current) return null;
+
   return (
     <div
       className="fixed inset-0 z-50 grid place-items-center bg-ink/80 backdrop-blur-sm p-4"
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-5xl max-h-[90vh] flex flex-col rounded-xl border border-line-strong bg-ink-2 shadow-2xl overflow-hidden"
+        ref={panelRef}
+        {...panelProps}
+        tabIndex={-1}
+        className="relative w-full max-w-5xl max-h-[90vh] flex flex-col rounded-xl border border-line-strong bg-ink-2 shadow-2xl overflow-hidden outline-none"
         onClick={(e) => e.stopPropagation()}
       >
-        <header className="flex items-center justify-between border-b border-line px-5 h-14 shrink-0">
+        <header className="flex items-center justify-between gap-3 border-b border-line px-5 h-14 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <Icons.sparkles className="size-4 text-brass shrink-0" />
             <div className="min-w-0">
-              <div className="text-sm text-cream truncate">{name}</div>
+              <div id={TITLE_ID} className="text-sm text-cream truncate">
+                {done ? "Прегледът завърши" : current.name}
+              </div>
               <div className="text-[11px] text-cream-faint mono-num">
-                CloudCart #{cloudcartId}
+                {done
+                  ? "Опашката е обработена"
+                  : `CloudCart #${cloudcartId}`}
               </div>
             </div>
           </div>
-          <button
-            onClick={onClose}
-            aria-label="Затвори"
-            className="text-cream-faint hover:text-cream transition-colors cursor-pointer"
-          >
-            <Icons.x className="size-5" />
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            <span
+              className="text-[11px] text-cream-faint tabular-nums mr-1"
+              aria-live="polite"
+            >
+              {index + 1} от {queue.length}
+            </span>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-8"
+              onClick={() => onNavigate(index - 1)}
+              disabled={!hasPrev || busy || done}
+              aria-label="Предишен продукт"
+            >
+              <Icons.chevronLeft />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-8"
+              onClick={() => onNavigate(index + 1)}
+              disabled={!hasNext || busy || done}
+              aria-label="Следващ продукт"
+            >
+              <Icons.chevronRight />
+            </Button>
+            <button
+              onClick={onClose}
+              aria-label="Затвори"
+              className="ml-1 text-cream-faint hover:text-cream transition-colors cursor-pointer"
+            >
+              <Icons.x className="size-5" />
+            </button>
+          </div>
         </header>
 
         <div className="px-5 pt-4 shrink-0">
@@ -176,7 +274,19 @@ export function PushModal({
         </div>
 
         <div className="flex-1 overflow-y-auto p-5">
-          {phase === "loading" ? (
+          {done ? (
+            <div className="rounded-md border border-success/40 bg-success/5 p-6 text-center space-y-3">
+              <Icons.check className="mx-auto size-10 text-success" />
+              <div className="text-cream font-medium">
+                Прегледа всички! Останаха 0.
+              </div>
+              <div className="text-cream-muted text-xs">
+                {liveEnabled
+                  ? "Одобрените описания са качени в drinkbring.com."
+                  : "Одобренията са записани в дневника като тренировка — магазинът не е променян."}
+              </div>
+            </div>
+          ) : phase === "loading" ? (
             <div className="grid place-items-center h-40 text-cream-faint">
               <div className="flex items-center gap-2 text-sm">
                 <Icons.loader className="animate-spin size-4" />
@@ -187,23 +297,11 @@ export function PushModal({
             <div className="rounded-md border border-danger/40 bg-danger/5 p-4 text-sm">
               <div className="text-danger font-medium mb-1">Грешка</div>
               <div className="text-cream-muted text-xs">{error}</div>
-            </div>
-          ) : phase === "committed" ? (
-            <div className="rounded-md border border-success/40 bg-success/5 p-5 text-center space-y-3">
-              <Icons.check className="mx-auto size-10 text-success" />
-              <div className="text-cream font-medium">Качено в магазина</div>
-              <div className="text-cream-muted text-xs">
-                drinkbring.com сега показва новото описание. Виж в{" "}
-                <a
-                  href={preview?.url ?? "#"}
-                  target="_blank"
-                  className="underline hover:text-brass"
-                  rel="noreferrer"
-                >
-                  страницата на продукта
-                </a>
-                .
-              </div>
+              {hasNext ? (
+                <div className="text-cream-faint text-xs mt-2">
+                  Можеш да продължиш със следващия продукт от стрелките горе.
+                </div>
+              ) : null}
             </div>
           ) : preview ? (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -227,6 +325,7 @@ export function PushModal({
                 <textarea
                   value={editedText}
                   onChange={(e) => setEditedText(e.target.value)}
+                  aria-label="Редактирай новото описание"
                   className="w-full h-72 rounded-md border border-line bg-ink-2 p-3 text-xs text-cream leading-relaxed focus:border-brass focus:outline-none resize-vertical"
                 />
                 <div className="text-[10px] text-cream-faint mt-1 mono-num">
@@ -236,7 +335,7 @@ export function PushModal({
             </div>
           ) : null}
 
-          {commitResult ? (
+          {!done && commitResult ? (
             <div
               className={cn(
                 "mt-4 rounded-md border p-3 text-xs",
@@ -266,32 +365,38 @@ export function PushModal({
           ) : null}
         </div>
 
-        {phase === "ready" || phase === "committed" ? (
+        {done ? (
+          <footer className="border-t border-line px-5 py-3 flex items-center justify-end gap-2 shrink-0">
+            <Button variant="secondary" size="sm" onClick={onClose}>
+              Затвори
+            </Button>
+          </footer>
+        ) : phase === "ready" ? (
           <footer className="border-t border-line px-5 py-3 flex items-center justify-end gap-2 shrink-0">
             <Button variant="ghost" size="sm" onClick={onClose}>
-              {phase === "committed" ? "Затвори" : "Откажи"}
+              Откажи
             </Button>
-            {phase === "ready" ? (
-              <>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => callCommit(true)}
-                  disabled={busy || editedText.trim().length === 0}
-                >
-                  {busy ? <Icons.loader className="animate-spin" /> : <Icons.shield />}
-                  Симулирай
-                </Button>
-                <Button
-                  size="sm"
-                  onClick={() => callCommit(false)}
-                  disabled={busy || editedText.trim().length === 0}
-                >
-                  {busy ? <Icons.loader className="animate-spin" /> : <Icons.send />}
-                  {liveEnabled ? "Одобри и качи" : "Одобри (тренировка)"}
-                </Button>
-              </>
-            ) : null}
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => callCommit(true)}
+              disabled={busy || editedText.trim().length === 0}
+            >
+              {busy ? <Icons.loader className="animate-spin" /> : <Icons.shield />}
+              Симулирай
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => callCommit(false)}
+              disabled={busy || editedText.trim().length === 0}
+            >
+              {busy ? <Icons.loader className="animate-spin" /> : <Icons.send />}
+              {hasNext
+                ? "Одобри и следващ"
+                : liveEnabled
+                  ? "Одобри и качи"
+                  : "Одобри (тренировка)"}
+            </Button>
           </footer>
         ) : null}
       </div>

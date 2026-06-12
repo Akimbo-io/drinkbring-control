@@ -14,7 +14,7 @@ import {
   getProductDescriptionStatus,
   getProductsLastSync,
 } from "@/lib/products";
-import { getPulsePriceMetrics } from "@/lib/pulse-metrics";
+import { getBlogInReviewCount, getPulsePriceMetrics } from "@/lib/pulse-metrics";
 import { getSocialPosts } from "@/lib/social";
 import { getExportLeads } from "@/lib/export";
 import { getMailStats } from "@/lib/mail";
@@ -31,6 +31,7 @@ export default async function PulsePage() {
     descStatus,
     mailStats,
     pendingPush,
+    blogInReview,
     digest,
     lastSync,
     user,
@@ -42,6 +43,7 @@ export default async function PulsePage() {
     getProductDescriptionStatus(),
     getMailStats(),
     getPendingPushCount(),
+    getBlogInReviewCount(),
     getLatestDigest(),
     getProductsLastSync(),
     getAuthUser(),
@@ -69,6 +71,47 @@ export default async function PulsePage() {
         { day: "numeric", month: "long", year: "numeric" },
       )
     : null;
+
+  // The morning queue overview: every approval queue with its live count.
+  const approvalQueues: Array<{
+    href: string;
+    label: string;
+    sub?: string;
+    count: number;
+    badgeText: string;
+    tone: "warning" | "oxblood" | "brass" | "danger";
+  }> = [
+    {
+      href: "/catalog",
+      label: "AI описания",
+      count: pendingPush,
+      badgeText: pendingPush.toLocaleString("bg-BG"),
+      tone: "warning",
+    },
+    {
+      href: "/competitors",
+      label: "Ценови предложения",
+      sub: "вижте Конкуренти",
+      count: priceMetrics.undercutCount,
+      badgeText: `${priceMetrics.undercutCount.toLocaleString("bg-BG")} под цената`,
+      tone: "oxblood",
+    },
+    {
+      href: "/blog",
+      label: "Блог за преглед",
+      count: blogInReview,
+      badgeText: blogInReview.toLocaleString("bg-BG"),
+      tone: "brass",
+    },
+    {
+      href: "/mail",
+      label: "Спешна поща",
+      count: mailStats.urgent,
+      badgeText: mailStats.urgent.toLocaleString("bg-BG"),
+      tone: "danger",
+    },
+  ];
+
   return (
     <>
       <PageHeader
@@ -193,60 +236,106 @@ export default async function PulsePage() {
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader>
-            <div>
-              <CardTitle>Календар на съдържанието</CardTitle>
-              <CardDescription>Следващите 7 дни</CardDescription>
-            </div>
-            <Button variant="ghost" size="sm" asChild>
-              <Link href="/social">
-                Открий <Icons.arrowUpRight />
-              </Link>
-            </Button>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {posts.length === 0 ? (
-              <EmptyState
-                icon={Icons.sparkles}
-                title="Няма насрочени публикации"
-                description="Генерирай съдържание от Видео студио — то ще се появи в календара тук."
-              />
-            ) : (
-              posts.map((p) => {
-                const when =
-                  p.scheduled_at
-                    ? new Date(p.scheduled_at).toLocaleString("bg-BG", {
-                        dateStyle: "short",
-                        timeStyle: "short",
-                      })
-                    : "чернова";
-                const title = (p.caption ?? "").slice(0, 110) || "(без описание)";
-                return (
-                  <div
-                    key={p.id}
-                    className="flex items-start gap-3 rounded-md border border-line bg-surface-2/40 p-3 hover:bg-surface-2/80 transition-colors"
-                  >
-                    <div className="rounded-md bg-brass/10 border border-brass/30 p-2">
-                      <Icons.sparkles className="size-3.5 text-brass" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 text-[11px] text-cream-faint">
-                        <span>{when}</span>
-                        <span>·</span>
-                        <span className="uppercase tracking-wider">{p.channel}</span>
+        <div className="space-y-5">
+          <Card>
+            <CardHeader>
+              <div>
+                <CardTitle>За одобрение днес</CardTitle>
+                <CardDescription>
+                  Какво чака твоя преглед тази сутрин.
+                </CardDescription>
+              </div>
+              <Icons.check className="text-brass size-5" />
+            </CardHeader>
+            <CardContent className="space-y-2 pt-0">
+              {approvalQueues.map((q) => (
+                <Link
+                  key={q.href}
+                  href={q.href}
+                  className="flex items-center justify-between gap-3 rounded-md border border-line bg-surface-2/40 px-3 py-2.5 hover:bg-surface-2/80 transition-colors"
+                >
+                  <span className="min-w-0">
+                    <span className="block text-sm text-cream">{q.label}</span>
+                    {q.sub ? (
+                      <span className="block text-[11px] text-cream-faint">
+                        {q.sub}
+                      </span>
+                    ) : null}
+                  </span>
+                  {q.count > 0 ? (
+                    <span className="flex shrink-0 items-center gap-1.5">
+                      <Badge tone={q.tone}>{q.badgeText}</Badge>
+                      <Icons.chevronRight
+                        aria-hidden
+                        className="size-3.5 text-cream-faint"
+                      />
+                    </span>
+                  ) : (
+                    <span className="flex shrink-0 items-center gap-1 text-[11px] text-cream-faint">
+                      <Icons.check aria-hidden className="size-3.5 text-success" />
+                      няма чакащи
+                    </span>
+                  )}
+                </Link>
+              ))}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <div>
+                <CardTitle>Календар на съдържанието</CardTitle>
+                <CardDescription>Следващите 7 дни</CardDescription>
+              </div>
+              <Button variant="ghost" size="sm" asChild>
+                <Link href="/social">
+                  Открий <Icons.arrowUpRight />
+                </Link>
+              </Button>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {posts.length === 0 ? (
+                <EmptyState
+                  icon={Icons.sparkles}
+                  title="Няма насрочени публикации"
+                  description="Генерирай съдържание от Видео студио — то ще се появи в календара тук."
+                />
+              ) : (
+                posts.map((p) => {
+                  const when =
+                    p.scheduled_at
+                      ? new Date(p.scheduled_at).toLocaleString("bg-BG", {
+                          dateStyle: "short",
+                          timeStyle: "short",
+                        })
+                      : "чернова";
+                  const title = (p.caption ?? "").slice(0, 110) || "(без описание)";
+                  return (
+                    <div
+                      key={p.id}
+                      className="flex items-start gap-3 rounded-md border border-line bg-surface-2/40 p-3 hover:bg-surface-2/80 transition-colors"
+                    >
+                      <div className="rounded-md bg-brass/10 border border-brass/30 p-2">
+                        <Icons.sparkles className="size-3.5 text-brass" />
                       </div>
-                      <p className="text-sm text-cream mt-0.5 line-clamp-2">{title}</p>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2 text-[11px] text-cream-faint">
+                          <span>{when}</span>
+                          <span>·</span>
+                          <span className="uppercase tracking-wider">{p.channel}</span>
+                        </div>
+                        <p className="text-sm text-cream mt-0.5 line-clamp-2">{title}</p>
+                      </div>
+                      <Badge tone={p.status === "draft" ? "brass" : "success"}>
+                        {p.status === "draft" ? "чернова" : p.status}
+                      </Badge>
                     </div>
-                    <Badge tone={p.status === "draft" ? "brass" : "success"}>
-                      {p.status === "draft" ? "чернова" : p.status}
-                    </Badge>
-                  </div>
-                );
-              })
-            )}
-          </CardContent>
-        </Card>
+                  );
+                })
+              )}
+            </CardContent>
+          </Card>
+        </div>
       </section>
 
       <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">

@@ -3,6 +3,7 @@
  *
  * - getPendingPushes()  — products with AI text not yet on the live shop
  * - getRecentPushes()   — recent log entries for the history sidebar
+ * - getPushCounts()     — cheap totals from the push log (live vs simulated)
  */
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 
@@ -63,6 +64,32 @@ export async function getPendingPushCount(): Promise<number> {
     .select("*", { count: "exact", head: true });
   if (error) console.error("getPendingPushCount failed:", error.message);
   return count ?? 0;
+}
+
+export type PushCounts = {
+  /** Log rows with status "pushed" — live PATCHes that actually landed. */
+  pushed: number;
+  /** Log rows with status "dry_run" — simulations and training-mode approvals. */
+  simulated: number;
+};
+
+/** Head-only counts over products_push_log for the catalog pipeline strip. */
+export async function getPushCounts(): Promise<PushCounts> {
+  const sb = await client();
+  if (!sb) return { pushed: 0, simulated: 0 };
+  const [live, sim] = await Promise.all([
+    sb
+      .from("products_push_log")
+      .select("*", { count: "exact", head: true })
+      .eq("status", "pushed"),
+    sb
+      .from("products_push_log")
+      .select("*", { count: "exact", head: true })
+      .eq("status", "dry_run"),
+  ]);
+  if (live.error) console.error("getPushCounts (pushed) failed:", live.error.message);
+  if (sim.error) console.error("getPushCounts (dry_run) failed:", sim.error.message);
+  return { pushed: live.count ?? 0, simulated: sim.count ?? 0 };
 }
 
 export async function getRecentPushes(limit = 20): Promise<PushLogRow[]> {

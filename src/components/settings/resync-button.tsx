@@ -34,7 +34,8 @@ export function ResyncButton() {
         headers: { "content-type": "application/json" },
         body: "{}",
       });
-      if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok || !res.body)
+        throw new Error("Синхронизацията не успя. Опитай отново след минута.");
 
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
@@ -58,7 +59,10 @@ export function ResyncButton() {
       }
       router.refresh();
     } catch (e) {
-      setError((e as Error).message || "грешка");
+      // Cyrillic messages are ours; anything else is a raw network/server
+      // string that must not reach the user.
+      const m = (e as Error).message;
+      setError(/[а-яА-Я]/.test(m) ? m : "Синхронизацията не успя. Опитай отново след минута.");
     } finally {
       inFlightRef.current = false;
       setRunning(false);

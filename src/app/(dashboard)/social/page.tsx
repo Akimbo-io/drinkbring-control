@@ -1,4 +1,4 @@
-import { PageHeader, SectionLabel } from "@/components/ui/sectiontitle";
+import { PageHeader } from "@/components/ui/sectiontitle";
 import {
   Card,
   CardContent,
@@ -133,7 +133,10 @@ export default async function SocialPage() {
               <Icons.sparkles className="text-brass size-5" />
             </CardHeader>
             <CardContent className="space-y-3">
-              <SectionLabel>Гласа</SectionLabel>
+              {/* h4 (not SectionLabel/h2): keeps heading order under the h3 CardTitle */}
+              <h4 className="text-[11px] uppercase tracking-[0.16em] text-cream-faint mb-3">
+                Гласа
+              </h4>
               <ul className="space-y-2 text-xs text-cream-muted">
                 <li className="flex items-start gap-2">
                   <Icons.check className="text-success size-3.5 mt-0.5 shrink-0" />

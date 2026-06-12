@@ -22,12 +22,13 @@ export function GenerateDigestButton() {
       const res = await fetch("/api/digest/generate", { method: "POST" });
       const json = (await res.json()) as { ok?: boolean; error?: string };
       if (!res.ok || !json.ok) {
-        setError(json.error ?? `Грешка (HTTP ${res.status})`);
+        // json.error is a raw English dev string — never show it to the user.
+        setError("Генерирането не успя. Опитай пак след малко.");
         return;
       }
       router.refresh();
-    } catch (e) {
-      setError((e as Error).message);
+    } catch {
+      setError("Генерирането не успя. Провери интернет връзката и опитай пак.");
     } finally {
       setRunning(false);
     }
@@ -36,7 +37,11 @@ export function GenerateDigestButton() {
   return (
     <div className="flex items-center gap-2">
       {error ? (
-        <span className="text-[11px] text-danger max-w-[18rem] truncate" title={error}>
+        <span
+          role="alert"
+          className="text-[11px] text-danger max-w-[18rem] truncate"
+          title={error}
+        >
           {error}
         </span>
       ) : null}

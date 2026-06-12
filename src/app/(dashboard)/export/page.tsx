@@ -1,4 +1,4 @@
-import { PageHeader, SectionLabel } from "@/components/ui/sectiontitle";
+import { PageHeader } from "@/components/ui/sectiontitle";
 import {
   Card,
   CardContent,
@@ -117,8 +117,8 @@ export default async function ExportPage() {
             <div>
               <CardTitle>Пайплайн на лидове</CardTitle>
               <CardDescription>
-                По етап на разговор. Кликни ред за пълна история и предложен
-                отговор.
+                По етап на разговор. Пълната история и предложените отговори
+                ще се отварят оттук, когато модулът стартира.
               </CardDescription>
             </div>
             <Icons.target className="text-brass size-5" />
@@ -230,7 +230,10 @@ export default async function ExportPage() {
               <Icons.mail className="text-brass size-5" />
             </CardHeader>
             <CardContent className="space-y-3">
-              <SectionLabel>Активни хукове</SectionLabel>
+              {/* h4 (not SectionLabel/h2): keeps heading order under the h3 CardTitle */}
+              <h4 className="text-[11px] uppercase tracking-[0.16em] text-cream-faint mb-3">
+                Активни хукове
+              </h4>
               <ul className="space-y-1.5 text-xs text-cream-muted">
                 <li>· Кратко въведение, единствена реколта</li>
                 <li>· Цена FOB Бургас, минимум 12 каси</li>

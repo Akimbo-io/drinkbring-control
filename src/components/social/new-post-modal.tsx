@@ -9,6 +9,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Icons } from "@/components/ui/icons";
+import { useDialogA11y } from "@/components/ui/use-dialog-a11y";
 
 const CHANNELS = [
   { value: "facebook", label: "Facebook" },
@@ -16,6 +17,26 @@ const CHANNELS = [
   { value: "tiktok", label: "TikTok" },
   { value: "youtube", label: "YouTube" },
 ] as const;
+
+/**
+ * Bulgarian-only errors (same idiom as post-card): already-Bulgarian server
+ * messages pass through, known causes get a friendly explanation, anything
+ * else (raw English dev strings, network failures) falls back to a generic.
+ */
+function humanizeError(raw: string | null | undefined): string {
+  const msg = (raw ?? "").trim();
+  if (/[А-Яа-я]/.test(msg)) return msg;
+  if (msg.includes("SUPABASE_SERVICE_ROLE_KEY")) {
+    return "Системата още не е настроена докрай. Свържи се с Anchor Media.";
+  }
+  if (msg.includes("caption too long")) {
+    return "Текстът е твърде дълъг — съкрати го и опитай пак.";
+  }
+  if (msg.includes("scheduled_at is in the past")) {
+    return "Избраният час вече е минал — избери бъдещ.";
+  }
+  return "Черновата не се записа. Провери интернет връзката и опитай пак.";
+}
 
 export function NewPostButton() {
   const [open, setOpen] = React.useState(false);
@@ -37,11 +58,11 @@ function NewPostModal({ onClose }: { onClose: () => void }) {
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
-  React.useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  const titleId = React.useId();
+  const channelLabelId = React.useId();
+  const captionId = React.useId();
+  const scheduleId = React.useId();
+  const { panelRef, panelProps } = useDialogA11y({ onClose, titleId });
 
   const submit = async () => {
     if (busy || !caption.trim()) return;
@@ -64,7 +85,7 @@ function NewPostModal({ onClose }: { onClose: () => void }) {
       router.refresh();
       onClose();
     } catch (e) {
-      setError((e as Error).message);
+      setError(humanizeError((e as Error).message));
     } finally {
       setBusy(false);
     }
@@ -76,13 +97,17 @@ function NewPostModal({ onClose }: { onClose: () => void }) {
       onClick={onClose}
     >
       <div
+        ref={panelRef}
+        {...panelProps}
         className="relative w-full max-w-lg rounded-xl border border-line-strong bg-ink-2 shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <header className="flex items-center justify-between border-b border-line px-5 h-14">
           <div className="flex items-center gap-2">
             <Icons.sparkles className="size-4 text-brass" />
-            <span className="text-sm text-cream">Нов пост (чернова)</span>
+            <h2 id={titleId} className="text-sm font-normal text-cream">
+              Нов пост (чернова)
+            </h2>
           </div>
           <button
             onClick={onClose}
@@ -95,14 +120,18 @@ function NewPostModal({ onClose }: { onClose: () => void }) {
 
         <div className="p-5 space-y-4">
           <div>
-            <label className="text-[11px] uppercase tracking-wider text-cream-faint block mb-2">
+            <span
+              id={channelLabelId}
+              className="text-[11px] uppercase tracking-wider text-cream-faint block mb-2"
+            >
               Канал
-            </label>
-            <div className="flex gap-2">
+            </span>
+            <div className="flex gap-2" role="group" aria-labelledby={channelLabelId}>
               {CHANNELS.map((c) => (
                 <button
                   key={c.value}
                   onClick={() => setChannel(c.value)}
+                  aria-pressed={channel === c.value}
                   className={`rounded-md border px-3 py-1.5 text-xs transition-colors cursor-pointer ${
                     channel === c.value
                       ? "border-brass/60 bg-brass/10 text-brass"
@@ -116,14 +145,18 @@ function NewPostModal({ onClose }: { onClose: () => void }) {
           </div>
 
           <div>
-            <label className="text-[11px] uppercase tracking-wider text-cream-faint block mb-2">
+            <label
+              htmlFor={captionId}
+              className="text-[11px] uppercase tracking-wider text-cream-faint block mb-2"
+            >
               Текст на поста
             </label>
             <textarea
+              id={captionId}
               value={caption}
               onChange={(e) => setCaption(e.target.value)}
               placeholder={"Първият ред става заглавие.\nОстаналото е текстът на поста…"}
-              className="w-full h-36 rounded-md border border-line bg-surface/40 p-3 text-xs text-cream leading-relaxed focus:border-brass focus:outline-none resize-vertical"
+              className="w-full h-36 rounded-md border border-line bg-surface/40 p-3 text-xs text-cream leading-relaxed focus:border-brass focus:outline-none focus-visible:ring-2 focus-visible:ring-brass/60 resize-vertical"
             />
             <div className="text-[10px] text-cream-faint mt-1 mono-num">
               {caption.length} симв.
@@ -131,14 +164,18 @@ function NewPostModal({ onClose }: { onClose: () => void }) {
           </div>
 
           <div>
-            <label className="text-[11px] uppercase tracking-wider text-cream-faint block mb-2">
+            <label
+              htmlFor={scheduleId}
+              className="text-[11px] uppercase tracking-wider text-cream-faint block mb-2"
+            >
               Кога (по избор — празно = следващ слот в опашката)
             </label>
             <input
+              id={scheduleId}
               type="datetime-local"
               value={scheduledAt}
               onChange={(e) => setScheduledAt(e.target.value)}
-              className="rounded-md border border-line bg-surface/40 px-3 py-2 text-xs text-cream focus:border-brass focus:outline-none [color-scheme:dark]"
+              className="rounded-md border border-line bg-surface/40 px-3 py-2 text-xs text-cream focus:border-brass focus:outline-none focus-visible:ring-2 focus-visible:ring-brass/60 [color-scheme:dark]"
             />
           </div>
 
@@ -148,7 +185,10 @@ function NewPostModal({ onClose }: { onClose: () => void }) {
           </p>
 
           {error ? (
-            <div className="rounded-md border border-danger/30 bg-danger/5 p-3 text-xs text-cream-muted">
+            <div
+              role="alert"
+              className="rounded-md border border-danger/30 bg-danger/5 p-3 text-xs text-cream-muted"
+            >
               <Icons.x className="inline size-3.5 mr-1.5 text-danger" />
               {error}
             </div>

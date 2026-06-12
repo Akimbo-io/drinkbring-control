@@ -1,4 +1,4 @@
-import { PageHeader, SectionLabel } from "@/components/ui/sectiontitle";
+import { PageHeader } from "@/components/ui/sectiontitle";
 import {
   Card,
   CardContent,
@@ -178,7 +178,10 @@ export default async function MailPage() {
               <Icons.workflow className="text-brass size-5" />
             </CardHeader>
             <CardContent className="space-y-3">
-              <SectionLabel>Последните {messages.length}</SectionLabel>
+              {/* h4 (not SectionLabel/h2): keeps heading order under the h3 CardTitle */}
+              <h4 className="text-[11px] uppercase tracking-[0.16em] text-cream-faint mb-3">
+                Последните {messages.length}
+              </h4>
               <ul className="space-y-2 text-xs text-cream-muted">
                 <li className="flex items-center justify-between">
                   <span>Жалби</span>

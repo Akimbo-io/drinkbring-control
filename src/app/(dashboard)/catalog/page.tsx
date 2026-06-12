@@ -23,7 +23,13 @@ import {
 } from "@/lib/products";
 import { EnrichButton } from "@/components/catalog/enrich-button";
 import { PushPanel } from "@/components/catalog/push-panel";
-import { getPendingPushes, isLivePushEnabled } from "@/lib/push";
+import { PipelineStrip } from "@/components/catalog/pipeline-strip";
+import {
+  getPendingPushes,
+  getPendingPushCount,
+  getPushCounts,
+  isLivePushEnabled,
+} from "@/lib/push";
 
 function relativeTime(iso: string | null): string {
   if (!iso) return "никога не е синхронизиран";
@@ -67,23 +73,37 @@ export default async function CatalogPage({
   const page = Math.max(1, Number(sp.page ?? "1"));
   const offset = (page - 1) * PAGE_SIZE;
 
-  const [{ rows, total, source }, facets, descStatus, lastSync, pendingPushes] =
-    await Promise.all([
-      getProducts({
-        limit: PAGE_SIZE,
-        offset,
-        category: sp.category,
-        availability: sp.availability as Availability | undefined,
-        search: sp.q,
-      }),
-      getProductFacets(),
-      getProductDescriptionStatus(),
-      getProductsLastSync(),
-      getPendingPushes(50),
-    ]);
+  const [
+    { rows, total, source },
+    facets,
+    descStatus,
+    lastSync,
+    pendingPushes,
+    pendingPushCount,
+    pushCounts,
+  ] = await Promise.all([
+    getProducts({
+      limit: PAGE_SIZE,
+      offset,
+      category: sp.category,
+      availability: sp.availability as Availability | undefined,
+      search: sp.q,
+    }),
+    getProductFacets(),
+    getProductDescriptionStatus(),
+    getProductsLastSync(),
+    getPendingPushes(100),
+    getPendingPushCount(),
+    getPushCounts(),
+  ]);
   const pendingEnrichment = descStatus.without_description;
   const lastSyncLabel = relativeTime(lastSync);
   const liveEnabled = isLivePushEnabled();
+  // Show real live pushes when they exist; in training mode (and nothing live
+  // yet) show the practice approvals, clearly labeled as such.
+  const pushedIsTraining =
+    !liveEnabled && pushCounts.pushed === 0 && pushCounts.simulated > 0;
+  const pushedCount = pushedIsTraining ? pushCounts.simulated : pushCounts.pushed;
 
   const inStock = facets.availabilityBreakdown.find(
     (a) => a.name === "InStock",
@@ -139,14 +159,24 @@ export default async function CatalogPage({
         </span>
       </div>
 
+      <PipelineStrip
+        total={descStatus.total}
+        enriched={descStatus.with_description}
+        pending={pendingPushCount}
+        pushed={pushedCount}
+        pushedIsTraining={pushedIsTraining}
+      />
+
       {pendingPushes.length > 0 ? (
         <PushPanel
           products={pendingPushes.map((p) => ({
             cloudcart_id: p.cloudcart_id,
             name: p.name,
+            url: p.url,
             ai_enriched_at: p.ai_enriched_at,
             cloudcart_pushed_at: p.cloudcart_pushed_at,
           }))}
+          pendingCount={pendingPushCount}
           liveEnabled={liveEnabled}
         />
       ) : null}

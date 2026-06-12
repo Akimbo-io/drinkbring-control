@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/cn";
 import { Icons } from "@/components/ui/icons";
-import { navSections } from "./nav-config";
+import { navSections, type NavCounts } from "./nav-config";
 import { useLocale } from "./locale-provider";
 import { BrandMark } from "./brand-mark";
 
@@ -14,7 +14,18 @@ function isActive(pathname: string, href: string) {
   return pathname === href || pathname.startsWith(href + "/");
 }
 
-export function Sidebar({ className }: { className?: string }) {
+function waitingLabel(count: number) {
+  return count === 1 ? "1 чакащ" : `${count.toLocaleString("bg-BG")} чакащи`;
+}
+
+export function Sidebar({
+  className,
+  counts,
+}: {
+  className?: string;
+  /** Live approval-queue counts; items with a countKey show them as badges. */
+  counts?: NavCounts;
+}) {
   const pathname = usePathname();
   const { t } = useLocale();
 
@@ -41,11 +52,18 @@ export function Sidebar({ className }: { className?: string }) {
               {section.items.map((item) => {
                 const Icon = Icons[item.icon];
                 const active = isActive(pathname, item.href);
+                const count =
+                  item.countKey && counts ? counts[item.countKey] : undefined;
                 return (
                   <li key={item.href}>
                     <Link
                       href={item.href}
                       aria-current={active ? "page" : undefined}
+                      aria-label={
+                        count != null && count > 0
+                          ? `${t(item.labelKey)}, ${waitingLabel(count)}`
+                          : undefined
+                      }
                       className={cn(
                         "group relative flex items-center gap-3 rounded-md pl-4 pr-3 py-2 text-sm",
                         "transition-colors duration-150 cursor-pointer",
@@ -67,7 +85,20 @@ export function Sidebar({ className }: { className?: string }) {
                         )}
                       />
                       <span className="flex-1">{t(item.labelKey)}</span>
-                      {item.badge ? (
+                      {count != null ? (
+                        count > 0 ? (
+                          <span
+                            aria-hidden
+                            className={cn(
+                              "min-w-5 rounded-full px-1.5 py-0.5 text-center",
+                              "text-[10px] font-medium tabular-nums",
+                              "bg-brass/15 text-brass ring-1 ring-brass/30",
+                            )}
+                          >
+                            {count.toLocaleString("bg-BG")}
+                          </span>
+                        ) : null
+                      ) : item.badge ? (
                         <span className="text-[10px] uppercase tracking-wider text-brass">
                           {item.badge}
                         </span>

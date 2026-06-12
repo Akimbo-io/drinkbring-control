@@ -17,7 +17,6 @@ import {
   getCompetitorShops,
   getCompetitorPriceData,
   getPriceOutliers,
-  type PriceTrend,
 } from "@/lib/competitors";
 import { suggestPrice, DEFAULT_RULES } from "@/lib/price-rules";
 import { isLivePushEnabled } from "@/lib/push";
@@ -25,6 +24,7 @@ import {
   PriceSuggestions,
   type SuggestionRow,
 } from "@/components/competitors/price-suggestions";
+import { PriceTable } from "@/components/competitors/price-table";
 
 /** "12 юни 2026" from a YYYY-MM-DD scrape date. */
 function formatScrapeDate(iso: string): string {
@@ -38,48 +38,6 @@ function formatScrapeDate(iso: string): string {
 /** Today as YYYY-MM-DD in shop time (Europe/Sofia) — same idiom as news-digest. */
 function todaySofia(): string {
   return new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Sofia" });
-}
-
-/** Compact "7д ▲2.3%" cell line; em-dash when history is too short. */
-function TrendLine({ label, trend }: { label: string; trend: PriceTrend }) {
-  if (!trend) {
-    return (
-      <span
-        className="inline-flex items-center gap-1 text-cream-faint"
-        title="Няма достатъчно история за този период"
-      >
-        <span className="text-[10px] uppercase tracking-wider">{label}</span>—
-      </span>
-    );
-  }
-  const up = trend.delta > 0;
-  const flat = Math.abs(trend.pct) < 0.05;
-  const Icon = up ? Icons.trendUp : Icons.trendDown;
-  return (
-    <span
-      className="inline-flex items-center gap-1 tabular-nums"
-      title={`Най-ниската пазарна цена: ${trend.from.toFixed(2)} € → ${(
-        trend.from + trend.delta
-      ).toFixed(2)} €`}
-    >
-      <span className="text-[10px] uppercase tracking-wider text-cream-faint">
-        {label}
-      </span>
-      {flat ? (
-        <span className="text-cream-muted">0.0%</span>
-      ) : (
-        <>
-          <Icon
-            className={`size-3 ${up ? "text-success" : "text-oxblood-strong"}`}
-          />
-          <span className={up ? "text-success" : "text-oxblood-strong"}>
-            {up ? "+" : ""}
-            {trend.pct.toFixed(1)}%
-          </span>
-        </>
-      )}
-    </span>
-  );
 }
 
 export default async function CompetitorsPage() {
@@ -113,9 +71,11 @@ export default async function CompetitorsPage() {
       productId: r.productId,
       cloudcartId: r.cloudcartId,
       productName: r.productName,
+      productUrl: r.productUrl,
       ourPrice: r.ourPrice,
       lowestPrice: r.credibleLowestPrice,
       lowestShopName: r.credibleLowestShopName ?? "—",
+      lowestShopUrl: r.credibleLowestShopUrl,
       matchConfidence: r.credibleLowestConfidence,
       suggestedEur: s.suggestedEur,
       deltaEur: s.deltaEur,
@@ -218,124 +178,13 @@ export default async function CompetitorsPage() {
               description="Добави магазини за следене от Настройки и пусни проверка на цените."
             />
           ) : (
-            <Table>
-              <THead>
-                <Tr>
-                  <Th>Продукт</Th>
-                  <Th className="text-right">Нашата</Th>
-                  <Th className="text-right">Най-ниска</Th>
-                  <Th>Магазин</Th>
-                  <Th className="text-right">Пазар ср / макс</Th>
-                  <Th className="text-right">Разлика</Th>
-                  <Th>Тренд</Th>
-                  <Th className="text-right">Позиция</Th>
-                </Tr>
-              </THead>
-              <TBody>
-                {rows.map((r) => {
-                  const us = r.ourPrice ?? 0;
-                  const lowest = r.lowestPrice ?? 0;
-                  const diff = us - lowest;
-                  const undercutMe =
-                    r.ourPrice != null &&
-                    r.lowestPrice != null &&
-                    r.lowestPrice < r.ourPrice;
-                  const conf = r.matchConfidence ?? 0;
-                  const confTone =
-                    conf >= 0.7 ? "success" : conf >= 0.55 ? "warning" : "neutral";
-                  return (
-                    <Tr key={`${r.productId}-${r.lowestShopId}`}>
-                      <Td>
-                        {r.productUrl ? (
-                          <a
-                            href={r.productUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="font-medium text-cream hover:text-brass underline-offset-2 hover:underline inline-flex items-center gap-1"
-                            title="Отвори в drinkbring.com"
-                          >
-                            {r.productName}
-                            <Icons.external className="size-3 opacity-60" />
-                          </a>
-                        ) : (
-                          <div className="font-medium text-cream">
-                            {r.productName}
-                          </div>
-                        )}
-                        <div className="text-[11px] text-cream-faint mono-num">
-                          {r.productSku ?? "—"}
-                        </div>
-                      </Td>
-                      <Td className="text-right tabular-nums text-cream">
-                        {us.toFixed(2)} €
-                      </Td>
-                      <Td className="text-right tabular-nums">
-                        {r.lowestShopUrl ? (
-                          <a
-                            href={r.lowestShopUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="hover:text-brass underline-offset-2 hover:underline inline-flex items-center gap-1"
-                            title={`Отвори в ${r.lowestShopName ?? r.lowestShopId}`}
-                          >
-                            {lowest.toFixed(2)} €
-                            <Icons.external className="size-3 opacity-60" />
-                          </a>
-                        ) : (
-                          <>{lowest.toFixed(2)} €</>
-                        )}
-                      </Td>
-                      <Td>
-                        <div className="flex items-center gap-2">
-                          <span className="text-cream-muted">
-                            {r.lowestShopName ?? "—"}
-                          </span>
-                          {r.matchConfidence != null ? (
-                            <Badge tone={confTone}>
-                              {Math.round(conf * 100)}%
-                            </Badge>
-                          ) : null}
-                        </div>
-                      </Td>
-                      <Td className="text-right tabular-nums text-cream-muted">
-                        {r.marketAvg != null && r.marketMax != null ? (
-                          <span
-                            title={`Средна и най-висока цена сред ${r.totalShops - (r.ourPrice != null ? 1 : 0)} конкурентни оферти`}
-                          >
-                            {r.marketAvg.toFixed(2)}{" "}
-                            <span className="text-cream-faint">
-                              / {r.marketMax.toFixed(2)} €
-                            </span>
-                          </span>
-                        ) : (
-                          "—"
-                        )}
-                      </Td>
-                      <Td className="text-right">
-                        <Badge tone={undercutMe ? "danger" : "success"}>
-                          {undercutMe ? "-" : "+"}
-                          {Math.abs(diff).toFixed(2)} €
-                        </Badge>
-                      </Td>
-                      <Td>
-                        <div className="flex flex-col gap-0.5 text-xs">
-                          <TrendLine label="7д" trend={r.trend7d} />
-                          <TrendLine label="30д" trend={r.trend30d} />
-                        </div>
-                      </Td>
-                      <Td className="text-right tabular-nums text-cream-muted">
-                        {r.ourRank} / {r.totalShops}
-                      </Td>
-                    </Tr>
-                  );
-                })}
-              </TBody>
-            </Table>
+            <PriceTable rows={rows} />
           )}
           {total > rows.length ? (
             <p className="text-[11px] text-cream-faint mt-2">
               Показваме първите {rows.length} от {total} следени продукта —
-              най-големите разлики са отгоре.
+              най-големите разлики са отгоре. Сортирането пренарежда само
+              заредените редове.
             </p>
           ) : null}
         </CardContent>
@@ -375,10 +224,15 @@ export default async function CompetitorsPage() {
                           href={o.productUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="text-cream hover:text-brass transition-colors line-clamp-1"
-                          title={o.productName}
+                          aria-label={`Отвори ${o.productName} в drinkbring.com`}
+                          title="Отвори в drinkbring.com"
+                          className="text-cream hover:text-brass underline-offset-2 hover:underline inline-flex items-center gap-1 max-w-full"
                         >
-                          {o.productName}
+                          <span className="line-clamp-1">{o.productName}</span>
+                          <Icons.external
+                            className="size-3 opacity-60 shrink-0"
+                            aria-hidden
+                          />
                         </a>
                       ) : (
                         <span className="text-cream line-clamp-1">{o.productName}</span>
@@ -393,13 +247,18 @@ export default async function CompetitorsPage() {
                           href={o.compUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="hover:text-brass transition-colors"
-                          title={o.shopName}
+                          aria-label={`Отвори офертата в ${o.shopName}`}
+                          title={`Отвори в ${o.shopName}`}
+                          className="hover:text-brass underline-offset-2 hover:underline inline-flex items-center gap-1"
                         >
                           {o.compPrice.toFixed(2)} €
-                          <span className="text-[10px] text-cream-faint ml-1">
+                          <span className="text-[10px] text-cream-faint">
                             {o.shopName}
                           </span>
+                          <Icons.external
+                            className="size-3 opacity-60 shrink-0"
+                            aria-hidden
+                          />
                         </a>
                       ) : (
                         <>

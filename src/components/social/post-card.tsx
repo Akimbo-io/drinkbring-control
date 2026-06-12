@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Icons } from "@/components/ui/icons";
 import { ModeBanner } from "@/components/ui/mode-badge";
+import { useDialogA11y } from "@/components/ui/use-dialog-a11y";
 import { cn } from "@/lib/cn";
 
 export type Channel = "Instagram" | "Facebook" | "TikTok" | "YouTube";
@@ -211,7 +212,9 @@ export function PostCard({
                   <Icons.wand /> Генерирай
                 </Button>
                 {error ? (
-                  <p className="text-[11px] text-danger max-w-[15rem]">{error}</p>
+                  <p role="alert" className="text-[11px] text-danger max-w-[15rem]">
+                    {error}
+                  </p>
                 ) : null}
               </div>
             </div>
@@ -303,6 +306,7 @@ export function PostCard({
           </footer>
           {publishNote ? (
             <div
+              role="status"
               className={cn(
                 "mt-3 rounded-md border p-2.5 text-[11px]",
                 publishNote.ok
@@ -357,11 +361,10 @@ function PublishConfirmModal({
   onConfirm: () => void;
   onClose: () => void;
 }) {
-  React.useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  const titleId = React.useId();
+  // onClose is already guarded by the card (no close mid-publish), so Escape
+  // and focus handling stay active the whole time the dialog is open.
+  const { panelRef, panelProps } = useDialogA11y({ onClose, titleId });
 
   const ChannelIcon = Icons[channelMeta[post.channel].icon];
   const fullText =
@@ -373,13 +376,17 @@ function PublishConfirmModal({
       onClick={onClose}
     >
       <div
+        ref={panelRef}
+        {...panelProps}
         className="relative w-full max-w-lg max-h-[90vh] flex flex-col rounded-xl border border-line-strong bg-ink-2 shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <header className="flex items-center justify-between border-b border-line px-5 h-14 shrink-0">
           <div className="flex items-center gap-2">
             <Icons.send className="size-4 text-brass" />
-            <span className="text-sm text-cream">Преглед преди публикуване</span>
+            <h2 id={titleId} className="text-sm font-normal text-cream">
+              Преглед преди публикуване
+            </h2>
           </div>
           <button
             onClick={onClose}
@@ -435,7 +442,7 @@ function PublishConfirmModal({
             ) : (
               <Icons.shield />
             )}
-            {live ? "Одобри и публикувай" : "Одобри (симулация)"}
+            {live ? "Одобри и публикувай" : "Одобри (тренировка)"}
           </Button>
         </footer>
       </div>
@@ -452,7 +459,7 @@ function GeneratingOverlay() {
         className="absolute inset-0 bg-gradient-to-r from-ink-2 via-surface-2 to-ink-2 bg-[length:200%_100%]"
         style={{ animation: "shimmer 1.6s ease-in-out infinite" }}
       />
-      <div className="relative z-10 text-center space-y-3 px-6">
+      <div role="status" className="relative z-10 text-center space-y-3 px-6">
         <div className="inline-flex items-center gap-2 rounded-full bg-surface/80 backdrop-blur border border-line px-3 py-1.5">
           <Icons.sparkles className="size-3.5 text-brass animate-pulse" />
           <span className="text-[11px] uppercase tracking-[0.16em] text-cream-muted">

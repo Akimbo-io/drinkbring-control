@@ -5,6 +5,7 @@ import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Icons } from "@/components/ui/icons";
+import { useDialogA11y } from "@/components/ui/use-dialog-a11y";
 
 export type StudioProduct = {
   sku: string | null;
@@ -186,13 +187,15 @@ export function VideoStudio({ products }: { products: StudioProduct[] }) {
     }
   }, []);
 
-  // close on Escape
-  React.useEffect(() => {
-    if (!active) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [active, close]);
+  // Dialog accessibility for the generation/player overlay. Escape lands in
+  // close(), which still raises the "Спиране на генерирането?" confirm while
+  // a paid job is running — the confirm flow is not bypassed.
+  const dialogTitleId = React.useId();
+  const { panelRef, panelProps } = useDialogA11y({
+    onClose: close,
+    titleId: dialogTitleId,
+    enabled: Boolean(active),
+  });
 
   const onQueryChange = React.useCallback((v: string) => {
     setQuery(v);
@@ -233,14 +236,15 @@ export function VideoStudio({ products }: { products: StudioProduct[] }) {
           value={query}
           onChange={(e) => onQueryChange(e.target.value)}
           placeholder="Търси в целия каталог — име, SKU или бранд…"
-          className="w-full rounded-md border border-line bg-surface/40 pl-9 pr-9 py-2 text-sm text-cream focus:border-brass focus:outline-none"
+          aria-label="Търсене в каталога"
+          className="w-full rounded-md border border-line bg-surface/40 pl-9 pr-9 py-2 text-sm text-cream focus:border-brass focus:outline-none focus-visible:ring-2 focus-visible:ring-brass/60"
         />
         {searching ? (
           <Icons.loader className="absolute right-3 top-1/2 -translate-y-1/2 size-4 text-brass animate-spin" />
         ) : query ? (
           <button
             onClick={() => onQueryChange("")}
-            aria-label="Изчисти"
+            aria-label="Изчисти търсенето"
             className="absolute right-3 top-1/2 -translate-y-1/2 text-cream-faint hover:text-cream cursor-pointer"
           >
             <Icons.x className="size-4" />
@@ -332,13 +336,21 @@ export function VideoStudio({ products }: { products: StudioProduct[] }) {
           onClick={close}
         >
           <div
+            ref={panelRef}
+            {...panelProps}
             className="relative w-full max-w-sm rounded-xl border border-line-strong bg-ink-2 shadow-2xl overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-line px-4 h-12">
               <div className="flex items-center gap-2 text-sm text-cream">
                 <Icons.wand className="size-4 text-brass" />
-                <span className="truncate max-w-[18ch]">{active.name}</span>
+                <h2
+                  id={dialogTitleId}
+                  className="truncate max-w-[18ch] text-sm font-normal"
+                  title={active.name}
+                >
+                  {active.name}
+                </h2>
               </div>
               <button
                 onClick={close}
@@ -468,7 +480,7 @@ function ErrorView({ poster, message }: { poster: string | null; message: string
         <img src={poster} alt="" className="h-full w-full object-contain opacity-10 blur-[1px]" />
       ) : null}
       <div className="absolute inset-0 grid place-items-center p-6 text-center">
-        <div className="space-y-2">
+        <div role="alert" className="space-y-2">
           <Icons.x className="mx-auto size-8 text-red-400" />
           <p className="text-sm text-cream">Генерирането се провали</p>
           {message ? <p className="text-[11px] text-cream-faint break-words">{message}</p> : null}

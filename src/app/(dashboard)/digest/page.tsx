@@ -1,4 +1,4 @@
-import { PageHeader, SectionLabel } from "@/components/ui/sectiontitle";
+import { PageHeader } from "@/components/ui/sectiontitle";
 import {
   Card,
   CardContent,
@@ -74,7 +74,10 @@ export default async function DigestPage() {
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="rounded-md border border-brass/30 bg-brass/5 p-4">
-                  <SectionLabel>Накратко</SectionLabel>
+                  {/* h4 (not SectionLabel/h2): keeps heading order under the h3 CardTitle */}
+                  <h4 className="text-[11px] uppercase tracking-[0.16em] text-cream-faint mb-3">
+                    Накратко
+                  </h4>
                   <p className="text-sm text-cream leading-relaxed mt-1.5">
                     {latest.lead_md}
                   </p>
@@ -93,7 +96,9 @@ export default async function DigestPage() {
                       <div key={cat}>
                         <div className="flex items-center gap-2 mb-2">
                           <CatIcon className="size-3.5 text-brass" />
-                          <SectionLabel>{cat}</SectionLabel>
+                          <h4 className="text-[11px] uppercase tracking-[0.16em] text-cream-faint">
+                            {cat}
+                          </h4>
                         </div>
                         <div className="space-y-2">
                           {latest.items
@@ -225,6 +230,7 @@ export default async function DigestPage() {
                               className="text-xs text-brass hover:underline"
                             >
                               {it.title_bg}
+                              <Icons.external className="inline size-3 ml-1 align-[-1.5px]" />
                             </a>
                           </li>
                         ))}

@@ -52,6 +52,7 @@ export type CompetitorPriceRow = {
   // and those pairs are already surfaced for review by getPriceOutliers.
   credibleLowestPrice: number | null;
   credibleLowestShopName: string | null;
+  credibleLowestShopUrl: string | null;  // competitor listing for the credible offer
   credibleLowestConfidence: number | null;
   ourRank: number;
   totalShops: number;
@@ -376,6 +377,7 @@ export async function getCompetitorPriceData(
       credibleLowestShopName: credible
         ? (credible.competitor_shops?.name ?? credible.shop_id)
         : null,
+      credibleLowestShopUrl: credible?.url ?? null,
       credibleLowestConfidence: credible?.match_confidence ?? null,
       ourRank,
       totalShops,

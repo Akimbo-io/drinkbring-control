@@ -1,5 +1,5 @@
 /**
- * Pulse (home page) price KPIs.
+ * Pulse (home page) price KPIs + approval-queue counts (sidebar badges).
  *
  * The dashboard tile needs the REAL undercut count across all matched
  * competitor pairs — not a 5-row sample. This loader fetches every product
@@ -9,6 +9,8 @@
  * Query + EUR normalization mirror src/lib/competitors.ts getCompetitorPriceRows.
  */
 import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { getPendingPushCount } from "@/lib/push";
+import { getMailStats } from "@/lib/mail";
 
 /** Statutory BGN→EUR rate (fixed by law at the 2026 euro switch). */
 const BGN_PER_EUR = 1.95583;
@@ -132,4 +134,41 @@ export async function getPulsePriceMetrics(): Promise<PulsePriceMetrics> {
     top5: undercuts.slice(0, 5),
     lastScrapeDate,
   };
+}
+
+/**
+ * Approval-queue counts for the sidebar badges and the Пулс overview.
+ * Cheap head:true count queries only — safe to run on every layout render.
+ */
+export type QueueCounts = {
+  /** AI descriptions waiting for review (same source as the catalog queue). */
+  catalog: number;
+  /** Blog posts in review. */
+  blog: number;
+  /** Urgent mail (complaints + high importance). */
+  mail: number;
+};
+
+/**
+ * Blog posts with status "in_review". blog.ts has no count helper, so this
+ * mirrors its read pattern with a head-count query (no rows transferred).
+ */
+export async function getBlogInReviewCount(): Promise<number> {
+  const sb = await client();
+  if (!sb) return 0;
+  const { count, error } = await sb
+    .from("blog_posts")
+    .select("*", { count: "exact", head: true })
+    .eq("status", "in_review");
+  if (error) return 0;
+  return count ?? 0;
+}
+
+export async function getQueueCounts(): Promise<QueueCounts> {
+  const [catalog, blog, mailStats] = await Promise.all([
+    getPendingPushCount(),
+    getBlogInReviewCount(),
+    getMailStats(),
+  ]);
+  return { catalog, blog, mail: mailStats.urgent };
 }

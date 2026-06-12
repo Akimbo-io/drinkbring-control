@@ -1,7 +1,13 @@
 "use client";
 
 import * as React from "react";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Icons } from "@/components/ui/icons";
 import { ModeBadge } from "@/components/ui/mode-badge";
@@ -11,18 +17,50 @@ import { PushModal } from "@/components/catalog/push-modal";
 export type PushPanelProduct = {
   cloudcart_id: number;
   name: string;
+  url: string;
   ai_enriched_at: string | null;
   cloudcart_pushed_at: string | null;
 };
 
+/** How many rows we reveal at a time. */
+const PAGE_STEP = 10;
+
 export function PushPanel({
   products,
+  pendingCount,
   liveEnabled,
 }: {
   products: PushPanelProduct[];
+  /** Real queue size in the database (may exceed the loaded rows). */
+  pendingCount: number;
   liveEnabled: boolean;
 }) {
-  const [active, setActive] = React.useState<PushPanelProduct | null>(null);
+  const [query, setQuery] = React.useState("");
+  const [visibleCount, setVisibleCount] = React.useState(PAGE_STEP);
+  // Snapshot of the queue taken when the review starts, so live refreshes
+  // can't shift indices under the operator mid-conveyor.
+  const [session, setSession] = React.useState<{
+    queue: PushPanelProduct[];
+    index: number;
+  } | null>(null);
+
+  const filtered = React.useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return products;
+    return products.filter(
+      (p) =>
+        p.name.toLowerCase().includes(q) ||
+        String(p.cloudcart_id).includes(q),
+    );
+  }, [products, query]);
+
+  const visible = filtered.slice(0, visibleCount);
+  const remaining = filtered.length - visible.length;
+
+  const startReview = (index: number) => {
+    if (filtered.length === 0) return;
+    setSession({ queue: filtered, index });
+  };
 
   return (
     <>
@@ -34,13 +72,18 @@ export function PushPanel({
               <ModeBadge live={liveEnabled} />
             </CardTitle>
             <CardDescription>
-              Преглеждай ред по ред. AI описанието отива в drinkbring.com само
-              след натискане на „Одобри и качи“ — никога автоматично.
+              <span className="font-medium text-cream tabular-nums">
+                {pendingCount === 1
+                  ? "1 продукт чака преглед."
+                  : `${pendingCount.toLocaleString("bg-BG")} чакат преглед.`}
+              </span>{" "}
+              Преглеждаш ги един по един — AI описанието отива в drinkbring.com
+              само след натискане на „Одобри и качи“, никога автоматично.
             </CardDescription>
           </div>
           <Icons.send className="text-brass size-5" />
         </CardHeader>
-        <CardContent className="pt-0">
+        <CardContent className="pt-0 space-y-3">
           {products.length === 0 ? (
             <EmptyState
               icon={Icons.check}
@@ -48,37 +91,118 @@ export function PushPanel({
               description="Когато AI напише ново описание, продуктът ще се появи тук за преглед."
             />
           ) : (
-            <div className="divide-y divide-line/60">
-              {products.map((p) => (
-                <div
-                  key={p.cloudcart_id}
-                  className="flex items-center justify-between py-2.5 first:pt-0 last:pb-0"
+            <>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative flex-1 min-w-[220px]">
+                  <Icons.search
+                    aria-hidden
+                    className="size-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-cream-faint pointer-events-none"
+                  />
+                  <input
+                    type="search"
+                    value={query}
+                    onChange={(e) => {
+                      setQuery(e.target.value);
+                      setVisibleCount(PAGE_STEP);
+                    }}
+                    aria-label="Търси в чакащите по име или номер на продукт"
+                    placeholder="Търси по име или номер"
+                    className="h-8 w-full rounded-md border border-line bg-ink-2 pl-7 pr-2 text-xs text-cream placeholder:text-cream-faint focus:border-brass focus:outline-none"
+                  />
+                </div>
+                <Button
+                  size="sm"
+                  onClick={() => startReview(0)}
+                  disabled={filtered.length === 0}
                 >
-                  <div className="min-w-0 flex-1 pr-3">
-                    <div className="text-sm text-cream truncate">{p.name}</div>
-                    <div className="text-[11px] text-cream-faint mono-num">
-                      CloudCart #{p.cloudcart_id}
-                      {p.cloudcart_pushed_at
-                        ? " · качено по-рано, AI е пренаписан"
-                        : " · ново"}
+                  <Icons.play /> Започни прегледа
+                </Button>
+              </div>
+
+              {filtered.length === 0 ? (
+                <p className="py-6 text-center text-xs text-cream-faint">
+                  Нищо не съвпада с търсенето.
+                </p>
+              ) : (
+                <>
+                  <div className="max-h-[24rem] overflow-y-auto rounded-md border border-line/60 px-3">
+                    <div className="divide-y divide-line/60">
+                      {visible.map((p, i) => (
+                        <div
+                          key={p.cloudcart_id}
+                          className="flex items-center justify-between gap-3 py-2.5"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <a
+                              href={p.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="group flex items-center gap-1.5 min-w-0 text-sm text-cream hover:text-brass transition-colors"
+                            >
+                              <span className="truncate">{p.name}</span>
+                              <Icons.external
+                                aria-hidden
+                                className="size-3 shrink-0 text-cream-faint group-hover:text-brass transition-colors"
+                              />
+                              <span className="sr-only">
+                                — отвори страницата в drinkbring.com (нов
+                                раздел)
+                              </span>
+                            </a>
+                            <div className="text-[11px] text-cream-faint mono-num">
+                              CloudCart #{p.cloudcart_id}
+                              {p.cloudcart_pushed_at
+                                ? " · качено по-рано, AI е пренаписан"
+                                : " · ново"}
+                            </div>
+                          </div>
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => startReview(i)}
+                          >
+                            <Icons.eye /> Прегледай
+                          </Button>
+                        </div>
+                      ))}
                     </div>
                   </div>
-                  <Button size="sm" variant="secondary" onClick={() => setActive(p)}>
-                    <Icons.eye /> Прегледай
-                  </Button>
-                </div>
-              ))}
-            </div>
+
+                  {remaining > 0 ? (
+                    <div className="flex justify-center">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => setVisibleCount((c) => c + PAGE_STEP)}
+                      >
+                        Покажи още {Math.min(PAGE_STEP, remaining)} (остават{" "}
+                        {remaining})
+                      </Button>
+                    </div>
+                  ) : null}
+
+                  {pendingCount > products.length && query.trim() === "" ? (
+                    <p className="text-[11px] text-cream-faint text-center">
+                      Заредени са първите {products.length} от опашката —
+                      останалите идват на свой ред след тях.
+                    </p>
+                  ) : null}
+                </>
+              )}
+            </>
           )}
         </CardContent>
       </Card>
 
-      {active ? (
+      {session ? (
         <PushModal
-          cloudcartId={active.cloudcart_id}
-          name={active.name}
+          queue={session.queue}
+          index={session.index}
           liveEnabled={liveEnabled}
-          onClose={() => setActive(null)}
+          onNavigate={(index) =>
+            setSession((s) => (s ? { ...s, index } : s))
+          }
+          onClose={() => setSession(null)}
         />
       ) : null}
     </>

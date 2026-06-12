@@ -3,8 +3,10 @@
 /**
  * "Предложени корекции" — the approval queue for competitor-driven price
  * corrections. The server page computes suggestions (src/lib/price-rules.ts)
- * and passes plain rows; this component renders them and opens the approval
- * modal. Nothing is applied without the operator pressing "Одобри и приложи".
+ * and passes plain rows; this component renders them sortable, links each
+ * row to our product page and the competitor's listing, and opens the
+ * approval dialog, which walks the queue row by row. Nothing is applied
+ * without the operator pressing "Одобри".
  */
 import * as React from "react";
 import {
@@ -19,15 +21,18 @@ import { Badge } from "@/components/ui/badge";
 import { Icons } from "@/components/ui/icons";
 import { ModeBadge } from "@/components/ui/mode-badge";
 import { Table, THead, Tr, Th, TBody, Td } from "@/components/ui/table";
+import { SortableTh, sortRows, useTableSort } from "./sortable";
 import { PriceModal } from "./price-modal";
 
 export type SuggestionRow = {
   productId: number;
   cloudcartId: number;
   productName: string;
+  productUrl: string | null;
   ourPrice: number;
   lowestPrice: number;
   lowestShopName: string;
+  lowestShopUrl: string | null;
   matchConfidence: number | null;
   suggestedEur: number;
   deltaEur: number;
@@ -36,6 +41,25 @@ export type SuggestionRow = {
   reason: string;
 };
 
+type SortKey = "name" | "our" | "lowest" | "suggested" | "drop" | "confidence";
+
+function sortValue(r: SuggestionRow, key: SortKey): string | number | null {
+  switch (key) {
+    case "name":
+      return r.productName;
+    case "our":
+      return r.ourPrice;
+    case "lowest":
+      return r.lowestPrice;
+    case "suggested":
+      return r.suggestedEur;
+    case "drop":
+      return r.dropPct;
+    case "confidence":
+      return r.matchConfidence;
+  }
+}
+
 export function PriceSuggestions({
   rows,
   liveEnabled,
@@ -43,7 +67,22 @@ export function PriceSuggestions({
   rows: SuggestionRow[];
   liveEnabled: boolean;
 }) {
-  const [active, setActive] = React.useState<SuggestionRow | null>(null);
+  // Default: biggest drops first — same as the server order, shown honestly
+  // as the active sort (the third click returns to the same arrangement).
+  const { sort, toggle } = useTableSort<SortKey>({ key: "drop", dir: "desc" });
+  const sorted = React.useMemo(
+    () => sortRows(rows, sort, sortValue),
+    [rows, sort],
+  );
+
+  // The review conveyor: opening a row freezes the currently visible order,
+  // so ←/→ and auto-advance walk exactly the list the operator saw, even
+  // while the table refreshes underneath after each approval.
+  const [conveyor, setConveyor] = React.useState<{
+    queue: SuggestionRow[];
+    index: number;
+  } | null>(null);
+  const [approvedIds, setApprovedIds] = React.useState<number[]>([]);
 
   if (rows.length === 0) return null;
 
@@ -67,24 +106,40 @@ export function PriceSuggestions({
         <Table>
           <THead>
             <Tr>
-              <Th>Продукт</Th>
-              <Th className="text-right">Нашата</Th>
-              <Th className="text-right">Най-ниска</Th>
-              <Th className="text-right">Предложена</Th>
-              <Th className="text-right">Промяна</Th>
-              <Th>Сигурност</Th>
-              <Th className="text-right">Действие</Th>
+              <SortableTh label="Продукт" sortKey="name" sort={sort} onToggle={toggle} />
+              <SortableTh label="Нашата" sortKey="our" align="right" sort={sort} onToggle={toggle} />
+              <SortableTh label="Най-ниска" sortKey="lowest" align="right" sort={sort} onToggle={toggle} />
+              <SortableTh label="Предложена" sortKey="suggested" align="right" sort={sort} onToggle={toggle} />
+              <SortableTh label="Промяна" sortKey="drop" align="right" sort={sort} onToggle={toggle} />
+              <SortableTh label="Сигурност" sortKey="confidence" sort={sort} onToggle={toggle} />
+              <Th scope="col" className="text-right">
+                Действие
+              </Th>
             </Tr>
           </THead>
           <TBody>
-            {rows.map((r) => {
+            {sorted.map((r, i) => {
               const conf = r.matchConfidence ?? 0;
               const confTone =
                 conf >= 0.7 ? "success" : conf >= 0.55 ? "warning" : "neutral";
               return (
                 <Tr key={r.productId}>
                   <Td>
-                    <div className="font-medium text-cream">{r.productName}</div>
+                    {r.productUrl ? (
+                      <a
+                        href={r.productUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={`Отвори ${r.productName} в drinkbring.com`}
+                        title="Отвори в drinkbring.com"
+                        className="font-medium text-cream hover:text-brass underline-offset-2 hover:underline inline-flex items-center gap-1"
+                      >
+                        {r.productName}
+                        <Icons.external className="size-3 opacity-60 shrink-0" aria-hidden />
+                      </a>
+                    ) : (
+                      <div className="font-medium text-cream">{r.productName}</div>
+                    )}
                     {r.capped ? (
                       <div className="text-[11px] text-warning">
                         <Icons.flag className="inline size-3 mr-1" />
@@ -98,7 +153,21 @@ export function PriceSuggestions({
                   <Td className="text-right tabular-nums text-cream-muted">
                     {r.lowestPrice.toFixed(2)} €
                     <div className="text-[10px] text-cream-faint truncate">
-                      {r.lowestShopName}
+                      {r.lowestShopUrl ? (
+                        <a
+                          href={r.lowestShopUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-label={`Отвори офертата в ${r.lowestShopName}`}
+                          title={`Отвори в ${r.lowestShopName}`}
+                          className="hover:text-brass underline-offset-2 hover:underline inline-flex items-center gap-1 max-w-full"
+                        >
+                          <span className="truncate">{r.lowestShopName}</span>
+                          <Icons.external className="size-2.5 opacity-60 shrink-0" aria-hidden />
+                        </a>
+                      ) : (
+                        r.lowestShopName
+                      )}
                     </div>
                   </Td>
                   <Td className="text-right tabular-nums">
@@ -115,9 +184,21 @@ export function PriceSuggestions({
                     <Badge tone={confTone}>{Math.round(conf * 100)}%</Badge>
                   </Td>
                   <Td className="text-right">
-                    <Button size="sm" variant="secondary" onClick={() => setActive(r)}>
-                      <Icons.eye /> Прегледай
-                    </Button>
+                    {approvedIds.includes(r.productId) ? (
+                      <Badge tone="success">
+                        <Icons.check className="size-3" aria-hidden />
+                        одобрена
+                      </Badge>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        aria-label={`Прегледай предложението за ${r.productName}`}
+                        onClick={() => setConveyor({ queue: sorted, index: i })}
+                      >
+                        <Icons.eye /> Прегледай
+                      </Button>
+                    )}
                   </Td>
                 </Tr>
               );
@@ -126,15 +207,22 @@ export function PriceSuggestions({
         </Table>
       </CardContent>
 
-      {active ? (
+      {conveyor ? (
         <PriceModal
-          cloudcartId={active.cloudcartId}
-          name={active.productName}
-          suggestedEur={active.suggestedEur}
-          lowestEur={active.lowestPrice}
-          lowestShopName={active.lowestShopName}
+          key={conveyor.queue[conveyor.index].productId}
+          rows={conveyor.queue}
+          index={conveyor.index}
+          approvedIds={approvedIds}
           liveEnabled={liveEnabled}
-          onClose={() => setActive(null)}
+          onNavigate={(i) =>
+            setConveyor((prev) => (prev ? { ...prev, index: i } : prev))
+          }
+          onApproved={(id) =>
+            setApprovedIds((prev) =>
+              prev.includes(id) ? prev : [...prev, id],
+            )
+          }
+          onClose={() => setConveyor(null)}
         />
       ) : null}
     </Card>
