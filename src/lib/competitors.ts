@@ -21,6 +21,7 @@ export type PriceTrend = {
 
 export type CompetitorPriceRow = {
   productId: number;
+  cloudcartId: number | null;        // live CloudCart product id (for price PATCH)
   productName: string;
   productSku: string | null;
   productUrl: string | null;          // our drinkbring.com page
@@ -140,7 +141,7 @@ export async function getCompetitorPriceRows(
   const { data, error } = await sb
     .from("products")
     .select(
-      `id, name, sku, price, url,
+      `id, name, sku, price, url, cloudcart_id,
        competitor_prices_latest!inner (
          shop_id, price, currency, url, match_confidence, scrape_date,
          competitor_shops ( name )
@@ -155,6 +156,7 @@ export async function getCompetitorPriceRows(
     sku: string | null;
     price: number | null;
     url: string | null;
+    cloudcart_id: number | null;
     competitor_prices_latest: Array<{
       shop_id: string;
       price: number | null;
@@ -218,6 +220,7 @@ export async function getCompetitorPriceRows(
       : null;
     rows.push({
       productId: p.id,
+      cloudcartId: p.cloudcart_id,
       productName: p.name,
       productSku: p.sku,
       productUrl: p.url,

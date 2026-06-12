@@ -17,6 +17,11 @@ import {
   getCompetitorPriceRows,
   type PriceTrend,
 } from "@/lib/competitors";
+import { suggestPrice, DEFAULT_RULES } from "@/lib/price-rules";
+import {
+  PriceSuggestions,
+  type SuggestionRow,
+} from "@/components/competitors/price-suggestions";
 
 /** Compact "7д ▲2.3%" cell line; em-dash when history is too short. */
 function TrendLine({ label, trend }: { label: string; trend: PriceTrend }) {
@@ -76,6 +81,35 @@ export default async function CompetitorsPage() {
   const tracked = rows.length;
   const shopsCount = shops.length;
 
+  // Approval queue: run the pricing rules over every row; only rows with a
+  // CloudCart id can be corrected (the PATCH needs the live variant).
+  const liveEnabled = process.env.CLOUDCART_PUSH_ENABLED === "true";
+  const suggestions: SuggestionRow[] = [];
+  for (const r of rows) {
+    if (r.cloudcartId == null) continue;
+    const s = suggestPrice({
+      ourPrice: r.ourPrice,
+      lowestPrice: r.lowestPrice,
+      matchConfidence: r.matchConfidence,
+    });
+    if (!s) continue;
+    suggestions.push({
+      productId: r.productId,
+      cloudcartId: r.cloudcartId,
+      productName: r.productName,
+      ourPrice: r.ourPrice!,
+      lowestPrice: r.lowestPrice!,
+      lowestShopName: r.lowestShopName ?? "—",
+      matchConfidence: r.matchConfidence,
+      suggestedBgn: s.suggestedBgn,
+      deltaBgn: s.deltaBgn,
+      dropPct: s.dropPct,
+      capped: s.capped,
+      reason: s.reason,
+    });
+  }
+  suggestions.sort((a, b) => b.dropPct - a.dropPct);
+
   return (
     <>
       <PageHeader
@@ -124,6 +158,8 @@ export default async function CompetitorsPage() {
           icon={Icons.globe}
         />
       </section>
+
+      <PriceSuggestions rows={suggestions} liveEnabled={liveEnabled} />
 
       <Card>
         <CardHeader>
@@ -324,20 +360,26 @@ export default async function CompetitorsPage() {
             <ul className="space-y-2 text-xs text-cream-muted">
               <li className="flex items-start gap-2">
                 <Icons.check className="text-success size-3.5 mt-0.5 shrink-0" />
-                Изравни цена ако разликата e под 5 лв
+                Изравни най-ниската цена, закръглена до .99
               </li>
               <li className="flex items-start gap-2">
                 <Icons.check className="text-success size-3.5 mt-0.5 shrink-0" />
-                Алармирай Пламен ако сме извън топ 5
+                Само съвпадения със сигурност ≥{" "}
+                {Math.round(DEFAULT_RULES.minConfidence * 100)}%
               </li>
               <li className="flex items-start gap-2">
                 <Icons.check className="text-success size-3.5 mt-0.5 shrink-0" />
-                Дръпни нагоре, ако сме единствени с продукт
+                Защита: никога под −{DEFAULT_RULES.maxDropPct}% от текущата цена
+              </li>
+              <li className="flex items-start gap-2">
+                <Icons.clock className="text-cream-faint size-3.5 mt-0.5 shrink-0" />
+                Праг на марж — чака доставни цени от Microinvest
               </li>
             </ul>
-            <Button variant="ghost" size="sm" className="w-full">
-              <Icons.cog /> Настрой правила
-            </Button>
+            <p className="text-[11px] text-cream-faint">
+              Всяка корекция минава през ръчно одобрение и се записва в одитния
+              дневник.
+            </p>
           </CardContent>
         </Card>
       </section>

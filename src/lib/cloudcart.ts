@@ -137,6 +137,13 @@ export type CcCategoryAttrs = { name: string };
 export type CcVendorAttrs = { name: string };
 export type CcImageAttrs = { src: string };
 
+export type CcVariantAttrs = {
+  sku: string | null;
+  price: number | null;     // in stotinki (3200 = 32.00 BGN)
+  quantity: number | null;
+  barcode: string | null;
+};
+
 export type CcListResponse<Attrs> = {
   data: CcResource<Attrs>[];
   included?: CcResource[];
@@ -218,6 +225,64 @@ export async function getProduct(id: string | number): Promise<{
   const url =
     `${e.base}/products/${id}` + `?include=image,category,vendor`;
   return fetchJSON(url, e.key);
+}
+
+/**
+ * Single product WITH its variants sideloaded. CloudCart is variant-based:
+ * price + stock live on the variant, so price corrections PATCH the variant,
+ * never the product. DrinkBring products carry exactly one variant each.
+ */
+export async function getProductWithVariant(id: string | number): Promise<{
+  product: CcResource<CcProductAttrs>;
+  variants: CcResource<CcVariantAttrs>[];
+}> {
+  const e = env();
+  const res = await fetchJSON<{
+    data: CcResource<CcProductAttrs>;
+    included?: CcResource[];
+  }>(`${e.base}/products/${id}?include=variant`, e.key);
+  const variants = (res.included ?? []).filter(
+    (r): r is CcResource<CcVariantAttrs> => r.type === "variants",
+  );
+  return { product: res.data, variants };
+}
+
+/**
+ * PATCH one variant's price (in stotinki). Only ever called from the price
+ * approval modal — same posture as patchProductDescription: never bulk,
+ * one variant per call.
+ */
+export async function patchVariantPrice(
+  variantId: string | number,
+  priceCents: number,
+): Promise<{ status: number; body: unknown }> {
+  if (!Number.isInteger(priceCents) || priceCents <= 0) {
+    throw new Error(`invalid price in stotinki: ${priceCents}`);
+  }
+  const e = env();
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    await awaitSlot();
+    const res = await fetch(`${e.base}/variants/${variantId}`, {
+      method: "PATCH",
+      headers: authHeaders(e.key),
+      body: JSON.stringify({
+        data: {
+          type: "variants",
+          id: String(variantId),
+          attributes: { price: priceCents },
+        },
+      }),
+    });
+    parseHeaders(res.headers);
+    if (res.status === 429 && attempt < 3) {
+      const wait = Number(res.headers.get("retry-after") ?? "30");
+      await sleep((wait + 1) * 1000);
+      continue;
+    }
+    const body = await res.json().catch(() => ({}));
+    return { status: res.status, body };
+  }
+  throw new Error("CloudCart variant PATCH: exhausted 429 retries");
 }
 
 /**
