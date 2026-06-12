@@ -14,6 +14,7 @@ export function LoginForm() {
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [loading, setLoading] = React.useState(false);
+  const [authError, setAuthError] = React.useState<string | null>(null);
 
   const supabaseConfigured = Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL);
 
@@ -26,11 +27,12 @@ export function LoginForm() {
       return;
     }
     setLoading(true);
+    setAuthError(null);
     try {
       const supabase = getSupabaseBrowserClient();
       const { error } = await supabase.auth.signInWithPassword({ email, password });
       if (error) {
-        toast.error("Не успях да те вкарам", { description: error.message });
+        setAuthError("Грешен имейл или парола. Опитай отново.");
         return;
       }
       router.push("/");
@@ -72,6 +74,12 @@ export function LoginForm() {
         {loading ? <Icons.loader className="animate-spin" /> : null}
         Влез
       </Button>
+
+      {authError ? (
+        <p role="alert" className="text-sm text-danger text-center">
+          {authError}
+        </p>
+      ) : null}
 
       {!supabaseConfigured ? (
         <p className="text-xs text-danger text-center">

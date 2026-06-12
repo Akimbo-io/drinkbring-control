@@ -84,10 +84,10 @@ export function Sidebar({ className }: { className?: string }) {
         <div className="rounded-md border border-brass/30 bg-brass/5 p-3">
           <div className="flex items-center gap-2 text-xs text-brass">
             <Icons.shield className="size-3.5" />
-            <span className="font-medium">Сесия защитена</span>
+            <span className="font-medium">Защитена сесия</span>
           </div>
           <p className="mt-1 text-[11px] leading-snug text-cream-faint">
-            RLS активен. Цените и поръчките са видими само за вашия екип.
+            Данните се виждат само от вашия екип.
           </p>
         </div>
       </div>

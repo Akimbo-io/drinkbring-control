@@ -63,7 +63,7 @@ export default function LoginPage() {
           </div>
           <LoginForm />
           <p className="text-xs text-cream-faint leading-relaxed">
-            Защитен достъп, ограничен с RLS политики и токен с кратък живот.
+            Защитен достъп само за екипа на DrinkBring.
           </p>
         </div>
       </div>
