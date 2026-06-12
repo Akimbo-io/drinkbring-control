@@ -12,7 +12,53 @@ import { Icons } from "@/components/ui/icons";
 import { StatTile } from "@/components/dashboard/stat-tile";
 import { Table, THead, Tr, Th, TBody, Td } from "@/components/ui/table";
 import { EmptyState } from "@/components/ui/empty";
-import { getCompetitorShops, getCompetitorPriceRows } from "@/lib/competitors";
+import {
+  getCompetitorShops,
+  getCompetitorPriceRows,
+  type PriceTrend,
+} from "@/lib/competitors";
+
+/** Compact "7д ▲2.3%" cell line; em-dash when history is too short. */
+function TrendLine({ label, trend }: { label: string; trend: PriceTrend }) {
+  if (!trend) {
+    return (
+      <span
+        className="inline-flex items-center gap-1 text-cream-faint"
+        title="Няма достатъчно история за този период"
+      >
+        <span className="text-[10px] uppercase tracking-wider">{label}</span>—
+      </span>
+    );
+  }
+  const up = trend.delta > 0;
+  const flat = Math.abs(trend.pct) < 0.05;
+  const Icon = up ? Icons.trendUp : Icons.trendDown;
+  return (
+    <span
+      className="inline-flex items-center gap-1 tabular-nums"
+      title={`Най-ниската пазарна цена: ${trend.from.toFixed(2)} лв → ${(
+        trend.from + trend.delta
+      ).toFixed(2)} лв`}
+    >
+      <span className="text-[10px] uppercase tracking-wider text-cream-faint">
+        {label}
+      </span>
+      {flat ? (
+        <span className="text-cream-muted">0.0%</span>
+      ) : (
+        <>
+          <Icon
+            className={`size-3 ${up ? "text-success" : "text-oxblood-strong"}`}
+          />
+          <span className={up ? "text-success" : "text-oxblood-strong"}>
+            {up ? "+" : ""}
+            {trend.pct.toFixed(1)}%
+          </span>
+        </>
+      )}
+    </span>
+  );
+}
 
 export default async function CompetitorsPage() {
   const [rows, shops] = await Promise.all([
@@ -111,9 +157,10 @@ export default async function CompetitorsPage() {
                   <Th className="text-right">Нашата</Th>
                   <Th className="text-right">Най-ниска</Th>
                   <Th>Магазин</Th>
+                  <Th className="text-right">Пазар ср / макс</Th>
                   <Th className="text-right">Разлика</Th>
+                  <Th>Тренд</Th>
                   <Th className="text-right">Позиция</Th>
-                  <Th className="text-right">Действие</Th>
                 </Tr>
               </THead>
               <TBody>
@@ -182,35 +229,34 @@ export default async function CompetitorsPage() {
                           ) : null}
                         </div>
                       </Td>
+                      <Td className="text-right tabular-nums text-cream-muted">
+                        {r.marketAvg != null && r.marketMax != null ? (
+                          <span
+                            title={`Средна и най-висока цена сред ${r.totalShops - (r.ourPrice != null ? 1 : 0)} конкурентни оферти`}
+                          >
+                            {r.marketAvg.toFixed(2)}{" "}
+                            <span className="text-cream-faint">
+                              / {r.marketMax.toFixed(2)} лв
+                            </span>
+                          </span>
+                        ) : (
+                          "—"
+                        )}
+                      </Td>
                       <Td className="text-right">
                         <Badge tone={undercutMe ? "danger" : "success"}>
                           {undercutMe ? "-" : "+"}
                           {Math.abs(diff).toFixed(2)} лв
                         </Badge>
                       </Td>
+                      <Td>
+                        <div className="flex flex-col gap-0.5 text-xs">
+                          <TrendLine label="7д" trend={r.trend7d} />
+                          <TrendLine label="30д" trend={r.trend30d} />
+                        </div>
+                      </Td>
                       <Td className="text-right tabular-nums text-cream-muted">
                         {r.ourRank} / {r.totalShops}
-                      </Td>
-                      <Td className="text-right">
-                        {r.lowestShopUrl ? (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            asChild
-                          >
-                            <a
-                              href={r.lowestShopUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                            >
-                              <Icons.external /> Сравни
-                            </a>
-                          </Button>
-                        ) : (
-                          <Button size="sm" variant="ghost" disabled>
-                            <Icons.eye /> Виж
-                          </Button>
-                        )}
                       </Td>
                     </Tr>
                   );

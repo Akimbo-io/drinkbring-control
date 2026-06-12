@@ -12,6 +12,13 @@ export type CompetitorShop = {
   active: boolean;
 };
 
+/** Market-lowest movement vs a snapshot N days back. null = not enough history. */
+export type PriceTrend = {
+  from: number;   // market-lowest as of the reference date
+  delta: number;  // now - from (BGN)
+  pct: number;    // delta / from * 100
+} | null;
+
 export type CompetitorPriceRow = {
   productId: number;
   productName: string;
@@ -25,6 +32,10 @@ export type CompetitorPriceRow = {
   matchConfidence: number | null;     // 0..1 — how sure we are it's the same SKU
   ourRank: number;
   totalShops: number;
+  marketAvg: number | null;           // average across latest competitor offers
+  marketMax: number | null;           // highest latest competitor offer
+  trend7d: PriceTrend;                // market-lowest movement over ~7 days
+  trend30d: PriceTrend;               // market-lowest movement over ~30 days
 };
 
 async function client() {
@@ -47,6 +58,72 @@ export async function getCompetitorShops(): Promise<CompetitorShop[]> {
   return (data ?? []) as CompetitorShop[];
 }
 
+type HistoryRow = {
+  product_id: number;
+  shop_id: string;
+  scrape_date: string; // YYYY-MM-DD
+  price: number | null;
+};
+
+/** ISO date `days` before `isoDate` (both YYYY-MM-DD, UTC). */
+function shiftDate(isoDate: string, days: number): string {
+  const d = new Date(`${isoDate}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - days);
+  return d.toISOString().slice(0, 10);
+}
+
+/**
+ * Price history for a set of products since `sinceDate`, paginated past
+ * PostgREST's 1000-row cap. Used to compute 7d/30d market movement.
+ */
+async function fetchPriceHistory(
+  sb: NonNullable<Awaited<ReturnType<typeof client>>>,
+  productIds: number[],
+  sinceDate: string,
+): Promise<HistoryRow[]> {
+  const out: HistoryRow[] = [];
+  const page = 1000;
+  for (let from = 0; ; from += page) {
+    const { data, error } = await sb
+      .from("competitor_prices")
+      .select("product_id, shop_id, scrape_date, price")
+      .in("product_id", productIds)
+      .gte("scrape_date", sinceDate)
+      .order("scrape_date", { ascending: true })
+      .range(from, from + page - 1);
+    if (error || !data) break;
+    out.push(...(data as HistoryRow[]));
+    if (data.length < page) break;
+  }
+  return out;
+}
+
+/**
+ * Market-lowest price for one product as of `targetDate`: latest observation
+ * per shop on/before that date, then the minimum across shops.
+ */
+function lowestAsOf(rows: HistoryRow[], targetDate: string): number | null {
+  const latestByShop = new Map<string, { date: string; price: number | null }>();
+  for (const r of rows) {
+    if (r.scrape_date > targetDate) continue;
+    const prev = latestByShop.get(r.shop_id);
+    if (!prev || r.scrape_date >= prev.date) {
+      latestByShop.set(r.shop_id, { date: r.scrape_date, price: r.price });
+    }
+  }
+  let min: number | null = null;
+  for (const v of latestByShop.values()) {
+    if (v.price != null && (min == null || v.price < min)) min = v.price;
+  }
+  return min;
+}
+
+function makeTrend(now: number | null, from: number | null): PriceTrend {
+  if (now == null || from == null || from === 0) return null;
+  const delta = now - from;
+  return { from, delta, pct: (delta / from) * 100 };
+}
+
 /**
  * Latest-day price comparison rows. Joins competitor_prices_latest with
  * products and ranks our price against each product's competitor set.
@@ -65,15 +142,14 @@ export async function getCompetitorPriceRows(
     .select(
       `id, name, sku, price, url,
        competitor_prices_latest!inner (
-         shop_id, price, currency, url, match_confidence,
+         shop_id, price, currency, url, match_confidence, scrape_date,
          competitor_shops ( name )
        )`,
     )
     .limit(limit);
   if (error || !data) return [];
 
-  const rows: CompetitorPriceRow[] = [];
-  for (const p of data as unknown as Array<{
+  type ProductRow = {
     id: number;
     name: string;
     sku: string | null;
@@ -85,9 +161,36 @@ export async function getCompetitorPriceRows(
       currency: string;
       url: string | null;
       match_confidence: number | null;
+      scrape_date: string;
       competitor_shops: { name: string } | null;
     }>;
-  }>) {
+  };
+  const products = data as unknown as ProductRow[];
+
+  // History for 7d/30d movement, anchored on the newest scrape date present
+  // (so a missed cron day doesn't silently shift the comparison window).
+  const productIds = products.map((p) => p.id);
+  let anchorDate: string | null = null;
+  for (const p of products) {
+    for (const c of p.competitor_prices_latest) {
+      if (c.scrape_date && (!anchorDate || c.scrape_date > anchorDate)) {
+        anchorDate = c.scrape_date;
+      }
+    }
+  }
+  const history =
+    productIds.length > 0 && anchorDate
+      ? await fetchPriceHistory(sb, productIds, shiftDate(anchorDate, 31))
+      : [];
+  const historyByProduct = new Map<number, HistoryRow[]>();
+  for (const h of history) {
+    const list = historyByProduct.get(h.product_id);
+    if (list) list.push(h);
+    else historyByProduct.set(h.product_id, [h]);
+  }
+
+  const rows: CompetitorPriceRow[] = [];
+  for (const p of products) {
     const comps = p.competitor_prices_latest.filter((c) => c.price != null);
     if (comps.length === 0) continue;
     let lowest = comps[0];
@@ -101,6 +204,18 @@ export async function getCompetitorPriceRows(
     const totalShops = allPrices.length + (ourPrice != null ? 1 : 0);
     const ourRank =
       ourPrice == null ? totalShops : allPrices.filter((v) => v < ourPrice).length + 1;
+    const marketAvg =
+      allPrices.length > 0
+        ? allPrices.reduce((a, b) => a + b, 0) / allPrices.length
+        : null;
+    const marketMax = allPrices.length > 0 ? Math.max(...allPrices) : null;
+    const productHistory = historyByProduct.get(p.id) ?? [];
+    const trend7d = anchorDate
+      ? makeTrend(lowest.price, lowestAsOf(productHistory, shiftDate(anchorDate, 7)))
+      : null;
+    const trend30d = anchorDate
+      ? makeTrend(lowest.price, lowestAsOf(productHistory, shiftDate(anchorDate, 30)))
+      : null;
     rows.push({
       productId: p.id,
       productName: p.name,
@@ -114,6 +229,10 @@ export async function getCompetitorPriceRows(
       matchConfidence: lowest.match_confidence,
       ourRank,
       totalShops,
+      marketAvg,
+      marketMax,
+      trend7d,
+      trend30d,
     });
   }
   return rows;
