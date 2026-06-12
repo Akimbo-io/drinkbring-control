@@ -145,7 +145,7 @@ function toRow(p, ix) {
     brand_name: venId ? (ix.vendors.get(venId) ?? null) : null,
     image: imgId ? (ix.images.get(imgId) ?? null) : null,
     price: price != null ? String(price) : "",
-    currency: "BGN",
+    currency: "EUR", // CloudCart operates in EUR since the 2026 euro switch
     availability,
     scraped_at: a.date_modified || a.date_added,
     cloudcart_id: String(p.id),

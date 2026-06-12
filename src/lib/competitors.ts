@@ -15,9 +15,24 @@ export type CompetitorShop = {
 /** Market-lowest movement vs a snapshot N days back. null = not enough history. */
 export type PriceTrend = {
   from: number;   // market-lowest as of the reference date
-  delta: number;  // now - from (BGN)
+  delta: number;  // now - from (EUR)
   pct: number;    // delta / from * 100
 } | null;
+
+/** Statutory BGN→EUR rate (fixed by law at the 2026 euro switch). */
+const BGN_PER_EUR = 1.95583;
+
+/**
+ * All comparison math runs in EUR (our CloudCart catalog's currency).
+ * History rows written before the EUR migration — or by not-yet-redeployed
+ * cron code — are tagged BGN; normalize them on read so a straggler row can
+ * never skew stats by the 1.96 factor again.
+ */
+function toEur(price: number | null, currency: string | null): number | null {
+  if (price == null) return null;
+  if (currency === "BGN") return Math.round((price / BGN_PER_EUR) * 100) / 100;
+  return price;
+}
 
 export type CompetitorPriceRow = {
   productId: number;
@@ -63,7 +78,7 @@ type HistoryRow = {
   product_id: number;
   shop_id: string;
   scrape_date: string; // YYYY-MM-DD
-  price: number | null;
+  price: number | null; // EUR (normalized on fetch)
 };
 
 /** ISO date `days` before `isoDate` (both YYYY-MM-DD, UTC). */
@@ -87,13 +102,15 @@ async function fetchPriceHistory(
   for (let from = 0; ; from += page) {
     const { data, error } = await sb
       .from("competitor_prices")
-      .select("product_id, shop_id, scrape_date, price")
+      .select("product_id, shop_id, scrape_date, price, currency")
       .in("product_id", productIds)
       .gte("scrape_date", sinceDate)
       .order("scrape_date", { ascending: true })
       .range(from, from + page - 1);
     if (error || !data) break;
-    out.push(...(data as HistoryRow[]));
+    for (const r of data as (HistoryRow & { currency: string | null })[]) {
+      out.push({ ...r, price: toEur(r.price, r.currency) });
+    }
     if (data.length < page) break;
   }
   return out;
@@ -193,7 +210,9 @@ export async function getCompetitorPriceRows(
 
   const rows: CompetitorPriceRow[] = [];
   for (const p of products) {
-    const comps = p.competitor_prices_latest.filter((c) => c.price != null);
+    const comps = p.competitor_prices_latest
+      .map((c) => ({ ...c, price: toEur(c.price, c.currency) }))
+      .filter((c) => c.price != null);
     if (comps.length === 0) continue;
     let lowest = comps[0];
     for (const c of comps) {

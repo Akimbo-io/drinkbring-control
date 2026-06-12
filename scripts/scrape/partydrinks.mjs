@@ -16,13 +16,13 @@
  *     </a>
  *   </div>
  *
- * The BGN price appears in plain text inside the card. parsePriceBgn() finds
+ * The BGN price appears in plain text inside the card. parsePriceEur() finds
  * "(195.83лв.)" without needing a dedicated selector.
  */
 import { load } from "cheerio";
 import {
   fetchHtml,
-  parsePriceBgn,
+  parsePriceEur,
   parseVolumeMl,
   parseAbv,
   log,
@@ -62,14 +62,14 @@ async function scrapeCategoryPage(slug, page) {
     const allText = $card.text().replace(/\s+/g, " ").trim();
     const href = $card.find("a").first().attr("href");
     const img = $card.find("img").first().attr("src");
-    const price = parsePriceBgn(allText);
+    const price = parsePriceEur(allText);
     if (!name || !href) return;
     out.push({
       shop_id: id,
       url: href.startsWith("http") ? href : `https://${domain}${href}`,
       name,
       price: price != null ? String(price) : "",
-      currency: "BGN",
+      currency: "EUR",
       volume_ml: parseVolumeMl(name) ?? "",
       abv: parseAbv(name) ?? "",
       brand: "",

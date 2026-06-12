@@ -14,7 +14,7 @@
 import { load } from "cheerio";
 import {
   fetchHtml,
-  parsePriceBgn,
+  parsePriceEur,
   parseVolumeMl,
   parseAbv,
   log,
@@ -61,7 +61,7 @@ async function scrapeCategoryPage(slug, page) {
     // Price: prefer the BGN amount-bgn span; fall back to whole card text.
     const bgnTxt = $card.find(".amount-bgn").text().trim();
     const allText = $card.text().replace(/\s+/g, " ").trim();
-    const price = parsePriceBgn(bgnTxt || allText);
+    const price = parsePriceEur(bgnTxt || allText);
 
     const img =
       $card.find("img").first().attr("data-src") ||
@@ -73,7 +73,7 @@ async function scrapeCategoryPage(slug, page) {
       url: href,
       name,
       price: price != null ? String(price) : "",
-      currency: "BGN",
+      currency: "EUR",
       volume_ml: parseVolumeMl(name) ?? "",
       abv: parseAbv(name) ?? "",
       brand: "",

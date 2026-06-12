@@ -5,13 +5,13 @@
  * description push (push/commit/route.ts):
  *
  *   1. Auth required.
- *   2. Body must contain cloudcart_id, variant_id, new_price_bgn.
+ *   2. Body must contain cloudcart_id, variant_id, new_price_eur.
  *   3. `confirmed: true` required (a stray request can't fire one).
  *   4. Hard plausibility guard: refuse >50% moves vs the live price —
  *      protects against typos and bad matches regardless of the UI.
  *   5. Env flag CLOUDCART_PUSH_ENABLED must be "true" for a live write;
  *      otherwise (or with dry_run:true) it logs a dry_run and stops.
- *   6. Preview-proof: `previous_seen_bgn` must equal the CURRENT live price
+ *   6. Preview-proof: `previous_seen_eur` must equal the CURRENT live price
  *      (re-fetched here) — 428 if missing, 409 if the shop repriced since
  *      the operator looked.
  *
@@ -29,14 +29,14 @@ export const dynamic = "force-dynamic";
 type PriceCommitBody = {
   cloudcart_id?: number;
   variant_id?: number;
-  new_price_bgn?: number;
-  lowest_competitor_bgn?: number; // market context for the audit log
+  new_price_eur?: number;
+  lowest_competitor_eur?: number; // market context for the audit log
   confirmed?: boolean;
   dry_run?: boolean;
-  previous_seen_bgn?: number; // the live price the operator reviewed
+  previous_seen_eur?: number; // the live price the operator reviewed
 };
 
-const MAX_PRICE_BGN = 10_000; // sanity cap — no bottle in the shop is near this
+const MAX_PRICE_EUR = 10_000; // sanity cap — no bottle in the shop is near this
 
 export async function POST(req: Request) {
   if (!(await getAuthUser())) return unauthorized();
@@ -55,14 +55,14 @@ export async function POST(req: Request) {
       { status: 400 },
     );
   }
-  const newPriceBgn = Number(body.new_price_bgn);
-  if (!Number.isFinite(newPriceBgn) || newPriceBgn <= 0 || newPriceBgn > MAX_PRICE_BGN) {
+  const newPriceEur = Number(body.new_price_eur);
+  if (!Number.isFinite(newPriceEur) || newPriceEur <= 0 || newPriceEur > MAX_PRICE_EUR) {
     return NextResponse.json(
-      { error: `new_price_bgn must be in (0, ${MAX_PRICE_BGN}]` },
+      { error: `new_price_eur must be in (0, ${MAX_PRICE_EUR}]` },
       { status: 400 },
     );
   }
-  const newPriceCents = Math.round(newPriceBgn * 100);
+  const newPriceCents = Math.round(newPriceEur * 100);
   if (body.confirmed !== true) {
     return NextResponse.json(
       { error: "confirmed:true required", hint: "this prevents accidental writes" },
@@ -98,17 +98,17 @@ export async function POST(req: Request) {
       return NextResponse.json(
         {
           error: "implausible_change",
-          message: `Отказано: новата цена (${newPriceBgn.toFixed(2)} лв) се различава с повече от 50% от живата (${(livePriceCents / 100).toFixed(2)} лв). Ако е нарочно — коригирай в CloudCart админа.`,
+          message: `Отказано: новата цена (${newPriceEur.toFixed(2)} €) се различава с повече от 50% от живата (${(livePriceCents / 100).toFixed(2)} €). Ако е нарочно — коригирай в CloudCart админа.`,
         },
         { status: 422 },
       );
     }
   }
 
-  const previousPriceBgn =
+  const previousPriceEur =
     livePriceCents != null ? Number((livePriceCents / 100).toFixed(2)) : null;
-  const lowestCompetitorBgn = Number.isFinite(Number(body.lowest_competitor_bgn))
-    ? Number(body.lowest_competitor_bgn)
+  const lowestCompetitorEur = Number.isFinite(Number(body.lowest_competitor_eur))
+    ? Number(body.lowest_competitor_eur)
     : null;
   const dryRun = body.dry_run === true;
   const liveEnabled = process.env.CLOUDCART_PUSH_ENABLED === "true";
@@ -124,9 +124,9 @@ export async function POST(req: Request) {
       p_variant_id: variantId,
       p_status: status,
       p_dry_run: status === "dry_run",
-      p_previous_price_bgn: previousPriceBgn,
-      p_pushed_price_bgn: newPriceBgn,
-      p_lowest_competitor_bgn: lowestCompetitorBgn,
+      p_previous_price_eur: previousPriceEur,
+      p_pushed_price_eur: newPriceEur,
+      p_lowest_competitor_eur: lowestCompetitorEur,
       p_http_status: httpStatus,
       p_error_message: errorMessage,
     });
@@ -142,15 +142,15 @@ export async function POST(req: Request) {
       ok: true,
       dry_run: true,
       reason: dryRun ? "requested" : "push disabled by env",
-      previous_price_bgn: previousPriceBgn,
-      pushed_price_bgn: newPriceBgn,
+      previous_price_eur: previousPriceEur,
+      pushed_price_eur: newPriceEur,
       log_id: logId,
       log_write_error: logErr?.message ?? null,
     });
   }
 
   // Preview-proof: live write requires approval against the CURRENT live price.
-  const previousSeen = Number(body.previous_seen_bgn);
+  const previousSeen = Number(body.previous_seen_eur);
   if (!Number.isFinite(previousSeen)) {
     return NextResponse.json(
       { error: "preview_required", message: "Презареди прегледа преди прилагане." },
@@ -197,8 +197,8 @@ export async function POST(req: Request) {
         ok: false,
         pushed_but_log_failed: true,
         http_status: httpStatus,
-        previous_price_bgn: previousPriceBgn,
-        pushed_price_bgn: newPriceBgn,
+        previous_price_eur: previousPriceEur,
+        pushed_price_eur: newPriceEur,
         error: `PATCH OK (HTTP ${httpStatus}) but audit log failed: ${logErr.message}. Провери живата цена в магазина и db/023.`,
       },
       { status: 500 },
@@ -210,8 +210,8 @@ export async function POST(req: Request) {
       ok,
       dry_run: false,
       http_status: httpStatus,
-      previous_price_bgn: previousPriceBgn,
-      pushed_price_bgn: newPriceBgn,
+      previous_price_eur: previousPriceEur,
+      pushed_price_eur: newPriceEur,
       error: errorMessage,
       log_id: logId,
     },

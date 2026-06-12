@@ -122,7 +122,7 @@ export type CcProductAttrs = {
   category_id: number | null;
   vendor_id: number | null;
   image_id: number | null;
-  price_from: number | null;        // in cents (3170 = 31.70 BGN)
+  price_from: number | null;        // in euro cents (3170 = 31.70 EUR)
   price_to: number | null;
   active: "yes" | "no";
   is_hidden: 0 | 1;
@@ -139,7 +139,7 @@ export type CcImageAttrs = { src: string };
 
 export type CcVariantAttrs = {
   sku: string | null;
-  price: number | null;     // in stotinki (3200 = 32.00 BGN)
+  price: number | null;     // in euro cents (3200 = 32.00 EUR)
   quantity: number | null;
   barcode: string | null;
 };
@@ -366,7 +366,9 @@ export function toProductRow(
         ? "OutOfStock"
         : "InStock";
 
-  const priceBgn =
+  // CloudCart operates in EUR since Bulgaria's euro switch (2026-01-01);
+  // price_from is euro cents (4908 = 49.08 EUR). Verified via orders API.
+  const priceEur =
     a.price_from != null ? Number((a.price_from / 100).toFixed(2)) : null;
 
   return {
@@ -377,8 +379,8 @@ export function toProductRow(
     category: catId ? (ix.categories.get(catId) ?? null) : null,
     brand_name: venId ? (ix.vendors.get(venId) ?? null) : null,
     image: imgId ? (ix.images.get(imgId) ?? null) : null,
-    price: priceBgn,
-    currency: "BGN",
+    price: priceEur,
+    currency: "EUR",
     availability,
     scraped_at: a.date_modified || a.date_added,
     cloudcart_id: String(p.id),

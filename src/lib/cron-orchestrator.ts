@@ -152,8 +152,24 @@ type SbRaw = {
   url: string;
   name: string;
   price: number | null;
+  currency: string | null;
   volume_ml: number | null;
 };
+
+/** Statutory BGN→EUR rate (fixed by law at euro adoption, 2026-01-01). */
+const BGN_PER_EUR = 1.95583;
+
+/**
+ * Normalize a raw row's price to EUR. Adapters write EUR since the euro
+ * switch, but rows scraped by older code (and stale rows from shops that
+ * stopped scraping) are tagged BGN — convert those at match time so
+ * competitor_prices is always EUR regardless of when the row was scraped.
+ */
+function rawPriceEur(r: SbRaw): number | null {
+  if (r.price == null) return null;
+  if (r.currency === "EUR") return r.price;
+  return Math.round((r.price / BGN_PER_EUR) * 100) / 100;
+}
 
 async function loadAllProducts(): Promise<SbProduct[]> {
   const sb = await getSupabaseServerClient();
@@ -182,7 +198,7 @@ async function loadUnmatchedRaw(): Promise<SbRaw[]> {
   for (;;) {
     const { data, error } = await sb
       .from("competitor_products_raw")
-      .select("id, shop_id, url, name, price, volume_ml")
+      .select("id, shop_id, url, name, price, currency, volume_ml")
       .is("matched_product_id", null)
       .order("id", { ascending: true })
       .range(from, from + size - 1);
@@ -218,11 +234,12 @@ async function stageMatch(): Promise<CronStageResult> {
       if (candidates.length === 0) continue;
       const top = candidates[0];
       matched += 1;
+      const priceEur = rawPriceEur(r);
       priceRows.push({
         product_id: String(top.productId),
         shop_id: r.shop_id,
-        price: r.price != null ? String(r.price) : "",
-        currency: "BGN",
+        price: priceEur != null ? String(priceEur) : "",
+        currency: "EUR",
         url: r.url,
         match_confidence: String(top.confidence),
         raw_name: r.name,

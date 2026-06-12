@@ -142,9 +142,9 @@ export default async function PulsePage() {
                             {row.productSku ?? "—"}
                           </div>
                         </Td>
-                        <Td className="tabular-nums">{us.toFixed(2)} лв</Td>
+                        <Td className="tabular-nums">{us.toFixed(2)} €</Td>
                         <Td>
-                          <div className="tabular-nums">{lowest.toFixed(2)} лв</div>
+                          <div className="tabular-nums">{lowest.toFixed(2)} €</div>
                           <div className="text-[11px] text-cream-faint">
                             {row.lowestShopName ?? "—"}
                           </div>

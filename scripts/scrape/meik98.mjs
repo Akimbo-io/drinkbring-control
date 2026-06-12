@@ -15,7 +15,7 @@ import {
   waitForPastChallenge,
   saveState,
 } from "./cf-browser.mjs";
-import { parsePriceBgn, parseVolumeMl, parseAbv, log } from "./common.mjs";
+import { parsePriceEur, parseVolumeMl, parseAbv, log } from "./common.mjs";
 
 export const id = "meik98";
 export const domain = "meik98.bg";
@@ -59,7 +59,7 @@ function parseListing(html) {
     if (!name || !href) return;
     const url = href.startsWith("http") ? href : `${BASE}${href.startsWith("/") ? "" : "/"}${href}`;
     const allText = $card.text().replace(/\s+/g, " ").trim();
-    const price = parsePriceBgn(allText);
+    const price = parsePriceEur(allText);
     const img =
       $card.find("img").first().attr("data-src") ||
       $card.find("img").first().attr("src") ||
@@ -69,7 +69,7 @@ function parseListing(html) {
       url,
       name,
       price: price != null ? String(price) : "",
-      currency: "BGN",
+      currency: "EUR",
       volume_ml: parseVolumeMl(name) ?? "",
       abv: parseAbv(name) ?? "",
       brand: "",

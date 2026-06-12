@@ -63,7 +63,7 @@ All paths are under `https://drinkbring.com/api/v2`.
 Notable `attributes` on a product (real example from product `5103`):
 `name`, `url_handle`, `description` (HTML), `short_description`, `description_title`,
 `seo_title`, `seo_description`, `category_id`, `vendor_id`, `image_id`,
-`price_from`, `price_to` (**both in cents — 3170 = 31.70 BGN**),
+`price_from`, `price_to` (**both in euro cents — 3170 = 31.70 EUR**; the shop operates in EUR since Bulgaria's 2026 euro switch — orders API confirms `currency: EUR`),
 `active` (`yes|no`), `is_hidden`, `draft`, `tracking`, `threshold`, `shipping`,
 `new`, `sale`, `featured`, `date_added`, `date_modified`.
 

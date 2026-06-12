@@ -41,9 +41,9 @@ function TrendLine({ label, trend }: { label: string; trend: PriceTrend }) {
   return (
     <span
       className="inline-flex items-center gap-1 tabular-nums"
-      title={`Най-ниската пазарна цена: ${trend.from.toFixed(2)} лв → ${(
+      title={`Най-ниската пазарна цена: ${trend.from.toFixed(2)} € → ${(
         trend.from + trend.delta
-      ).toFixed(2)} лв`}
+      ).toFixed(2)} €`}
     >
       <span className="text-[10px] uppercase tracking-wider text-cream-faint">
         {label}
@@ -101,8 +101,8 @@ export default async function CompetitorsPage() {
       lowestPrice: r.lowestPrice!,
       lowestShopName: r.lowestShopName ?? "—",
       matchConfidence: r.matchConfidence,
-      suggestedBgn: s.suggestedBgn,
-      deltaBgn: s.deltaBgn,
+      suggestedEur: s.suggestedEur,
+      deltaEur: s.deltaEur,
       dropPct: s.dropPct,
       capped: s.capped,
       reason: s.reason,
@@ -235,7 +235,7 @@ export default async function CompetitorsPage() {
                         </div>
                       </Td>
                       <Td className="text-right tabular-nums text-cream">
-                        {us.toFixed(2)} лв
+                        {us.toFixed(2)} €
                       </Td>
                       <Td className="text-right tabular-nums">
                         {r.lowestShopUrl ? (
@@ -246,11 +246,11 @@ export default async function CompetitorsPage() {
                             className="hover:text-brass underline-offset-2 hover:underline inline-flex items-center gap-1"
                             title={`Отвори в ${r.lowestShopName ?? r.lowestShopId}`}
                           >
-                            {lowest.toFixed(2)} лв
+                            {lowest.toFixed(2)} €
                             <Icons.external className="size-3 opacity-60" />
                           </a>
                         ) : (
-                          <>{lowest.toFixed(2)} лв</>
+                          <>{lowest.toFixed(2)} €</>
                         )}
                       </Td>
                       <Td>
@@ -272,7 +272,7 @@ export default async function CompetitorsPage() {
                           >
                             {r.marketAvg.toFixed(2)}{" "}
                             <span className="text-cream-faint">
-                              / {r.marketMax.toFixed(2)} лв
+                              / {r.marketMax.toFixed(2)} €
                             </span>
                           </span>
                         ) : (
@@ -282,7 +282,7 @@ export default async function CompetitorsPage() {
                       <Td className="text-right">
                         <Badge tone={undercutMe ? "danger" : "success"}>
                           {undercutMe ? "-" : "+"}
-                          {Math.abs(diff).toFixed(2)} лв
+                          {Math.abs(diff).toFixed(2)} €
                         </Badge>
                       </Td>
                       <Td>

@@ -13,8 +13,8 @@ type PreviewResponse = {
   name: string;
   url: string | null;
   sku: string | null;
-  our_db_price_bgn: number | null;
-  live_price_bgn: number | null;
+  our_db_price_eur: number | null;
+  live_price_eur: number | null;
   live_quantity: number | null;
   live_error: string | null;
   error?: string;
@@ -24,8 +24,8 @@ type CommitResponse = {
   ok: boolean;
   dry_run: boolean;
   reason?: string;
-  previous_price_bgn?: number | null;
-  pushed_price_bgn?: number;
+  previous_price_eur?: number | null;
+  pushed_price_eur?: number;
   http_status?: number;
   error?: string | null;
   message?: string;
@@ -37,16 +37,16 @@ type Phase = "loading" | "ready" | "committed" | "error";
 export function PriceModal({
   cloudcartId,
   name,
-  suggestedBgn,
-  lowestBgn,
+  suggestedEur,
+  lowestEur,
   lowestShopName,
   liveEnabled,
   onClose,
 }: {
   cloudcartId: number;
   name: string;
-  suggestedBgn: number;
-  lowestBgn: number;
+  suggestedEur: number;
+  lowestEur: number;
   lowestShopName: string;
   liveEnabled: boolean;
   onClose: () => void;
@@ -55,7 +55,7 @@ export function PriceModal({
   const [phase, setPhase] = React.useState<Phase>("loading");
   const [preview, setPreview] = React.useState<PreviewResponse | null>(null);
   const [priceInput, setPriceInput] = React.useState<string>(
-    suggestedBgn.toFixed(2),
+    suggestedEur.toFixed(2),
   );
   const [commitResult, setCommitResult] = React.useState<CommitResponse | null>(null);
   const [error, setError] = React.useState<string | null>(null);
@@ -91,7 +91,7 @@ export function PriceModal({
 
   const parsedPrice = Number(priceInput.replace(",", "."));
   const priceValid = Number.isFinite(parsedPrice) && parsedPrice > 0;
-  const livePrice = preview?.live_price_bgn ?? null;
+  const livePrice = preview?.live_price_eur ?? null;
   const changePct =
     priceValid && livePrice != null && livePrice > 0
       ? ((parsedPrice - livePrice) / livePrice) * 100
@@ -108,12 +108,12 @@ export function PriceModal({
         body: JSON.stringify({
           cloudcart_id: cloudcartId,
           variant_id: Number(preview.variant_id),
-          new_price_bgn: parsedPrice,
-          lowest_competitor_bgn: lowestBgn,
+          new_price_eur: parsedPrice,
+          lowest_competitor_eur: lowestEur,
           confirmed: true,
           dry_run: dryRun,
           // Preview-proof: prove we approved against the price the shop shows now.
-          previous_seen_bgn: livePrice,
+          previous_seen_eur: livePrice,
         }),
       });
       const data = (await res.json()) as CommitResponse;
@@ -190,7 +190,7 @@ export function PriceModal({
               <div className="text-cream font-medium">Цената е приложена</div>
               <div className="text-cream-muted text-xs">
                 drinkbring.com сега продава на{" "}
-                <strong className="text-cream">{parsedPrice.toFixed(2)} лв</strong>.
+                <strong className="text-cream">{parsedPrice.toFixed(2)} €</strong>.
                 {preview?.url ? (
                   <>
                     {" "}Виж{" "}
@@ -223,7 +223,7 @@ export function PriceModal({
                 <PriceBox
                   label="Най-ниска на пазара"
                   badge={<Badge tone="oxblood">конкурент</Badge>}
-                  value={lowestBgn}
+                  value={lowestEur}
                   hint={lowestShopName}
                 />
                 <div className="space-y-2">
@@ -246,7 +246,7 @@ export function PriceModal({
                         )}
                         aria-label="Нова цена в лева"
                       />
-                      <span className="text-xs text-cream-faint shrink-0">лв</span>
+                      <span className="text-xs text-cream-faint shrink-0">€</span>
                     </div>
                     <div className="text-[10px] text-cream-faint mt-1 tabular-nums">
                       {changePct != null
@@ -360,7 +360,7 @@ function PriceBox({
       </div>
       <div className="rounded-md border border-line bg-surface/40 p-3">
         <div className="text-xl tabular-nums text-cream">
-          {value != null ? `${value.toFixed(2)} лв` : "—"}
+          {value != null ? `${value.toFixed(2)} €` : "—"}
         </div>
         <div className="text-[10px] text-cream-faint mt-1 truncate">
           {hint ?? " "}

@@ -2,7 +2,7 @@
  * Shared utilities for competitor scraping.
  *
  * - fetchHtml(url, opts):    rate-limited (per-host) HTML fetch with retries
- * - parsePriceBgn(text):     extract a BGN price from any string
+ * - parsePriceEur(text):     extract a price in EUR from any string
  * - parseVolumeMl(name):     extract a volume from a product title
  * - parseAbv(name):          extract %ABV from a product title
  * - chunked(arr, size):      array chunker for batch upserts
@@ -62,20 +62,36 @@ export async function fetchHtml(url, opts = {}) {
   throw new Error("unreachable");
 }
 
+/** Statutory BGN→EUR conversion rate (fixed by law at euro adoption). */
+export const BGN_PER_EUR = 1.95583;
+
 /**
- * Pull a BGN price out of a text fragment. Handles:
- *   "120.82лв.", "120.82 лв", "120 лв", "120,82 лв.", "€61.78 (120.82лв.)"
- * Returns the BGN value as a number, or null.
+ * Pull a price out of a text fragment, normalized to EUR. Handles:
+ *   "26,06 € /50,97 лв.", "€61.78 (120.82лв.)", "120.82лв.", "120 лв"
+ * Returns the EUR value as a number, or null.
+ *
+ * Bulgaria adopted the euro 2026-01-01; shops dual-display by law. The €
+ * figure is the shop's canonical price (the лв one is derived), so prefer
+ * it; with лв-only text convert at the statutory rate. Our catalog
+ * (CloudCart) operates in EUR, so everything downstream compares in EUR.
  */
-export function parsePriceBgn(text) {
+export function parsePriceEur(text) {
   if (!text) return null;
-  // Prefer a "Nлв" or "N лв" match (Bulgarian leva). If only € is present,
-  // we'd need to convert with a fixed rate — but every shop we saw shows BGN.
+  // € either side of the number: "€61.78" or "26,06 €"
+  const eurMatch =
+    text.match(/€\s*(\d{1,3}(?:[  .,]\d{3})*[.,]\d{1,2}|\d+)/) ??
+    text.match(/(\d{1,3}(?:[  .,]\d{3})*[.,]\d{1,2}|\d+)\s*€/);
+  if (eurMatch) {
+    const cleaned = eurMatch[1].replace(/[  .](?=\d{3})/g, "").replace(",", ".");
+    const n = Number(cleaned);
+    if (Number.isFinite(n) && n > 0) return Math.round(n * 100) / 100;
+  }
+  // лв-only fallback → convert at the statutory rate
   const bgnMatch = text.match(/(\d{1,3}(?:[  .,]\d{3})*[.,]\d{1,2}|\d+)\s*лв/i);
   if (bgnMatch) {
     const cleaned = bgnMatch[1].replace(/[  .](?=\d{3})/g, "").replace(",", ".");
     const n = Number(cleaned);
-    if (Number.isFinite(n) && n > 0) return Math.round(n * 100) / 100;
+    if (Number.isFinite(n) && n > 0) return Math.round((n / BGN_PER_EUR) * 100) / 100;
   }
   return null;
 }

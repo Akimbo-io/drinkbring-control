@@ -27,8 +27,8 @@ export type PriceRules = {
   maxDropPct: number;
   /** Round the target down to a .99 ending. */
   prettyRounding: boolean;
-  /** Don't bother suggesting for differences under this (BGN). */
-  minDeltaBgn: number;
+  /** Don't bother suggesting for differences under this (EUR). */
+  minDeltaEur: number;
 };
 
 /** Defaults per PRICE-OPTIMIZATION.md examples; thresholds adjustable by Valentin. */
@@ -37,26 +37,26 @@ export const DEFAULT_RULES: PriceRules = {
   beatByPct: 0,
   maxDropPct: 25,
   prettyRounding: true,
-  minDeltaBgn: 0.05,
+  minDeltaEur: 0.05,
 };
 
 export type SuggestInput = {
-  ourPrice: number | null;        // BGN
-  lowestPrice: number | null;     // BGN — lowest competitor offer
+  ourPrice: number | null;        // EUR
+  lowestPrice: number | null;     // EUR — lowest competitor offer
   matchConfidence: number | null; // 0..1
 };
 
 export type PriceSuggestion = {
-  suggestedBgn: number; // what we propose to set
-  targetBgn: number;    // the pre-rounding target (lowest − beatBy%)
-  deltaBgn: number;     // suggested − our current (negative = drop)
+  suggestedEur: number; // what we propose to set
+  targetEur: number;    // the pre-rounding target (lowest − beatBy%)
+  deltaEur: number;     // suggested − our current (negative = drop)
   dropPct: number;      // |delta| as % of our current price
   capped: boolean;      // true → maxDropPct guard kicked in; review the match!
   reason: string;       // short Bulgarian explanation for the UI
 };
 
 const toCents = (bgn: number) => Math.round(bgn * 100);
-const toBgn = (cents: number) => Number((cents / 100).toFixed(2));
+const toEur = (cents: number) => Number((cents / 100).toFixed(2));
 
 /** Largest .99-ending value ≤ cents (7820 → 7799, 1999 → 1999). */
 function prettyDownCents(cents: number): number {
@@ -101,7 +101,7 @@ export function suggestPrice(
   }
 
   const deltaCents = suggestedCents - ourCents;
-  if (Math.abs(deltaCents) < toCents(rules.minDeltaBgn)) return null;
+  if (Math.abs(deltaCents) < toCents(rules.minDeltaEur)) return null;
   // Capped suggestions can end up ≥ our current price — nothing useful to do.
   if (deltaCents >= 0) return null;
 
@@ -113,9 +113,9 @@ export function suggestPrice(
       : "изравнява най-ниската на пазара (закръглено до .99)";
 
   return {
-    suggestedBgn: toBgn(suggestedCents),
-    targetBgn: toBgn(targetCents),
-    deltaBgn: toBgn(deltaCents),
+    suggestedEur: toEur(suggestedCents),
+    targetEur: toEur(targetCents),
+    deltaEur: toEur(deltaCents),
     dropPct: Number(dropPct.toFixed(1)),
     capped,
     reason,

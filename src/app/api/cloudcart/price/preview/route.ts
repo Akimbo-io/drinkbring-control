@@ -4,7 +4,7 @@
  * Read-only. Pulls the LIVE current variant price from CloudCart for one
  * product (NOT the Supabase cached copy — the shop may have repriced since
  * the nightly sync). The approval modal renders this as the source of truth
- * and sends it back as `previous_seen_bgn` (preview-proof) on commit.
+ * and sends it back as `previous_seen_eur` (preview-proof) on commit.
  *
  * NEVER does a PATCH. Safe to call any number of times.
  */
@@ -45,7 +45,7 @@ export async function POST(req: Request) {
 
   // 2. CloudCart: the LIVE variant (price source of truth).
   let variantId: string | null = null;
-  let livePriceBgn: number | null = null;
+  let livePriceEur: number | null = null;
   let liveQuantity: number | null = null;
   let liveError: string | null = null;
   try {
@@ -67,7 +67,7 @@ export async function POST(req: Request) {
     }
     const v = variants[0];
     variantId = v.id;
-    livePriceBgn =
+    livePriceEur =
       v.attributes.price != null
         ? Number((v.attributes.price / 100).toFixed(2))
         : null;
@@ -82,8 +82,8 @@ export async function POST(req: Request) {
     name: row.name,
     url: row.url,
     sku: row.sku,
-    our_db_price_bgn: row.price,
-    live_price_bgn: livePriceBgn,
+    our_db_price_eur: row.price,
+    live_price_eur: livePriceEur,
     live_quantity: liveQuantity,
     live_error: liveError,
   });

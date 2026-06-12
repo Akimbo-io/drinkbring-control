@@ -5,7 +5,7 @@
  *   - Categories: /bg/c/<cyrillic-slug>  (URL-encoded cyrillic)
  *   - Cards: .product-content (~24 per page)
  *   - Title + URL: a.title[href] (relative, /bg/p/...)
- *   - Price: .final-price → "74,99 € (146,67 лв)" — parsePriceBgn handles
+ *   - Price: .final-price → "74,99 € (146,67 лв)" — parsePriceEur handles
  *   - Image: .item-image img[src] (relative)
  *   - Pagination: ?page=N (Drupal default, 0-indexed often — we'll try both)
  *
@@ -14,7 +14,7 @@
 import { load } from "cheerio";
 import {
   fetchHtml,
-  parsePriceBgn,
+  parsePriceEur,
   parseVolumeMl,
   parseAbv,
   log,
@@ -59,7 +59,7 @@ async function scrapeCategoryPage(slug, page) {
     const priceTxt =
       $card.find(".final-price").first().text().trim() ||
       $card.find(".price").first().text().trim();
-    const price = parsePriceBgn(priceTxt || $card.text());
+    const price = parsePriceEur(priceTxt || $card.text());
 
     const imgRaw = $card.find("img").first().attr("src");
     const img = imgRaw
@@ -73,7 +73,7 @@ async function scrapeCategoryPage(slug, page) {
       url: href,
       name,
       price: price != null ? String(price) : "",
-      currency: "BGN",
+      currency: "EUR",
       volume_ml: parseVolumeMl(name) ?? "",
       abv: parseAbv(name) ?? "",
       brand: "",

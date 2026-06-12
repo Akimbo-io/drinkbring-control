@@ -6,7 +6,7 @@
  *   - Cards: .product-item (30 per page)
  *   - Name + URL: a.product-item-name[href]
  *   - Volume: .product-volume → "0.7 л." (handy — many of their titles drop ml)
- *   - Price: card-level text has "26,06 € /50,97 лв." — parsePriceBgn handles
+ *   - Price: card-level text has "26,06 € /50,97 лв." — parsePriceEur handles
  *   - Image: .product-image-photo[src]
  *   - Pagination: ?p=N, stops returning .product-item past the end
  *
@@ -15,7 +15,7 @@
 import { load } from "cheerio";
 import {
   fetchHtml,
-  parsePriceBgn,
+  parsePriceEur,
   parseVolumeMl,
   parseAbv,
   log,
@@ -77,7 +77,7 @@ async function scrapeCategoryPage(path, page) {
     // Strip inline <style>/<script> so price parser doesn't see them.
     $card.find("script,style").remove();
     const allText = $card.text().replace(/\s+/g, " ").trim();
-    const price = parsePriceBgn(allText);
+    const price = parsePriceEur(allText);
 
     const img =
       $card.find(".product-image-photo").first().attr("src") ||
@@ -89,7 +89,7 @@ async function scrapeCategoryPage(path, page) {
       url: href.startsWith("http") ? href : `${BASE}${href}`,
       name,
       price: price != null ? String(price) : "",
-      currency: "BGN",
+      currency: "EUR",
       volume_ml: volumeMl ?? "",
       abv: parseAbv(name) ?? "",
       brand: "",

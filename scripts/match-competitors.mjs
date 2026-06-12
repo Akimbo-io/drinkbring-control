@@ -81,7 +81,7 @@ async function loadRaw(shopId) {
   const out = [];
   let from = 0;
   for (;;) {
-    const url = `/competitor_products_raw?select=id,shop_id,url,name,price,volume_ml${shopFilter}${matchedFilter}&order=id&limit=${pageSize}&offset=${from}`;
+    const url = `/competitor_products_raw?select=id,shop_id,url,name,price,currency,volume_ml${shopFilter}${matchedFilter}&order=id&limit=${pageSize}&offset=${from}`;
     const batch = await sbGet(url);
     out.push(...batch);
     if (batch.length < pageSize) break;
@@ -130,8 +130,16 @@ async function main() {
         priceRows.push({
           product_id: String(top.productId),
           shop_id: r.shop_id,
-          price: r.price != null ? String(r.price) : "",
-          currency: "BGN",
+          // normalize stale BGN-tagged raw rows to EUR (statutory rate)
+          price:
+            r.price != null
+              ? String(
+                  r.currency === "EUR"
+                    ? r.price
+                    : Math.round((r.price / 1.95583) * 100) / 100,
+                )
+              : "",
+          currency: "EUR",
           url: r.url,
           match_confidence: String(top.confidence),
           raw_name: r.name,

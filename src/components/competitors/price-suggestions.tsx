@@ -28,8 +28,8 @@ export type SuggestionRow = {
   lowestPrice: number;
   lowestShopName: string;
   matchConfidence: number | null;
-  suggestedBgn: number;
-  deltaBgn: number;
+  suggestedEur: number;
+  deltaEur: number;
   dropPct: number;
   capped: boolean;
   reason: string;
@@ -89,17 +89,17 @@ export function PriceSuggestions({
                     ) : null}
                   </Td>
                   <Td className="text-right tabular-nums text-cream">
-                    {r.ourPrice.toFixed(2)} лв
+                    {r.ourPrice.toFixed(2)} €
                   </Td>
                   <Td className="text-right tabular-nums text-cream-muted">
-                    {r.lowestPrice.toFixed(2)} лв
+                    {r.lowestPrice.toFixed(2)} €
                     <div className="text-[10px] text-cream-faint truncate">
                       {r.lowestShopName}
                     </div>
                   </Td>
                   <Td className="text-right tabular-nums">
                     <span className="text-brass font-medium">
-                      {r.suggestedBgn.toFixed(2)} лв
+                      {r.suggestedEur.toFixed(2)} €
                     </span>
                   </Td>
                   <Td className="text-right">
@@ -126,8 +126,8 @@ export function PriceSuggestions({
         <PriceModal
           cloudcartId={active.cloudcartId}
           name={active.productName}
-          suggestedBgn={active.suggestedBgn}
-          lowestBgn={active.lowestPrice}
+          suggestedEur={active.suggestedEur}
+          lowestEur={active.lowestPrice}
           lowestShopName={active.lowestShopName}
           liveEnabled={liveEnabled}
           onClose={() => setActive(null)}
