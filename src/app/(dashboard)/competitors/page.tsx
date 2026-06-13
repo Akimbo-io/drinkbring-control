@@ -234,6 +234,9 @@ export default async function CompetitorsPage() {
                 {outliers.slice(0, 15).map((o) => (
                   <Tr key={`${o.productId}-${o.shopName}`}>
                     <Td className="max-w-[22rem]">
+                      <span className="text-cream line-clamp-1">{o.productName}</span>
+                    </Td>
+                    <Td className="text-right tabular-nums">
                       {o.productUrl ? (
                         <a
                           href={o.productUrl}
@@ -241,20 +244,17 @@ export default async function CompetitorsPage() {
                           rel="noopener noreferrer"
                           aria-label={`Отвори ${o.productName} в drinkbring.com`}
                           title="Отвори в drinkbring.com"
-                          className="text-cream hover:text-brass underline-offset-2 hover:underline inline-flex items-center gap-1 max-w-full"
+                          className="text-cream hover:text-brass underline-offset-2 hover:underline inline-flex items-center justify-end gap-1"
                         >
-                          <span className="line-clamp-1">{o.productName}</span>
+                          {o.ourPrice.toFixed(2)} €
                           <Icons.external
                             className="size-3 opacity-60 shrink-0"
                             aria-hidden
                           />
                         </a>
                       ) : (
-                        <span className="text-cream line-clamp-1">{o.productName}</span>
+                        <>{o.ourPrice.toFixed(2)} €</>
                       )}
-                    </Td>
-                    <Td className="text-right tabular-nums">
-                      {o.ourPrice.toFixed(2)} €
                     </Td>
                     <Td className="text-right tabular-nums">
                       {o.compUrl ? (

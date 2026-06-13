@@ -215,21 +215,7 @@ export function PriceSuggestions({
               return (
                 <Tr key={r.productId}>
                   <Td>
-                    {r.productUrl ? (
-                      <a
-                        href={r.productUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        aria-label={`Отвори ${r.productName} в drinkbring.com`}
-                        title="Отвори в drinkbring.com"
-                        className="font-medium text-cream hover:text-brass underline-offset-2 hover:underline inline-flex items-center gap-1"
-                      >
-                        {r.productName}
-                        <Icons.external className="size-3 opacity-60 shrink-0" aria-hidden />
-                      </a>
-                    ) : (
-                      <div className="font-medium text-cream">{r.productName}</div>
-                    )}
+                    <div className="font-medium text-cream">{r.productName}</div>
                     {r.capped ? (
                       <div className="text-[11px] text-warning">
                         <Icons.flag className="inline size-3 mr-1" />
@@ -238,26 +224,40 @@ export function PriceSuggestions({
                     ) : null}
                   </Td>
                   <Td className="text-right tabular-nums text-cream">
-                    {r.ourPrice.toFixed(2)} €
+                    {r.productUrl ? (
+                      <a
+                        href={r.productUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={`Отвори ${r.productName} в drinkbring.com`}
+                        title="Отвори в drinkbring.com"
+                        className="text-cream hover:text-brass underline-offset-2 hover:underline inline-flex items-center justify-end gap-1"
+                      >
+                        {r.ourPrice.toFixed(2)} €
+                        <Icons.external className="size-3 opacity-60 shrink-0" aria-hidden />
+                      </a>
+                    ) : (
+                      <>{r.ourPrice.toFixed(2)} €</>
+                    )}
                   </Td>
                   <Td className="text-right tabular-nums text-cream-muted">
-                    {r.lowestPrice.toFixed(2)} €
+                    {r.lowestShopUrl ? (
+                      <a
+                        href={r.lowestShopUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={`Отвори офертата в ${r.lowestShopName}`}
+                        title={`Отвори в ${r.lowestShopName}`}
+                        className="text-cream-muted hover:text-brass underline-offset-2 hover:underline inline-flex items-center justify-end gap-1"
+                      >
+                        {r.lowestPrice.toFixed(2)} €
+                        <Icons.external className="size-2.5 opacity-60 shrink-0" aria-hidden />
+                      </a>
+                    ) : (
+                      <>{r.lowestPrice.toFixed(2)} €</>
+                    )}
                     <div className="text-[10px] text-cream-faint truncate">
-                      {r.lowestShopUrl ? (
-                        <a
-                          href={r.lowestShopUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          aria-label={`Отвори офертата в ${r.lowestShopName}`}
-                          title={`Отвори в ${r.lowestShopName}`}
-                          className="hover:text-brass underline-offset-2 hover:underline inline-flex items-center gap-1 max-w-full"
-                        >
-                          <span className="truncate">{r.lowestShopName}</span>
-                          <Icons.external className="size-2.5 opacity-60 shrink-0" aria-hidden />
-                        </a>
-                      ) : (
-                        r.lowestShopName
-                      )}
+                      {r.lowestShopName}
                     </div>
                   </Td>
                   <Td className="text-right tabular-nums">

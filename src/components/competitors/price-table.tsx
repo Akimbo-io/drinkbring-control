@@ -115,6 +115,12 @@ export function PriceTable({ rows }: { rows: CompetitorPriceRow[] }) {
           return (
             <Tr key={`${r.productId}-${r.lowestShopId}`}>
               <Td>
+                <div className="font-medium text-cream">{r.productName}</div>
+                <div className="text-[11px] text-cream-faint mono-num">
+                  {r.productSku ?? "—"}
+                </div>
+              </Td>
+              <Td className="text-right tabular-nums text-cream">
                 {r.productUrl ? (
                   <a
                     href={r.productUrl}
@@ -122,20 +128,14 @@ export function PriceTable({ rows }: { rows: CompetitorPriceRow[] }) {
                     rel="noopener noreferrer"
                     aria-label={`Отвори ${r.productName} в drinkbring.com`}
                     title="Отвори в drinkbring.com"
-                    className="font-medium text-cream hover:text-brass underline-offset-2 hover:underline inline-flex items-center gap-1"
+                    className="text-cream hover:text-brass underline-offset-2 hover:underline inline-flex items-center justify-end gap-1"
                   >
-                    {r.productName}
+                    {us.toFixed(2)} €
                     <Icons.external className="size-3 opacity-60 shrink-0" aria-hidden />
                   </a>
                 ) : (
-                  <div className="font-medium text-cream">{r.productName}</div>
+                  <>{us.toFixed(2)} €</>
                 )}
-                <div className="text-[11px] text-cream-faint mono-num">
-                  {r.productSku ?? "—"}
-                </div>
-              </Td>
-              <Td className="text-right tabular-nums text-cream">
-                {us.toFixed(2)} €
               </Td>
               <Td className="text-right tabular-nums">
                 {r.lowestShopUrl ? (
