@@ -23,6 +23,7 @@ import * as partydrinks from "@/lib/scrape/partydrinks.mjs";
 import * as drinkstrade from "@/lib/scrape/drinkstrade.mjs";
 import * as sid from "@/lib/scrape/sid-shop.mjs";
 import * as whiskeybrands from "@/lib/scrape/whiskeybrands.mjs";
+import * as didico from "@/lib/scrape/didico.mjs";
 import { buildIndex, findMatches } from "@/lib/scrape/matcher.mjs";
 
 type Adapter = {
@@ -35,6 +36,7 @@ const ADAPTERS: Adapter[] = [
   drinkstrade as unknown as Adapter,
   sid as unknown as Adapter,
   whiskeybrands as unknown as Adapter,
+  didico as unknown as Adapter,
 ];
 
 export type CronStageResult = {
