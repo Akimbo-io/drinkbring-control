@@ -71,12 +71,18 @@ const STATUS_BADGE: Record<
 
 const SYSTEM_FILTER = "__system__";
 
-/** "13 юни 2026 г., 14:05" — shop time, like the rest of the dashboard. */
-function formatWhen(iso: string): string {
-  return new Date(iso).toLocaleString("bg-BG", {
-    day: "numeric",
-    month: "long",
-    year: "numeric",
+/** Compact, two-line timestamp (date over time) — shop time. Keeps the "Кога"
+ *  column narrow so the whole table fits without horizontal scroll. */
+function formatDate(iso: string): string {
+  return new Date(iso).toLocaleDateString("bg-BG", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "2-digit",
+    timeZone: "Europe/Sofia",
+  });
+}
+function formatTime(iso: string): string {
+  return new Date(iso).toLocaleTimeString("bg-BG", {
     hour: "2-digit",
     minute: "2-digit",
     timeZone: "Europe/Sofia",
@@ -205,14 +211,13 @@ export function LogFeed({
               }
             />
           ) : (
-            <Table>
+            <Table className="[&_td]:px-2 [&_th]:px-2">
               <THead>
                 <tr>
                   <Th>Кога</Th>
                   <Th>Кой</Th>
                   <Th>Какво</Th>
                   <Th>Преди → След</Th>
-                  <Th>Режим</Th>
                   <Th>Статус</Th>
                   <Th>
                     <span className="sr-only">Действия</span>
@@ -230,8 +235,9 @@ export function LogFeed({
                   const isSystem = entry.actorId == null;
                   return (
                     <Tr key={entry.id}>
-                      <Td className="whitespace-nowrap text-xs text-cream-muted">
-                        {formatWhen(entry.at)}
+                      <Td className="whitespace-nowrap text-xs text-cream-muted tabular-nums">
+                        <div>{formatDate(entry.at)}</div>
+                        <div className="text-cream-faint">{formatTime(entry.at)}</div>
                       </Td>
                       <Td className="whitespace-nowrap">
                         <div className="flex items-center gap-1.5">
@@ -253,7 +259,7 @@ export function LogFeed({
                         </div>
                       </Td>
                       <Td>
-                        <div className="flex items-start gap-2 min-w-0 max-w-xs">
+                        <div className="flex items-start gap-2 min-w-0 max-w-[13rem]">
                           <KindIcon
                             className="mt-0.5 size-3.5 shrink-0 text-brass"
                             aria-hidden
@@ -293,7 +299,7 @@ export function LogFeed({
                             <span className="text-cream">{entry.after ?? "—"}</span>
                           </span>
                         ) : entry.before || entry.after ? (
-                          <div className="max-w-sm text-xs leading-relaxed">
+                          <div className="max-w-[12rem] text-xs leading-relaxed">
                             {entry.before ? (
                               <p className="truncate text-cream-faint" title={entry.before}>
                                 {entry.before}
@@ -313,14 +319,12 @@ export function LogFeed({
                         )}
                       </Td>
                       <Td>
-                        {entry.mode ? (
-                          <ModeBadge live={entry.mode === "на живо"} />
-                        ) : (
-                          <span className="text-cream-faint text-xs">—</span>
-                        )}
-                      </Td>
-                      <Td>
-                        <Badge tone={status.tone}>{status.label}</Badge>
+                        <div className="flex flex-col items-start gap-1">
+                          <Badge tone={status.tone}>{status.label}</Badge>
+                          {entry.mode ? (
+                            <ModeBadge live={entry.mode === "на живо"} />
+                          ) : null}
+                        </div>
                       </Td>
                       <Td className="text-right">
                         {entry.revertable && entry.priceRevert && !reverted ? (
