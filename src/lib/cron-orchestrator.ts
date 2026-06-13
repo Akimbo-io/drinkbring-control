@@ -319,3 +319,26 @@ export async function runDailyCron(
     stages,
   };
 }
+
+/**
+ * Competitor-only refresh: re-scrape the working shops and re-match, skipping
+ * the CloudCart catalog pull (stage 1). This is what the on-demand "Обнови"
+ * button on /competitors triggers — it wants fresh competitor prices, not a
+ * full catalog resync. Runs the exact same two stages as the nightly cron, so
+ * the outcome is identical to a nightly run minus the catalog sync, and fits
+ * the same 300s budget comfortably (the two stages are ~2-3 min combined).
+ */
+export async function runCompetitorRefresh(): Promise<CronRunSummary> {
+  const startedAt = new Date().toISOString();
+  const t0 = Date.now();
+  const stages: CronStageResult[] = [];
+  stages.push(await stageScrape());
+  stages.push(await stageMatch());
+  return {
+    ok: stages.every((s) => s.ok),
+    startedAt,
+    finishedAt: new Date().toISOString(),
+    durationMs: Date.now() - t0,
+    stages,
+  };
+}

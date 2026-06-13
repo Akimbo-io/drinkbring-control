@@ -11,7 +11,7 @@ import { Icons } from "@/components/ui/icons";
 import { StatTile } from "@/components/dashboard/stat-tile";
 import { Table, THead, Tr, Th, TBody, Td } from "@/components/ui/table";
 import { EmptyState } from "@/components/ui/empty";
-import { RefreshButton } from "@/components/ui/refresh-button";
+import { RefreshPricesButton } from "@/components/competitors/refresh-prices-button";
 import { DownloadCsvButton } from "@/components/competitors/csv-button";
 import {
   getCompetitorShops,
@@ -105,7 +105,7 @@ export default async function CompetitorsPage() {
         eyebrow="Конкуренти"
         title="Ценова разузнаваща мрежа"
         description="Онлайн магазини под едно око. Изненадите по цени се улавят в момента, в който се случват."
-        actions={<RefreshButton />}
+        actions={<RefreshPricesButton />}
       />
 
       {anchorDate ? (
