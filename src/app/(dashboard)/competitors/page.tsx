@@ -336,8 +336,9 @@ export default async function CompetitorsPage() {
                     className="flex items-center gap-2 rounded-md border border-line bg-surface/40 px-3 py-2"
                   >
                     <span
-                      className={`size-2 rounded-full ${shop.active ? "bg-success" : "bg-cream-faint/40"}`}
-                      aria-hidden
+                      className={`size-2 rounded-full shrink-0 ${shop.scraped ? "bg-success" : "bg-oxblood/60"}`}
+                      title={shop.scraped ? "Сканиран при последното обхождане" : "Без данни от последното обхождане"}
+                      aria-label={shop.scraped ? "активен" : "неактивен"}
                     />
                     <div className="min-w-0">
                       <div className="text-sm text-cream truncate">{shop.name}</div>

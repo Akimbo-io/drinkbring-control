@@ -10,6 +10,8 @@ export type CompetitorShop = {
   domain: string;
   url: string | null;
   active: boolean;
+  /** True when this shop has rows in competitor_prices for the latest scrape date. */
+  scraped: boolean;
 };
 
 /** Market-lowest movement vs a snapshot N days back. null = not enough history. */
@@ -130,12 +132,32 @@ export async function getPriceDismissals(): Promise<PriceDismissal[]> {
 export async function getCompetitorShops(): Promise<CompetitorShop[]> {
   const sb = await client();
   if (!sb) return [];
+
+  // Find the most recent date any shop has prices, then mark which shops
+  // actually have data on that date. active=true alone means nothing — shops
+  // without an adapter have been active=true since the seed.
+  const { data: latestRow } = await sb
+    .from("competitor_prices")
+    .select("scrape_date")
+    .order("scrape_date", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  const scrapedIds = new Set<string>();
+  if (latestRow?.scrape_date) {
+    const { data: hit } = await sb
+      .from("competitor_prices")
+      .select("shop_id")
+      .eq("scrape_date", latestRow.scrape_date);
+    for (const r of hit ?? []) scrapedIds.add(r.shop_id);
+  }
+
   const { data, error } = await sb
     .from("competitor_shops")
     .select("id, name, domain, url, active")
     .order("name", { ascending: true });
   if (error) return [];
-  return (data ?? []) as CompetitorShop[];
+  return (data ?? []).map((s) => ({ ...s, scraped: scrapedIds.has(s.id) })) as CompetitorShop[];
 }
 
 type HistoryRow = {
