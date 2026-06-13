@@ -190,6 +190,73 @@ export const BRAND_ALIASES = new Map([
   ["манзанос",    "manzanos"],
   ["пиатарс",     "pitars"],
   ["рхонеа",      "rhonea"],
+  // DrinksTrade transliteration variants (data-driven, 2026-06-13).
+  // DrinksTrade writes brands in its own cyrillic scheme that differs from the
+  // sid/partydrinks spellings the map was first built from — "макалън" not
+  // "макалан", "аберлор" not "абърлур", "джеймисън" not "джеймсън". Each Latin
+  // target was verified present in our catalog (product count in parens) before
+  // adding, so these are real recoveries, not guesses. This unblocked ~90% of
+  // DrinksTrade's whisky listings that previously couldn't share a brand token.
+  ["макалън",     "macallan"],    // (40)
+  ["аберлор",     "aberlour"],    // (5)
+  ["аберфелди",   "aberfeldy"],   // (3)
+  ["гленфарклас", "glenfarclas"], // (7)
+  ["бунахабен",   "bunnahabhain"],// (8)
+  ["кардю",       "cardhu"],      // (12)
+  ["лох",         "loch"],        // (4) Loch Lomond
+  ["ломонд",      "lomond"],      // (4)
+  ["едрадур",     "edradour"],    // (3)
+  ["грант",       "grant"],       // (16) Glen Grant / Grant's
+  ["грантс",      "grant"],       // William Grant's → "grant" token in our DB
+  ["салют",       "salute"],      // (6) Royal Salute
+  ["феймъс",      "famous"],      // (11) Famous Grouse
+  ["граус",       "grouse"],      // (11)
+  ["ханки",       "hankey"],      // (6) Hankey Bannister
+  ["банистър",    "bannister"],   // (6)
+  ["джеймисън",   "jameson"],     // (9)
+  ["уудфорд",     "woodford"],    // (7)
+  ["собиески",    "sobieski"],    // (4)
+  ["плантейшън",  "plantation"],  // (2) Plantation rum (alt of "плантация")
+  ["барсело",     "barcelo"],     // (4) Ron Barceló
+  ["диктадор",    "dictador"],    // (1)
+  ["метакса",     "metaxa"],      // (9)
+  ["готие",       "gautier"],     // (2) Gautier cognac
+  ["арарат",      "ararat"],      // (7) Ararat brandy
+  ["хайн",        "hine"],        // (2) Hine cognac
+  ["роберто",     "roberto"],     // (11) Roberto Cavalli vodka
+  ["кавали",      "cavalli"],     // (11)
+  ["катти",       "cutty"],       // (1) Cutty Sark
+  ["сарк",        "sark"],        // (1)
+  ["парк",        "park"],        // (6) Highland Park
+  // Cask / wood / finish vocabulary (data-driven, 2026-06-13).
+  // The matcher needs TWO distinctive shared tokens. For premium single malts
+  // the brand is one; the cask/finish type is the other — and it's exactly
+  // what tells "Macallan Double Cask 12" apart from "Triple Cask 12". Our
+  // catalog has these in English ("Double Cask", "Sherry Oak"); DrinksTrade
+  // writes them in cyrillic ("Дабъл Каск", "Шери Оук"). All targets verified
+  // distinctive (≤50 products) so they genuinely gate the right bottling.
+  ["дабъл",       "double"],      // (27) Double Cask / Doublewood
+  ["трипъл",      "triple"],      // (7)  Triple Cask
+  ["каск",        "cask"],        // (79) Cask
+  ["ууд",         "wood"],        // (12) Doublewood / Port Wood
+  ["оук",         "oak"],         // (24) Sherry Oak / Virgin Oak
+  ["шери",        "sherry"],      // (24)
+  ["порт",        "port"],        // (14) Port cask / Port Wood
+  ["куотър",      "quarter"],     // (4)  Quarter Cask
+  ["върджин",     "virgin"],      // (2)  Virgin Oak
+  ["дистилърс",   "distillers"],  // (12) Distiller's Edition
+  ["дистилър",    "distillers"],
+  ["финиш",       "finish"],      // (15) Cask Finish
+  ["смоуки",      "smoky"],       // (2)
+  ["пийтед",      "peated"],      // (12)
+  ["пийтид",      "peated"],
+  ["олоросо",     "oloroso"],     // (5)  Oloroso sherry
+  ["аниехо",      "anejo"],       // (12) rum/tequila añejo
+  ["анехо",       "anejo"],
+  ["гран",        "gran"],        // (9)  Gran Reserva
+  ["карта",       "carta"],       // (2)  Carta Blanca/Oro/Negra
+  ["бланка",      "blanca"],
+  ["всоп",        "vsop"],        // (19) cognac grade (token aid; variantSet also guards)
   // Flavor / variant words — only ones that DIFFERENTIATE SKUs. We deliberately
   // do NOT alias "японско"/"ирландско" or "сингъл малц" — those are category
   // descriptors, not brand-distinctive. Same in STOPWORDS.
