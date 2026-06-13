@@ -21,6 +21,7 @@ import { NextResponse } from "next/server";
 import { getProductWithVariant, patchVariantPrice } from "@/lib/cloudcart";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getAuthUser, unauthorized } from "@/lib/auth";
+import { logActivity } from "@/lib/activity-log";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -127,6 +128,18 @@ export async function POST(req: Request) {
       p_error_message: errorMessage,
     });
 
+  const logEvent = (mode: "проба" | "на живо", status: "dry_run" | "reverted" | "failed") =>
+    logActivity({
+      action: "price.revert",
+      entityType: "product",
+      entityId: ccId,
+      summary: "Връщане на предишна цена",
+      after: `${restoreEur.toFixed(2)} €`,
+      mode,
+      status,
+      metadata: { cloudcart_id: ccId, variant_id: variantId, restored_price_eur: restoreEur },
+    });
+
   // Training mode (or explicit dry run): record the would-be revert, touch nothing.
   if (dryRun || !liveEnabled) {
     const { data: logId, error: logErr } = await writeLog(
@@ -136,6 +149,7 @@ export async function POST(req: Request) {
       liveEnabled ? "revert dry run requested" : "CLOUDCART_PUSH_ENABLED=false — revert simulated",
     );
     if (logErr) console.error("price revert (dry-run) log insert failed:", logErr.message);
+    await logEvent("проба", "dry_run");
     return NextResponse.json({
       ok: true,
       dry_run: true,
@@ -192,6 +206,7 @@ export async function POST(req: Request) {
     httpStatus,
     errorMessage,
   );
+  await logEvent("на живо", ok ? "reverted" : "failed");
 
   // PATCH succeeded but audit log failed — worse than a failed PATCH.
   // Surface it loudly instead of returning 200 (same posture as push/revert).

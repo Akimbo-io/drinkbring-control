@@ -21,6 +21,7 @@ import { NextResponse } from "next/server";
 import { runCompetitorRefresh } from "@/lib/cron-orchestrator";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getAuthUser, unauthorized } from "@/lib/auth";
+import { logActivity } from "@/lib/activity-log";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -64,6 +65,19 @@ export async function POST() {
   const match = summary.stages.find((s) => s.stage === "match");
   const scrapeTotals = (scrape?.details as { totals?: { scraped?: number } })?.totals;
   const matchDetails = match?.details as { written?: number } | undefined;
+
+  await logActivity({
+    action: "competitor.refresh",
+    entityType: "competitors",
+    summary: "Ръчно обновяване на конкурентни цени",
+    after: `${matchDetails?.written ?? 0} цени от ${scrapeTotals?.scraped ?? 0} оферти`,
+    status: summary.ok ? "done" : "failed",
+    metadata: {
+      scraped: scrapeTotals?.scraped ?? 0,
+      prices_written: matchDetails?.written ?? 0,
+      duration_ms: summary.durationMs,
+    },
+  });
 
   return NextResponse.json(
     {

@@ -35,6 +35,8 @@ export function LoginForm() {
         setAuthError("Грешен имейл или парола. Опитай отново.");
         return;
       }
+      // Record the sign-in for the Дневник (best-effort — never blocks login).
+      void fetch("/api/activity/login", { method: "POST" }).catch(() => {});
       router.push("/");
       router.refresh();
     } finally {

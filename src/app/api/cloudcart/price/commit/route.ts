@@ -22,6 +22,7 @@ import { NextResponse } from "next/server";
 import { getProductWithVariant, patchVariantPrice } from "@/lib/cloudcart";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getAuthUser, unauthorized } from "@/lib/auth";
+import { logActivity } from "@/lib/activity-log";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -131,6 +132,26 @@ export async function POST(req: Request) {
       p_error_message: errorMessage,
     });
 
+  // Shared payload for the activity feed (Дневник). The metadata carries what
+  // the revert button needs so the feed can offer "Върни" off the event alone.
+  const logEvent = (mode: "проба" | "на живо", status: "dry_run" | "pushed" | "failed") =>
+    logActivity({
+      action: "price.push",
+      entityType: "product",
+      entityId: ccId,
+      summary: "Корекция на цена",
+      before: previousPriceEur != null ? `${previousPriceEur.toFixed(2)} €` : null,
+      after: `${newPriceEur.toFixed(2)} €`,
+      mode,
+      status,
+      metadata: {
+        cloudcart_id: ccId,
+        variant_id: variantId,
+        previous_price_eur: previousPriceEur,
+        pushed_price_eur: newPriceEur,
+      },
+    });
+
   if (dryRun || !liveEnabled) {
     const { data: logId, error: logErr } = await writeLog(
       "dry_run",
@@ -138,6 +159,7 @@ export async function POST(req: Request) {
       liveEnabled ? null : "CLOUDCART_PUSH_ENABLED=false",
     );
     if (logErr) console.error("price commit (dry-run) log insert failed:", logErr.message);
+    await logEvent("проба", "dry_run");
     return NextResponse.json({
       ok: true,
       dry_run: true,
@@ -187,6 +209,7 @@ export async function POST(req: Request) {
     httpStatus,
     errorMessage,
   );
+  await logEvent("на живо", ok ? "pushed" : "failed");
 
   // PATCH succeeded but audit log failed — worse than a failed PATCH.
   // Surface it loudly instead of returning 200 (same posture as push/commit).

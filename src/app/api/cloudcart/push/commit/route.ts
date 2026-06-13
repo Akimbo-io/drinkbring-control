@@ -19,6 +19,7 @@ import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { sanitizeHtml, MAX_DESCRIPTION_LENGTH } from "@/lib/sanitize";
 import { getAuthUser, unauthorized } from "@/lib/auth";
+import { logActivity } from "@/lib/activity-log";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -118,6 +119,19 @@ export async function POST(req: Request) {
   // Master safety switch — refuse all live PATCH unless explicitly enabled.
   const liveEnabled = process.env.CLOUDCART_PUSH_ENABLED === "true";
 
+  const logEvent = (mode: "проба" | "на живо", status: "dry_run" | "pushed" | "failed") =>
+    logActivity({
+      action: "description.push",
+      entityType: "product",
+      entityId: ccId,
+      summary: "AI описание",
+      before: previousText,
+      after: text,
+      mode,
+      status,
+      metadata: { cloudcart_id: ccId },
+    });
+
   if (dryRun || !liveEnabled) {
     // Training-mode approval (env off, operator pressed Одобри) — remember it.
     if (!dryRun) await stampApproval();
@@ -134,6 +148,7 @@ export async function POST(req: Request) {
       },
     );
     if (logErr) console.error("push commit (dry-run) log insert failed:", logErr.message);
+    await logEvent("проба", "dry_run");
     return NextResponse.json({
       ok: true,
       dry_run: true,
@@ -197,6 +212,7 @@ export async function POST(req: Request) {
       p_error_message: errorMessage,
     },
   );
+  await logEvent("на живо", ok ? "pushed" : "failed");
 
   // If the PATCH succeeded but we couldn't write the audit log, that's a
   // worse state than a failed PATCH — Frina would assume the row is logged.

@@ -16,6 +16,7 @@ import { NextResponse } from "next/server";
 import { timingSafeEqual } from "node:crypto";
 import { runDailyCron } from "@/lib/cron-orchestrator";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { logActivity } from "@/lib/activity-log";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -102,6 +103,16 @@ export async function POST(req: Request) {
       console.error("cron_run_update threw:", (e as Error).message);
     }
   }
+
+  // System event for the Дневник — no user session here, so it records with a
+  // null actor and shows as "Система".
+  await logActivity({
+    action: "catalog.resync",
+    entityType: "system",
+    summary: "Нощно обновяване (каталог + конкуренти)",
+    status: summary.ok ? "done" : "failed",
+    metadata: { run_id: runId, duration_ms: summary.durationMs },
+  });
 
   return NextResponse.json({ run_id: runId, ...summary }, { status: 200 });
 }

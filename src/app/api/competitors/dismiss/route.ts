@@ -17,6 +17,7 @@
 import { NextResponse } from "next/server";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getAuthUser, unauthorized } from "@/lib/auth";
+import { logActivity } from "@/lib/activity-log";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -75,6 +76,14 @@ export async function POST(req: Request) {
         { status: 500 },
       );
     }
+    await logActivity({
+      action: "price.restore",
+      entityType: "suggestion",
+      entityId: `${productId}:${shopId}`,
+      summary: "Върнато ценово предложение",
+      status: "restored",
+      metadata: { product_id: productId, shop_id: shopId },
+    });
     return NextResponse.json({ ok: true, restored: data === true });
   }
 
@@ -105,5 +114,13 @@ export async function POST(req: Request) {
       { status: 500 },
     );
   }
+  await logActivity({
+    action: "price.dismiss",
+    entityType: "suggestion",
+    entityId: `${productId}:${shopId}`,
+    summary: reason ? `Скрито предложение: ${reason}` : "Скрито ценово предложение",
+    status: "dismissed",
+    metadata: { product_id: productId, shop_id: shopId, reason },
+  });
   return NextResponse.json({ ok: true, id: data });
 }

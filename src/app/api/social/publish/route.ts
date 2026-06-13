@@ -21,6 +21,7 @@ import { NextResponse } from "next/server";
 import { isBufferConfigured, listChannels, createPost } from "@/lib/buffer";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getAuthUser, unauthorized } from "@/lib/auth";
+import { logActivity } from "@/lib/activity-log";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -154,8 +155,19 @@ export async function POST(req: Request) {
     warning: channelWarning,
   };
 
+  const channelLabel = `Публикация в ${channelName ?? post.channel}`;
   const liveEnabled = process.env.SOCIAL_PUBLISH_ENABLED === "true";
   if (body.dry_run === true || !liveEnabled) {
+    await logActivity({
+      action: "social.publish",
+      entityType: "social_post",
+      entityId: post.id,
+      entityLabel: channelLabel,
+      after: caption.slice(0, 140),
+      mode: "проба",
+      status: "dry_run",
+      metadata: { channel: post.channel },
+    });
     return NextResponse.json({
       ok: true,
       dry_run: true,
@@ -203,6 +215,17 @@ export async function POST(req: Request) {
       { status: 500 },
     );
   }
+
+  await logActivity({
+    action: "social.publish",
+    entityType: "social_post",
+    entityId: post.id,
+    entityLabel: channelLabel,
+    after: caption.slice(0, 140),
+    mode: "на живо",
+    status: "published",
+    metadata: { channel: post.channel, buffer_post_id: bufferPostId },
+  });
 
   return NextResponse.json({ ok: true, dry_run: false, buffer_post_id: bufferPostId, plan });
 }
