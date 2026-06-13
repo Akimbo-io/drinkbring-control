@@ -43,6 +43,13 @@ export type PushQueueItem = {
 
 const TITLE_ID = "push-review-title";
 
+/** True when a (possibly HTML) description has no visible text — so an empty
+ *  string, whitespace, or "<p></p>" all count as "no current description". */
+function htmlIsEmpty(html: string | null): boolean {
+  if (!html) return true;
+  return html.replace(/<[^>]*>/g, "").replace(/&nbsp;/gi, " ").trim().length === 0;
+}
+
 export function PushModal({
   queue,
   index,
@@ -318,14 +325,23 @@ export function PushModal({
                 label="В момента на drinkbring.com"
                 badge={<Badge tone="neutral">текущо</Badge>}
               >
-                <div
-                  className="prose prose-sm prose-invert max-w-none text-cream-muted text-xs leading-relaxed"
-                  dangerouslySetInnerHTML={{
-                    __html:
-                      preview.shop_description_live ??
-                      "<em class='text-cream-faint'>празно</em>",
-                  }}
-                />
+                {preview.shop_description_live_error ? (
+                  <div className="rounded-md border border-warning/30 bg-warning/5 p-3 text-xs text-cream-muted leading-relaxed">
+                    Не успяхме да заредим текущото описание от магазина. Новата
+                    версия вдясно е готова за преглед независимо от това.
+                  </div>
+                ) : htmlIsEmpty(preview.shop_description_live) ? (
+                  <div className="text-xs text-cream-faint italic leading-relaxed">
+                    Този продукт още няма описание в магазина — това ще е първото.
+                  </div>
+                ) : (
+                  <div
+                    className="prose prose-sm prose-invert max-w-none text-cream-muted text-xs leading-relaxed"
+                    dangerouslySetInnerHTML={{
+                      __html: preview.shop_description_live ?? "",
+                    }}
+                  />
+                )}
               </Pane>
               <Pane
                 label="Новата версия (можеш да я редактираш)"
