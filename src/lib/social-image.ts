@@ -5,11 +5,15 @@
  * (the AI Content Studio). Server-only: reads KIE_API_KEY from the environment,
  * which has no NEXT_PUBLIC_ prefix so it never reaches the browser.
  *
- * Returns a hosted image URL on success. NOTE: kie.ai's result URLs are not
- * guaranteed permanent — for durable storage, download + re-upload to Supabase
- * Storage and persist that URL instead (future work).
+ * Returns a hosted image URL on success. kie.ai's result URLs are NOT permanent,
+ * so callers persist the durable one from rehostImage() (below) — it downloads
+ * the kie.ai image and re-uploads it to the public `media` Storage bucket.
  */
+import { getSupabaseAdminClient } from "@/lib/supabase/admin";
+
 const KIE_BASE = "https://api.kie.ai/api/v1/gpt4o-image";
+
+const MEDIA_BUCKET = "media";
 
 const STYLE =
   " Cinematic studio lighting, rich shadows, editorial drinks photography," +
@@ -80,4 +84,55 @@ export async function generateImage(
     }
   }
   return { error: "kie generation timed out" };
+}
+
+function extFor(contentType: string): string {
+  if (contentType.includes("jpeg") || contentType.includes("jpg")) return "jpg";
+  if (contentType.includes("webp")) return "webp";
+  if (contentType.includes("gif")) return "gif";
+  return "png";
+}
+
+/**
+ * Download a (temporary) remote image and re-upload it to the public `media`
+ * Supabase Storage bucket, returning a DURABLE public URL that survives kie.ai's
+ * expiry. `keyBase` is the object path without extension (e.g. "blog/42/hero");
+ * the real extension is derived from the source content-type.
+ *
+ * Fail-soft by design: any problem (no service key, fetch error, upload error)
+ * returns the original `sourceUrl` rather than throwing — a storage hiccup must
+ * never lose a freshly-generated (and already-paid-for) image. The returned URL
+ * carries a `?v=` cache-buster so re-generations show immediately despite the
+ * stable storage key.
+ */
+export async function rehostImage(
+  sourceUrl: string,
+  keyBase: string,
+): Promise<string> {
+  const sb = getSupabaseAdminClient();
+  if (!sb) return sourceUrl;
+  try {
+    const res = await fetch(sourceUrl);
+    if (!res.ok) {
+      console.error(`rehostImage: source fetch ${res.status} for ${sourceUrl}`);
+      return sourceUrl;
+    }
+    const contentType = res.headers.get("content-type") ?? "image/png";
+    const body = Buffer.from(await res.arrayBuffer());
+    const key = `${keyBase}.${extFor(contentType)}`;
+    const { error } = await sb.storage
+      .from(MEDIA_BUCKET)
+      .upload(key, body, { contentType, upsert: true });
+    if (error) {
+      console.error(`rehostImage: upload failed (${key}): ${error.message}`);
+      return sourceUrl;
+    }
+    const publicUrl = sb.storage.from(MEDIA_BUCKET).getPublicUrl(key).data.publicUrl;
+    // Stable key + upsert means the URL is reused on re-generate; bust the CDN
+    // cache so the operator sees the new image, not the overwritten old one.
+    return `${publicUrl}?v=${Date.now()}`;
+  } catch (e) {
+    console.error(`rehostImage error (${keyBase}): ${(e as Error).message}`);
+    return sourceUrl;
+  }
 }

@@ -6,7 +6,7 @@
  * body is re-rendered with the hero at the top + JSON-LD image set.
  */
 import { NextResponse } from "next/server";
-import { generateImage } from "@/lib/social-image";
+import { generateImage, rehostImage } from "@/lib/social-image";
 import { rerenderPost } from "@/lib/blog-generate";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getAuthUser, unauthorized } from "@/lib/auth";
@@ -60,12 +60,17 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
     return NextResponse.json({ ok: false, error: result.error }, { status: 502 });
   }
 
-  const rer = await rerenderPost(postId, { heroUrl: result.url });
+  // Re-host the temporary kie.ai URL to durable Storage before it gets baked
+  // into the body + JSON-LD + cover_image_url. Fail-soft: falls back to the
+  // kie.ai URL if Storage is unavailable.
+  const heroUrl = await rehostImage(result.url, `blog/${postId}/hero`);
+
+  const rer = await rerenderPost(postId, { heroUrl });
   if (!rer.ok) {
     return NextResponse.json(
-      { ok: false, error: `изображението е готово (${result.url}), но рендерът се провали: ${rer.error}` },
+      { ok: false, error: `изображението е готово (${heroUrl}), но рендерът се провали: ${rer.error}` },
       { status: 500 },
     );
   }
-  return NextResponse.json({ ok: true, url: result.url, warnings: rer.warnings });
+  return NextResponse.json({ ok: true, url: heroUrl, warnings: rer.warnings });
 }

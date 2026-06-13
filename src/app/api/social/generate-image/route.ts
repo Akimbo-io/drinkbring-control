@@ -16,7 +16,7 @@
  */
 import { NextResponse } from "next/server";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
-import { buildPrompt, generateImage } from "@/lib/social-image";
+import { buildPrompt, generateImage, rehostImage } from "@/lib/social-image";
 import { getAuthUser, unauthorized } from "@/lib/auth";
 
 export const runtime = "nodejs";
@@ -77,18 +77,23 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: result.error }, { status: 502 });
   }
 
+  // Re-host the temporary kie.ai URL to durable Storage before persisting it —
+  // a published post must not point at a URL that later expires. Fail-soft:
+  // falls back to the kie.ai URL if Storage is unavailable.
+  const assetUrl = await rehostImage(result.url, `social/${postId}/creative`);
+
   const { error: updErr } = await sb
     .from("social_posts")
-    .update({ asset_url: result.url } as never)
+    .update({ asset_url: assetUrl } as never)
     .eq("id", postId);
   if (updErr) {
     // The image exists but we couldn't persist it — surface loudly, return the
     // URL anyway so the client can still display it.
     return NextResponse.json(
-      { ok: false, url: result.url, error: `generated but not saved: ${updErr.message}` },
+      { ok: false, url: assetUrl, error: `generated but not saved: ${updErr.message}` },
       { status: 500 },
     );
   }
 
-  return NextResponse.json({ ok: true, url: result.url });
+  return NextResponse.json({ ok: true, url: assetUrl });
 }
