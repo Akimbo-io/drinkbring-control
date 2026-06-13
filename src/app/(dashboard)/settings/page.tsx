@@ -14,6 +14,9 @@ import {
   type IntegrationStatus,
 } from "@/lib/integrations";
 import { ResyncButton } from "@/components/settings/resync-button";
+import { getCurrentProfile } from "@/lib/auth";
+import { getMembers, type Member } from "@/lib/members";
+import { MembersManager } from "@/components/settings/members-manager";
 
 const statusMeta: Record<
   IntegrationStatus,
@@ -80,7 +83,12 @@ const integrations: {
 ];
 
 export default async function SettingsPage() {
-  const statuses = await getIntegrationStatuses();
+  const [statuses, profile, members] = await Promise.all([
+    getIntegrationStatuses(),
+    getCurrentProfile(),
+    getMembers(),
+  ]);
+  const isOwner = profile?.role === "owner" && profile.active;
   return (
     <>
       <div>
@@ -153,25 +161,70 @@ export default async function SettingsPage() {
         <CardHeader>
           <div>
             <CardTitle>Екип</CardTitle>
-            <CardDescription>Роли и достъп до таблото</CardDescription>
+            <CardDescription>
+              {isOwner
+                ? "Добавяй членове, задавай роли и спирай достъп"
+                : "Кой има достъп до таблото"}
+            </CardDescription>
           </div>
           <Icons.users className="text-brass size-5" />
         </CardHeader>
         <CardContent>
-          <div className="rounded-md border border-dashed border-line bg-surface/40 p-6 text-center">
-            <Icons.users className="size-6 text-cream-faint mx-auto mb-2" />
-            <div className="text-sm text-cream">Екипният достъп още не е свързан</div>
-            <p className="text-xs text-cream-faint mt-1 max-w-xs mx-auto">
-              След като свържем системата за вход, поканените членове и техните
-              роли ще се появят тук. Засега работим в демо режим.
-            </p>
-            <Button variant="ghost" size="sm" className="mt-3" disabled>
-              <Icons.plus /> Покани член (скоро)
-            </Button>
-          </div>
+          {profile == null ? (
+            <div className="rounded-md border border-dashed border-line bg-surface/40 p-6 text-center">
+              <Icons.users className="size-6 text-cream-faint mx-auto mb-2" />
+              <div className="text-sm text-cream">Екипният достъп още не е активиран</div>
+              <p className="text-xs text-cream-faint mt-1 max-w-xs mx-auto">
+                След прилагане на миграция db/033 тук се появяват членовете и
+                техните роли.
+              </p>
+            </div>
+          ) : isOwner ? (
+            <MembersManager members={members} currentUserId={profile.userId} />
+          ) : (
+            <TeamRoster members={members} currentUserId={profile.userId} />
+          )}
         </CardContent>
       </Card>
     </>
+  );
+}
+
+/** Read-only team list for workers — they see who's on the team, not controls. */
+function TeamRoster({
+  members,
+  currentUserId,
+}: {
+  members: Member[];
+  currentUserId: string;
+}) {
+  if (members.length === 0) {
+    return (
+      <p className="text-xs text-cream-faint">Все още няма добавени членове.</p>
+    );
+  }
+  return (
+    <ul className="divide-y divide-line/60">
+      {members.map((m) => (
+        <li key={m.userId} className="flex items-center justify-between gap-3 py-2.5">
+          <div className="min-w-0">
+            <div className="text-sm text-cream truncate">
+              {m.displayName ?? m.email ?? "—"}
+              {m.userId === currentUserId ? (
+                <span className="ml-1.5 text-[11px] text-cream-faint">(ти)</span>
+              ) : null}
+            </div>
+            <div className="text-[11px] text-cream-faint mono-num truncate">{m.email ?? "—"}</div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <Badge tone={m.role === "owner" ? "info" : "neutral"}>
+              {m.role === "owner" ? "собственик" : "работник"}
+            </Badge>
+            {!m.active ? <Badge tone="neutral">спрян</Badge> : null}
+          </div>
+        </li>
+      ))}
+    </ul>
   );
 }
 
