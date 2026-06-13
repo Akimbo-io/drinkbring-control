@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Icons } from "@/components/ui/icons";
 import { ModeBanner } from "@/components/ui/mode-badge";
 import { useDialogA11y } from "@/components/ui/use-dialog-a11y";
+import { eur } from "@/lib/format";
 import { DismissDialog } from "./dismiss-dialog";
 
 type PreviewResponse = {
@@ -315,7 +316,10 @@ export function PriceModal({
               <div className="text-cream font-medium">Цената е приложена</div>
               <div className="text-cream-muted text-xs">
                 drinkbring.com сега продава на{" "}
-                <strong className="text-cream">{parsedPrice.toFixed(2)} €</strong>.
+                <strong className="text-cream whitespace-nowrap">
+                  {eur(parsedPrice)}
+                </strong>
+                .
                 {preview?.url ? (
                   <>
                     {" "}Виж{" "}
@@ -336,7 +340,7 @@ export function PriceModal({
             </div>
           ) : preview ? (
             <div className="space-y-4">
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <PriceBox
                   label="Живо в магазина"
                   badge={<Badge tone="neutral">сега</Badge>}
@@ -465,7 +469,7 @@ export function PriceModal({
         </div>
 
         {phase === "ready" || phase === "committed" ? (
-          <footer className="border-t border-line px-5 py-3 flex items-center justify-between gap-2 shrink-0">
+          <footer className="border-t border-line px-5 py-3 flex flex-wrap items-center justify-between gap-2 shrink-0">
             <div>
               {phase === "ready" ? (
                 <Button
@@ -479,7 +483,7 @@ export function PriceModal({
                 </Button>
               ) : null}
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-end gap-2">
               <Button variant="ghost" size="sm" onClick={onClose} disabled={busy}>
                 {phase === "committed" ? "Затвори" : "Откажи"}
               </Button>
@@ -559,8 +563,8 @@ function PriceBox({
         {badge}
       </div>
       <div className="rounded-md border border-line bg-surface/40 p-3">
-        <div className="text-xl tabular-nums text-cream">
-          {value != null ? `${value.toFixed(2)} €` : "—"}
+        <div className="text-xl tabular-nums text-cream whitespace-nowrap">
+          {eur(value)}
         </div>
         <div className="text-[10px] text-cream-faint mt-1 truncate">
           {hint ?? " "}

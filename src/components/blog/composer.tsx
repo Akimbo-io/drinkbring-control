@@ -388,7 +388,7 @@ function ComposerModal({ onClose }: { onClose: () => void }) {
           ) : null}
         </div>
 
-        <footer className="border-t border-line px-5 py-3 flex items-center justify-between gap-2">
+        <footer className="border-t border-line px-5 py-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-[10px] text-cream-faint">
             AI пише чернова → човек преглежда → публикуване само през одобрение.
           </p>

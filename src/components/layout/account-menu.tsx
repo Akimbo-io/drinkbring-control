@@ -71,7 +71,7 @@ export function AccountMenu({ userEmail }: { userEmail?: string | null }) {
             {userEmail?.slice(0, 1).toUpperCase() ?? "D"}
           </div>
           <div className="hidden sm:block leading-tight text-left">
-            <div className="text-sm text-cream max-w-[180px] truncate">
+            <div className="text-sm text-cream max-w-[140px] md:max-w-[200px] lg:max-w-[240px] truncate">
               {userEmail ?? "Екип на DrinkBring"}
             </div>
             <div className="text-[10px] uppercase tracking-wider text-brass">

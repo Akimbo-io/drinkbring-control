@@ -210,7 +210,7 @@ function IntegrationRow({
     actualStatus === "error";
   return (
     <div className="rounded-md border border-line bg-surface/40 p-3 hover:bg-surface-2/60 transition-colors">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <div className="flex items-center gap-3 min-w-0">
           <div className="rounded-md bg-brass/10 border border-brass/30 p-2">
             <Icon className="size-4 text-brass" />
@@ -220,7 +220,7 @@ function IntegrationRow({
             <div className="text-[11px] text-cream-faint">{i.meta}</div>
           </div>
         </div>
-        <Badge tone={meta.tone}>{meta.label}</Badge>
+        <Badge tone={meta.tone} className="shrink-0">{meta.label}</Badge>
       </div>
       <p className="text-xs text-cream-faint mt-2 leading-relaxed">
         {i.description}

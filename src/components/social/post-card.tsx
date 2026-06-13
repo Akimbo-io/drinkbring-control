@@ -222,8 +222,8 @@ export function PostCard({
         </div>
 
         <div className="p-4">
-          <header className="flex items-start justify-between gap-4">
-            <div className="flex items-center gap-2 text-[11px] uppercase tracking-wider text-cream-faint">
+          <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0 text-[11px] uppercase tracking-wider text-cream-faint">
               <ChannelIcon className="size-3.5" />
               <span>{post.channel}</span>
               <span>·</span>
@@ -249,7 +249,7 @@ export function PostCard({
               {post.failureNote ?? "Публикуването не успя. Прегледай поста и опитай пак."}
             </div>
           ) : null}
-          <footer className="flex items-center gap-2 mt-3">
+          <footer className="flex flex-wrap items-center gap-2 mt-3">
             {post.status === "drafted" ? (
               <Button
                 size="sm"
@@ -424,7 +424,7 @@ function PublishConfirmModal({
             <span className="text-[11px] uppercase tracking-wider text-cream-faint block mb-2">
               Пълен текст
             </span>
-            <div className="rounded-md border border-line bg-surface/40 p-3 max-h-48 overflow-y-auto text-xs text-cream-muted leading-relaxed whitespace-pre-wrap">
+            <div className="rounded-md border border-line bg-surface/40 p-3 max-h-48 overflow-y-auto text-xs text-cream-muted leading-relaxed whitespace-pre-wrap break-words">
               {fullText || "—"}
             </div>
           </div>

@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Icons } from "@/components/ui/icons";
 import { Table, THead, Tr, Th, TBody, Td } from "@/components/ui/table";
 import type { CompetitorPriceRow, PriceTrend } from "@/lib/competitors";
+import { eur } from "@/lib/format";
 import { SortableTh, sortRows, useTableSort } from "./sortable";
 
 /** Compact "7д ▲2.3%" cell line; em-dash when history is too short. */
@@ -130,11 +131,11 @@ export function PriceTable({ rows }: { rows: CompetitorPriceRow[] }) {
                     title="Отвори в drinkbring.com"
                     className="text-cream hover:text-brass underline-offset-2 hover:underline inline-flex items-center justify-end gap-1"
                   >
-                    {us.toFixed(2)} €
+                    {eur(us)}
                     <Icons.external className="size-3 opacity-60 shrink-0" aria-hidden />
                   </a>
                 ) : (
-                  <>{us.toFixed(2)} €</>
+                  <>{eur(us)}</>
                 )}
               </Td>
               <Td className="text-right tabular-nums">
@@ -147,11 +148,11 @@ export function PriceTable({ rows }: { rows: CompetitorPriceRow[] }) {
                     title={`Отвори в ${shopLabel}`}
                     className="hover:text-brass underline-offset-2 hover:underline inline-flex items-center gap-1"
                   >
-                    {lowest.toFixed(2)} €
+                    {eur(lowest)}
                     <Icons.external className="size-3 opacity-60 shrink-0" aria-hidden />
                   </a>
                 ) : (
-                  <>{lowest.toFixed(2)} €</>
+                  <>{eur(lowest)}</>
                 )}
               </Td>
               <Td>
@@ -181,8 +182,8 @@ export function PriceTable({ rows }: { rows: CompetitorPriceRow[] }) {
                     title={`Средна и най-висока цена сред ${r.totalShops - (r.ourPrice != null ? 1 : 0)} конкурентни оферти`}
                   >
                     {r.marketAvg.toFixed(2)}{" "}
-                    <span className="text-cream-faint">
-                      / {r.marketMax.toFixed(2)} €
+                    <span className="whitespace-nowrap text-cream-faint">
+                      / {eur(r.marketMax)}
                     </span>
                   </span>
                 ) : (
@@ -192,7 +193,7 @@ export function PriceTable({ rows }: { rows: CompetitorPriceRow[] }) {
               <Td className="text-right">
                 <Badge tone={undercutMe ? "danger" : "success"}>
                   {undercutMe ? "-" : "+"}
-                  {Math.abs(diff).toFixed(2)} €
+                  {eur(Math.abs(diff))}
                 </Badge>
               </Td>
               <Td>

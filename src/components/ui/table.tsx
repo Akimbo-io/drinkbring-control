@@ -6,7 +6,11 @@ export function Table({
   ...props
 }: React.HTMLAttributes<HTMLTableElement>) {
   return (
-    <div className="w-full overflow-x-auto">
+    // `relative` makes this wrapper the containing block for any absolutely
+    // positioned descendant (e.g. `sr-only` column labels). Without it, an
+    // sr-only span sitting at the far edge of a wide table escapes the scroll
+    // box and stretches the whole page, causing phantom horizontal scroll.
+    <div className="relative w-full overflow-x-auto">
       <table
         className={cn("w-full caption-bottom text-sm", className)}
         {...props}

@@ -148,7 +148,7 @@ export function RevertPriceDialog({
                     aria-hidden
                   />
                   Проба: нищо не е изпратено към магазина. Връщането на{" "}
-                  <strong className="text-cream tabular-nums">{prev} €</strong> е
+                  <strong className="text-cream tabular-nums whitespace-nowrap">{prev} €</strong> е
                   записано в дневника като проба.
                 </p>
               ) : (
@@ -158,7 +158,7 @@ export function RevertPriceDialog({
                     aria-hidden
                   />
                   Цената е върната — drinkbring.com отново продава на{" "}
-                  <strong className="text-cream tabular-nums">{prev} €</strong>.
+                  <strong className="text-cream tabular-nums whitespace-nowrap">{prev} €</strong>.
                 </p>
               )}
             </div>
@@ -166,12 +166,12 @@ export function RevertPriceDialog({
             <>
               <p className="text-sm text-cream-muted leading-relaxed">
                 Цената ще бъде върната на{" "}
-                <strong className="text-cream tabular-nums">{prev} €</strong>
+                <strong className="text-cream tabular-nums whitespace-nowrap">{prev} €</strong>
                 {target.pushedPriceEur != null ? (
                   <>
                     {" "}
                     (в момента{" "}
-                    <span className="tabular-nums">
+                    <span className="tabular-nums whitespace-nowrap">
                       {target.pushedPriceEur.toFixed(2)} €
                     </span>
                     )

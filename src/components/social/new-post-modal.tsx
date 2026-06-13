@@ -99,10 +99,10 @@ function NewPostModal({ onClose }: { onClose: () => void }) {
       <div
         ref={panelRef}
         {...panelProps}
-        className="relative w-full max-w-lg rounded-xl border border-line-strong bg-ink-2 shadow-2xl overflow-hidden"
+        className="relative w-full max-w-lg max-h-[90vh] flex flex-col rounded-xl border border-line-strong bg-ink-2 shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <header className="flex items-center justify-between border-b border-line px-5 h-14">
+        <header className="flex items-center justify-between border-b border-line px-5 h-14 shrink-0">
           <div className="flex items-center gap-2">
             <Icons.sparkles className="size-4 text-brass" />
             <h2 id={titleId} className="text-sm font-normal text-cream">
@@ -118,7 +118,7 @@ function NewPostModal({ onClose }: { onClose: () => void }) {
           </button>
         </header>
 
-        <div className="p-5 space-y-4">
+        <div className="flex-1 overflow-y-auto p-5 space-y-4">
           <div>
             <span
               id={channelLabelId}
@@ -126,7 +126,7 @@ function NewPostModal({ onClose }: { onClose: () => void }) {
             >
               Канал
             </span>
-            <div className="flex gap-2" role="group" aria-labelledby={channelLabelId}>
+            <div className="flex flex-wrap gap-2" role="group" aria-labelledby={channelLabelId}>
               {CHANNELS.map((c) => (
                 <button
                   key={c.value}
@@ -195,7 +195,7 @@ function NewPostModal({ onClose }: { onClose: () => void }) {
           ) : null}
         </div>
 
-        <footer className="border-t border-line px-5 py-3 flex items-center justify-end gap-2">
+        <footer className="border-t border-line px-5 py-3 flex flex-wrap items-center justify-end gap-2 shrink-0">
           <Button variant="ghost" size="sm" onClick={onClose}>
             Откажи
           </Button>

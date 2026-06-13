@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Icons } from "@/components/ui/icons";
 import { StatTile } from "@/components/dashboard/stat-tile";
 import { Table, THead, Tr, Th, TBody, Td } from "@/components/ui/table";
+import { eur } from "@/lib/format";
 import { EmptyState } from "@/components/ui/empty";
 import { RefreshPricesButton } from "@/components/competitors/refresh-prices-button";
 import { DownloadCsvButton } from "@/components/competitors/csv-button";
@@ -127,7 +128,7 @@ export default async function CompetitorsPage() {
         </div>
       ) : null}
 
-      <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <section className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3 lg:gap-4">
         <StatTile
           variant="primary"
           label="Под нашата цена"
@@ -246,14 +247,14 @@ export default async function CompetitorsPage() {
                           title="Отвори в drinkbring.com"
                           className="text-cream hover:text-brass underline-offset-2 hover:underline inline-flex items-center justify-end gap-1"
                         >
-                          {o.ourPrice.toFixed(2)} €
+                          {eur(o.ourPrice)}
                           <Icons.external
                             className="size-3 opacity-60 shrink-0"
                             aria-hidden
                           />
                         </a>
                       ) : (
-                        <>{o.ourPrice.toFixed(2)} €</>
+                        <>{eur(o.ourPrice)}</>
                       )}
                     </Td>
                     <Td className="text-right tabular-nums">
@@ -266,7 +267,7 @@ export default async function CompetitorsPage() {
                           title={`Отвори в ${o.shopName}`}
                           className="hover:text-brass underline-offset-2 hover:underline inline-flex items-center gap-1"
                         >
-                          {o.compPrice.toFixed(2)} €
+                          {eur(o.compPrice)}
                           <span className="text-[10px] text-cream-faint">
                             {o.shopName}
                           </span>
@@ -277,7 +278,7 @@ export default async function CompetitorsPage() {
                         </a>
                       ) : (
                         <>
-                          {o.compPrice.toFixed(2)} €
+                          {eur(o.compPrice)}
                           <span className="text-[10px] text-cream-faint ml-1">
                             {o.shopName}
                           </span>

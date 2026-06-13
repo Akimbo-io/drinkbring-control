@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Icons } from "@/components/ui/icons";
 import { StatTile } from "@/components/dashboard/stat-tile";
 import { Table, THead, Tr, Th, TBody, Td } from "@/components/ui/table";
+import { eur } from "@/lib/format";
 import { EmptyState } from "@/components/ui/empty";
 import {
   getProducts,
@@ -201,15 +202,17 @@ export default async function PulsePage() {
                           {row.productSku ?? "—"}
                         </div>
                       </Td>
-                      <Td className="tabular-nums">{row.ourPrice.toFixed(2)} €</Td>
+                      <Td className="tabular-nums whitespace-nowrap">{eur(row.ourPrice)}</Td>
                       <Td>
-                        <div className="tabular-nums">{row.lowestPrice.toFixed(2)} €</div>
+                        <div className="tabular-nums whitespace-nowrap">{eur(row.lowestPrice)}</div>
                         <div className="text-[11px] text-cream-faint">
                           {row.lowestShopName ?? "—"}
                         </div>
                       </Td>
                       <Td>
-                        <Badge tone="danger">-{row.diff.toFixed(2)}</Badge>
+                        <Badge tone="danger" className="whitespace-nowrap">
+                          -{row.diff.toFixed(2)}
+                        </Badge>
                       </Td>
                       <Td className="text-right">
                         {/* The real approve flow lives on /competitors —

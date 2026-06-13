@@ -97,8 +97,8 @@ export function DismissedList({ rows }: { rows: PriceDismissal[] }) {
               <Tr>
                 <Th>Продукт</Th>
                 <Th>Магазин</Th>
-                <Th>Скрито на</Th>
-                <Th>Причина</Th>
+                <Th className="hidden sm:table-cell">Скрито на</Th>
+                <Th className="hidden sm:table-cell">Причина</Th>
                 <Th className="text-right">Действие</Th>
               </Tr>
             </THead>
@@ -130,10 +130,10 @@ export function DismissedList({ rows }: { rows: PriceDismissal[] }) {
                       )}
                     </Td>
                     <Td className="text-cream-muted">{r.shopName}</Td>
-                    <Td className="text-cream-muted whitespace-nowrap">
+                    <Td className="hidden sm:table-cell text-cream-muted whitespace-nowrap">
                       {formatDate(r.dismissedAt)}
                     </Td>
-                    <Td className="max-w-[16rem]">
+                    <Td className="hidden sm:table-cell max-w-[16rem]">
                       {r.reason ? (
                         <span className="text-xs text-cream-muted line-clamp-2">
                           {r.reason}

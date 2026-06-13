@@ -74,7 +74,8 @@ export function CardFooter({
   return (
     <div
       className={cn(
-        "flex items-center justify-between gap-2 px-6 py-4 border-t border-line",
+        "flex flex-col gap-2 px-6 py-4 border-t border-line",
+        "sm:flex-row sm:items-center sm:justify-between",
         className,
       )}
       {...props}

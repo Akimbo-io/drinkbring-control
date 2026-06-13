@@ -26,6 +26,7 @@ import { Badge } from "@/components/ui/badge";
 import { Icons } from "@/components/ui/icons";
 import { ModeBadge } from "@/components/ui/mode-badge";
 import { Table, THead, Tr, Th, TBody, Td } from "@/components/ui/table";
+import { eur } from "@/lib/format";
 import { SortableTh, sortRows, useTableSort } from "./sortable";
 import { PriceModal } from "./price-modal";
 import { DismissDialog } from "./dismiss-dialog";
@@ -233,11 +234,11 @@ export function PriceSuggestions({
                         title="Отвори в drinkbring.com"
                         className="text-cream hover:text-brass underline-offset-2 hover:underline inline-flex items-center justify-end gap-1"
                       >
-                        {r.ourPrice.toFixed(2)} €
+                        {eur(r.ourPrice)}
                         <Icons.external className="size-3 opacity-60 shrink-0" aria-hidden />
                       </a>
                     ) : (
-                      <>{r.ourPrice.toFixed(2)} €</>
+                      <>{eur(r.ourPrice)}</>
                     )}
                   </Td>
                   <Td className="text-right tabular-nums text-cream-muted">
@@ -250,19 +251,19 @@ export function PriceSuggestions({
                         title={`Отвори в ${r.lowestShopName}`}
                         className="text-cream-muted hover:text-brass underline-offset-2 hover:underline inline-flex items-center justify-end gap-1"
                       >
-                        {r.lowestPrice.toFixed(2)} €
+                        {eur(r.lowestPrice)}
                         <Icons.external className="size-2.5 opacity-60 shrink-0" aria-hidden />
                       </a>
                     ) : (
-                      <>{r.lowestPrice.toFixed(2)} €</>
+                      <>{eur(r.lowestPrice)}</>
                     )}
                     <div className="text-[10px] text-cream-faint truncate">
                       {r.lowestShopName}
                     </div>
                   </Td>
                   <Td className="text-right tabular-nums">
-                    <span className="text-brass font-medium">
-                      {r.suggestedEur.toFixed(2)} €
+                    <span className="text-brass font-medium whitespace-nowrap">
+                      {eur(r.suggestedEur)}
                     </span>
                   </Td>
                   <Td className="text-right">

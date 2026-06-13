@@ -282,7 +282,7 @@ export function CommandPalette() {
         aria-haspopup="dialog"
         aria-label={`Търсене (${shortcutLabel})`}
         className={cn(
-          "hidden sm:flex items-center gap-2 w-52 lg:w-72",
+          "hidden sm:flex items-center gap-2 w-48 sm:w-52 md:w-64 lg:w-72",
           "rounded-md border border-line bg-surface/40 px-3 py-2 text-sm",
           "text-cream-faint hover:border-line-strong hover:text-cream-muted",
           "transition-colors cursor-pointer",
@@ -417,14 +417,14 @@ export function CommandPalette() {
               ) : null}
             </div>
 
-            <div className="flex items-center gap-4 border-t border-line px-4 py-2 text-[11px] text-cream-faint">
-              <span>↑↓ — придвижване</span>
-              <span>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 sm:gap-4 border-t border-line px-4 py-2 text-[10px] sm:text-[11px] text-cream-faint">
+              <span className="whitespace-nowrap">↑↓ — придвижване</span>
+              <span className="whitespace-nowrap">
                 {activeItem?.kind === "product"
                   ? "Enter: отвори в магазина"
                   : "Enter — отваряне"}
               </span>
-              <span className="ml-auto">Esc — затваряне</span>
+              <span className="ml-auto whitespace-nowrap">Esc — затваряне</span>
             </div>
           </div>
         </div>
