@@ -1,7 +1,7 @@
 import { LoginForm } from "./login-form";
 import { BrandMark } from "@/components/layout/brand-mark";
 
-const CHANNELS = ["Каталог", "Конкуренти", "Социални", "Експорт", "Поща"];
+const CHANNELS = ["Каталог", "Конкуренти", "Социални", "Блог", "Цени"];
 
 export default function LoginPage() {
   return (

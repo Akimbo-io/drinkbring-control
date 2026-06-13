@@ -2,7 +2,7 @@ import { Icons } from "@/components/ui/icons";
 import type { DictKey } from "@/lib/i18n";
 
 /** Keys into the live approval-queue counts (see getQueueCounts in pulse-metrics). */
-export type NavCountKey = "catalog" | "blog" | "mail";
+export type NavCountKey = "catalog" | "blog";
 export type NavCounts = Partial<Record<NavCountKey, number>>;
 
 export type NavItem = {
@@ -44,7 +44,6 @@ export const navSections: NavSection[] = [
   {
     labelKey: "nav.section.tools",
     items: [
-      { href: "/mail", labelKey: "nav.mail", icon: "inbox", countKey: "mail" },
       { href: "/digest", labelKey: "nav.digest", icon: "newspaper" },
       { href: "/log", labelKey: "nav.log", icon: "clock" },
       { href: "/settings", labelKey: "nav.settings", icon: "cog" },

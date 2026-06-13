@@ -10,7 +10,6 @@
  */
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getPendingPushCount } from "@/lib/push";
-import { getMailStats } from "@/lib/mail";
 
 /** Statutory BGN→EUR rate (fixed by law at the 2026 euro switch). */
 const BGN_PER_EUR = 1.95583;
@@ -157,8 +156,6 @@ export type QueueCounts = {
   catalog: number;
   /** Blog posts in review. */
   blog: number;
-  /** Urgent mail (complaints + high importance). */
-  mail: number;
 };
 
 /**
@@ -177,10 +174,9 @@ export async function getBlogInReviewCount(): Promise<number> {
 }
 
 export async function getQueueCounts(): Promise<QueueCounts> {
-  const [catalog, blog, mailStats] = await Promise.all([
+  const [catalog, blog] = await Promise.all([
     getPendingPushCount(),
     getBlogInReviewCount(),
-    getMailStats(),
   ]);
-  return { catalog, blog, mail: mailStats.urgent };
+  return { catalog, blog };
 }

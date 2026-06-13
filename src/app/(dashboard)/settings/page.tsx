@@ -87,7 +87,7 @@ export default async function SettingsPage() {
         <PageHeader
           eyebrow="Настройки"
           title="Връзки и достъп"
-          description="Тук виждаш състоянието на връзките на таблото — магазин, поща, AI и социални канали. Ключовете се пазят само на сървъра."
+          description="Тук виждаш състоянието на връзките на таблото — магазин, AI и социални канали. Ключовете се пазят само на сървъра."
         />
         <p className="text-xs text-cream-faint mt-3">
           Статусите се проверяват при всяко отваряне на страницата.
@@ -125,23 +125,6 @@ export default async function SettingsPage() {
           <CardContent className="space-y-2">
             {integrations
               .filter((i) => ["anthropic", "openai"].includes(i.key))
-              .map((i) => (
-                <IntegrationRow key={i.key} i={i} check={statuses.get(i.key)} />
-              ))}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <div>
-              <CardTitle>Поща</CardTitle>
-              <CardDescription>Личен агент за Пламен</CardDescription>
-            </div>
-            <Icons.inbox className="text-brass size-5" />
-          </CardHeader>
-          <CardContent className="space-y-2">
-            {integrations
-              .filter((i) => i.key === "gmail")
               .map((i) => (
                 <IntegrationRow key={i.key} i={i} check={statuses.get(i.key)} />
               ))}

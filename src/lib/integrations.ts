@@ -45,7 +45,6 @@ const STATIC: { key: string; envVars: string[] }[] = [
   { key: "cloudcart", envVars: ["CLOUDCART_API_BASE", "CLOUDCART_API_KEY"] },
   { key: "anthropic", envVars: ["ANTHROPIC_API_KEY"] },
   { key: "openai",    envVars: ["OPENAI_API_KEY"] },
-  { key: "gmail",     envVars: ["GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET"] },
   // Publishing goes through Buffer (one key for FB/IG/TikTok/YouTube) — the
   // old per-platform Meta/TikTok app entries are gone on purpose.
   { key: "buffer",    envVars: ["BUFFER_API_KEY"] },
@@ -65,10 +64,7 @@ async function checkIntegration(key: string): Promise<IntegrationCheck> {
     return {
       key,
       status: "missing",
-      detail:
-        key === "gmail"
-          ? "Чака се ключ за достъп от Google. Добавя се от техническия екип."
-          : "Чака се ключ за достъп. Добавя се от техническия екип.",
+      detail: "Чака се ключ за достъп. Добавя се от техническия екип.",
       techDetail: `липсват: ${missing.join(", ")}`,
     };
   }

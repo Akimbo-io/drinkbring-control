@@ -17,7 +17,6 @@ import {
 import { getBlogInReviewCount, getPulsePriceMetrics } from "@/lib/pulse-metrics";
 import { getSocialPosts } from "@/lib/social";
 import { getExportLeads } from "@/lib/export";
-import { getMailStats } from "@/lib/mail";
 import { getPendingPushCount } from "@/lib/push";
 import { getLatestDigest } from "@/lib/digest";
 import { getAuthUser } from "@/lib/auth";
@@ -29,7 +28,6 @@ export default async function PulsePage() {
     posts,
     leads,
     descStatus,
-    mailStats,
     pendingPush,
     blogInReview,
     digest,
@@ -41,7 +39,6 @@ export default async function PulsePage() {
     getSocialPosts(4),
     getExportLeads(50),
     getProductDescriptionStatus(),
-    getMailStats(),
     getPendingPushCount(),
     getBlogInReviewCount(),
     getLatestDigest(),
@@ -102,13 +99,6 @@ export default async function PulsePage() {
       count: blogInReview,
       badgeText: blogInReview.toLocaleString("bg-BG"),
       tone: "brass",
-    },
-    {
-      href: "/mail",
-      label: "Спешна поща",
-      count: mailStats.urgent,
-      badgeText: mailStats.urgent.toLocaleString("bg-BG"),
-      tone: "danger",
     },
   ];
 
@@ -338,7 +328,7 @@ export default async function PulsePage() {
         </div>
       </section>
 
-      <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+      <section className="grid grid-cols-1 md:grid-cols-2 gap-5">
         <Card>
           <CardHeader>
             <div>
@@ -408,45 +398,6 @@ export default async function PulsePage() {
             <Button variant="secondary" size="sm" className="w-full" asChild>
               <Link href="/export">
                 <Icons.send /> Отвори износ
-              </Link>
-            </Button>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <div>
-              <CardTitle>Поща на Пламен</CardTitle>
-              <CardDescription>Подредена от AI</CardDescription>
-            </div>
-            <Icons.inbox className="text-brass size-5" />
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <div className="grid grid-cols-3 gap-2 text-center">
-              <div className="rounded-md border border-line bg-ink-2 p-2">
-                <div className="display text-xl text-cream">{mailStats.urgent}</div>
-                <div className="text-[10px] uppercase tracking-wider text-cream-faint">
-                  Спешни
-                </div>
-              </div>
-              <div className="rounded-md border border-line bg-ink-2 p-2">
-                <div className="display text-xl text-cream">
-                  {mailStats.draftsReady}
-                </div>
-                <div className="text-[10px] uppercase tracking-wider text-cream-faint">
-                  Чернови
-                </div>
-              </div>
-              <div className="rounded-md border border-line bg-ink-2 p-2">
-                <div className="display text-xl text-cream">{mailStats.total}</div>
-                <div className="text-[10px] uppercase tracking-wider text-cream-faint">
-                  Общо
-                </div>
-              </div>
-            </div>
-            <Button variant="secondary" size="sm" className="w-full" asChild>
-              <Link href="/mail">
-                <Icons.mail /> Отвори поща
               </Link>
             </Button>
           </CardContent>
