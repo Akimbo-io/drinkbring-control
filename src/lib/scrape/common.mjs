@@ -82,20 +82,30 @@ export const BGN_PER_EUR = 1.95583;
  */
 export function parsePriceEur(text) {
   if (!text) return null;
-  // € either side of the number: "€61.78" or "26,06 €"
+  // A price number is either thousands-grouped ("1 234,56", "1.234,56") or a
+  // plain run of digits ("6499.01"), each with an optional 1-2 digit decimal.
+  // The plain-run alternative is essential: without it a 4+ digit price that
+  // lacks a thousands separator loses its leading digits — "6499.01" was
+  // parsed as "499.01" (the Remy Martin Louis XIII bug: real EUR 3322 shown
+  // as EUR 255, fixed 2026-06-13). Separators: space, nbsp, narrow-nbsp, dot.
+  const SEP = "[ \\u00a0\\u202f.,]";
+  const NUM = `\\d{1,3}(?:${SEP}\\d{3})+(?:[.,]\\d{1,2})?|\\d+(?:[.,]\\d{1,2})?`;
+  const clean = (s) =>
+    s.replace(/[   .](?=\d{3})/g, "").replace(",", ".");
+
+  // € either side of the number: "€61.78" or "26,06 €". The € figure is the
+  // shop's canonical price (Bulgaria dual-displays €/лв by law since 2026).
   const eurMatch =
-    text.match(/€\s*(\d{1,3}(?:[  .,]\d{3})*[.,]\d{1,2}|\d+)/) ??
-    text.match(/(\d{1,3}(?:[  .,]\d{3})*[.,]\d{1,2}|\d+)\s*€/);
+    text.match(new RegExp(`€\\s*(${NUM})`)) ??
+    text.match(new RegExp(`(${NUM})\\s*€`));
   if (eurMatch) {
-    const cleaned = eurMatch[1].replace(/[  .](?=\d{3})/g, "").replace(",", ".");
-    const n = Number(cleaned);
+    const n = Number(clean(eurMatch[1]));
     if (Number.isFinite(n) && n > 0) return Math.round(n * 100) / 100;
   }
-  // лв-only fallback → convert at the statutory rate
-  const bgnMatch = text.match(/(\d{1,3}(?:[  .,]\d{3})*[.,]\d{1,2}|\d+)\s*лв/i);
+  // лв-only fallback → convert at the statutory rate.
+  const bgnMatch = text.match(new RegExp(`(${NUM})\\s*лв`, "i"));
   if (bgnMatch) {
-    const cleaned = bgnMatch[1].replace(/[  .](?=\d{3})/g, "").replace(",", ".");
-    const n = Number(cleaned);
+    const n = Number(clean(bgnMatch[1]));
     if (Number.isFinite(n) && n > 0) return Math.round((n / BGN_PER_EUR) * 100) / 100;
   }
   return null;
