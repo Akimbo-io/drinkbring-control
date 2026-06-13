@@ -4,9 +4,10 @@ import { NextResponse, type NextRequest } from "next/server";
 // Endpoints that authenticate themselves with their own secret header.
 // They bypass the session gate so external services can reach them.
 const PUBLIC_ENDPOINTS = [
-  "/api/cloudcart/webhook",  // CloudCart → X-Webhook-Secret
-  "/api/cron/sync-all",      // Supabase pg_cron → X-Cron-Secret
-  "/api/cron/news-digest",   // Supabase pg_cron → X-Cron-Secret
+  "/api/cloudcart/webhook",     // CloudCart → X-Webhook-Secret
+  "/api/cron/sync-all",         // Supabase pg_cron → X-Cron-Secret
+  "/api/cron/news-digest",      // Supabase pg_cron → X-Cron-Secret
+  "/api/cron/blog-autodraft",   // Supabase pg_cron → X-Cron-Secret
 ];
 
 function isPublicEndpoint(pathname: string): boolean {

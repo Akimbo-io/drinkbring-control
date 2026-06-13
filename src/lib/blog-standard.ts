@@ -181,6 +181,8 @@ export type BlogBrief = {
   cluster?: string;
   author?: string;
   month?: number; // 1-12; defaults to current Sofia month
+  auto?: boolean; // true → produced by the daily auto-draft cron
+  autoDate?: string; // YYYY-MM-DD (Sofia) the auto-draft was made; one per day
 };
 
 export type ShortlistProduct = {
