@@ -1,12 +1,30 @@
 /**
- * POST /api/blog/[id]/image — generate the AI hero image for a draft.
+ * POST /api/blog/[id]/image — generate AI images for a draft.
  *
- * Separate step from text generation so each request stays well inside the
- * 300s serverless cap (kie.ai alone can poll for ~4 minutes). On success the
- * body is re-rendered with the hero at the top + JSON-LD image set.
+ * Generates TWO images in parallel via gpt-image-2:
+ *   1. heroUrl      — in-article body image (bright, editorial, clean photo)
+ *   2. thumbnailUrl — listing cover: a clean plate with the title (Cormorant Garamond)
+ *                     and the DrinkBring logo composited on afterwards (lib/blog-cover)
+ *
+ * Both images are generated using real DrinkBring product photos as reference images
+ * (via the /edits endpoint) so the actual bottles from the article appear in the composition.
+ * Falls back to text-only generation if no catalog matches are found.
+ *
+ * Both are uploaded to Supabase Storage under SEO-friendly, slug-based object names.
+ * rerenderPost() injects the hero into body_html; cover_image_url stores the cover
+ * which the publish route later sends to CloudCart as the post image.
  */
 import { NextResponse } from "next/server";
-import { generateImage, rehostImage } from "@/lib/social-image";
+import {
+  generateBlogHeroImage,
+  generateBlogHeroImageWithRefs,
+  buildBlogHeroPrompt,
+  buildBlogThumbnailPrompt,
+  extractBlogProducts,
+  findCatalogProductImages,
+} from "@/lib/social-image";
+import { composeBlogCover } from "@/lib/blog-cover";
+import { slugify } from "@/lib/blog-standard";
 import { rerenderPost } from "@/lib/blog-generate";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getAuthUser, unauthorized } from "@/lib/auth";
@@ -14,16 +32,6 @@ import { getAuthUser, unauthorized } from "@/lib/auth";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
-
-function heroPrompt(title: string, cluster: string | null): string {
-  const subject = cluster ? `${title} (${cluster})` : title;
-  return (
-    `Editorial hero photograph for a premium Bulgarian drinks-magazine article titled "${subject}". ` +
-    "Atmospheric lifestyle scene with bottles and glassware, shallow depth of field, " +
-    "cinematic studio lighting, rich shadows, editorial drinks photography, premium brand aesthetic, " +
-    "high detail, photorealistic, no text, no watermark, no logo, no people's faces."
-  );
-}
 
 export async function POST(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   if (!(await getAuthUser())) return unauthorized();
@@ -39,7 +47,7 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
   }
   const { data: row, error } = await sb
     .from("blog_posts")
-    .select("id, title, cluster, status")
+    .select("id, slug, title, cluster, status, body_html")
     .eq("id", postId)
     .maybeSingle();
   if (error || !row) {
@@ -47,30 +55,64 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
   }
   if ((row as { status: string }).status === "published") {
     return NextResponse.json(
-      { error: "статията е вече публикувана — смени изображението в CloudCart" },
+      { error: "статията вече е публикувана — смени изображението в CloudCart" },
       { status: 409 },
     );
   }
 
-  const result = await generateImage(
-    heroPrompt((row as { title: string }).title, (row as { cluster: string | null }).cluster),
-    { size: "3:2" },
-  );
-  if ("error" in result) {
-    return NextResponse.json({ ok: false, error: result.error }, { status: 502 });
-  }
+  const title = (row as { title: string }).title;
+  const cluster = (row as { cluster: string | null }).cluster;
+  const bodyHtml = (row as { body_html: string | null }).body_html ?? "";
 
-  // Re-host the temporary kie.ai URL to durable Storage before it gets baked
-  // into the body + JSON-LD + cover_image_url. Fail-soft: falls back to the
-  // kie.ai URL if Storage is unavailable.
-  const heroUrl = await rehostImage(result.url, `blog/${postId}/hero`);
+  // SEO-friendly object names from the post slug (transliterated Cyrillic→Latin),
+  // e.g. blog/42/top-uiskita-za-podaruk-cover.png instead of blog/42/thumbnail.png.
+  const slugRaw = (row as { slug: string | null }).slug;
+  const seoSlug = slugRaw && slugRaw.length > 0 ? slugRaw : slugify(title);
+  const heroKey = `blog/${postId}/${seoSlug}`;
+  const coverKey = `blog/${postId}/${seoSlug}-cover`;
+
+  // Extract product names from body and find real catalog images to use as references.
+  // This runs in parallel with nothing else since the image calls depend on the refs.
+  const productNames = bodyHtml ? await extractBlogProducts(bodyHtml) : [];
+  const refImageUrls = await findCatalogProductImages(productNames, cluster);
+
+  const hasRefs = refImageUrls.length > 0;
+  const heroPrompt = buildBlogHeroPrompt(title, cluster, hasRefs);
+  const thumbPrompt = buildBlogThumbnailPrompt(title, cluster, hasRefs);
+
+  // Generate body hero + listing cover in parallel (gpt-image-2, b64 → Storage).
+  // If we have catalog product images, use the /edits endpoint so real bottles appear.
+  // The hero stays a clean photo; the cover gets the title + logo composited on
+  // before upload via the transform hook (lib/blog-cover).
+  const coverTransform = (buf: Buffer) => composeBlogCover(buf, title);
+  const [heroResult, thumbResult] = await Promise.all([
+    hasRefs
+      ? generateBlogHeroImageWithRefs(heroPrompt, heroKey, refImageUrls)
+      : generateBlogHeroImage(heroPrompt, heroKey),
+    hasRefs
+      ? generateBlogHeroImageWithRefs(thumbPrompt, coverKey, refImageUrls, { transform: coverTransform })
+      : generateBlogHeroImage(thumbPrompt, coverKey, { transform: coverTransform }),
+  ]);
+
+  if ("error" in heroResult) {
+    return NextResponse.json({ ok: false, error: heroResult.error }, { status: 502 });
+  }
+  const heroUrl = heroResult.url;
+  // Thumbnail failure is non-fatal — fall back to reusing the hero
+  const thumbnailUrl = "error" in thumbResult ? heroUrl : thumbResult.url;
 
   const rer = await rerenderPost(postId, { heroUrl });
   if (!rer.ok) {
     return NextResponse.json(
-      { ok: false, error: `изображението е готово (${heroUrl}), но рендерът се провали: ${rer.error}` },
+      { ok: false, error: `изображенията са готови, но рендерът се провали: ${rer.error}` },
       { status: 500 },
     );
   }
-  return NextResponse.json({ ok: true, url: heroUrl, warnings: rer.warnings });
+
+  // Store the thumbnail URL so publish route can push it to CloudCart
+  if (sb) {
+    await sb.from("blog_posts").update({ cover_image_url: thumbnailUrl } as never).eq("id", postId);
+  }
+
+  return NextResponse.json({ ok: true, hero_url: heroUrl, thumbnail_url: thumbnailUrl, warnings: rer.warnings });
 }

@@ -120,7 +120,7 @@ export function suggestPrice(
 
   const dropPct = (Math.abs(deltaCents) / ourCents) * 100;
   const reason = capped
-    ? `капнато на −${rules.maxDropPct}% защита — провери съвпадението, конкурентът е още по-ниско`
+    ? `ограничено до −${rules.maxDropPct}% защита — провери съвпадението, конкурентната цена е още по-ниска`
     : rules.beatByPct > 0
       ? `бие най-ниската с ${rules.beatByPct}%`
       : "изравнява най-ниската на пазара (закръглено до .99)";

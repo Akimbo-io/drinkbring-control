@@ -37,7 +37,7 @@ export async function POST(req: Request) {
   const sb = await getSupabaseServerClient();
   const { data: row, error } = await sb
     .from("products")
-    .select("name, ai_description, ai_enriched_at, cloudcart_pushed_at, url")
+    .select("name, ai_description, ai_enriched_at, cloudcart_pushed_at, url, image, price")
     .eq("cloudcart_id", ccId)
     .maybeSingle();
   if (error || !row) {
@@ -76,5 +76,7 @@ export async function POST(req: Request) {
     cloudcart_pushed_at: row.cloudcart_pushed_at,
     shop_description_live: liveCurrent,
     shop_description_live_error: liveError,
+    image_url: row.image ?? null,
+    price: row.price ?? null,
   });
 }

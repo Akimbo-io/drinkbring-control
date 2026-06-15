@@ -90,7 +90,7 @@ export async function POST(req: Request) {
       {
         error: "no previous price recorded",
         message:
-          "В дневника няма записана предишна цена — коригирай ръчно в CloudCart администрацията.",
+          "В дневника няма записана предишна цена — коригирай ръчно в CloudCart админа.",
       },
       { status: 409 },
     );

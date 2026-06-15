@@ -18,6 +18,8 @@ type PreviewResponse = {
   cloudcart_pushed_at: string | null;
   shop_description_live: string | null;
   shop_description_live_error: string | null;
+  image_url: string | null;
+  price: number | null;
 };
 
 type CommitResponse = {
@@ -222,11 +224,34 @@ export function PushModal({
 
   if (!current) return null;
 
+  const navPrevDisabled = !hasPrev || busy || done;
+  const navNextDisabled = !hasNext || busy || done;
+
   return (
     <div
-      className="fixed inset-0 z-50 grid place-items-center bg-ink/80 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-ink/80 backdrop-blur-sm p-2 sm:p-4 gap-1 sm:gap-3"
       onClick={onClose}
     >
+      {/* Left navigation arrow — sits outside the modal panel */}
+      <button
+        className={cn(
+          "flex-none size-9 sm:size-12 rounded-full border border-line-strong/60 bg-ink-3/80 backdrop-blur-sm",
+          "flex items-center justify-center text-cream-faint transition-all cursor-pointer",
+          navPrevDisabled
+            ? "opacity-20 cursor-not-allowed"
+            : "hover:text-cream hover:border-line-strong hover:bg-ink-3",
+        )}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (!navPrevDisabled) onNavigate(index - 1);
+        }}
+        aria-label="Предишен продукт"
+        aria-disabled={navPrevDisabled}
+      >
+        <Icons.chevronLeft className="size-5 sm:size-7" />
+      </button>
+
+      {/* Modal panel */}
       <div
         ref={panelRef}
         {...panelProps}
@@ -234,51 +259,60 @@ export function PushModal({
         className="relative w-full max-w-5xl max-h-[90vh] flex flex-col rounded-xl border border-line-strong bg-ink-2 shadow-2xl overflow-hidden outline-none"
         onClick={(e) => e.stopPropagation()}
       >
-        <header className="flex items-center justify-between gap-3 border-b border-line px-5 h-14 shrink-0">
+        {/* Header: product thumbnail + name + price + counter + close */}
+        <header className="flex items-center justify-between gap-4 border-b border-line px-5 py-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            <Icons.sparkles className="size-4 text-brass shrink-0" />
+            {/* Product thumbnail — appears once preview loads */}
+            <div className="size-11 rounded-lg overflow-hidden border border-line bg-ink-3 shrink-0 flex items-center justify-center">
+              {preview?.image_url ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={preview.image_url}
+                  alt=""
+                  className="size-11 object-cover"
+                />
+              ) : (
+                <Icons.sparkles className="size-4 text-brass" />
+              )}
+            </div>
             <div className="min-w-0">
-              <div id={TITLE_ID} className="text-sm text-cream truncate">
+              <div
+                id={TITLE_ID}
+                className="text-sm font-medium text-cream truncate leading-snug"
+              >
                 {done ? "Прегледът завърши" : current.name}
               </div>
-              <div className="text-[11px] text-cream-faint mono-num">
-                {done
-                  ? "Опашката е обработена"
-                  : `CloudCart #${cloudcartId}`}
+              <div className="flex items-center gap-2 text-[11px] text-cream-faint mono-num mt-0.5">
+                {done ? (
+                  <span>Опашката е обработена</span>
+                ) : (
+                  <>
+                    <span>CloudCart #{cloudcartId}</span>
+                    {preview?.price != null && (
+                      <>
+                        <span className="opacity-40">·</span>
+                        <span className="text-brass whitespace-nowrap">
+                          {preview.price.toFixed(2)} EUR
+                        </span>
+                      </>
+                    )}
+                  </>
+                )}
               </div>
             </div>
           </div>
-          <div className="flex items-center gap-1 shrink-0">
+
+          <div className="flex items-center gap-3 shrink-0">
             <span
-              className="text-[11px] text-cream-faint tabular-nums mr-1"
+              className="text-[11px] text-cream-faint tabular-nums"
               aria-live="polite"
             >
               {index + 1} от {queue.length}
             </span>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-8"
-              onClick={() => onNavigate(index - 1)}
-              disabled={!hasPrev || busy || done}
-              aria-label="Предишен продукт"
-            >
-              <Icons.chevronLeft />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="size-8"
-              onClick={() => onNavigate(index + 1)}
-              disabled={!hasNext || busy || done}
-              aria-label="Следващ продукт"
-            >
-              <Icons.chevronRight />
-            </Button>
             <button
               onClick={onClose}
               aria-label="Затвори"
-              className="ml-1 text-cream-faint hover:text-cream transition-colors cursor-pointer"
+              className="text-cream-faint hover:text-cream transition-colors cursor-pointer"
             >
               <Icons.x className="size-5" />
             </button>
@@ -294,7 +328,7 @@ export function PushModal({
             <div className="rounded-md border border-success/40 bg-success/5 p-6 text-center space-y-3">
               <Icons.check className="mx-auto size-10 text-success" />
               <div className="text-cream font-medium">
-                Прегледа всички! Останаха 0.
+                Прегледа ги всички! Остават 0.
               </div>
               <div className="text-cream-muted text-xs">
                 {liveEnabled
@@ -306,7 +340,7 @@ export function PushModal({
             <div className="grid place-items-center h-40 text-cream-faint">
               <div className="flex items-center gap-2 text-sm">
                 <Icons.loader className="animate-spin size-4" />
-                Зарежда живо състояние от drinkbring.com…
+                Зарежда се актуалното състояние от drinkbring.com…
               </div>
             </div>
           ) : phase === "error" ? (
@@ -315,14 +349,14 @@ export function PushModal({
               <div className="text-cream-muted text-xs">{error}</div>
               {hasNext ? (
                 <div className="text-cream-faint text-xs mt-2">
-                  Можеш да продължиш със следващия продукт от стрелките горе.
+                  Можеш да продължиш със следващия продукт от стрелките отстрани.
                 </div>
               ) : null}
             </div>
           ) : preview ? (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <Pane
-                label="В момента на drinkbring.com"
+                label="В момента в drinkbring.com"
                 badge={<Badge tone="neutral">текущо</Badge>}
               >
                 {preview.shop_description_live_error ? (
@@ -391,13 +425,13 @@ export function PushModal({
         </div>
 
         {done ? (
-          <footer className="border-t border-line px-5 py-3 flex items-center justify-end gap-2 shrink-0">
+          <footer className="border-t border-line px-5 py-3 flex flex-wrap items-center justify-end gap-2 shrink-0">
             <Button variant="secondary" size="sm" onClick={onClose}>
               Затвори
             </Button>
           </footer>
         ) : phase === "ready" ? (
-          <footer className="border-t border-line px-5 py-3 flex items-center justify-end gap-2 shrink-0">
+          <footer className="border-t border-line px-5 py-3 flex flex-wrap items-center justify-end gap-2 shrink-0">
             <Button variant="ghost" size="sm" onClick={onClose}>
               Откажи
             </Button>
@@ -425,6 +459,25 @@ export function PushModal({
           </footer>
         ) : null}
       </div>
+
+      {/* Right navigation arrow — sits outside the modal panel */}
+      <button
+        className={cn(
+          "flex-none size-9 sm:size-12 rounded-full border border-line-strong/60 bg-ink-3/80 backdrop-blur-sm",
+          "flex items-center justify-center text-cream-faint transition-all cursor-pointer",
+          navNextDisabled
+            ? "opacity-20 cursor-not-allowed"
+            : "hover:text-cream hover:border-line-strong hover:bg-ink-3",
+        )}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (!navNextDisabled) onNavigate(index + 1);
+        }}
+        aria-label="Следващ продукт"
+        aria-disabled={navNextDisabled}
+      >
+        <Icons.chevronRight className="size-5 sm:size-7" />
+      </button>
     </div>
   );
 }

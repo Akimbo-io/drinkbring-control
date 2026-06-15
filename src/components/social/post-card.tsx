@@ -32,7 +32,7 @@ const statusMeta: Record<
 > = {
   drafted: { tone: "brass", label: "Чернова" },
   approved: { tone: "success", label: "Одобрен" },
-  scheduled: { tone: "info", label: "Планиран" },
+  scheduled: { tone: "info", label: "Насрочен" },
   published: { tone: "neutral", label: "Публикуван" },
   failed: { tone: "danger", label: "Неуспешен" },
 };

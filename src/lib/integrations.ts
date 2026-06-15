@@ -109,7 +109,7 @@ async function checkIntegration(key: string): Promise<IntegrationCheck> {
         return {
           key,
           status: "error",
-          detail: "Връзката с Buffer не успя.",
+          detail: "Свързването с Buffer не успя.",
           techDetail: (e as Error).message.slice(0, 120),
         };
       }
@@ -124,7 +124,7 @@ async function checkIntegration(key: string): Promise<IntegrationCheck> {
       return {
         key,
         status: "configured",
-        detail: "Ключовете са въведени, но връзката още не е направена.",
+        detail: "Ключовете са въведени, но връзката още не е установена.",
       };
   }
 }

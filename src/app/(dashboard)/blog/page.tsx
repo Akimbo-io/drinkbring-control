@@ -11,7 +11,9 @@ import { EmptyState } from "@/components/ui/empty";
 import { ModeBanner } from "@/components/ui/mode-badge";
 import { NewArticleButton } from "@/components/blog/composer";
 import { ArticleCard } from "@/components/blog/article-card";
-import { getBlogPosts } from "@/lib/blog";
+import { CadencePanel } from "@/components/blog/cadence-panel";
+import { getBlogPosts, getPublishedTimeline } from "@/lib/blog";
+import { computeCadence } from "@/lib/blog-cadence";
 
 export const dynamic = "force-dynamic";
 
@@ -19,10 +21,14 @@ export default async function BlogPage() {
   // Master switch for live publishing — read server-side so the UI can show
   // the mode BEFORE anyone clicks publish (never leak the env name to users).
   const publishLive = process.env.BLOG_PUBLISH_ENABLED === "true";
-  const posts = await getBlogPosts(25);
+  const [posts, timeline] = await Promise.all([
+    getBlogPosts(25),
+    getPublishedTimeline(),
+  ]);
+  const cadence = computeCadence(timeline, new Date());
   const drafts = posts.filter((p) => p.status === "draft").length;
   const inReview = posts.filter((p) => p.status === "in_review").length;
-  const published = posts.filter((p) => p.status === "published").length;
+  const published = cadence.totalPublished;
 
   return (
     <>
@@ -100,34 +106,7 @@ export default async function BlogPage() {
             </CardContent>
           </Card>
 
-          <Card>
-            <CardHeader>
-              <div>
-                <CardTitle>График</CardTitle>
-                <CardDescription>Каданс за нов домейн</CardDescription>
-              </div>
-              <Icons.calendar className="text-brass size-5" />
-            </CardHeader>
-            <CardContent>
-              <ul className="space-y-2 text-xs text-cream-muted leading-relaxed">
-                <li>
-                  <span className="text-cream">Седмици 1–12:</span> 2 статии/седмица
-                  (вторник + четвъртък, ~10:00). Никога повече от това на нов домейн.
-                </li>
-                <li>
-                  <span className="text-cream">Месец 4+:</span> 3–5/седмица при растящо
-                  доверие.
-                </li>
-                <li>
-                  <span className="text-cream">Индексиране:</span> първи резултати след
-                  30–45 дни; топ-20 позиции около месец 2–3.
-                </li>
-                <li className="text-cream-faint">
-                  Преглед на човек: ~30–45 мин на статия преди публикуване.
-                </li>
-              </ul>
-            </CardContent>
-          </Card>
+          <CadencePanel cadence={cadence} />
         </div>
       </section>
     </>

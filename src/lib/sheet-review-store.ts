@@ -1,0 +1,93 @@
+/**
+ * Browser-side hand-off + working state for the sheet-review flow.
+ *
+ * The upload card parses a file (server, mode=parse) then stashes the result
+ * here and navigates to /catalog/review. The review page reads it back, and
+ * re-saves on every edit/approval so a refresh restores exactly where you were.
+ * Approved products live in CloudCart for good, so the only thing at risk if
+ * the tab is closed is un-approved edits — which is the trade-off we picked.
+ *
+ * sessionStorage (not localStorage): scoped to the tab, cleared when it closes,
+ * which is the right lifetime for a one-sitting review.
+ */
+import type { SheetRow, ParseResult } from "@/lib/sheet-parser";
+
+const KEY = "drinkbring:sheet-review:v1";
+
+export type RowStatus =
+  | "pending" // not yet acted on
+  | "describing" // AI is writing the description
+  | "review" // description ready, awaiting human confirm
+  | "creating" // pushing to CloudCart
+  | "created" // live as a draft in CloudCart
+  | "error"; // last action failed
+
+export type ReviewRow = {
+  /** Stable local id (the row never moves between sessions). */
+  id: string;
+  name: string;
+  sku: string | null;
+  /** Original sheet group string, kept for reference / re-resolving. */
+  category: string | null;
+  /** Chosen CloudCart category id (prefilled by the auto-resolver). */
+  categoryId: number;
+  price: number | null;
+  status: RowStatus;
+  /** AI description, editable before push. */
+  description: string;
+  error?: string;
+  /** Non-fatal note, e.g. created but price/variant failed. */
+  warn?: string;
+  /** CloudCart product id once created. */
+  productId?: number;
+};
+
+export type ReviewState = {
+  rows: ReviewRow[];
+  mapping: ParseResult["mapping"];
+  /** Source filename, shown in the page header. */
+  fileName: string;
+};
+
+/** Payload the upload card writes before navigating. */
+export type ParsedHandoff = {
+  rows: SheetRow[];
+  mapping: ParseResult["mapping"];
+  fileName: string;
+};
+
+export function saveHandoff(payload: ParsedHandoff): void {
+  if (typeof window === "undefined") return;
+  sessionStorage.setItem(KEY, JSON.stringify({ kind: "parsed", ...payload }));
+}
+
+export function saveState(state: ReviewState): void {
+  if (typeof window === "undefined") return;
+  sessionStorage.setItem(KEY, JSON.stringify({ kind: "state", ...state }));
+}
+
+export function clearReview(): void {
+  if (typeof window === "undefined") return;
+  sessionStorage.removeItem(KEY);
+}
+
+/**
+ * Read whatever is stored. Returns either a fresh hand-off from the upload card
+ * (needs initialising into rows) or an already-initialised review state, or
+ * null when there's nothing to review.
+ */
+export function readStored():
+  | ({ kind: "parsed" } & ParsedHandoff)
+  | ({ kind: "state" } & ReviewState)
+  | null {
+  if (typeof window === "undefined") return null;
+  const raw = sessionStorage.getItem(KEY);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed?.kind === "parsed" || parsed?.kind === "state") return parsed;
+    return null;
+  } catch {
+    return null;
+  }
+}

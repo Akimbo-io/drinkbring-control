@@ -135,7 +135,7 @@ export default async function SocialPage() {
             <CardContent className="space-y-3">
               {/* h4 (not SectionLabel/h2): keeps heading order under the h3 CardTitle */}
               <h4 className="text-[11px] uppercase tracking-[0.16em] text-cream-faint mb-3">
-                Гласа
+                Глас
               </h4>
               <ul className="space-y-2 text-xs text-cream-muted">
                 <li className="flex items-start gap-2">
@@ -148,7 +148,7 @@ export default async function SocialPage() {
                 </li>
                 <li className="flex items-start gap-2">
                   <Icons.check className="text-success size-3.5 mt-0.5 shrink-0" />
-                  Препоръки за хранене, не повод
+                  Препоръки за съчетаване, не за повод
                 </li>
               </ul>
             </CardContent>

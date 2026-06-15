@@ -58,7 +58,7 @@ export default async function PulsePage() {
       ? user.user_metadata.name.trim()
       : "";
   const displayName = metaName || user?.email?.split("@")[0] || "";
-  const greeting = displayName ? `Здравей, ${displayName}` : "Добре дошли";
+  const greeting = displayName ? `Здравей, ${displayName}` : "Здравей";
 
   const lastSyncRelative = lastSync
     ? formatDistanceToNow(new Date(lastSync), { addSuffix: true, locale: bg })
@@ -119,8 +119,8 @@ export default async function PulsePage() {
           hint={
             productPage.source === "supabase"
               ? lastSyncRelative
-                ? `живи данни от магазина · обновено ${lastSyncRelative}`
-                : "живи данни от магазина"
+                ? `данни на живо от магазина · обновено ${lastSyncRelative}`
+                : "данни на живо от магазина"
               : productPage.source === "snapshot"
                 ? "от локално копие (не на живо)"
                 : "няма данни"
@@ -282,7 +282,7 @@ export default async function PulsePage() {
               </div>
               <Button variant="ghost" size="sm" asChild>
                 <Link href="/social">
-                  Открий <Icons.arrowUpRight />
+                  Виж всички <Icons.arrowUpRight />
                 </Link>
               </Button>
             </CardHeader>
@@ -369,7 +369,7 @@ export default async function PulsePage() {
         <Card>
           <CardHeader>
             <div>
-              <CardTitle>Експорт сделки</CardTitle>
+              <CardTitle>Сделки за износ</CardTitle>
               <CardDescription>В отворен разговор: {activeLeads}</CardDescription>
             </div>
             <Icons.globe className="text-brass size-5" />

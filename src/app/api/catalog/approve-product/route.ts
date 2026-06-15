@@ -1,0 +1,118 @@
+/**
+ * POST /api/catalog/approve-product
+ *
+ * Per-row engine behind the sheet-review page. Two actions on one product:
+ *
+ *   action = "describe"
+ *     → Mine keywords + generate the Bulgarian AI description. Touches NO store.
+ *       Returns { description }. The reviewer edits it before confirming.
+ *
+ *   action = "create"
+ *     → Create the product in CloudCart as a draft (category relationship), then
+ *       attach a variant carrying price + SKU. Returns { productId, warn? }.
+ *       A variant failure is surfaced as a non-fatal `warn` (the product is kept).
+ *
+ * Body: { action, product: { name, sku?, category?, categoryId?, price?, description? } }
+ */
+import { generateAiDescription, mineProductKeywords } from "@/lib/ai-enrichment";
+import { createProduct, createVariant } from "@/lib/cloudcart";
+import { resolveCategoryId } from "@/lib/category-map";
+import { getAuthUser, unauthorized } from "@/lib/auth";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
+function json(obj: unknown, status = 200): Response {
+  return new Response(JSON.stringify(obj), {
+    status,
+    headers: { "content-type": "application/json; charset=utf-8" },
+  });
+}
+
+/** Pull a human-readable message out of a CloudCart JSON:API error body. */
+function ccErrorMessage(body: unknown, status: number): string {
+  const b = body as { errors?: Array<{ detail?: string; title?: string }> } | null;
+  const first = b?.errors?.[0];
+  const msg = first?.detail || first?.title;
+  return msg ? `CloudCart ${status}: ${msg}` : `CloudCart ${status}`;
+}
+
+type ProductPayload = {
+  name?: string;
+  sku?: string | null;
+  category?: string | null;
+  categoryId?: number;
+  price?: number | null;
+  description?: string | null;
+};
+
+export async function POST(req: Request) {
+  if (!(await getAuthUser())) return unauthorized();
+
+  let body: { action?: string; product?: ProductPayload };
+  try {
+    body = await req.json();
+  } catch {
+    return json({ error: "Invalid JSON." }, 400);
+  }
+
+  const action = body.action;
+  const p = body.product ?? {};
+  if (!p.name?.trim()) return json({ error: "Липсва име на продукт." }, 400);
+
+  if (action === "describe") {
+    try {
+      const keywords = await mineProductKeywords(p.name, null, p.category ?? null);
+      const description = await generateAiDescription({
+        name: p.name,
+        category: p.category ?? null,
+        brand_name: null,
+        original_description: p.description ?? null,
+        keywords,
+      });
+      return json({ description });
+    } catch (e) {
+      return json({ error: (e as Error).message }, 502);
+    }
+  }
+
+  if (action === "create") {
+    const categoryId = Number(p.categoryId) || resolveCategoryId(p.category ?? null);
+    try {
+      const result = await createProduct(
+        {
+          name: p.name,
+          description: p.description || undefined,
+          categoryId,
+          active: "yes",
+          draft: "yes",
+        },
+        Date.now(),
+      );
+
+      if (!(result.status >= 200 && result.status < 300 && result.productId != null)) {
+        return json({ error: ccErrorMessage(result.body, result.status) }, 502);
+      }
+
+      let warn: string | undefined;
+      if (p.price != null || p.sku) {
+        const variant = await createVariant({
+          productId: result.productId,
+          price: p.price != null ? Math.round(Number(p.price) * 100) : undefined,
+          sku: p.sku ?? null,
+          quantity: 0,
+        });
+        if (!(variant.status >= 200 && variant.status < 300 && variant.variantId != null)) {
+          warn = `без цена (${ccErrorMessage(variant.body, variant.status)})`;
+        }
+      }
+
+      return json({ productId: result.productId, warn });
+    } catch (e) {
+      return json({ error: (e as Error).message }, 502);
+    }
+  }
+
+  return json({ error: "Непознато действие." }, 400);
+}

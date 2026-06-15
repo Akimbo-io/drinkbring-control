@@ -62,3 +62,5 @@ next-env.d.ts
 
 # UX audit artifacts: keep the report + digests, not the screenshots
 /.audit/screens/
+.uiverify/
+.codegraph/

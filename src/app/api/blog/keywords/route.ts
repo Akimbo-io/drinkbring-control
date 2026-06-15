@@ -20,7 +20,7 @@ export async function POST(req: Request) {
   }
   const seed = (body.seed ?? "").trim();
   if (!seed || seed.length > 60) {
-    return NextResponse.json({ error: "seed задължителен (до 60 знака)" }, { status: 400 });
+    return NextResponse.json({ error: "ключовата дума е задължителна (до 60 знака)" }, { status: 400 });
   }
   const buckets = await mineKeywords(seed);
   const total = Object.values(buckets).reduce((n, b) => n + b.length, 0);

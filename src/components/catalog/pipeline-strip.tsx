@@ -95,10 +95,6 @@ export function PipelineStrip({
           style={{ width: `${pct}%` }}
         />
       </div>
-      <p className="text-xs text-cream-faint">
-        AI пише описанията, ти ги преглеждаш тук, и след одобрение те се качват
-        в drinkbring.com.
-      </p>
     </section>
   );
 }

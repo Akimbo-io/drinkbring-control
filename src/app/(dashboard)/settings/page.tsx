@@ -143,7 +143,7 @@ export default async function SettingsPage() {
           <CardHeader>
             <div>
               <CardTitle>Социални канали</CardTitle>
-              <CardDescription>Публикуване и инсайтс</CardDescription>
+              <CardDescription>Публикуване и статистики</CardDescription>
             </div>
             <Icons.share className="text-brass size-5" />
           </CardHeader>

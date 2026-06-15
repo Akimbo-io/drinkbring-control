@@ -152,7 +152,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   if (!data) {
     return NextResponse.json(
-      { error: "статията не е намерена или е вече публикувана" },
+      { error: "статията не е намерена или вече е публикувана" },
       { status: 409 },
     );
   }

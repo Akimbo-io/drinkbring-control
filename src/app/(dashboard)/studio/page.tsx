@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Icons } from "@/components/ui/icons";
 import { EmptyState } from "@/components/ui/empty";
 import { VideoStudio, type StudioProduct } from "@/components/studio/video-studio";
+import { DeleteJobButton } from "@/components/studio/delete-job-button";
 import { getProducts } from "@/lib/products";
 import { getStudioJobs, type StudioJob } from "@/lib/studio";
 
@@ -13,7 +14,7 @@ const STATUS_META: Record<
   { tone: "success" | "brass" | "danger" | "neutral" | "warning"; label: string }
 > = {
   ready:     { tone: "success", label: "Готово" },
-  running:   { tone: "brass",   label: "Генерира" },
+  running:   { tone: "brass",   label: "Генерира се" },
   queued:    { tone: "warning", label: "В опашка" },
   failed:    { tone: "danger",  label: "Грешка" },
   cancelled: { tone: "neutral", label: "Прекратено" },
@@ -136,7 +137,7 @@ export default async function StudioPage() {
                           <span className="mono-num">{formatDuration(j.duration_sec)}</span>
                         </div>
                         {j.status === "ready" && j.video_url ? (
-                          <div className="mt-2 flex items-center gap-2">
+                          <div className="mt-2 flex items-center gap-2 flex-wrap">
                             <Link
                               href={j.video_url}
                               target="_blank"
@@ -154,14 +155,22 @@ export default async function StudioPage() {
                               <Icons.download className="size-3" />
                               Свали
                             </a>
+                            <DeleteJobButton jobId={j.id} />
                           </div>
                         ) : j.status === "failed" ? (
                           // error_message holds the raw (English) pipeline
                           // error — keep it in the DB, never in the UI.
-                          <p className="mt-1 text-[11px] text-danger line-clamp-2">
-                            Грешка при генерирането. Опитай отново.
-                          </p>
-                        ) : null}
+                          <div className="mt-1 space-y-1">
+                            <p className="text-[11px] text-danger line-clamp-2">
+                              Грешка при генерирането. Опитай отново.
+                            </p>
+                            <DeleteJobButton jobId={j.id} />
+                          </div>
+                        ) : (
+                          <div className="mt-2">
+                            <DeleteJobButton jobId={j.id} />
+                          </div>
+                        )}
                       </div>
                     </article>
                   );

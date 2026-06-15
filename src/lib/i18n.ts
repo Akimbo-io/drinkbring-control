@@ -2,14 +2,13 @@ export type Locale = "bg" | "en";
 
 export const dictionary = {
   bg: {
-    "brand.tagline": "Контролен център",
+    "brand.tagline": "Команден център",
     "nav.pulse": "Пулс",
     "nav.catalog": "Каталог",
     "nav.social": "Социални",
     "nav.blog": "Блог",
     "nav.competitors": "Конкуренти",
     "nav.studio": "Видео студио",
-    "nav.export": "Експорт",
     "nav.digest": "Дайджест",
     "nav.log": "Дневник",
     "nav.settings": "Настройки",
@@ -21,7 +20,7 @@ export const dictionary = {
     "auth.email": "Имейл",
     "auth.password": "Парола",
     "auth.signin": "Влез",
-    "auth.magic": "Изпрати магическа връзка",
+    "auth.magic": "Изпрати връзка за вход",
     "auth.signout": "Изход",
     "account.role.owner": "Собственик",
     "account.role.team": "Екип",
@@ -49,7 +48,6 @@ export const dictionary = {
     "nav.blog": "Blog",
     "nav.competitors": "Competitors",
     "nav.studio": "Video Studio",
-    "nav.export": "Export",
     "nav.digest": "Digest",
     "nav.log": "Log",
     "nav.settings": "Settings",

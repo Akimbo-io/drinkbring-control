@@ -8,6 +8,7 @@ const PUBLIC_ENDPOINTS = [
   "/api/cron/sync-all",         // Supabase pg_cron → X-Cron-Secret
   "/api/cron/news-digest",      // Supabase pg_cron → X-Cron-Secret
   "/api/cron/blog-autodraft",   // Supabase pg_cron → X-Cron-Secret
+  "/api/blog-preview",          // TEMP — local article preview, remove after review
 ];
 
 function isPublicEndpoint(pathname: string): boolean {

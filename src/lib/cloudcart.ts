@@ -216,6 +216,35 @@ export async function listProducts(opts: {
   return fetchJSON<CcListResponse<CcProductAttrs>>(url, e.key);
 }
 
+export type CcCategory = { id: number; name: string; parentId: number | null };
+
+/**
+ * The full category tree (id, name, parent), flattened. Used to populate the
+ * category picker on the sheet-review page — CloudCart requires a category on
+ * product create, so the reviewer needs the real list to choose from. ~115
+ * categories today, so a couple of 100-row pages.
+ */
+export async function listCategories(): Promise<CcCategory[]> {
+  const e = env();
+  const out: CcCategory[] = [];
+  for (let page = 1; page <= 6; page++) {
+    const data = await fetchJSON<CcListResponse<{ name: string; parent_id: number | null }>>(
+      `${e.base}/categories?page%5Bsize%5D=100&page%5Bnumber%5D=${page}`,
+      e.key,
+    );
+    for (const c of data.data) {
+      out.push({
+        id: Number(c.id),
+        name: c.attributes?.name ?? `#${c.id}`,
+        parentId: c.attributes?.parent_id ?? null,
+      });
+    }
+    const last = data.meta?.page?.["last-page"] ?? 1;
+    if (page >= last) break;
+  }
+  return out;
+}
+
 /** Single product by id, with relationships sideloaded. Used by the webhook. */
 export async function getProduct(id: string | number): Promise<{
   data: CcResource<CcProductAttrs>;
@@ -325,6 +354,152 @@ export async function patchProductDescription(
   throw new Error("CloudCart PATCH: exhausted 429 retries");
 }
 
+// Simple Cyrillic → Latin transliteration for url_handle generation.
+const CYR_MAP: Record<string, string> = {
+  а:"a",б:"b",в:"v",г:"g",д:"d",е:"e",ж:"zh",з:"z",и:"i",й:"y",
+  к:"k",л:"l",м:"m",н:"n",о:"o",п:"p",р:"r",с:"s",т:"t",у:"u",
+  ф:"f",х:"h",ц:"ts",ч:"ch",ш:"sh",щ:"sht",ъ:"a",ь:"",ю:"yu",я:"ya",
+};
+
+function toUrlHandle(name: string, seed: number): string {
+  return name
+    .toLowerCase()
+    .split("")
+    .map((c) => CYR_MAP[c] ?? c)
+    .join("")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 70)
+    .concat("-", String(seed));
+}
+
+export type CcProductCreateInput = {
+  name: string;
+  description?: string;
+  /**
+   * REQUIRED. CloudCart rejects a product with no category (422
+   * "The category field is required") and only accepts it as a JSON:API
+   * relationship — the flat `category_id` attribute is read-only on create.
+   */
+  categoryId: number;
+  /** Default: "yes" */
+  active?: "yes" | "no";
+  /** Default: "yes" — keep as draft until image is added. */
+  draft?: "yes" | "no";
+};
+
+/**
+ * Create a new product in CloudCart.
+ *
+ * Used by the sheet-upload pipeline: products arrive from XLS, get AI
+ * descriptions, and land as drafts (draft="yes") so Valentin can add images
+ * before publishing them live.
+ *
+ * NB: price is NOT set here — CloudCart treats `price_from` as read-only on the
+ * product (price lives on a variant, `price_type: "variant"`). Call
+ * createVariant() afterwards to attach the price + SKU. Category MUST be sent as
+ * a relationship; see CcProductCreateInput.categoryId.
+ *
+ * Returns the new CloudCart product ID or null on failure.
+ */
+export async function createProduct(
+  input: CcProductCreateInput,
+  urlSeed: number,
+): Promise<{ status: number; body: unknown; productId: number | null }> {
+  const e = env();
+  const attrs: Record<string, unknown> = {
+    name: input.name,
+    url_handle: toUrlHandle(input.name, urlSeed),
+    active: input.active ?? "yes",
+    draft: input.draft ?? "yes",
+  };
+  if (input.description) attrs.description = input.description;
+
+  const payload = {
+    data: {
+      type: "products",
+      attributes: attrs,
+      relationships: {
+        category: { data: { type: "categories", id: String(input.categoryId) } },
+      },
+    },
+  };
+
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    await awaitSlot();
+    const res = await fetch(`${e.base}/products`, {
+      method: "POST",
+      headers: authHeaders(e.key),
+      body: JSON.stringify(payload),
+    });
+    parseHeaders(res.headers);
+    if (res.status === 429 && attempt < 3) {
+      const wait = Number(res.headers.get("retry-after") ?? "30");
+      await sleep((wait + 1) * 1000);
+      continue;
+    }
+    const body = (await res.json().catch(() => ({}))) as { data?: { id?: string } };
+    const productId = body?.data?.id != null ? Number(body.data.id) : null;
+    return { status: res.status, body, productId };
+  }
+  throw new Error("CloudCart products POST: exhausted 429 retries");
+}
+
+export type CcVariantCreateInput = {
+  productId: number;
+  /** Price in euro cents (1750 = 17.50 EUR). */
+  price?: number;
+  sku?: string | null;
+  /** Showroom/stock quantity. Drafts default to 0 — Valentin sets real stock. */
+  quantity?: number;
+};
+
+/**
+ * Create a variant under an existing product. This is where price and SKU
+ * actually live in CloudCart — a freshly-created product has no variant and
+ * therefore no price until one is attached. The parent must be sent as a
+ * `product` relationship (the `item_id` attribute is read-only).
+ *
+ * Returns the new variant ID or null on failure.
+ */
+export async function createVariant(
+  input: CcVariantCreateInput,
+): Promise<{ status: number; body: unknown; variantId: number | null }> {
+  const e = env();
+  const attrs: Record<string, unknown> = { quantity: input.quantity ?? 0 };
+  if (input.price != null) attrs.price = input.price;
+  if (input.sku) attrs.sku = input.sku;
+
+  const payload = {
+    data: {
+      type: "variants",
+      attributes: attrs,
+      relationships: {
+        product: { data: { type: "products", id: String(input.productId) } },
+      },
+    },
+  };
+
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    await awaitSlot();
+    const res = await fetch(`${e.base}/variants`, {
+      method: "POST",
+      headers: authHeaders(e.key),
+      body: JSON.stringify(payload),
+    });
+    parseHeaders(res.headers);
+    if (res.status === 429 && attempt < 3) {
+      const wait = Number(res.headers.get("retry-after") ?? "30");
+      await sleep((wait + 1) * 1000);
+      continue;
+    }
+    const body = (await res.json().catch(() => ({}))) as { data?: { id?: string } };
+    const variantId = body?.data?.id != null ? Number(body.data.id) : null;
+    return { status: res.status, body, variantId };
+  }
+  throw new Error("CloudCart variants POST: exhausted 429 retries");
+}
+
 /** Attributes accepted by CloudCart's blog-article resource (`/posts`). */
 export type CcBlogPostAttrs = {
   blog_id: number;
@@ -342,17 +517,32 @@ export type CcBlogPostAttrs = {
  * from the /api/blog publish gate — never bulk, one article per call. The
  * caller decides `active`: "no" lands it as an inactive article a human
  * flips in CloudCart admin; "yes" goes straight onto /blog.
+ *
+ * CloudCart's /posts endpoint follows JSON:API strictly — blog and author must
+ * be sent as `relationships`, not as flat `attributes` (the API returns 422 if
+ * blog_id/author_id appear under attributes).
  */
 export async function createBlogPost(
   attrs: CcBlogPostAttrs,
 ): Promise<{ status: number; body: unknown; postId: number | null }> {
   const e = env();
+  const { blog_id, author_id, ...rest } = attrs;
+  const payload = {
+    data: {
+      type: "posts",
+      attributes: rest,
+      relationships: {
+        blog: { data: { type: "blogs", id: String(blog_id) } },
+        author: { data: { type: "authors", id: String(author_id) } },
+      },
+    },
+  };
   for (let attempt = 1; attempt <= 3; attempt++) {
     await awaitSlot();
     const res = await fetch(`${e.base}/posts`, {
       method: "POST",
       headers: authHeaders(e.key),
-      body: JSON.stringify({ data: { type: "posts", attributes: attrs } }),
+      body: JSON.stringify(payload),
     });
     parseHeaders(res.headers);
     if (res.status === 429 && attempt < 3) {
@@ -365,6 +555,26 @@ export async function createBlogPost(
     return { status: res.status, body, postId };
   }
   throw new Error("CloudCart posts POST: exhausted 429 retries");
+}
+
+/** Delete a blog article by CloudCart post ID. Returns 204 on success. */
+export async function deleteBlogPost(postId: number): Promise<{ status: number }> {
+  const e = env();
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    await awaitSlot();
+    const res = await fetch(`${e.base}/posts/${postId}`, {
+      method: "DELETE",
+      headers: authHeaders(e.key),
+    });
+    parseHeaders(res.headers);
+    if (res.status === 429 && attempt < 3) {
+      const wait = Number(res.headers.get("retry-after") ?? "30");
+      await sleep((wait + 1) * 1000);
+      continue;
+    }
+    return { status: res.status };
+  }
+  throw new Error("CloudCart posts DELETE: exhausted 429 retries");
 }
 
 /** Build maps from `included[]` so we can resolve category_id/vendor_id/image_id. */

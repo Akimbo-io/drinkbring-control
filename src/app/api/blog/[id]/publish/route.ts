@@ -52,7 +52,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   const { data, error } = await sb
     .from("blog_posts")
     .select(
-      "id, slug, title, meta_title, meta_description, body_html, status, warnings, cloudcart_post_id",
+      "id, slug, title, meta_title, meta_description, body_html, status, warnings, cloudcart_post_id, cover_image_url",
     )
     .eq("id", postId)
     .maybeSingle();
@@ -69,6 +69,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     status: string;
     warnings: string[];
     cloudcart_post_id: number | null;
+    cover_image_url: string | null;
   };
 
   if (post.cloudcart_post_id) {
@@ -140,6 +141,22 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     ccPostId = res.postId;
   } catch (e) {
     return NextResponse.json({ ok: false, error: (e as Error).message, plan }, { status: 502 });
+  }
+
+  // Push the hero image as the post thumbnail. CloudCart accepts image_url on
+  // PATCH: it downloads, stores to S3, and sets the listing thumbnail.
+  // Fail-soft — a missing thumbnail is cosmetic, not a publish failure.
+  if (post.cover_image_url && ccPostId) {
+    try {
+      const ccEnv = { base: process.env.CLOUDCART_BASE_URL ?? "https://drinkbring.com/api/v2", key: process.env.CLOUDCART_API_KEY ?? "" };
+      await fetch(`${ccEnv.base}/posts/${ccPostId}`, {
+        method: "PATCH",
+        headers: { "X-CloudCart-ApiKey": ccEnv.key, "Content-Type": "application/vnd.api+json" },
+        body: JSON.stringify({ data: { type: "posts", id: String(ccPostId), attributes: { image_url: post.cover_image_url } } }),
+      });
+    } catch {
+      // non-fatal — thumbnail can be added manually in CloudCart admin
+    }
   }
 
   const { error: updErr } = await sb

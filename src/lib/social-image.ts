@@ -1,13 +1,16 @@
 /**
- * Social creative image generation via kie.ai gpt4o-image.
+ * Image generation for social creatives and blog hero images.
  *
- * Mirrors the proven submit→poll flow in tools/content-studio/pipeline/generate.py
- * (the AI Content Studio). Server-only: reads KIE_API_KEY from the environment,
- * which has no NEXT_PUBLIC_ prefix so it never reaches the browser.
+ * Two engines:
+ *   - generateBlogHeroImage / generateBlogHeroImageWithRefs → OpenAI gpt-image-2
+ *     Best for blog articles: photorealistic, editorially styled, b64 → Supabase Storage.
+ *     WithRefs uses the /edits endpoint with real product photos as reference images so
+ *     actual DrinkBring bottles appear in the composition.
+ *   - generateImage → kie.ai gpt4o-image (submit/poll, used for social posts)
+ *     Kept for social-content workflow that supports reference image prompting.
  *
- * Returns a hosted image URL on success. kie.ai's result URLs are NOT permanent,
- * so callers persist the durable one from rehostImage() (below) — it downloads
- * the kie.ai image and re-uploads it to the public `media` Storage bucket.
+ * Both return ImageGenResult = { url } | { error }. Callers use rehostImage() to
+ * turn any temporary URL into a durable Supabase Storage URL.
  */
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 
@@ -15,11 +18,340 @@ const KIE_BASE = "https://api.kie.ai/api/v1/gpt4o-image";
 
 const MEDIA_BUCKET = "media";
 
+// Cluster → scene for in-article BODY hero (bright, selection-forward)
+const CLUSTER_SCENE: Record<string, string> = {
+  уиски: "four different whisky bottles arranged on a pale grey marble surface, one crystal lowball glass with golden amber liquid and a large ice sphere in the foreground",
+  "уискита": "four different whisky bottles arranged on a pale grey marble surface, one crystal lowball glass with golden amber liquid and a large ice sphere in the foreground",
+  вино: "three premium wine bottles (red, white, rosé) on a slate surface, two crystal wine glasses, scattered grapes and a corkscrew",
+  "вина": "three premium wine bottles (red, white, rosé) on a slate surface, two crystal wine glasses, scattered grapes and a corkscrew",
+  джин: "three artisan gin bottles surrounded by fresh botanicals — juniper berries, citrus wheels, rosemary — with a crystal copa glass filled with ice",
+  водка: "three premium vodka bottles on a frosted glass surface with crystal shot glasses and crushed ice, clean and bright",
+  ром: "aged rum bottles with a wooden sugar-cane prop and a crystal old-fashioned glass, tropical warmth",
+  бира: "craft beer bottles and a pint glass with a thick foam head, malt grains and hops scattered on a wooden surface",
+  шампанско: "two champagne bottles with flute glasses catching golden bubbles, celebration confetti, bright and festive",
+  коняк: "cognac snifters and a decanter on a leather writing desk, warm amber tones",
+};
+
+const GIFT_KEYWORDS = ["подарък", "подаръци", "gift", "presents", "повод", "празник"];
+
+function isGiftArticle(title: string): boolean {
+  const lower = title.toLowerCase();
+  return GIFT_KEYWORDS.some((kw) => lower.includes(kw));
+}
+
+/**
+ * Build a prompt for the in-article BODY HERO image.
+ * When `hasRefs` is true (real product photos supplied), instructs the model to
+ * show those exact bottles; otherwise falls back to a generic selection scene.
+ */
+export function buildBlogHeroPrompt(title: string, cluster: string | null, hasRefs = false): string {
+  const scene =
+    (cluster && CLUSTER_SCENE[cluster.toLowerCase()]) ??
+    "four premium spirits bottles arranged on a light marble surface with elegant glassware";
+
+  const bottleInstruction = hasRefs
+    ? `Feature the exact bottles shown in the reference product images — render their labels, shapes, and colours faithfully as the main subjects. `
+    : `Scene: ${scene}. `;
+
+  return (
+    `Premium editorial photograph for a drinks magazine article: "${title}". ` +
+    bottleInstruction +
+    `Arrange the bottles on a pale grey marble surface with one crystal lowball glass with golden amber liquid. ` +
+    `Lighting: bright soft-box natural light from the left, even exposure, soft shadows — ` +
+    `the image is BRIGHT and airy, not dark or moody. ` +
+    `Colour palette: warm gold, honey amber, soft whites, pale grey — rich but bright. ` +
+    `Camera: 85mm equivalent, f/2.8, shallow depth of field on the nearest bottle. ` +
+    `Style: premium lifestyle photography, airy editorial aesthetic like a Harrods catalogue. ` +
+    `Absolutely no text, no labels added by AI, no watermarks, no people, no faces.`
+  );
+}
+
+/**
+ * Build a prompt for the listing THUMBNAIL / COVER image.
+ * Gift-scene when article is gift-related; otherwise branded editorial.
+ * When `hasRefs` is true, instructs the model to feature the exact product bottles.
+ * Produces a CLEAN photographic plate — no baked text, no logo. The title and the
+ * DrinkBring badge are composited afterwards by lib/blog-cover with a real font,
+ * so we keep full typographic control. We ask the model to keep the lower-left
+ * uncluttered to leave room for that overlay.
+ */
+const CLEAN_PLATE =
+  `Leave the lower-left third of the frame relatively calm and uncluttered ` +
+  `(simpler background, gentle shadow) so a caption can be overlaid there later. ` +
+  `Absolutely no text, no letters, no words, no captions, no logos, no watermarks, no people. `;
+export function buildBlogThumbnailPrompt(title: string, cluster: string | null, hasRefs = false): string {
+  const bottleInstruction = hasRefs
+    ? `Feature the exact bottles shown in the reference product images — render their labels, shapes, and colours faithfully. `
+    : "";
+
+  if (isGiftArticle(title)) {
+    const spirit = cluster ?? "spirits";
+    const scene = hasRefs
+      ? `one of the reference bottles standing in an open luxury gift box lined with gold tissue paper`
+      : `a premium ${spirit} bottle standing in an open luxury gift box lined with gold tissue paper`;
+    return (
+      `Luxury lifestyle photograph for a premium drinks shop blog thumbnail. ` +
+      bottleInstruction +
+      `Scene: ${scene}, a satin ribbon and bow wrapped around the box, a small gift tag on the bottle neck. ` +
+      `A crystal lowball glass with amber liquid sits beside the box on a warm walnut table. ` +
+      `Scattered around: kraft gift wrap, dried orange slices, cinnamon sticks. ` +
+      `Lighting: bright warm overhead soft-box (5000K), even and inviting, BRIGHT and warm, not dark. ` +
+      `Colour palette: rich gold, warm honey, deep walnut, ivory, festive and premium. ` +
+      CLEAN_PLATE +
+      `Style: premium e-commerce editorial, Harrods food & drink catalogue quality.`
+    );
+  }
+  const scene =
+    (cluster && CLUSTER_SCENE[cluster.toLowerCase()]) ??
+    "premium spirits bottles on a warm walnut surface with elegant glassware";
+  return (
+    `Eye-catching thumbnail photograph for a premium drinks blog article: "${title}". ` +
+    bottleInstruction +
+    `Scene: ${scene}. ` +
+    `Lighting: warm golden-hour side light, glowing highlights on glass, rich but bright. ` +
+    `Colour palette: deep amber, warm gold, rich walnut, inviting and vibrant. ` +
+    CLEAN_PLATE +
+    `Style: magazine cover quality.`
+  );
+}
+
 const STYLE =
   " Cinematic studio lighting, rich shadows, editorial drinks photography," +
   " premium brand aesthetic, high detail, photorealistic, no text, no watermark, no logo.";
 
 export type ImageGenResult = { url: string } | { error: string };
+
+/**
+ * Options shared by the blog-image generators.
+ * `transform` runs on the freshly-generated PNG bytes BEFORE upload — used to
+ * composite the title + logo onto the cover (see lib/blog-cover). It is fail-soft:
+ * if it throws we upload the untouched plate rather than lose a paid generation.
+ */
+export type BlogImageOpts = { transform?: (buf: Buffer) => Promise<Buffer> };
+
+/**
+ * Generate a blog hero image via OpenAI gpt-image-1 and upload directly to
+ * Supabase Storage, returning a durable public URL. No temporary URLs — the
+ * b64 response is written straight to storage and never touches the client.
+ *
+ * `storageKey` is the object path without extension, e.g. "blog/42/hero".
+ */
+export async function generateBlogHeroImage(
+  prompt: string,
+  storageKey: string,
+  opts: BlogImageOpts = {},
+): Promise<ImageGenResult> {
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey) return { error: "OPENAI_API_KEY not configured" };
+
+  let b64: string;
+  try {
+    const res = await fetch("https://api.openai.com/v1/images/generations", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: "gpt-image-2",
+        prompt,
+        size: "1536x1024",
+        quality: "high",
+        n: 1,
+      }),
+    });
+    if (!res.ok) {
+      const err = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
+      return { error: `OpenAI ${res.status}: ${err?.error?.message ?? "unknown error"}` };
+    }
+    const data = (await res.json()) as { data?: Array<{ b64_json?: string }> };
+    b64 = data?.data?.[0]?.b64_json ?? "";
+    if (!b64) return { error: "OpenAI returned no image data" };
+  } catch (e) {
+    return { error: `OpenAI request failed: ${(e as Error).message}` };
+  }
+
+  let buf = Buffer.from(b64, "base64");
+  if (opts.transform) buf = Buffer.from(await opts.transform(buf).catch(() => buf));
+
+  const sb = getSupabaseAdminClient();
+  if (!sb) {
+    // No storage — shouldn't happen in prod but fail-soft with a data URL
+    return { url: `data:image/png;base64,${buf.toString("base64")}` };
+  }
+
+  const key = `${storageKey}.png`;
+  const { error: upErr } = await sb.storage
+    .from(MEDIA_BUCKET)
+    .upload(key, buf, { contentType: "image/png", upsert: true });
+  if (upErr) return { error: `Storage upload failed: ${upErr.message}` };
+
+  const publicUrl = sb.storage.from(MEDIA_BUCKET).getPublicUrl(key).data.publicUrl;
+  return { url: `${publicUrl}?v=${Date.now()}` };
+}
+
+/**
+ * Generate a blog image using real product photos as reference images.
+ * Calls the gpt-image-2 /edits endpoint (multipart/form-data) so the actual
+ * DrinkBring bottle labels and shapes appear in the composition.
+ * Falls back to the text-only generations endpoint if references fail to load.
+ */
+export async function generateBlogHeroImageWithRefs(
+  prompt: string,
+  storageKey: string,
+  referenceImageUrls: string[],
+  opts: BlogImageOpts = {},
+): Promise<ImageGenResult> {
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey) return { error: "OPENAI_API_KEY not configured" };
+
+  // Fetch reference product images; skip any that fail
+  const imageFiles: File[] = [];
+  for (const url of referenceImageUrls.slice(0, 4)) {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) continue;
+      const buf = await res.arrayBuffer();
+      const ct = res.headers.get("content-type") ?? "image/jpeg";
+      const ext = ct.includes("png") ? "png" : ct.includes("webp") ? "webp" : "jpg";
+      imageFiles.push(new File([buf], `ref.${ext}`, { type: ct.split(";")[0] }));
+    } catch {
+      // skip unloadable references
+    }
+  }
+
+  // If we couldn't load any references, fall back to text-only generation
+  if (imageFiles.length === 0) {
+    return generateBlogHeroImage(prompt, storageKey, opts);
+  }
+
+  const formData = new FormData();
+  for (const file of imageFiles) {
+    formData.append("image[]", file);
+  }
+  formData.append("prompt", prompt);
+  formData.append("model", "gpt-image-2");
+  formData.append("size", "1536x1024");
+  formData.append("quality", "high");
+  formData.append("n", "1");
+
+  let b64: string;
+  try {
+    const res = await fetch("https://api.openai.com/v1/images/edits", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiKey}` },
+      body: formData,
+    });
+    if (!res.ok) {
+      const err = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
+      console.warn(`gpt-image-2 edits failed (${res.status}): ${err?.error?.message} — falling back to generations`);
+      return generateBlogHeroImage(prompt, storageKey, opts);
+    }
+    const data = (await res.json()) as { data?: Array<{ b64_json?: string }> };
+    b64 = data?.data?.[0]?.b64_json ?? "";
+    if (!b64) return generateBlogHeroImage(prompt, storageKey, opts);
+  } catch (e) {
+    console.warn(`gpt-image-2 edits threw: ${(e as Error).message} — falling back`);
+    return generateBlogHeroImage(prompt, storageKey, opts);
+  }
+
+  let buf = Buffer.from(b64, "base64");
+  if (opts.transform) buf = Buffer.from(await opts.transform(buf).catch(() => buf));
+
+  const sb = getSupabaseAdminClient();
+  if (!sb) return { url: `data:image/png;base64,${buf.toString("base64")}` };
+
+  const key = `${storageKey}.png`;
+  const { error: upErr } = await sb.storage
+    .from(MEDIA_BUCKET)
+    .upload(key, buf, { contentType: "image/png", upsert: true });
+  if (upErr) return { error: `Storage upload failed: ${upErr.message}` };
+
+  const publicUrl = sb.storage.from(MEDIA_BUCKET).getPublicUrl(key).data.publicUrl;
+  return { url: `${publicUrl}?v=${Date.now()}` };
+}
+
+/**
+ * Use GPT-4o-mini to extract the main brand/product names mentioned in a blog
+ * article. Returns up to 5 names, e.g. ["Glenfiddich 15", "Aberlour 12"].
+ */
+export async function extractBlogProducts(html: string): Promise<string[]> {
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey) return [];
+  const text = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 4000);
+  try {
+    const res = await fetch("https://api.openai.com/v1/chat/completions", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: "gpt-4o-mini",
+        messages: [
+          {
+            role: "user",
+            content:
+              `Extract the 3–5 most prominent specific alcoholic drink brand or product names ` +
+              `mentioned in this article. Include the main brand name and key descriptor (e.g. "Glenfiddich 15", "Jameson Original"). ` +
+              `Return ONLY a JSON array of strings, nothing else. If no specific products are mentioned return []. Article:\n\n${text}`,
+          },
+        ],
+        max_tokens: 150,
+        temperature: 0,
+      }),
+    });
+    const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
+    const raw = data?.choices?.[0]?.message?.content?.trim() ?? "[]";
+    const match = raw.match(/\[[\s\S]*\]/);
+    if (!match) return [];
+    return JSON.parse(match[0]) as string[];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Look up catalog product image URLs in Supabase for the given product names.
+ * Uses the first word of each name (the brand) for a case-insensitive match.
+ * If fewer than 2 products are found, backfills with random cluster-matching products.
+ */
+export async function findCatalogProductImages(
+  productNames: string[],
+  cluster: string | null,
+): Promise<string[]> {
+  const sb = getSupabaseAdminClient();
+  if (!sb) return [];
+
+  const images: string[] = [];
+
+  type ProductRow = { image: string | null };
+
+  for (const name of productNames.slice(0, 4)) {
+    const brand = name.split(/\s+/)[0];
+    const { data } = await (sb
+      .from("products")
+      .select("image")
+      .not("image", "is", null)
+      .ilike("name", `%${brand}%`)
+      .limit(1)
+      .maybeSingle() as unknown as Promise<{ data: ProductRow | null }>);
+    if (data?.image && !images.includes(data.image)) {
+      images.push(data.image);
+    }
+  }
+
+  // Back-fill up to 3 images from the cluster if we didn't find named products
+  if (images.length < 2 && cluster) {
+    const { data } = await (sb
+      .from("products")
+      .select("image")
+      .not("image", "is", null)
+      .ilike("category", `%${cluster.slice(0, 4)}%`)
+      .limit(6) as unknown as Promise<{ data: ProductRow[] | null }>);
+    for (const p of data ?? []) {
+      if (p.image && !images.includes(p.image) && images.length < 3) {
+        images.push(p.image);
+      }
+    }
+  }
+
+  return images;
+}
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 

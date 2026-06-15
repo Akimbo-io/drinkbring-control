@@ -204,7 +204,7 @@ export function PushPanel({
                               ) : (
                                 <span>
                                   {p.cloudcart_pushed_at
-                                    ? "· качено по-рано, AI е пренаписан"
+                                    ? "· качено по-рано, AI описанието е пренаписано"
                                     : "· ново"}
                                 </span>
                               )}

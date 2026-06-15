@@ -139,7 +139,7 @@ export function CommandPalette() {
       } catch {
         if (searchSeq.current === seq) {
           setProducts(null);
-          setSearchError("Търсенето не успя. Опитайте отново.");
+          setSearchError("Търсенето не успя. Опитай отново.");
         }
       } finally {
         if (searchSeq.current === seq) setSearching(false);
@@ -406,7 +406,7 @@ export function CommandPalette() {
                 </div>
               ) : (
                 <p className="px-3 pt-3 pb-1 text-[11px] text-cream-faint">
-                  Въведете поне 2 знака, за да потърсите и в продуктите.
+                  Въведи поне 2 знака, за да потърсиш и в продуктите.
                 </p>
               )}
 
@@ -421,7 +421,7 @@ export function CommandPalette() {
               <span className="whitespace-nowrap">↑↓ — придвижване</span>
               <span className="whitespace-nowrap">
                 {activeItem?.kind === "product"
-                  ? "Enter: отвори в магазина"
+                  ? "Enter — отвори в магазина"
                   : "Enter — отваряне"}
               </span>
               <span className="ml-auto whitespace-nowrap">Esc — затваряне</span>

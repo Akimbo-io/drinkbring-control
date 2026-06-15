@@ -105,7 +105,7 @@ export default async function CompetitorsPage() {
       <PageHeader
         eyebrow="Конкуренти"
         title="Ценова разузнаваща мрежа"
-        description="Онлайн магазини под едно око. Изненадите по цени се улавят в момента, в който се случват."
+        description="Онлайн магазините под един поглед. Изненадите в цените се улавят в момента, в който се случват."
         actions={<RefreshPricesButton />}
       />
 

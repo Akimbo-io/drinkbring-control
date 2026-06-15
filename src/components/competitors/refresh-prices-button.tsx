@@ -33,7 +33,7 @@ export function RefreshPricesButton() {
       if (res.status === 429) {
         toast.message("Цените са пресни", {
           id: pending,
-          description: data.message ?? "Сканиране е минало наскоро. Изчакай малко.",
+          description: data.message ?? "Наскоро е правено сканиране. Изчакай малко.",
         });
         return;
       }

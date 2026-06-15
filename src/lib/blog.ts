@@ -47,6 +47,32 @@ export async function getBlogPosts(limit = 50): Promise<BlogPostRow[]> {
   }
 }
 
+/**
+ * Just the publish timestamps of every live post (ascending) — the raw signal
+ * for the live cadence panel (График) on /blog. One tiny column, so we pull the
+ * full history (a year at 2/week is ~100 rows) and measure real pace instead of
+ * eyeballing the 25-row list slice. Published rows always carry published_at
+ * (the publish route stamps it), so the not-null guard just drops legacy nulls.
+ */
+export async function getPublishedTimeline(limit = 400): Promise<string[]> {
+  try {
+    const sb = await getSupabaseServerClient();
+    const { data, error } = await sb
+      .from("blog_posts")
+      .select("published_at")
+      .eq("status", "published")
+      .not("published_at", "is", null)
+      .order("published_at", { ascending: true })
+      .limit(limit);
+    if (error) return [];
+    return (data ?? [])
+      .map((r) => (r as { published_at: string | null }).published_at)
+      .filter((v): v is string => typeof v === "string");
+  } catch {
+    return [];
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Blog HTML sanitiser (server-side, runs on every inline-editor save)
 //

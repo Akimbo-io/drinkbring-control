@@ -46,6 +46,17 @@ const MUTED = "#666666";
 const LIGHT_BG = "#f7f7f7";
 const BORDER = "#e8e8e8";
 
+// Editorial-premium palette for the article components.
+const SERIF = "Georgia, 'Times New Roman', serif"; // web-safe, always present in CloudCart
+const INK = "#16181d"; // dark ground for the recipe card
+const BRASS = "#caa45e"; // brass accent on dark
+const BRASS_DK = "#8a6528"; // brass text on light (AA: 5.03:1 on PAPER)
+const CREAM = "#f6efe1";
+const PAPER = "#fbf9f5"; // warm off-white for inset blocks
+// CTA button keeps a deeper orange so white label text clears AA (5.15:1);
+// the brand orange ACCENT stays for decorative borders/rules (non-text uses).
+const CTA = "#c63d12";
+
 const SITE_URL = "https://drinkbring.com";
 /** Statutory BGN/EUR rate — dual display is required by law during 2026. */
 const BGN_PER_EUR = 1.95583;
@@ -300,41 +311,158 @@ function displayName(name: string): string {
   return stripped.trim() || name;
 }
 
-function productCard(p: ShortlistProduct, bestFor: string): string {
+function productCard(p: ShortlistProduct, bestFor: string, rank: number): string {
   const bgn = (p.priceEur * BGN_PER_EUR).toFixed(2);
-  const bf = bestFor
-    ? `<div style="font-size:14px;color:${MUTED};margin-bottom:8px;">Най-добър за: ${esc(bestFor)}</div>`
+  const name = displayName(p.name);
+  // Rank badge tucked onto the photo's corner so it reads as "pick #N", not a
+  // number floating in empty space. Catalog photos are white-background, so the
+  // bottle floats cleanly on the white card (no grey tile needed).
+  const badge = `<span style="position:absolute;top:-6px;left:-6px;width:30px;height:30px;line-height:30px;text-align:center;background:${INK};color:${BRASS};font-family:${SERIF};font-size:15px;font-weight:700;border-radius:50%;box-shadow:0 2px 7px rgba(0,0,0,0.18);">${rank}</span>`;
+  const tag = bestFor
+    ? `<span style="display:inline-block;background:#faf4e8;color:${BRASS_DK};border:1px solid #ecdcbf;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:5px 11px;border-radius:999px;white-space:nowrap;">&#9733;&nbsp;${esc(bestFor)}</span>`
     : "";
-  return `  <table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;max-width:540px;margin:20px 0;border:1px solid ${BORDER};border-radius:10px;background:#ffffff;border-collapse:separate;">
-    <tr>
-      <td style="width:130px;padding:16px;vertical-align:middle;">
-        <img src="${esc(p.image)}" alt="${esc(p.name)}" style="width:130px;height:auto;display:block;border-radius:6px;">
-      </td>
-      <td style="padding:16px 20px 16px 4px;vertical-align:middle;">
-        <div style="font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:${ACCENT};margin-bottom:6px;">${esc(p.category)}</div>
-        <div style="font-size:19px;font-weight:600;line-height:1.3;margin-bottom:8px;">${esc(displayName(p.name))}</div>
-        ${bf}
-        <div style="font-size:16px;margin-bottom:14px;">${p.priceEur.toFixed(2)} €&nbsp;&nbsp;/&nbsp;&nbsp;${bgn} лв</div>
-        <a href="${esc(p.url)}" style="display:inline-block;background:${ACCENT};color:#ffffff;text-decoration:none;font-size:14px;letter-spacing:.05em;padding:11px 26px;border-radius:6px;">Купи сега</a>
-      </td>
-    </tr>
-  </table>`;
-}
-
-function recipeCard(name: string, ingredients: string, glass: string, steps: string[]): string {
-  const li = steps.map((s) => `      <li style="margin-bottom:6px;">${esc(s)}</li>`).join("\n");
-  return `  <div style="background:${LIGHT_BG};border:1px solid ${BORDER};border-radius:10px;padding:20px 24px;margin:20px 0;">
-    <div style="font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:${ACCENT};margin-bottom:10px;">Рецепта${name ? ` · ${esc(name)}` : ""}</div>
-    <p style="margin:0 0 10px;"><strong>Съставки:</strong> ${esc(ingredients)}</p>
-    <p style="margin:0 0 10px;"><strong>Чаша:</strong> ${esc(glass)}</p>
-    <ol style="margin:0;padding-left:22px;">
-${li}
-    </ol>
+  return `  <div style="max-width:580px;margin:24px auto;border:1px solid #ededed;border-radius:16px;background:#ffffff;box-shadow:0 8px 26px rgba(20,20,30,0.07);">
+    <div style="display:flex;gap:22px;align-items:center;padding:22px 26px;">
+      <div style="position:relative;flex:0 0 132px;width:132px;">
+        ${badge}
+        <img src="${esc(p.image)}" alt="${esc(name)}" style="width:132px;height:auto;display:block;border-radius:6px;">
+      </div>
+      <div style="flex:1;min-width:0;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:9px;">
+          <span style="font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:${MUTED};">${esc(p.category)}</span>
+          ${tag}
+        </div>
+        <div style="font-family:${SERIF};font-size:22px;font-weight:700;line-height:1.22;color:#1a1a1a;margin-bottom:11px;">${esc(name)}</div>
+        <div style="margin-bottom:16px;font-variant-numeric:tabular-nums;">
+          <span style="font-size:21px;font-weight:700;color:#1a1a1a;">${p.priceEur.toFixed(2)}&nbsp;&euro;</span>
+          <span style="font-size:13px;color:${MUTED};margin-left:9px;">${bgn} лв</span>
+        </div>
+        <a href="${esc(p.url)}" style="display:inline-block;background:${CTA};color:#ffffff;text-decoration:none;font-size:14px;font-weight:600;letter-spacing:.03em;padding:13px 30px;border-radius:9px;">Купи сега&nbsp;&rarr;</a>
+      </div>
+    </div>
   </div>`;
 }
 
-function h2(t: string): string {
-  return `  <h2 style="font-size:25px;margin:36px 0 12px;">${esc(t)}</h2>`;
+function recipeCard(name: string, ingredients: string, glass: string, steps: string[]): string {
+  const ing = ingredients.split(/[;,]\s*/).map((s) => s.trim()).filter(Boolean);
+  const ingRows = ing
+    .map(
+      (i) =>
+        `        <tr><td style="vertical-align:top;color:${BRASS};font-size:13px;padding:0 10px 10px 0;line-height:1.5;">&#9670;</td><td style="vertical-align:top;color:#e9e1d2;font-size:15px;padding:0 0 10px;line-height:1.5;">${esc(i)}</td></tr>`,
+    )
+    .join("\n");
+  const stepRows = steps
+    .map(
+      (s, i) =>
+        `        <tr>
+          <td style="vertical-align:top;padding:0 14px 16px 0;"><span style="display:inline-block;width:28px;height:28px;line-height:28px;text-align:center;background:${BRASS};color:${INK};font-family:${SERIF};font-weight:700;font-size:14px;border-radius:50%;">${i + 1}</span></td>
+          <td style="vertical-align:top;color:#e9e1d2;font-size:15px;line-height:1.6;padding:2px 0 16px;">${esc(s)}</td>
+        </tr>`,
+    )
+    .join("\n");
+  const glassTag = glass
+    ? `<span style="display:inline-block;border:1px solid #3a3d46;color:#b7ad99;font-size:11px;letter-spacing:.1em;text-transform:uppercase;padding:6px 13px;border-radius:999px;white-space:nowrap;">&#129347; ${esc(glass)}</span>`
+    : "";
+  return `  <div style="background:${INK};border-radius:18px;padding:32px 34px;margin:32px 0;box-shadow:0 16px 44px rgba(0,0,0,0.20);">
+    <table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;margin-bottom:20px;">
+      <tr>
+        <td style="vertical-align:middle;">
+          <div style="font-size:11px;letter-spacing:.24em;text-transform:uppercase;color:${BRASS};margin-bottom:7px;">Рецепта</div>
+          <div style="font-family:${SERIF};font-size:28px;font-weight:700;color:${CREAM};line-height:1.12;">${esc(name || "Коктейл")}</div>
+        </td>
+        <td style="vertical-align:middle;text-align:right;">${glassTag}</td>
+      </tr>
+    </table>
+    <div style="height:2px;background:linear-gradient(90deg,${BRASS},rgba(202,164,94,0));margin-bottom:22px;border-radius:2px;"></div>
+    <div style="font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:#b7ad99;margin-bottom:14px;">Съставки</div>
+    <table role="presentation" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-bottom:24px;">
+${ingRows}
+    </table>
+    <div style="font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:#b7ad99;margin-bottom:14px;">Метод</div>
+    <table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;">
+${stepRows}
+    </table>
+  </div>`;
+}
+
+function h2(t: string, id?: string): string {
+  const idAttr = id ? ` id="${id}"` : "";
+  return `  <h2${idAttr} style="font-family:${SERIF};font-size:27px;font-weight:700;color:#1a1a1a;line-height:1.22;margin:42px 0 14px;">${esc(t)}</h2>`;
+}
+
+/** Stable anchor id for a heading (transliterated, prefixed so it's not numeric). */
+function headingId(text: string): string {
+  return "s-" + slugify(text);
+}
+
+/** Jump-linked table of contents (VinePair/Liquor.com pattern). */
+function tableOfContents(items: Array<{ id: string; text: string }>): string {
+  const rows = items
+    .map(
+      (h, i) =>
+        `      <tr>
+        <td style="vertical-align:top;color:${BRASS_DK};font-family:${SERIF};font-weight:700;font-size:14px;padding:0 12px 9px 0;">${String(i + 1).padStart(2, "0")}</td>
+        <td style="vertical-align:top;padding:0 0 9px;"><a href="#${h.id}" style="color:#2a2a2a;text-decoration:none;font-size:15px;">${esc(h.text)}</a></td>
+      </tr>`,
+    )
+    .join("\n");
+  return `  <nav style="background:${PAPER};border:1px solid #efece4;border-radius:14px;padding:22px 26px;margin:28px 0;">
+    <div style="font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:${MUTED};margin-bottom:14px;">Съдържание</div>
+    <table role="presentation" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
+${rows}
+    </table>
+  </nav>`;
+}
+
+/** "Why trust us" methodology block — the E-E-A-T signal the big sites all run. */
+function trustBlock(): string {
+  return `  <div style="background:${PAPER};border:1px solid #efece4;border-left:3px solid ${ACCENT};border-radius:0 14px 14px 0;padding:22px 26px;margin:36px 0;">
+    <div style="font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:${BRASS_DK};margin-bottom:9px;">Защо да ни вярвате</div>
+    <p style="margin:0;font-size:15px;color:#444444;line-height:1.65;">DrinkBring е онлайн магазин за премиум алкохол, вино и шоколад. Препоръчваме само бутилки, които реално държим в наличност и доставяме, с актуални цени от нашия каталог. Без партньорски връзки към чужди магазини.</p>
+  </div>`;
+}
+
+// --- prose styling ---------------------------------------------------------
+// The model emits semantic HTML (<p>, <blockquote>, <ul>, <strong>...) with no
+// styling, which renders as flat grey walls of text. CloudCart strips <style>,
+// so we inject inline styles per element to give the prose magazine rhythm:
+// airy paragraphs, real pull-quotes, styled lists, accented bold and links.
+
+/** Add a style attr to <tag> occurrences that don't already carry one. */
+function styleTag(html: string, tag: string, style: string): string {
+  const re = new RegExp(`<${tag}(\\s[^>]*)?>`, "gi");
+  return html.replace(re, (m, attrs) => {
+    const a = attrs ?? "";
+    if (/\sstyle\s*=/i.test(a)) return m;
+    return `<${tag}${a} style="${style}">`;
+  });
+}
+
+/** Style a block of model prose so it reads as an edited article, not a wall. */
+function styleProse(html: string): string {
+  let h = html;
+  h = styleTag(h, "p", "margin:0 0 18px;font-size:17px;line-height:1.75;color:#2b2b2b;");
+  h = styleTag(h, "h3", `font-family:${SERIF};font-size:21px;font-weight:700;color:#1a1a1a;margin:32px 0 10px;`);
+  h = styleTag(h, "blockquote", `margin:30px 0;padding:4px 0 4px 26px;border-left:3px solid ${ACCENT};font-family:${SERIF};font-size:23px;line-height:1.45;font-style:italic;color:#1a1a1a;`);
+  h = styleTag(h, "ul", "margin:0 0 20px;padding-left:22px;");
+  h = styleTag(h, "ol", "margin:0 0 20px;padding-left:22px;");
+  h = styleTag(h, "li", "margin:0 0 10px;line-height:1.7;color:#2b2b2b;");
+  h = styleTag(h, "strong", "font-weight:700;color:#111;");
+  h = styleTag(h, "b", "font-weight:700;color:#111;");
+  h = styleTag(h, "a", `color:${ACCENT};text-decoration:underline;`);
+  return h;
+}
+
+/** Turn the first paragraph into an editorial lead with a drop cap. */
+function styleIntro(html: string): string {
+  return html.replace(/<p>([\s\S]*?)<\/p>/, (_m, inner: string) => {
+    const dc = inner.replace(
+      /^(\s*)([^\s<])/,
+      (_mm: string, sp: string, ch: string) =>
+        `${sp}<span style="float:left;font-family:${SERIF};font-size:60px;line-height:0.78;font-weight:700;color:${ACCENT};margin:8px 12px 0 0;">${ch}</span>`,
+    );
+    return `<p style="margin:0 0 22px;font-size:21px;line-height:1.6;color:#1a1a1a;">${dc}</p>`;
+  });
 }
 
 // --- JSON-LD (BlogPosting + BreadcrumbList + FAQPage) ----------------------
@@ -404,6 +532,38 @@ function buildJsonLd(
       })),
     });
   }
+  // Recipe schema for any cocktail recipe blocks — eligible for Google recipe
+  // rich results (ingredients + steps + image). Stars need real ratings
+  // (aggregateRating), which we add once a rating widget actually collects them.
+  for (const b of doc.blocks ?? []) {
+    if (b.type !== "recipe") continue;
+    const ingredients = (b.ingredients ?? "")
+      .split(/[;,\n]\s*/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const steps = (b.steps ?? []).filter(Boolean);
+    if (!ingredients.length && !steps.length) continue;
+    graphs.push(
+      prune({
+        "@context": "https://schema.org",
+        "@type": "Recipe",
+        name: b.name || doc.title,
+        description: b.name ? `Рецепта за ${b.name} от DrinkBring.` : null,
+        image: opts.heroUrl,
+        author:
+          opts.author && opts.author !== "DrinkBring"
+            ? { "@type": "Person", name: opts.author }
+            : { "@type": "Organization", name: "DrinkBring" },
+        datePublished: opts.pubDate,
+        recipeCategory: "Коктейл",
+        recipeIngredient: ingredients.length ? ingredients : null,
+        recipeInstructions: steps.length
+          ? steps.map((s) => ({ "@type": "HowToStep", text: s }))
+          : null,
+      }),
+    );
+  }
+
   const payload = { "@context": "https://schema.org", "@graph": graphs };
   return `  <script type="application/ld+json">\n${JSON.stringify(payload, null, 2)}\n  </script>`;
 }
@@ -432,19 +592,28 @@ export function renderArticle(
       `  <img src="${esc(heroUrl)}" alt="${esc(doc.title)}" style="width:100%;height:auto;display:block;border-radius:10px;margin:0 0 20px;">`,
     );
   }
-  parts.push("  " + (doc.intro_html ?? "").trim());
+  parts.push("  " + styleProse(styleIntro((doc.intro_html ?? "").trim())));
   if (doc.snippet_answer) {
     parts.push(
       `  <p style="background:${LIGHT_BG};border-left:3px solid ${ACCENT};padding:14px 18px;border-radius:0 8px 8px 0;">${esc(doc.snippet_answer)}</p>`,
     );
   }
 
+  // Jump-linked table of contents from the section headings (+ FAQ).
+  const tocItems = (doc.blocks ?? [])
+    .filter((b): b is Extract<DocBlock, { type: "section" }> => b.type === "section" && !!b.heading)
+    .map((b) => ({ id: headingId(b.heading as string), text: b.heading as string }));
+  if ((doc.faq ?? []).length > 0) {
+    tocItems.push({ id: headingId("Често задавани въпроси"), text: "Често задавани въпроси" });
+  }
+  if (tocItems.length >= 3) parts.push("", tableOfContents(tocItems));
+
   let productsUsed = 0;
   for (const b of doc.blocks ?? []) {
     if (b.type === "section") {
       parts.push("");
-      if (b.heading) parts.push(h2(b.heading));
-      parts.push("  " + (b.html ?? "").trim());
+      if (b.heading) parts.push(h2(b.heading, headingId(b.heading)));
+      parts.push("  " + styleProse((b.html ?? "").trim()));
     } else if (b.type === "recipe") {
       parts.push(recipeCard(b.name ?? "", b.ingredients ?? "", b.glass ?? "", b.steps ?? []));
     } else if (b.type === "product") {
@@ -453,23 +622,24 @@ export function renderArticle(
         warnings.push(`продукт ID ${b.id} не е в каталога — пропуснат (anti-hallucination guard)`);
         continue;
       }
-      if (b.intro_html) parts.push("  " + b.intro_html.trim());
-      parts.push(productCard(p, b.best_for ?? ""));
+      if (b.intro_html) parts.push("  " + styleProse(b.intro_html.trim()));
+      parts.push(productCard(p, b.best_for ?? "", productsUsed + 1));
       productsUsed++;
     }
   }
 
   const faq = doc.faq ?? [];
   if (faq.length > 0) {
-    parts.push("", h2("Често задавани въпроси"));
+    parts.push("", h2("Често задавани въпроси", headingId("Често задавани въпроси")));
     for (const qa of faq) {
-      parts.push(`  <h3 style="font-size:19px;margin:24px 0 8px;">${esc(qa.q ?? "")}</h3>`);
-      parts.push(`  <p>${esc(qa.a ?? "")}</p>`);
+      parts.push(`  <h3 style="font-family:${SERIF};font-size:20px;font-weight:700;color:#1a1a1a;margin:26px 0 8px;">${esc(qa.q ?? "")}</h3>`);
+      parts.push("  " + styleProse(`<p>${esc(qa.a ?? "")}</p>`));
     }
   }
+  parts.push("", trustBlock());
   if (doc.closing_html) {
     parts.push(`\n  <hr style="border:none;border-top:1px solid ${BORDER};margin:36px 0;">`);
-    parts.push("  " + doc.closing_html.trim());
+    parts.push("  " + styleProse(doc.closing_html.trim()));
   }
   parts.push("\n</div>");
   parts.push("");
