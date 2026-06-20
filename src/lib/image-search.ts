@@ -70,3 +70,38 @@ export async function findProductSourceImage(
     return null;
   }
 }
+
+/**
+ * Find a brand logo URL when Clearbit doesn't have it. Biases toward
+ * transparent PNGs so the composited brand slide has a clean background.
+ * Returns the highest-resolution acceptable hit (>=200×200 to avoid favicons).
+ */
+export async function findLogoImage(brand: string): Promise<string | null> {
+  const b = brand.trim();
+  if (!b) return null;
+  const query = `${b} logo png transparent`;
+  try {
+    const vqd = await getVqd(query);
+    if (!vqd) return null;
+    const url = `https://duckduckgo.com/i.js?l=us-en&o=json&q=${encodeURIComponent(query)}&vqd=${vqd}&f=,,,&p=1`;
+    const res = await fetch(url, {
+      headers: { "user-agent": UA, referer: "https://duckduckgo.com/" },
+    });
+    if (!res.ok) return null;
+    const json = (await res.json()) as { results?: DdgImage[] };
+    const results = json.results ?? [];
+    // Prefer PNGs at 200+px on both axes; skip favicons and stretched banners.
+    const good = results.find((r) => {
+      if (!r.image) return false;
+      const w = r.width ?? 0;
+      const h = r.height ?? 0;
+      if (w < 200 || h < 200) return false;
+      const ratio = Math.max(w, h) / Math.min(w, h);
+      if (ratio > 3) return false; // wordmark stretched into a banner — bad fit
+      return /\.png(\?|$)/i.test(r.image) || /\.svg(\?|$)/i.test(r.image);
+    });
+    return good?.image ?? results[0]?.image ?? null;
+  } catch {
+    return null;
+  }
+}

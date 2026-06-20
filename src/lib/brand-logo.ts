@@ -16,9 +16,10 @@ import { createCanvas, loadImage } from "@napi-rs/canvas";
 import path from "node:path";
 import fs from "node:fs";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
+import { findLogoImage } from "@/lib/image-search";
 
 const LOGO_PATH = path.join(process.cwd(), "public/brand/drinkbring-logo.png");
-const CLEARBIT_BASE = "https://logo.clearbit.com";
+const BRANDFETCH_CDN = "https://cdn.brandfetch.io";
 const MEDIA_BUCKET = "media";
 const HAIKU = "claude-haiku-4-5-20251001";
 const ANTHROPIC_VERSION = "2023-06-01";
@@ -26,7 +27,7 @@ const ANTHROPIC_VERSION = "2023-06-01";
 // In-process cache: same brand across multiple products in one operator session
 // avoids re-asking the LLM and re-paying Clearbit. Empty string = looked up and
 // found nothing (also cached so we don't retry doomed lookups in a loop).
-const domainCache = new Map<string, string>();
+const brandNameCache = new Map<string, string>();
 
 /** Coarse cache key — first two words of the name catches the brand for most
  *  liquor SKUs ("Bombay Sapphire Gin 700ml" → "bombay sapphire"). */
@@ -34,14 +35,19 @@ function brandKey(name: string): string {
   return name.toLowerCase().split(/\s+/).slice(0, 2).join(" ").trim();
 }
 
-export async function guessBrandDomain(productName: string): Promise<string | null> {
+/**
+ * Ask Claude-haiku to extract just the brand name (not the domain — domains
+ * are unreliable from training data alone). Returns e.g. "Glenfiddich",
+ * "Bombay Sapphire", or "" when the model can't identify the brand.
+ */
+export async function extractBrandName(productName: string): Promise<string> {
   const key = brandKey(productName);
-  if (domainCache.has(key)) return domainCache.get(key) || null;
+  if (brandNameCache.has(key)) return brandNameCache.get(key) ?? "";
 
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) {
-    domainCache.set(key, "");
-    return null;
+    brandNameCache.set(key, "");
+    return "";
   }
 
   try {
@@ -54,38 +60,113 @@ export async function guessBrandDomain(productName: string): Promise<string | nu
       },
       body: JSON.stringify({
         model: HAIKU,
-        max_tokens: 60,
+        max_tokens: 40,
         messages: [
           {
             role: "user",
             content:
-              `What is the official website domain (no protocol, no path) for the brand of this alcoholic product? ` +
-              `Reply with ONLY the domain (e.g. "glenfiddich.com") or the single word "unknown".\n\nProduct: ${productName}`,
+              `Extract ONLY the brand name from this alcoholic-drink product listing — no spirit type, ` +
+              `no age statement, no volume, no ABV, no edition. Reply with the brand name in English ` +
+              `Latin script (transliterating Cyrillic if needed) or the single word "unknown".\n\n` +
+              `Examples:\n` +
+              `"Уиски Glenfiddich 15 Solera Reserve 1л. 40%" → Glenfiddich\n` +
+              `"Bombay Sapphire GIn 700ml. 40%" → Bombay Sapphire\n` +
+              `"Ром Bacardi Carta Blanca 0.7l 37.5%" → Bacardi\n` +
+              `"Macallan Double Cask 12y 700ml" → Macallan\n\n` +
+              `Product: ${productName}`,
           },
         ],
       }),
     });
     const data = (await res.json()) as { content?: Array<{ text?: string }> };
-    const text = data?.content?.[0]?.text?.trim().toLowerCase() ?? "";
-    const domain = text.replace(/^https?:\/\//, "").replace(/\/.*$/, "").trim();
-    const ok = domain !== "unknown" && /^[a-z0-9-]+\.[a-z0-9.-]+$/.test(domain);
-    const result = ok ? domain : "";
-    domainCache.set(key, result);
-    return result || null;
+    const raw = data?.content?.[0]?.text?.trim() ?? "";
+    const cleaned = raw.replace(/^["']|["']$/g, "").trim();
+    const looksReal =
+      cleaned.length > 0 &&
+      cleaned.toLowerCase() !== "unknown" &&
+      /^[A-Za-z][A-Za-z0-9 .'&-]{0,60}$/.test(cleaned);
+    const result = looksReal ? cleaned : "";
+    brandNameCache.set(key, result);
+    return result;
   } catch {
-    domainCache.set(key, "");
+    brandNameCache.set(key, "");
+    return "";
+  }
+}
+
+/** Candidate domains to try against Brandfetch. We try the obvious shapes most
+ *  liquor brands actually use, in order of likelihood. */
+function domainCandidates(brand: string): string[] {
+  const slug = brand.toLowerCase().replace(/[^a-z0-9]+/g, "");
+  const dashed = brand.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  const candidates = new Set<string>();
+  if (slug) {
+    candidates.add(`${slug}.com`);
+    candidates.add(`the${slug}.com`); // themacallan.com, theglenlivet.com
+    candidates.add(`${slug}.co.uk`);
+  }
+  if (dashed && dashed !== slug) candidates.add(`${dashed}.com`);
+  return [...candidates];
+}
+
+/**
+ * Brandfetch's free CDN gives high-quality logos but now requires a clientId.
+ * Skipped when BRANDFETCH_CLIENT_ID isn't set — operator can add one later for
+ * better quality without us changing code. https://docs.brandfetch.com/docs/
+ * logo-link is the public reference.
+ */
+async function tryBrandfetch(domain: string): Promise<Buffer | null> {
+  const cid = process.env.BRANDFETCH_CLIENT_ID;
+  if (!cid) return null;
+  try {
+    const res = await fetch(
+      `${BRANDFETCH_CDN}/${encodeURIComponent(domain)}/w/512/h/512?c=${encodeURIComponent(cid)}`,
+      { redirect: "follow" },
+    );
+    if (!res.ok) return null;
+    const ct = res.headers.get("content-type") ?? "";
+    if (!ct.startsWith("image/")) return null;
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length < 2048) return null;
+    return buf;
+  } catch {
     return null;
   }
 }
 
-export async function fetchBrandLogo(domain: string, size = 512): Promise<Buffer | null> {
+async function tryImageSearch(brand: string): Promise<Buffer | null> {
+  const url = await findLogoImage(brand);
+  if (!url) return null;
   try {
-    const res = await fetch(`${CLEARBIT_BASE}/${encodeURIComponent(domain)}?size=${size}&format=png`);
+    const res = await fetch(url, {
+      headers: {
+        "user-agent":
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
+      },
+    });
     if (!res.ok) return null;
     return Buffer.from(await res.arrayBuffer());
   } catch {
     return null;
   }
+}
+
+/**
+ * Find a brand logo. Tries Brandfetch (if BRANDFETCH_CLIENT_ID is set) on a
+ * couple of candidate domains for higher quality, then falls back to DuckDuckGo
+ * image search for "<brand> logo png transparent". DDG is the workhorse — we
+ * verified Clearbit's free logo endpoint is dead post-HubSpot acquisition, so
+ * without a Brandfetch key the DDG path is the only one that runs. Returns raw
+ * image bytes; the caller composes the slide.
+ */
+export async function fetchBrandLogo(brand: string): Promise<Buffer | null> {
+  if (process.env.BRANDFETCH_CLIENT_ID) {
+    for (const domain of domainCandidates(brand)) {
+      const buf = await tryBrandfetch(domain);
+      if (buf) return buf;
+    }
+  }
+  return tryImageSearch(brand);
 }
 
 export async function composeBrandSlide(logoBuf: Buffer): Promise<Buffer> {
@@ -133,15 +214,15 @@ export async function composeBrandSlide(logoBuf: Buffer): Promise<Buffer> {
 
 export type BrandSlideResult = { url: string } | { error: string };
 
-/** One-shot: guess domain → fetch Clearbit logo → compose → upload. */
+/** One-shot: extract brand → find logo (Clearbit then DDG) → compose → upload. */
 export async function generateBrandSlide(
   productName: string,
   storageKeyBase: string,
 ): Promise<BrandSlideResult> {
-  const domain = await guessBrandDomain(productName);
-  if (!domain) return { error: "не разпознах марката" };
-  const logo = await fetchBrandLogo(domain);
-  if (!logo) return { error: `липсва лого за ${domain}` };
+  const brand = await extractBrandName(productName);
+  if (!brand) return { error: "не разпознах марката" };
+  const logo = await fetchBrandLogo(brand);
+  if (!logo) return { error: `липсва лого за „${brand}“` };
   let buf: Buffer;
   try {
     buf = await composeBrandSlide(logo);

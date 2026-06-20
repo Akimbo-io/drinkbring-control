@@ -26,43 +26,42 @@ import { generateBrandSlide } from "@/lib/brand-logo";
 const LOGO_PATH = path.join(process.cwd(), "public/brand/drinkbring-logo.png");
 
 /**
- * Stamp the DrinkBring badge bottom-right on the clean-white slide.
+ * Stamp the DrinkBring badge bottom-right on any AI-generated slide.
  *
- * Mirrors the post-process step in Valentin's slide1_reflection.py — the kie.ai
- * prompt asks to REMOVE any existing sticker; we then composite a fresh, sharp
- * one back on top so the studio shot ends up on-brand. The source PNG is a
- * black-square mark, so we clip to the inscribed circle the way blog-cover.ts
- * already does, dropping the black corners. Fail-soft: any error returns the
- * untouched plate (a missed badge beats a black-square block on the photo).
+ * The kie.ai prompts ask the model to REMOVE any existing sticker so we don't
+ * end up with two stickers; we then composite a fresh, sharp one back on top
+ * here so the final image is reliably on-brand. The badge PNG is a black-
+ * square mark, so we clip to the inscribed circle the way blog-cover.ts does,
+ * dropping the black corners. Errors are logged but do NOT fall back to the
+ * untouched plate — that's what was hiding the missing-badge bug. If the badge
+ * file is missing the operator should see it loudly, not get unbranded shots.
  */
-async function composeCleanWithBadge(baseImage: Buffer): Promise<Buffer> {
-  if (!fs.existsSync(LOGO_PATH)) return baseImage;
-  try {
-    const base = await loadImage(baseImage);
-    const canvas = createCanvas(base.width, base.height);
-    const ctx = canvas.getContext("2d");
-    ctx.drawImage(base, 0, 0);
-
-    const logo = await loadImage(LOGO_PATH);
-    const short = Math.min(base.width, base.height);
-    const logoSize = Math.round(short * 0.13);
-    const padding = Math.round(short * 0.04);
-    const lx = base.width - logoSize - padding;
-    const ly = base.height - logoSize - padding;
-    const r = logoSize / 2;
-
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(lx + r, ly + r, r, 0, Math.PI * 2);
-    ctx.closePath();
-    ctx.clip();
-    ctx.drawImage(logo, lx, ly, logoSize, logoSize);
-    ctx.restore();
-
-    return canvas.toBuffer("image/png");
-  } catch {
-    return baseImage;
+async function stampDrinkBringBadge(baseImage: Buffer): Promise<Buffer> {
+  if (!fs.existsSync(LOGO_PATH)) {
+    throw new Error(`DrinkBring badge missing at ${LOGO_PATH}`);
   }
+  const base = await loadImage(baseImage);
+  const canvas = createCanvas(base.width, base.height);
+  const ctx = canvas.getContext("2d");
+  ctx.drawImage(base, 0, 0);
+
+  const logo = await loadImage(LOGO_PATH);
+  const short = Math.min(base.width, base.height);
+  const logoSize = Math.round(short * 0.13);
+  const padding = Math.round(short * 0.04);
+  const lx = base.width - logoSize - padding;
+  const ly = base.height - logoSize - padding;
+  const r = logoSize / 2;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(lx + r, ly + r, r, 0, Math.PI * 2);
+  ctx.closePath();
+  ctx.clip();
+  ctx.drawImage(logo, lx, ly, logoSize, logoSize);
+  ctx.restore();
+
+  return canvas.toBuffer("image/png");
 }
 
 /** Lifted verbatim from Valentin's kie_batch.py SCENES dict. */
@@ -182,14 +181,22 @@ export async function generateProductImages(
     key: string;
     transform?: (buf: Buffer) => Promise<Buffer>;
   };
+  // Both AI-generated slides get the DrinkBring badge stamped via code after
+  // generation (not via the prompt — the model can't be trusted to draw the
+  // exact mark, so prompts ask it to REMOVE any sticker and we add one here).
   const kieJobs: KieJob[] = [
     {
       label: "clean",
       prompt: CLEAN_PROMPT,
       key: `${keyBase}-clean`,
-      transform: composeCleanWithBadge,
+      transform: stampDrinkBringBadge,
     },
-    { label: "scene", prompt: buildScenePrompt(scene), key: `${keyBase}-scene` },
+    {
+      label: "scene",
+      prompt: buildScenePrompt(scene),
+      key: `${keyBase}-scene`,
+      transform: stampDrinkBringBadge,
+    },
   ];
 
   // Run kie.ai jobs (clean + lifestyle scene) in parallel with the local
