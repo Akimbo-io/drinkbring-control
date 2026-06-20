@@ -107,6 +107,29 @@ export type GenerateResult = {
 // ---------------------------------------------------------------------------
 // 1. Shortlist — vetted candidates from the LIVE catalog
 // ---------------------------------------------------------------------------
+
+/**
+ * Sample/miniature bottles („миниатюра", „mini", 50–200ml, 5–20cl) make a poor
+ * roundup pick — a "best whisky for a gift" article shouldn't feature a 50ml
+ * mini just because it's the cheapest. Drop them from the pool. Full bottles
+ * (500ml+) and litre/„л" formats are kept.
+ */
+function isMiniature(name: string): boolean {
+  const n = name.toLowerCase();
+  if (/миниатюр|\bmini\b/.test(n)) return true;
+  const ml = n.match(/(\d+(?:[.,]\d+)?)\s*(?:мл|ml)(?![а-яa-z])/);
+  if (ml) {
+    const v = parseFloat(ml[1].replace(",", "."));
+    if (v > 0 && v <= 200) return true;
+  }
+  const cl = n.match(/(\d+(?:[.,]\d+)?)\s*cl(?![а-яa-z])/);
+  if (cl) {
+    const v = parseFloat(cl[1].replace(",", "."));
+    if (v > 0 && v <= 20) return true;
+  }
+  return false;
+}
+
 export async function shortlist(typeGroups: string[]): Promise<ShortlistProduct[]> {
   const sb = getSupabaseAdminClient();
   if (!sb) throw new Error("needs SUPABASE_SERVICE_ROLE_KEY configured");
@@ -136,11 +159,17 @@ export async function shortlist(typeGroups: string[]): Promise<ShortlistProduct[
       url: r.url as string,
     }));
 
+  // Drop miniatures/samples — but never strand the caller with <2 candidates:
+  // if filtering would leave too few (a tiny category that's mostly minis),
+  // fall back to the unfiltered pool.
+  const full = pool.filter((p) => !isMiniature(p.name));
+  const usable = full.length >= 2 ? full : pool;
+
   // Spread across price tiers (the pool is price-sorted) so the article can
   // offer budget + premium picks — same sampling as the Python original.
-  if (pool.length <= SHORTLIST_SIZE) return pool;
-  const step = pool.length / SHORTLIST_SIZE;
-  return Array.from({ length: SHORTLIST_SIZE }, (_, i) => pool[Math.floor(i * step)]);
+  if (usable.length <= SHORTLIST_SIZE) return usable;
+  const step = usable.length / SHORTLIST_SIZE;
+  return Array.from({ length: SHORTLIST_SIZE }, (_, i) => usable[Math.floor(i * step)]);
 }
 
 // ---------------------------------------------------------------------------
