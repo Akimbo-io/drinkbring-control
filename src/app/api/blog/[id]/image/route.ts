@@ -24,7 +24,7 @@ import {
 import { buildBlogHeroPrompt, buildBlogThumbnailPrompt } from "@/lib/blog-image-prompts";
 import { composeBlogCover } from "@/lib/blog-cover";
 import { slugify } from "@/lib/blog-standard";
-import { rerenderPost } from "@/lib/blog-generate";
+import { rerenderPost, generateScenesForPost } from "@/lib/blog-generate";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getAuthUser, unauthorized } from "@/lib/auth";
 
@@ -46,7 +46,7 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
   }
   const { data: row, error } = await sb
     .from("blog_posts")
-    .select("id, slug, title, cluster, status, body_html")
+    .select("id, slug, title, cluster, status, body_html, doc")
     .eq("id", postId)
     .maybeSingle();
   if (error || !row) {
@@ -62,6 +62,7 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
   const title = (row as { title: string }).title;
   const cluster = (row as { cluster: string | null }).cluster;
   const bodyHtml = (row as { body_html: string | null }).body_html ?? "";
+  const doc = (row as { doc: import("@/lib/blog-generate").BlogDoc | null }).doc ?? null;
 
   // SEO-friendly object names from the post slug (transliterated Cyrillic→Latin),
   // e.g. blog/42/top-uiskita-za-podaruk-cover.png instead of blog/42/thumbnail.png.
@@ -75,9 +76,30 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
   const productNames = bodyHtml ? await extractBlogProducts(bodyHtml) : [];
   const refImageUrls = await findCatalogProductImages(productNames, cluster);
 
+  // Prefer Claude's per-article scenes; backfill old posts that lack them.
+  let thumbnailScene = doc?.thumbnail_scene ?? null;
+  let bodyScene = doc?.body_scene ?? null;
+  if (!thumbnailScene || !bodyScene) {
+    const plain = bodyHtml.replace(/<[^>]+>/g, " ");
+    const scenes = await generateScenesForPost(title, plain);
+    if (scenes) {
+      thumbnailScene = thumbnailScene ?? scenes.thumbnail_scene;
+      bodyScene = bodyScene ?? scenes.body_scene;
+      // Persist back into doc so we never pay for this twice.
+      if (doc) {
+        await sb
+          .from("blog_posts")
+          .update({ doc: { ...doc, thumbnail_scene: thumbnailScene, body_scene: bodyScene } } as never)
+          .eq("id", postId);
+      }
+    }
+  }
+
   const hasRefs = refImageUrls.length > 0;
-  const heroPrompt = buildBlogHeroPrompt(title, cluster, { hasRefs });
-  const thumbPrompt = buildBlogThumbnailPrompt(title, cluster, { hasRefs });
+  // Body image = themed scene + the real bottles (refs). Cover = pure mood scene
+  // (no product refs) with the title composited on afterwards.
+  const heroPrompt = buildBlogHeroPrompt(title, cluster, { scene: bodyScene, hasRefs });
+  const thumbPrompt = buildBlogThumbnailPrompt(title, cluster, { scene: thumbnailScene });
 
   // Generate body hero + listing cover in parallel (gpt-image-2, b64 → Storage).
   // If we have catalog product images, use the /edits endpoint so real bottles appear.
@@ -88,9 +110,7 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
     hasRefs
       ? generateBlogHeroImageWithRefs(heroPrompt, heroKey, refImageUrls)
       : generateBlogHeroImage(heroPrompt, heroKey),
-    hasRefs
-      ? generateBlogHeroImageWithRefs(thumbPrompt, coverKey, refImageUrls, { transform: coverTransform })
-      : generateBlogHeroImage(thumbPrompt, coverKey, { transform: coverTransform }),
+    generateBlogHeroImage(thumbPrompt, coverKey, { transform: coverTransform }),
   ]);
 
   if ("error" in heroResult) {
