@@ -11,4 +11,5 @@ test("system prompt advertises both scene fields in the JSON contract", () => {
 test("system prompt tells the model to write scenes in English with no on-image text", () => {
   const p = buildSystemPrompt("guide");
   assert.match(p, /English|английски/i);
+  assert.match(p, /без текст|no on-image text|no text/i);
 });
