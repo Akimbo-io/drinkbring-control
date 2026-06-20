@@ -47,7 +47,17 @@ const LIGHT_BG = "#f7f7f7";
 const BORDER = "#e8e8e8";
 
 // Editorial-premium palette for the article components.
-const SERIF = "Georgia, 'Times New Roman', serif"; // web-safe, always present in CloudCart
+// Display serif for headings, product/recipe cards and quotes. Merriweather
+// (chosen by the client) carries full Cyrillic; FONT_LINKS below loads it on the
+// live blog. Georgia stays as the fallback if the web font ever fails to load.
+const SERIF = "'Merriweather', Georgia, 'Times New Roman', serif";
+// Google Fonts stylesheet injected at the very top of the article body.
+// CloudCart passes raw HTML through (the same path the JSON-LD <script> rides),
+// so the <link> reaches the storefront; if it's stripped, SERIF degrades to Georgia.
+const FONT_LINKS =
+  `  <link rel="preconnect" href="https://fonts.googleapis.com">\n` +
+  `  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>\n` +
+  `  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Merriweather:ital,wght@0,400;0,700;1,400&display=swap">`;
 const INK = "#16181d"; // dark ground for the recipe card
 const BRASS = "#caa45e"; // brass accent on dark
 const BRASS_DK = "#8a6528"; // brass text on light (AA: 5.03:1 on PAPER)
@@ -317,7 +327,7 @@ function productCard(p: ShortlistProduct, bestFor: string, rank: number): string
   // Rank badge tucked onto the photo's corner so it reads as "pick #N", not a
   // number floating in empty space. Catalog photos are white-background, so the
   // bottle floats cleanly on the white card (no grey tile needed).
-  const badge = `<span style="position:absolute;top:-6px;left:-6px;width:30px;height:30px;line-height:30px;text-align:center;background:${INK};color:${BRASS};font-family:${SERIF};font-size:15px;font-weight:700;border-radius:50%;box-shadow:0 2px 7px rgba(0,0,0,0.18);">${rank}</span>`;
+  const badge = `<span style="position:absolute;top:-6px;left:-6px;width:30px;height:30px;display:inline-flex;align-items:center;justify-content:center;background:${INK};color:${BRASS};font-family:${SERIF};font-size:15px;font-weight:700;border-radius:50%;box-shadow:0 2px 7px rgba(0,0,0,0.18);">${rank}</span>`;
   const tag = bestFor
     ? `<span style="display:inline-block;background:#faf4e8;color:${BRASS_DK};border:1px solid #ecdcbf;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:5px 11px;border-radius:999px;white-space:nowrap;">&#9733;&nbsp;${esc(bestFor)}</span>`
     : "";
@@ -355,13 +365,17 @@ function recipeCard(name: string, ingredients: string, glass: string, steps: str
     .map(
       (s, i) =>
         `        <tr>
-          <td style="vertical-align:top;padding:0 14px 16px 0;"><span style="display:inline-block;width:28px;height:28px;line-height:28px;text-align:center;background:${BRASS};color:${INK};font-family:${SERIF};font-weight:700;font-size:14px;border-radius:50%;">${i + 1}</span></td>
+          <td style="vertical-align:top;padding:0 14px 16px 0;"><span style="display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;background:${BRASS};color:${INK};font-family:${SERIF};font-weight:700;font-size:14px;border-radius:50%;">${i + 1}</span></td>
           <td style="vertical-align:top;color:#e9e1d2;font-size:15px;line-height:1.6;padding:2px 0 16px;">${esc(s)}</td>
         </tr>`,
     )
     .join("\n");
+  // A discreet single-colour line-icon (currentColor) replaces the 🥃 emoji.
+  // If CloudCart ever strips the inline SVG, the glass label still reads fine.
+  const glassIcon =
+    `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="display:block;flex:0 0 auto;"><path d="M6 4h12l-1.2 5.5a4 4 0 0 1-3.9 3.2h-1.8a4 4 0 0 1-3.9-3.2L6 4Z"/><path d="M12 12.7V19"/><path d="M8.5 19h7"/></svg>`;
   const glassTag = glass
-    ? `<span style="display:inline-block;border:1px solid #3a3d46;color:#b7ad99;font-size:11px;letter-spacing:.1em;text-transform:uppercase;padding:6px 13px;border-radius:999px;white-space:nowrap;">&#129347; ${esc(glass)}</span>`
+    ? `<span style="display:inline-flex;align-items:center;gap:7px;border:1px solid #3a3d46;color:#b7ad99;font-size:11px;letter-spacing:.1em;text-transform:uppercase;padding:6px 13px;border-radius:999px;white-space:nowrap;">${glassIcon}${esc(glass)}</span>`
     : "";
   return `  <div style="background:${INK};border-radius:18px;padding:32px 34px;margin:32px 0;box-shadow:0 16px 44px rgba(0,0,0,0.20);">
     <table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;margin-bottom:20px;">
@@ -479,7 +493,7 @@ function buildJsonLd(
   opts: { heroUrl: string | null; cluster: string | null; author: string; pubDate: string },
 ): string {
   const slug = doc.slug ?? "";
-  const url = `${SITE_URL}/blog/${slug}`;
+  const url = `${SITE_URL}/article/${slug}`;
   const posting = prune({
     "@context": "https://schema.org",
     "@type": "BlogPosting",
@@ -584,6 +598,7 @@ export function renderArticle(
   const heroUrl = opts.heroUrl ?? null;
   const author = opts.author ?? "DrinkBring";
   const parts: string[] = [
+    FONT_LINKS,
     `<div style="max-width:720px;margin:0 auto;color:${TEXT};font-size:17px;line-height:1.7;">`,
     "",
   ];

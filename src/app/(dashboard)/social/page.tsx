@@ -60,7 +60,7 @@ export default async function SocialPage() {
   const liveEnabled = process.env.SOCIAL_PUBLISH_ENABLED === "true";
   const { posts: dbPosts, error: loadError } = await getSocialPostsResult(30);
   const posts: PostCardData[] = dbPosts.map(toCard);
-  const ready = posts.filter((p) => p.status === "approved" || p.status === "scheduled").length;
+  const ready = posts.filter((p) => p.status === "scheduled").length;
   const drafts = posts.filter((p) => p.status === "drafted").length;
   return (
     <>
@@ -76,7 +76,7 @@ export default async function SocialPage() {
           variant="primary"
           label="Готови за публикуване"
           value={String(ready)}
-          hint="одобрени + насрочени"
+          hint="насрочени за публикуване"
           icon={Icons.send}
           accent="success"
         />

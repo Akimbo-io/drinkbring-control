@@ -1,17 +1,9 @@
 import { PageHeader } from "@/components/ui/sectiontitle";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { Icons } from "@/components/ui/icons";
-import { EmptyState } from "@/components/ui/empty";
 import { ModeBanner } from "@/components/ui/mode-badge";
 import { NewArticleButton } from "@/components/blog/composer";
-import { ArticleCard } from "@/components/blog/article-card";
-import { CadencePanel } from "@/components/blog/cadence-panel";
+import { BlogQueue } from "@/components/blog/blog-queue";
+import { CadenceRibbon } from "@/components/blog/cadence-ribbon";
 import { getBlogPosts, getPublishedTimeline } from "@/lib/blog";
 import { computeCadence } from "@/lib/blog-cadence";
 
@@ -26,12 +18,9 @@ export default async function BlogPage() {
     getPublishedTimeline(),
   ]);
   const cadence = computeCadence(timeline, new Date());
-  const drafts = posts.filter((p) => p.status === "draft").length;
-  const inReview = posts.filter((p) => p.status === "in_review").length;
-  const published = cadence.totalPublished;
 
   return (
-    <>
+    <div className="mx-auto w-full max-w-4xl space-y-5">
       <PageHeader
         eyebrow="SEO Блог"
         title="Блог статии"
@@ -39,76 +28,56 @@ export default async function BlogPage() {
         actions={<NewArticleButton />}
       />
 
-      <section className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        <div className="lg:col-span-2 space-y-5">
-          <Card>
-            <CardHeader>
-              <div>
-                <CardTitle>Статии</CardTitle>
-                <CardDescription>
-                  {posts.length === 0
-                    ? "Все още няма генерирани статии"
-                    : `${drafts} чернови · ${inReview} за преглед · ${published} публикувани`}
-                </CardDescription>
-              </div>
-              <Icons.pen className="text-brass size-5" />
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {!publishLive ? <ModeBanner live={false} /> : null}
-              {posts.length === 0 ? (
-                <EmptyState
-                  icon={Icons.pen}
-                  title="Все още няма статии"
-                  description="Натисни „Нова статия“ — избери тема от 12-седмичния план или задай своя. Агентът пише по каталога: реални продукти, реални цени, реални линкове."
-                />
-              ) : (
-                posts.map((p) => (
-                  <ArticleCard key={p.id} post={p} publishLive={publishLive} />
-                ))
-              )}
-            </CardContent>
-          </Card>
-        </div>
+      {/* The live "are we on schedule?" verdict, leading the page. */}
+      <CadenceRibbon cadence={cadence} />
 
-        <div className="space-y-5">
-          <Card>
-            <CardHeader>
-              <div>
-                <CardTitle>Как работи</CardTitle>
-                <CardDescription>Стандартът на блога</CardDescription>
-              </div>
-              <Icons.shield className="text-brass size-5" />
-            </CardHeader>
-            <CardContent>
-              <ul className="space-y-2.5 text-xs text-cream-muted leading-relaxed">
-                <li>
-                  <span className="text-cream">1. Бриф</span> — тема + ключова дума (или ред
-                  от 12-седмичния план).
-                </li>
-                <li>
-                  <span className="text-cream">2. Чернова</span> — 1 200–2 800 думи на
-                  български: snippet-отговор, „Как избрахме“, FAQ, JSON-LD схема.
-                </li>
-                <li>
-                  <span className="text-cream">3. Продуктови карти</span> — 2–3 реални
-                  продукта от каталога с истински цени и „Купи“ линкове. AI не може да
-                  измисли продукт.
-                </li>
-                <li>
-                  <span className="text-cream">4. Преглед</span> — автоматичен чеклист по
-                  стандарта + човешки преглед на текста.
-                </li>
-                <li>
-                  <span className="text-cream">5. Публикуване</span> — в CloudCart блога
-                  като неактивна статия; активира се ръчно след финален оглед.
-                </li>
-              </ul>
-            </CardContent>
-          </Card>
+      {/* Training-mode warning is unmissable, above the work. */}
+      {!publishLive ? <ModeBanner live={false} /> : null}
 
-          <CadencePanel cadence={cadence} />
-        </div>
-      </section>
-    </>
+      {/* The work queue: counts-as-tabs + search over the article list. */}
+      <BlogQueue
+        posts={posts}
+        publishLive={publishLive}
+        totalPublished={cadence.totalPublished}
+      />
+
+      {/* Read-once onboarding — demoted to a collapsed disclosure, not deleted. */}
+      <details className="group rounded-lg border border-line bg-surface-2/40">
+        <summary className="flex cursor-pointer select-none list-none items-center gap-2 px-5 py-3.5 text-sm text-cream [&::-webkit-details-marker]:hidden">
+          <Icons.shield className="size-4 shrink-0 text-brass" aria-hidden />
+          <span>Как работи блогът</span>
+          <span className="ml-auto hidden text-[11px] text-cream-faint sm:block">
+            Стандартът на блога
+          </span>
+          <Icons.chevronDown
+            className="size-4 shrink-0 text-cream-faint transition-transform group-open:rotate-180"
+            aria-hidden
+          />
+        </summary>
+        <ul className="space-y-2.5 border-t border-line px-5 pb-5 pt-4 text-xs text-cream-muted leading-relaxed">
+          <li>
+            <span className="text-cream">1. Бриф</span> — тема + ключова дума (или ред
+            от 12-седмичния план).
+          </li>
+          <li>
+            <span className="text-cream">2. Чернова</span> — 1 200–2 800 думи на
+            български: snippet-отговор, „Как избрахме“, FAQ, JSON-LD схема.
+          </li>
+          <li>
+            <span className="text-cream">3. Продуктови карти</span> — 2–3 реални
+            продукта от каталога с истински цени и „Купи“ линкове. AI не може да
+            измисли продукт.
+          </li>
+          <li>
+            <span className="text-cream">4. Преглед</span> — автоматичен чеклист по
+            стандарта + човешки преглед на текста.
+          </li>
+          <li>
+            <span className="text-cream">5. Публикуване</span> — в CloudCart блога
+            като неактивна статия; активира се ръчно след финален оглед.
+          </li>
+        </ul>
+      </details>
+    </div>
   );
 }

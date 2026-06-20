@@ -20,21 +20,23 @@ import { Badge } from "@/components/ui/badge";
 import { Icons } from "@/components/ui/icons";
 import type { Cadence, CadenceState, CadenceTone } from "@/lib/blog-cadence";
 
-const BANNER_TONE: Record<CadenceTone, string> = {
+// Shared with <CadenceRibbon> (the /blog header band) — exported so the two
+// cadence surfaces stay colour/icon-identical without duplicating the maps.
+export const BANNER_TONE: Record<CadenceTone, string> = {
   success: "border-success/30 bg-success/5",
   warning: "border-warning/30 bg-warning/5",
   danger: "border-danger/30 bg-danger/5",
   neutral: "border-line bg-surface-2/40",
 };
 
-const TEXT_TONE: Record<CadenceTone, string> = {
+export const TEXT_TONE: Record<CadenceTone, string> = {
   success: "text-success",
   warning: "text-warning",
   danger: "text-danger",
   neutral: "text-cream",
 };
 
-const STATE_ICON: Record<CadenceState, keyof typeof Icons> = {
+export const STATE_ICON: Record<CadenceState, keyof typeof Icons> = {
   not_started: "calendar",
   on_track: "check",
   behind: "clock",
@@ -122,7 +124,7 @@ export function CadencePanel({ cadence }: { cadence: Cadence }) {
   );
 }
 
-function StatTile({
+export function StatTile({
   label,
   value,
   tone = "neutral",
@@ -141,7 +143,7 @@ function StatTile({
   );
 }
 
-function WeeklySparkline({
+export function WeeklySparkline({
   weekly,
   target,
   ceiling,

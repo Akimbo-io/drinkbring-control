@@ -376,7 +376,7 @@ export async function getAuditLog(limit = 100): Promise<AuditEntry[]> {
       at: r.published_at ?? r.created_at,
       kind: "blog",
       title: r.title,
-      url: `https://drinkbring.com/blog/${r.slug}`,
+      url: `https://drinkbring.com/article/${r.slug}`,
       before: null,
       after: r.cloudcart_post_id
         ? `Публикувана в блога на магазина (статия №${r.cloudcart_post_id})`
