@@ -64,3 +64,6 @@ next-env.d.ts
 /.audit/screens/
 .uiverify/
 .codegraph/
+
+# Git worktrees for isolated feature work
+.worktrees/
