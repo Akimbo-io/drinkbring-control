@@ -1,0 +1,800 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DrinkBring · генериране на изображения</title>
+  <link href="https://fonts.googleapis.com/css2?family=Merriweather:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
+  <style>
+    /* ── Brand tokens ────────────────────────────────────── */
+    :root {
+      --accent:  #f05423;
+      --ink:     #16181d;
+      --brass:   #caa45e;
+      --cta:     #c63d12;
+      --paper:   #fbf9f5;
+      --muted:   #666;
+      --bg:      #eceae6;
+      --card-bg: #ffffff;
+      --header-h: 56px;
+    }
+
+    /* ── Reset / base ────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      font-size: 15px;
+      line-height: 1.65;
+    }
+
+    /* ── Sticky header ───────────────────────────────────── */
+    .site-header {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      background: var(--ink);
+      border-bottom: 3px solid var(--brass);
+      height: var(--header-h);
+      display: flex;
+      align-items: center;
+      padding: 0 24px;
+      gap: 12px;
+    }
+    .site-header h1 {
+      font-family: "Merriweather", Georgia, serif;
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: #ffffff;
+      letter-spacing: 0.01em;
+    }
+    .site-header h1 span {
+      color: var(--brass);
+    }
+
+    /* ── Page wrapper ────────────────────────────────────── */
+    .page {
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 32px 20px 64px;
+    }
+
+    /* ── Banner ──────────────────────────────────────────── */
+    .banner {
+      background: var(--ink);
+      color: var(--brass);
+      border-left: 4px solid var(--brass);
+      border-radius: 6px;
+      padding: 14px 20px;
+      font-size: 0.88rem;
+      margin-bottom: 32px;
+      line-height: 1.55;
+    }
+    .banner strong { color: #fff; }
+
+    /* ── Intro ───────────────────────────────────────────── */
+    .intro {
+      background: var(--card-bg);
+      border-radius: 10px;
+      padding: 28px 32px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.06);
+      margin-bottom: 36px;
+    }
+    .intro h2 {
+      font-family: "Merriweather", Georgia, serif;
+      font-size: 1.35rem;
+      color: var(--ink);
+      margin-bottom: 14px;
+    }
+    .intro p {
+      color: #333;
+      max-width: 800px;
+    }
+    .intro p + p { margin-top: 10px; }
+
+    /* ── Article card ────────────────────────────────────── */
+    .article-card {
+      background: var(--card-bg);
+      border-radius: 12px;
+      box-shadow: 0 3px 14px rgba(0,0,0,0.07);
+      margin-bottom: 40px;
+      overflow: hidden;
+    }
+    .article-card-header {
+      background: var(--ink);
+      padding: 18px 28px;
+      display: flex;
+      align-items: baseline;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .article-card-header h2 {
+      font-family: "Merriweather", Georgia, serif;
+      font-size: 1.18rem;
+      color: #fff;
+      font-weight: 700;
+    }
+    .cluster-badge {
+      font-size: 0.78rem;
+      font-weight: 600;
+      background: var(--brass);
+      color: var(--ink);
+      border-radius: 20px;
+      padding: 3px 10px;
+      white-space: nowrap;
+    }
+
+    /* ── Two-column comparison ───────────────────────────── */
+    .comparison {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0;
+    }
+    @media (max-width: 720px) {
+      .comparison { grid-template-columns: 1fr; }
+    }
+    .col {
+      padding: 24px 28px;
+    }
+    .col-before {
+      border-right: 1px solid #e8e6e2;
+    }
+    @media (max-width: 720px) {
+      .col-before { border-right: none; border-bottom: 1px solid #e8e6e2; }
+    }
+    .col-label {
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      margin-bottom: 14px;
+      padding: 4px 10px;
+      border-radius: 4px;
+      display: inline-block;
+    }
+    .col-before .col-label {
+      background: #f0eeea;
+      color: var(--muted);
+    }
+    .col-after .col-label {
+      background: #fff3ee;
+      color: var(--accent);
+    }
+
+    /* ── Image slots ─────────────────────────────────────── */
+    .before-img {
+      width: 100%;
+      border-radius: 8px;
+      display: block;
+      margin-bottom: 8px;
+      border: 1px solid #ddd;
+    }
+    .before-placeholder {
+      width: 100%;
+      aspect-ratio: 3/2;
+      background: linear-gradient(135deg, #d8d4cc 0%, #c8c4bc 100%);
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      gap: 8px;
+      margin-bottom: 8px;
+      border: 1px solid #bbb;
+    }
+    .before-placeholder .ph-icon {
+      font-size: 2rem;
+      opacity: 0.45;
+    }
+    .before-placeholder .ph-label {
+      font-size: 0.82rem;
+      color: #555;
+      font-weight: 600;
+    }
+    .img-caption {
+      font-size: 0.78rem;
+      color: var(--muted);
+      font-style: italic;
+      margin-bottom: 18px;
+    }
+
+    /* ── Prompt blocks ───────────────────────────────────── */
+    .prompt-label {
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      margin-bottom: 5px;
+      margin-top: 16px;
+    }
+    pre.prompt-box {
+      background: #f4f2ee;
+      border: 1px solid #dbd9d4;
+      border-radius: 6px;
+      padding: 12px 14px;
+      font-size: 0.78rem;
+      font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+      white-space: pre-wrap;
+      word-break: break-word;
+      color: #333;
+      line-height: 1.6;
+      margin-bottom: 4px;
+    }
+    pre.prompt-box.final {
+      background: #fff8f5;
+      border-color: #f8c5b0;
+      color: #2a1a12;
+    }
+    .lang-note {
+      font-size: 0.72rem;
+      color: var(--muted);
+      margin-bottom: 14px;
+    }
+
+    /* ── Scene brief block ───────────────────────────────── */
+    .scene-block {
+      background: #f7f5f0;
+      border-left: 3px solid var(--brass);
+      border-radius: 0 6px 6px 0;
+      padding: 10px 14px;
+      margin-bottom: 10px;
+    }
+    .scene-block .scene-type {
+      font-size: 0.7rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: var(--brass);
+      margin-bottom: 4px;
+    }
+    .scene-block p {
+      font-size: 0.85rem;
+      color: #333;
+      font-style: italic;
+    }
+
+    /* ── Cover mockup ────────────────────────────────────── */
+    .mockup-row {
+      display: grid;
+      grid-template-columns: 3fr 2fr;
+      gap: 16px;
+      margin: 18px 0 6px;
+    }
+    @media (max-width: 600px) {
+      .mockup-row { grid-template-columns: 1fr; }
+    }
+    .mockup-label {
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+
+    /* Cover box (3:2) */
+    .cover-mockup {
+      position: relative;
+      aspect-ratio: 3/2;
+      border-radius: 10px;
+      overflow: hidden;
+      border: 2px dashed var(--brass);
+    }
+    .cover-mockup .cover-bg {
+      position: absolute;
+      inset: 0;
+      border-radius: 8px;
+    }
+    .cover-mockup .cover-scene-caption {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      font-size: 0.78rem;
+      color: rgba(255,255,255,0.55);
+      font-style: italic;
+      text-align: center;
+      line-height: 1.5;
+      pointer-events: none;
+    }
+    .cover-mockup .cover-scrim {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(to top, rgba(0,0,0,0.65) 0%, transparent 55%);
+      border-radius: 8px;
+    }
+    .cover-mockup .cover-title-area {
+      position: absolute;
+      bottom: 14px;
+      left: 16px;
+      right: 60px;
+    }
+    .cover-mockup .cover-rule {
+      width: 32px;
+      height: 2px;
+      background: var(--brass);
+      margin-bottom: 6px;
+    }
+    .cover-mockup .cover-title {
+      font-family: "Merriweather", Georgia, serif;
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: #fff;
+      line-height: 1.35;
+      text-shadow: 0 1px 4px rgba(0,0,0,0.5);
+    }
+    .cover-mockup .cover-logo-badge {
+      position: absolute;
+      bottom: 12px;
+      right: 14px;
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      border: 2px solid var(--brass);
+      background: rgba(0,0,0,0.55);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.55rem;
+      font-weight: 700;
+      color: var(--brass);
+      text-align: center;
+      line-height: 1.2;
+    }
+    .cover-mockup .mockup-tag {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      background: rgba(0,0,0,0.55);
+      color: var(--brass);
+      font-size: 0.65rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      padding: 3px 8px;
+      border-radius: 4px;
+      border: 1px solid var(--brass);
+    }
+
+    /* Body image box (16:9) */
+    .body-mockup {
+      aspect-ratio: 16/9;
+      border-radius: 8px;
+      overflow: hidden;
+      border: 2px dashed #bbb;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      gap: 8px;
+      padding: 16px;
+    }
+    .body-mockup .body-scene-caption {
+      font-size: 0.75rem;
+      color: rgba(255,255,255,0.5);
+      font-style: italic;
+      text-align: center;
+      line-height: 1.5;
+    }
+    .body-mockup .body-bottles-label {
+      font-size: 0.68rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      padding: 4px 10px;
+      border-radius: 20px;
+      border: 1px solid rgba(255,255,255,0.3);
+      color: rgba(255,255,255,0.65);
+    }
+    .body-mockup .mockup-tag {
+      position: absolute;
+      top: 8px;
+      left: 8px;
+      background: rgba(0,0,0,0.5);
+      color: #aaa;
+      font-size: 0.65rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      padding: 3px 8px;
+      border-radius: 4px;
+    }
+
+    /* Per-article cover gradient themes */
+    .cover-bg-cocktails {
+      background: linear-gradient(135deg, #1a3a2a 0%, #2d6a4f 35%, #f4a261 75%, #e76f51 100%);
+    }
+    .cover-bg-whisky {
+      background: linear-gradient(135deg, #1a0f05 0%, #4a2c0a 40%, #c68b2a 80%, #e6b84f 100%);
+    }
+    .cover-bg-rose {
+      background: linear-gradient(135deg, #2a1520 0%, #8b3a52 35%, #e8a0b0 70%, #f7d4dd 100%);
+    }
+    .body-bg-cocktails {
+      background: linear-gradient(135deg, #0d2b1a 0%, #1a5c3a 50%, #8bd48b 100%);
+    }
+    .body-bg-whisky {
+      background: linear-gradient(135deg, #1a0e04 0%, #5a3510 50%, #c49030 100%);
+    }
+    .body-bg-rose {
+      background: linear-gradient(135deg, #1a0d12 0%, #7a2845 50%, #e8a0b0 100%);
+    }
+
+    /* ── Variations ──────────────────────────────────────── */
+    .variations-header {
+      font-size: 0.78rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      margin-top: 20px;
+      margin-bottom: 8px;
+    }
+    .variations-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .variations-list li {
+      background: #f9f8f5;
+      border: 1px solid #e0ddd6;
+      border-radius: 6px;
+      padding: 8px 12px;
+      font-size: 0.82rem;
+      color: #333;
+      font-style: italic;
+      display: flex;
+      gap: 8px;
+      align-items: flex-start;
+    }
+    .variations-list li::before {
+      content: counter(variation);
+      counter-increment: variation;
+      flex-shrink: 0;
+      width: 20px;
+      height: 20px;
+      background: var(--brass);
+      color: var(--ink);
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.72rem;
+      font-weight: 700;
+      font-style: normal;
+      margin-top: 1px;
+    }
+    .variations-list { counter-reset: variation; }
+
+    /* ── Divider ─────────────────────────────────────────── */
+    .section-divider {
+      border: none;
+      border-top: 1px solid #ddd8d0;
+      margin: 20px 0;
+    }
+
+    /* ── Footer ──────────────────────────────────────────── */
+    .page-footer {
+      text-align: center;
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-top: 48px;
+      padding-top: 24px;
+      border-top: 1px solid #d8d4cc;
+    }
+  </style>
+</head>
+<body>
+
+<!-- ════════════════════════════════════════════════════════
+     STICKY HEADER
+════════════════════════════════════════════════════════ -->
+<header class="site-header">
+  <h1>DrinkBring <span>·</span> генериране на изображения</h1>
+</header>
+
+<!-- ════════════════════════════════════════════════════════
+     PAGE BODY
+════════════════════════════════════════════════════════ -->
+<main class="page">
+
+  <!-- Top banner -->
+  <div class="banner">
+    <strong>Важно:</strong> Реалните AI снимки се генерират при поискване от таблото (платена стъпка).
+    Тази страница показва промптовете, сцените и оформлението —
+    реалните „след" снимки се пускат от таблото, след ревю и одобрение.
+  </div>
+
+  <!-- Intro -->
+  <section class="intro">
+    <h2>Как се промени генерирането на изображения</h2>
+    <p>
+      <strong>Преди:</strong> всяка статия получаваше общ продуктов кадър по категория —
+      четири бутилки на мраморна маса или три вина на шиферна плоча, без връзка
+      с конкретното съдържание на публикацията.
+    </p>
+    <p>
+      <strong>Сега:</strong> Claude анализира заглавието и текста на всяка статия и описва
+      конкретна атмосферна сцена — отделна за корицата (настроение, без бутилки, с
+      място за наслагване на заглавието) и отделна за снимката в тялото (тематична
+      сцена с реалните бутилки от поръчката).
+    </p>
+    <p>
+      Резултатът: две свързани, редакционно качествени снимки за всяка статия,
+      вместо един генеричен кадър.
+    </p>
+  </section>
+
+
+  <!-- ══════════════════════════════════════════════════════
+       ARTICLE 1 — 5 летни коктейла за всяко парти
+  ══════════════════════════════════════════════════════ -->
+  <article class="article-card">
+    <div class="article-card-header">
+      <h2>5 летни коктейла за всяко парти</h2>
+      <span class="cluster-badge">Коктейли</span>
+    </div>
+
+    <div class="comparison">
+
+      <!-- BEFORE -->
+      <div class="col col-before">
+        <div class="col-label">Преди</div>
+
+        <img
+          class="before-img"
+          src="https://aiyosscshyvsozookfeb.supabase.co/storage/v1/object/public/media/blog/5/letni-kokteyli-za-parti-cover.png?v=1781645085942"
+          alt="Текуща корица — генерична"
+          loading="lazy"
+        >
+        <p class="img-caption">текущата корица (генерична)</p>
+
+        <div class="prompt-label">Промпт (на английски) — стар</div>
+        <pre class="prompt-box">four premium spirits bottles arranged on a light marble surface with elegant glassware</pre>
+        <p class="img-caption">
+          Клъстер „Коктейли" нямаше конкретна сцена в стария речник — статията
+          получаваше общия резервен кадър.
+        </p>
+      </div>
+
+      <!-- AFTER -->
+      <div class="col col-after">
+        <div class="col-label">Сега</div>
+
+        <!-- Scene briefs from Claude -->
+        <div class="scene-block">
+          <div class="scene-type">Сцена — корица (thumbnail_scene)</div>
+          <p>A rooftop pool bar at golden hour: two vibrant summer cocktails on a marble ledge, palm-frond shadows, a blurred city skyline behind, condensation on the glass, a bartender mid-pour in soft focus, warm festive light</p>
+        </div>
+        <div class="scene-block">
+          <div class="scene-type">Сцена — в тялото (body_scene)</div>
+          <p>A sunlit outdoor table with the featured bottles among fresh citrus wheels, mint sprigs and crushed ice, bright summer palette</p>
+        </div>
+
+        <div class="prompt-label">Финален промпт за корица (на английски)</div>
+        <pre class="prompt-box final">Eye-catching cover photograph for a premium drinks-magazine article: "5 летни коктейла за всяко парти". Scene: A rooftop pool bar at golden hour: two vibrant summer cocktails on a marble ledge, palm-frond shadows, a blurred city skyline behind, condensation on the glass, a bartender mid-pour in soft focus, warm festive light. People are welcome when they suit the scene (a bartender mid-pour, guests enjoying the moment); render them candidly and naturally, with well-formed hands and faces, never posed or staring at the camera. Lighting: warm, inviting, magazine-cover quality; rich but bright. Keep the lower-left third of the frame calm and uncluttered (simpler background, gentle shadow) so a title caption can be overlaid there later. Absolutely no text, letters, words, captions, watermarks or logos anywhere in the image.</pre>
+        <p class="lang-note">Промптът се изпраща на AI модела на английски — така е по дизайн.</p>
+
+        <!-- Mockup row -->
+        <div class="mockup-row">
+          <div>
+            <div class="mockup-label">Оформление на корицата (макет)</div>
+            <div class="cover-mockup">
+              <div class="cover-bg cover-bg-cocktails"></div>
+              <div class="cover-scene-caption">A rooftop pool bar at golden hour: two vibrant summer cocktails on a marble ledge, palm-frond shadows, a blurred city skyline behind…</div>
+              <div class="cover-scrim"></div>
+              <span class="mockup-tag">макет</span>
+              <div class="cover-title-area">
+                <div class="cover-rule"></div>
+                <div class="cover-title">5 летни коктейла за всяко парти</div>
+              </div>
+              <div class="cover-logo-badge">DB</div>
+            </div>
+          </div>
+          <div>
+            <div class="mockup-label">Снимка в тялото (макет)</div>
+            <div class="body-mockup body-bg-cocktails">
+              <span class="mockup-tag">макет</span>
+              <p class="body-scene-caption">A sunlit outdoor table with the featured bottles among fresh citrus wheels, mint sprigs and crushed ice, bright summer palette</p>
+              <span class="body-bottles-label">с реалните бутилки</span>
+            </div>
+          </div>
+        </div>
+
+        <hr class="section-divider">
+
+        <!-- Variations -->
+        <div class="variations-header">Вариации на корицата</div>
+        <ol class="variations-list">
+          <li>Sunset beach-club terrace, friends toasting with colorful cocktails, string lights, sea bokeh</li>
+          <li>Poolside lounge at dusk, a tray of garnished cocktails carried past turquoise water, neon glow</li>
+          <li>Open-air penthouse party, a bartender shaking a cocktail at a marble bar, guests mingling, skyline</li>
+        </ol>
+      </div>
+    </div>
+  </article>
+
+
+  <!-- ══════════════════════════════════════════════════════
+       ARTICLE 2 — Уиски за подарък: 7 идеи
+  ══════════════════════════════════════════════════════ -->
+  <article class="article-card">
+    <div class="article-card-header">
+      <h2>Уиски за подарък: 7 идеи</h2>
+      <span class="cluster-badge">Подаръци и поводи</span>
+    </div>
+
+    <div class="comparison">
+
+      <!-- BEFORE -->
+      <div class="col col-before">
+        <div class="col-label">Преди</div>
+
+        <div class="before-placeholder">
+          <span class="ph-icon">🖼</span>
+          <span class="ph-label">генерична корица</span>
+        </div>
+        <p class="img-caption">реална снимка не е налична</p>
+
+        <div class="prompt-label">Промпт (на английски) — стар</div>
+        <pre class="prompt-box">four premium spirits bottles arranged on a light marble surface with elegant glassware</pre>
+        <p class="img-caption">
+          Клъстер „Подаръци и поводи" — общ резервен кадър, без тематична
+          връзка с повода или опаковката.
+        </p>
+      </div>
+
+      <!-- AFTER -->
+      <div class="col col-after">
+        <div class="col-label">Сега</div>
+
+        <div class="scene-block">
+          <div class="scene-type">Сцена — корица (thumbnail_scene)</div>
+          <p>A warm study in the evening: a premium whisky bottle in an open gift box lined with gold tissue, a satin ribbon, a crystal glass of amber whisky, soft lamplight, refined and festive</p>
+        </div>
+        <div class="scene-block">
+          <div class="scene-type">Сцена — в тялото (body_scene)</div>
+          <p>The featured whisky bottles on a walnut desk beside an open gift box and a glass of amber whisky, warm low light</p>
+        </div>
+
+        <div class="prompt-label">Финален промпт за корица (на английски)</div>
+        <pre class="prompt-box final">Eye-catching cover photograph for a premium drinks-magazine article: "Уиски за подарък: 7 идеи". Scene: A warm study in the evening: a premium whisky bottle in an open gift box lined with gold tissue, a satin ribbon, a crystal glass of amber whisky, soft lamplight, refined and festive. People are welcome when they suit the scene (a bartender mid-pour, guests enjoying the moment); render them candidly and naturally, with well-formed hands and faces, never posed or staring at the camera. Lighting: warm, inviting, magazine-cover quality; rich but bright. Keep the lower-left third of the frame calm and uncluttered (simpler background, gentle shadow) so a title caption can be overlaid there later. Absolutely no text, letters, words, captions, watermarks or logos anywhere in the image.</pre>
+        <p class="lang-note">Промптът се изпраща на AI модела на английски — така е по дизайн.</p>
+
+        <!-- Mockup row -->
+        <div class="mockup-row">
+          <div>
+            <div class="mockup-label">Оформление на корицата (макет)</div>
+            <div class="cover-mockup">
+              <div class="cover-bg cover-bg-whisky"></div>
+              <div class="cover-scene-caption">A warm study in the evening: a premium whisky bottle in an open gift box lined with gold tissue, a satin ribbon, a crystal glass of amber whisky…</div>
+              <div class="cover-scrim"></div>
+              <span class="mockup-tag">макет</span>
+              <div class="cover-title-area">
+                <div class="cover-rule"></div>
+                <div class="cover-title">Уиски за подарък: 7 идеи</div>
+              </div>
+              <div class="cover-logo-badge">DB</div>
+            </div>
+          </div>
+          <div>
+            <div class="mockup-label">Снимка в тялото (макет)</div>
+            <div class="body-mockup body-bg-whisky">
+              <span class="mockup-tag">макет</span>
+              <p class="body-scene-caption">The featured whisky bottles on a walnut desk beside an open gift box and a glass of amber whisky, warm low light</p>
+              <span class="body-bottles-label">с реалните бутилки</span>
+            </div>
+          </div>
+        </div>
+
+        <hr class="section-divider">
+
+        <div class="variations-header">Вариации на корицата</div>
+        <ol class="variations-list">
+          <li>Fireside leather armchair, a glass of whisky and a wrapped bottle on a side table</li>
+          <li>An elegant gift-wrapping table with ribbon, kraft paper and a premium bottle</li>
+          <li>A hand presenting a ribboned whisky bottle, soft bokeh lights</li>
+        </ol>
+      </div>
+    </div>
+  </article>
+
+
+  <!-- ══════════════════════════════════════════════════════
+       ARTICLE 3 — Как да изберете розе за лятото
+  ══════════════════════════════════════════════════════ -->
+  <article class="article-card">
+    <div class="article-card-header">
+      <h2>Как да изберете розе за лятото</h2>
+      <span class="cluster-badge">Вино и пенливо</span>
+    </div>
+
+    <div class="comparison">
+
+      <!-- BEFORE -->
+      <div class="col col-before">
+        <div class="col-label">Преди</div>
+
+        <div class="before-placeholder">
+          <span class="ph-icon">🖼</span>
+          <span class="ph-label">генерична корица</span>
+        </div>
+        <p class="img-caption">реална снимка не е налична</p>
+
+        <div class="prompt-label">Промпт (на английски) — стар</div>
+        <pre class="prompt-box">three premium wine bottles (red, white, rosé) on a slate surface, two crystal wine glasses, scattered grapes and a corkscrew</pre>
+        <p class="img-caption">
+          Клъстер „Вино и пенливо" имаше малко по-конкретен стар промпт, но
+          без тематична връзка с лятото или конкретния стил на статията.
+        </p>
+      </div>
+
+      <!-- AFTER -->
+      <div class="col col-after">
+        <div class="col-label">Сега</div>
+
+        <div class="scene-block">
+          <div class="scene-type">Сцена — корица (thumbnail_scene)</div>
+          <p>A sun-drenched garden table: a chilled bottle of rosé in a sweating ice bucket, two glasses glowing pink, summer fruit and flowers, dappled light through leaves</p>
+        </div>
+        <div class="scene-block">
+          <div class="scene-type">Сцена — в тялото (body_scene)</div>
+          <p>The featured rosé bottles on a linen-covered table with peaches, strawberries and two filled glasses, bright airy daylight</p>
+        </div>
+
+        <div class="prompt-label">Финален промпт за корица (на английски)</div>
+        <pre class="prompt-box final">Eye-catching cover photograph for a premium drinks-magazine article: "Как да изберете розе за лятото". Scene: A sun-drenched garden table: a chilled bottle of rosé in a sweating ice bucket, two glasses glowing pink, summer fruit and flowers, dappled light through leaves. People are welcome when they suit the scene (a bartender mid-pour, guests enjoying the moment); render them candidly and naturally, with well-formed hands and faces, never posed or staring at the camera. Lighting: warm, inviting, magazine-cover quality; rich but bright. Keep the lower-left third of the frame calm and uncluttered (simpler background, gentle shadow) so a title caption can be overlaid there later. Absolutely no text, letters, words, captions, watermarks or logos anywhere in the image.</pre>
+        <p class="lang-note">Промптът се изпраща на AI модела на английски — така е по дизайн.</p>
+
+        <!-- Mockup row -->
+        <div class="mockup-row">
+          <div>
+            <div class="mockup-label">Оформление на корицата (макет)</div>
+            <div class="cover-mockup">
+              <div class="cover-bg cover-bg-rose"></div>
+              <div class="cover-scene-caption">A sun-drenched garden table: a chilled bottle of rosé in a sweating ice bucket, two glasses glowing pink, summer fruit and flowers…</div>
+              <div class="cover-scrim"></div>
+              <span class="mockup-tag">макет</span>
+              <div class="cover-title-area">
+                <div class="cover-rule"></div>
+                <div class="cover-title">Как да изберете розе за лятото</div>
+              </div>
+              <div class="cover-logo-badge">DB</div>
+            </div>
+          </div>
+          <div>
+            <div class="mockup-label">Снимка в тялото (макет)</div>
+            <div class="body-mockup body-bg-rose">
+              <span class="mockup-tag">макет</span>
+              <p class="body-scene-caption">The featured rosé bottles on a linen-covered table with peaches, strawberries and two filled glasses, bright airy daylight</p>
+              <span class="body-bottles-label">с реалните бутилки</span>
+            </div>
+          </div>
+        </div>
+
+        <hr class="section-divider">
+
+        <div class="variations-header">Вариации на корицата</div>
+        <ol class="variations-list">
+          <li>A seaside lunch terrace, chilled rosé and two glasses overlooking the water</li>
+          <li>A vineyard picnic at golden hour, rosé poured into glasses</li>
+          <li>Poolside chilled rosé on a bright summer afternoon</li>
+        </ol>
+      </div>
+    </div>
+  </article>
+
+  <footer class="page-footer">
+    DrinkBring · AI Image Generation Showcase · генерирано 2026-06-20
+  </footer>
+
+</main>
+</body>
+</html>
