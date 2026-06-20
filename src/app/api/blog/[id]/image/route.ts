@@ -2,13 +2,14 @@
  * POST /api/blog/[id]/image — generate AI images for a draft.
  *
  * Generates TWO images in parallel via gpt-image-2:
- *   1. heroUrl      — in-article body image (bright, editorial, clean photo)
- *   2. thumbnailUrl — listing cover: a clean plate with the title (Cormorant Garamond)
- *                     and the DrinkBring logo composited on afterwards (lib/blog-cover)
+ *   1. heroUrl      — themed scene featuring the real DrinkBring bottles via reference
+ *                     photos (the /edits endpoint); no text overlay.
+ *   2. thumbnailUrl — pure atmospheric MOOD scene (NO product references); title and
+ *                     DrinkBring logo are composited on afterwards (lib/blog-cover).
  *
- * Both images are generated using real DrinkBring product photos as reference images
- * (via the /edits endpoint) so the actual bottles from the article appear in the composition.
- * Falls back to text-only generation if no catalog matches are found.
+ * Both scenes come from the article's Claude-authored briefs (doc.thumbnail_scene /
+ * doc.body_scene), falling back to a per-cluster scene.  Old posts get scenes
+ * backfilled lazily via generateScenesForPost() before images are generated.
  *
  * Both are uploaded to Supabase Storage under SEO-friendly, slug-based object names.
  * rerenderPost() injects the hero into body_html; cover_image_url stores the cover
