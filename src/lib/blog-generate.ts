@@ -333,6 +333,63 @@ async function callClaude(system: string, user: string): Promise<BlogDoc> {
 }
 
 // ---------------------------------------------------------------------------
+// 2b. Scene backfill — one small non-streaming call for legacy posts
+// ---------------------------------------------------------------------------
+/**
+ * Backfill scene briefs for a post that predates the scene fields. One small,
+ * fast Claude call (short output → non-streaming is safe, well under 60s).
+ * Returns null on any failure so callers fall back to the cluster scene.
+ */
+export async function generateScenesForPost(
+  title: string,
+  bodyText: string,
+): Promise<{ thumbnail_scene: string; body_scene: string } | null> {
+  const key = process.env.ANTHROPIC_API_KEY;
+  if (!key) return null;
+  const system =
+    "You write vivid, specific photographic scene briefs for a premium drinks " +
+    "magazine, in English. Reply with ONLY valid JSON: " +
+    '{"thumbnail_scene":"...","body_scene":"..."}. ' +
+    "thumbnail_scene = an atmospheric cover scene capturing the article's mood/place " +
+    "(people allowed when fitting; leave the lower-left calm for a title). " +
+    "body_scene = a scene showcasing the featured drinks in context. " +
+    "No text/letters in the frame, no invented brands or logos.";
+  const excerpt = bodyText.replace(/\s+/g, " ").trim().slice(0, 2000);
+  const user = `Article title: ${title}\n\nArticle excerpt:\n${excerpt}`;
+  try {
+    const res = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: {
+        "x-api-key": key,
+        "anthropic-version": ANTHROPIC_VERSION,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        model: MODEL,
+        max_tokens: 500,
+        temperature: 0.8,
+        system,
+        messages: [{ role: "user", content: user }],
+      }),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { content?: Array<{ type: string; text?: string }> };
+    const text = (data.content ?? []).filter((b) => b.type === "text").map((b) => b.text ?? "").join("");
+    const start = text.indexOf("{");
+    const end = text.lastIndexOf("}");
+    if (start < 0 || end <= start) return null;
+    const parsed = JSON.parse(text.slice(start, end + 1)) as {
+      thumbnail_scene?: string;
+      body_scene?: string;
+    };
+    if (!parsed.thumbnail_scene || !parsed.body_scene) return null;
+    return { thumbnail_scene: parsed.thumbnail_scene, body_scene: parsed.body_scene };
+  } catch {
+    return null;
+  }
+}
+
+// ---------------------------------------------------------------------------
 // 3. Rendering — exact styling of the approved samples (docs/blog/)
 // ---------------------------------------------------------------------------
 function esc(s: string): string {
