@@ -451,14 +451,21 @@ export function buildPrompt(productName: string | null, caption: string | null):
   return subject + theme + STYLE;
 }
 
+// One poll every 5s. kie.ai gpt4o-image typically finishes in 30–90s.
+const KIE_POLL_MS = 5000;
+
 /**
- * Submit a prompt and poll until the image is ready. Bounded to fit a 300s
- * serverless cap (48 × 5s = 240s of polling + submit). Returns {url} or {error}.
+ * Submit a prompt and poll until the image is ready, or until `deadline`
+ * (epoch ms) passes. The deadline is shared across the submit + a possible
+ * retry (see generateImage) so the whole call is bounded under the 300s
+ * serverless cap no matter how many transient failures occur. Returns
+ * {url} or {error}.
  */
 async function kieAttempt(
   prompt: string,
   opts: { size?: string; refImageUrl?: string },
   key: string,
+  deadline: number,
 ): Promise<ImageGenResult> {
   const payload: Record<string, unknown> = {
     size: opts.size ?? "3:2",
@@ -481,8 +488,8 @@ async function kieAttempt(
     return { error: `kie submit error: ${(e as Error).message}` };
   }
 
-  for (let i = 0; i < 48; i++) {
-    await sleep(5000);
+  while (Date.now() + KIE_POLL_MS < deadline) {
+    await sleep(KIE_POLL_MS);
     try {
       const res = await fetch(
         `${KIE_BASE}/record-info?taskId=${encodeURIComponent(taskId)}`,
@@ -498,11 +505,18 @@ async function kieAttempt(
       }
       if (flag === 2 || flag === 3) return { error: "kie generation failed" };
     } catch {
-      // transient poll error — keep trying within the bound
+      // transient poll error — keep trying within the deadline
     }
   }
   return { error: "kie generation timed out" };
 }
+
+// Whole-call budget (submit + poll + one retry), kept under the 300s Vercel cap
+// with margin for download/badge/upload afterwards. The clean & scene slides run
+// concurrently, so the route's wall-clock is ≈ this, not twice it.
+const KIE_TOTAL_BUDGET_MS = 230_000;
+// A retry only helps if there's time for a fresh generation to plausibly finish.
+const KIE_RETRY_MIN_REMAINING_MS = 70_000;
 
 export async function generateImage(
   prompt: string,
@@ -514,16 +528,19 @@ export async function generateImage(
   // kie.ai's gpt4o-image fails ~10–15% of generations transiently (per Valentin's
   // notes in drinkbring-product-catalog/scripts/image-generation/README.md). A
   // single retry on a "generation failed" / "no image url" / "timed out" turns
-  // most of those into successes for ~$0.02 extra. Submit/network errors aren't
-  // retried — they're usually configuration, and retrying won't help.
-  const first = await kieAttempt(prompt, opts, key);
+  // most of those into successes for ~$0.02 extra. The retry shares one deadline
+  // with the first attempt so the total can never overrun the serverless cap.
+  // Submit/network errors aren't retried — they're usually configuration.
+  const deadline = Date.now() + KIE_TOTAL_BUDGET_MS;
+  const first = await kieAttempt(prompt, opts, key, deadline);
   if ("url" in first) return first;
   const retryable =
     first.error === "kie generation failed" ||
     first.error === "kie returned no image url" ||
     first.error === "kie generation timed out";
   if (!retryable) return first;
-  const second = await kieAttempt(prompt, opts, key);
+  if (Date.now() > deadline - KIE_RETRY_MIN_REMAINING_MS) return first;
+  const second = await kieAttempt(prompt, opts, key, deadline);
   if ("url" in second) return second;
   return { error: `${first.error} (retry: ${second.error})` };
 }
@@ -533,6 +550,36 @@ function extFor(contentType: string): string {
   if (contentType.includes("webp")) return "webp";
   if (contentType.includes("gif")) return "gif";
   return "png";
+}
+
+/**
+ * Upload a locally-produced image buffer to the public `media` bucket and return
+ * a durable, cache-busted public URL. Unlike rehostImage there's no remote source
+ * to fetch — used by code-composited slides (e.g. the white-key clean studio).
+ * Returns null on failure so the caller can fall back to another method.
+ */
+export async function uploadImageBuffer(
+  buf: Buffer,
+  keyBase: string,
+  contentType = "image/png",
+): Promise<string | null> {
+  const sb = getSupabaseAdminClient();
+  if (!sb) return null;
+  try {
+    const key = `${keyBase}.${extFor(contentType)}`;
+    const { error } = await sb.storage
+      .from(MEDIA_BUCKET)
+      .upload(key, buf, { contentType, upsert: true });
+    if (error) {
+      console.error(`uploadImageBuffer failed (${key}): ${error.message}`);
+      return null;
+    }
+    const publicUrl = sb.storage.from(MEDIA_BUCKET).getPublicUrl(key).data.publicUrl;
+    return `${publicUrl}?v=${Date.now()}`;
+  } catch (e) {
+    console.error(`uploadImageBuffer error (${keyBase}): ${(e as Error).message}`);
+    return null;
+  }
 }
 
 /**

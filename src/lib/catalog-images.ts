@@ -19,9 +19,22 @@
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import path from "node:path";
 import fs from "node:fs";
-import { generateImage, rehostImage } from "@/lib/social-image";
+import { generateImage, rehostImage, uploadImageBuffer } from "@/lib/social-image";
 import { findProductSourceImage } from "@/lib/image-search";
 import { generateBrandSlide } from "@/lib/brand-logo";
+import { sanitizePngForCanvas } from "@/lib/png-sanitize";
+
+/**
+ * How the clean studio slide is produced:
+ *   "code" (default) — no kie.ai: white-key the found photo's background to pure
+ *     white in code, centre the bottle, stamp the badge. Free + instant. Falls
+ *     back to "ai" automatically when the source isn't a bottle-on-white.
+ *   "ai" — the original behaviour: kie.ai img2img cleans + upscales the source.
+ * Flip via env CATALOG_CLEAN_STUDIO_MODE=ai (or change the default here) to fully
+ * revert to the AI-only studio. The scene slide is always kie.ai.
+ */
+const CLEAN_STUDIO_MODE: "code" | "ai" =
+  process.env.CATALOG_CLEAN_STUDIO_MODE === "ai" ? "ai" : "code";
 
 const LOGO_PATH = path.join(process.cwd(), "public/brand/drinkbring-logo.png");
 
@@ -40,7 +53,10 @@ async function stampDrinkBringBadge(baseImage: Buffer): Promise<Buffer> {
   if (!fs.existsSync(LOGO_PATH)) {
     throw new Error(`DrinkBring badge missing at ${LOGO_PATH}`);
   }
-  const base = await loadImage(baseImage);
+  // kie/OpenAI PNGs carry a C2PA `caBX` chunk that the pinned @napi-rs/canvas
+  // 1.0.0 decoder rejects as "Invalid SVG image". Strip it before decoding so
+  // the badge actually composites instead of fail-soft shipping un-badged.
+  const base = await loadImage(sanitizePngForCanvas(baseImage));
   const canvas = createCanvas(base.width, base.height);
   const ctx = canvas.getContext("2d");
   ctx.drawImage(base, 0, 0);
@@ -115,6 +131,113 @@ function buildScenePrompt(scene: string): string {
   );
 }
 
+/**
+ * Build the clean studio slide from the found product photo WITHOUT kie.ai.
+ * White-keys the (white) background to pure white, tight-centres the bottle on a
+ * square white canvas, and stamps the DrinkBring badge. Free and instant, but it
+ * only works when the source really is a bottle on a light background — returns
+ * null when it isn't (corners not white, or nothing got removed), so the caller
+ * falls back to the kie.ai studio.
+ */
+async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null> {
+  const SIZE = 1254;
+  const src = await loadImage(sanitizePngForCanvas(srcBuf));
+  const w = src.width;
+  const h = src.height;
+  if (w < 200 || h < 200) return null;
+
+  const work = createCanvas(w, h);
+  const wctx = work.getContext("2d");
+  wctx.drawImage(src, 0, 0);
+  const id = wctx.getImageData(0, 0, w, h);
+  const d = id.data;
+
+  // Bail unless the source is on a light background (white-key can't isolate a
+  // bottle from a busy/coloured scene). Require ≥3 of 4 corners near-white.
+  const cornerWhite = (x: number, y: number) => {
+    const i = (y * w + x) * 4;
+    return d[i] >= 224 && d[i + 1] >= 224 && d[i + 2] >= 224;
+  };
+  const whiteCorners =
+    [cornerWhite(0, 0), cornerWhite(w - 1, 0), cornerWhite(0, h - 1), cornerWhite(w - 1, h - 1)]
+      .filter(Boolean).length;
+  if (whiteCorners < 3) return null;
+
+  // Flood near-white inward from the borders → pure white.
+  const thr = 230;
+  const near = (p: number) => {
+    const i = p * 4;
+    return d[i] >= thr && d[i + 1] >= thr && d[i + 2] >= thr;
+  };
+  const vis = new Uint8Array(w * h);
+  const st: number[] = [];
+  const seed = (x: number, y: number) => {
+    const p = y * w + x;
+    if (!vis[p] && near(p)) { vis[p] = 1; st.push(p); }
+  };
+  for (let x = 0; x < w; x++) { seed(x, 0); seed(x, h - 1); }
+  for (let y = 0; y < h; y++) { seed(0, y); seed(w - 1, y); }
+  while (st.length) {
+    const p = st.pop() as number;
+    const i = p * 4;
+    d[i] = 255; d[i + 1] = 255; d[i + 2] = 255; d[i + 3] = 255;
+    const x = p % w;
+    const y = (p / w) | 0;
+    if (x + 1 < w) { const q = p + 1; if (!vis[q] && near(q)) { vis[q] = 1; st.push(q); } }
+    if (x - 1 >= 0) { const q = p - 1; if (!vis[q] && near(q)) { vis[q] = 1; st.push(q); } }
+    if (y + 1 < h) { const q = p + w; if (!vis[q] && near(q)) { vis[q] = 1; st.push(q); } }
+    if (y - 1 >= 0) { const q = p - w; if (!vis[q] && near(q)) { vis[q] = 1; st.push(q); } }
+  }
+  wctx.putImageData(id, 0, 0);
+
+  // Bounding box of the remaining (non-white) bottle.
+  let minX = w, minY = h, maxX = -1, maxY = -1;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      if (!(d[i] >= 250 && d[i + 1] >= 250 && d[i + 2] >= 250)) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  if (maxX < 0) return null;
+  const bw = maxX - minX + 1;
+  const bh = maxY - minY + 1;
+  if (bw >= w * 0.985 && bh >= h * 0.985) return null; // nothing removed → bg wasn't white
+
+  const canvas = createCanvas(SIZE, SIZE);
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, SIZE, SIZE);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  const sc = Math.min((SIZE * 0.84) / bw, (SIZE * 0.84) / bh);
+  const dw = bw * sc;
+  const dh = bh * sc;
+  ctx.drawImage(work, minX, minY, bw, bh, (SIZE - dw) / 2, (SIZE - dh) / 2, dw, dh);
+
+  // DrinkBring badge bottom-right, same circular clip as the AI slides.
+  if (fs.existsSync(LOGO_PATH)) {
+    const logo = await loadImage(LOGO_PATH);
+    const s = Math.round(SIZE * 0.13);
+    const pad = Math.round(SIZE * 0.04);
+    const bx = SIZE - s - pad;
+    const by = SIZE - s - pad;
+    const r = s / 2;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(bx + r, by + r, r, 0, Math.PI * 2);
+    ctx.closePath();
+    ctx.clip();
+    ctx.drawImage(logo, bx, by, s, s);
+    ctx.restore();
+  }
+  return canvas.toBuffer("image/png");
+}
+
 export type CatalogImagesResult = {
   ok: boolean;
   /** Final durable URLs (Supabase Storage). Length is 1–3; missing entries failed. */
@@ -156,8 +279,8 @@ export async function generateProductImages(
   const name = product.name.trim();
   if (!name) return { ok: false, urls: [], warnings: [], error: "Липсва име на продукт." };
 
-  const refImageUrl = await findProductSourceImage(name, product.category);
-  if (!refImageUrl) {
+  const externalRef = await findProductSourceImage(name, product.category);
+  if (!externalRef) {
     return {
       ok: false,
       urls: [],
@@ -173,52 +296,60 @@ export async function generateProductImages(
   const idPart = productId ?? product.sku ?? keyFragment(name);
   const keyBase = `catalog/${idPart}`;
 
+  // Rehost the found reference into our PUBLIC Supabase bucket. The source is the
+  // crisp Bing render (already always-fetchable), but rehosting gives a stable
+  // URL we reuse for both the code clean-studio and kie's scene reference, and a
+  // diagnostic `-ref` copy. Fail-soft: rehostImage returns the original on error.
+  const refImageUrl = await rehostImage(externalRef, `${keyBase}-ref`);
+
   type SlideLabel = "clean" | "scene" | "brand";
   type SlideResult = { label: SlideLabel; url: string } | { label: SlideLabel; error: string };
-  type KieJob = {
-    label: Exclude<SlideLabel, "brand">;
-    prompt: string;
-    key: string;
-    transform?: (buf: Buffer) => Promise<Buffer>;
-  };
-  // Both AI-generated slides get the DrinkBring badge stamped via code after
-  // generation (not via the prompt — the model can't be trusted to draw the
-  // exact mark, so prompts ask it to REMOVE any sticker and we add one here).
-  const kieJobs: KieJob[] = [
-    {
-      label: "clean",
-      prompt: CLEAN_PROMPT,
-      key: `${keyBase}-clean`,
-      transform: stampDrinkBringBadge,
-    },
-    {
-      label: "scene",
-      prompt: buildScenePrompt(scene),
-      key: `${keyBase}-scene`,
-      transform: stampDrinkBringBadge,
-    },
-  ];
 
-  // Run kie.ai jobs (clean + lifestyle scene) in parallel with the local
-  // brand-logo composition. Brand has no kie.ai cost — it's a Clearbit fetch
-  // + canvas composite — so it can't fail for capacity reasons even when kie
-  // is having a bad day.
-  const [kieSettled, brand] = await Promise.all([
-    Promise.all(
-      kieJobs.map(async (j): Promise<SlideResult> => {
-        const gen = await generateImage(j.prompt, { size: "1:1", refImageUrl });
-        if ("error" in gen) return { label: j.label, error: gen.error };
-        const durable = await rehostImage(gen.url, j.key, { transform: j.transform });
-        return { label: j.label, url: durable };
-      }),
-    ),
+  // A kie.ai slide: generate from the reference, rehost, and stamp the badge.
+  const kieSlide = async (
+    label: Exclude<SlideLabel, "brand">,
+    prompt: string,
+  ): Promise<SlideResult> => {
+    const gen = await generateImage(prompt, { size: "1:1", refImageUrl });
+    if ("error" in gen) return { label, error: gen.error };
+    const durable = await rehostImage(gen.url, `${keyBase}-${label}`, {
+      transform: stampDrinkBringBadge,
+    });
+    return { label, url: durable };
+  };
+
+  // Clean studio: code white-key by default (free + instant), with automatic
+  // fall-back to the kie.ai studio when the source isn't a bottle-on-white.
+  const cleanSlide = async (): Promise<SlideResult> => {
+    if (CLEAN_STUDIO_MODE === "code") {
+      try {
+        const res = await fetch(refImageUrl);
+        if (res.ok) {
+          const composed = await composeCleanStudio(Buffer.from(await res.arrayBuffer()));
+          if (composed) {
+            const url = await uploadImageBuffer(composed, `${keyBase}-clean`);
+            if (url) return { label: "clean", url };
+          }
+        }
+      } catch (e) {
+        console.warn(`clean studio (code) failed, falling back to kie: ${(e as Error).message}`);
+      }
+      // composeCleanStudio returned null (busy source) or upload failed → AI.
+    }
+    return kieSlide("clean", CLEAN_PROMPT);
+  };
+
+  // All three slides run concurrently. Scene is the only mandatory kie.ai call;
+  // clean is usually free code; brand is a logo fetch + canvas composite.
+  const [clean, sceneResult, brand] = await Promise.all([
+    cleanSlide(),
+    kieSlide("scene", buildScenePrompt(scene)),
     generateBrandSlide(name, `${keyBase}-brand`),
   ]);
   const settled: SlideResult[] = [
-    ...kieSettled,
-    "url" in brand
-      ? { label: "brand", url: brand.url }
-      : { label: "brand", error: brand.error },
+    clean,
+    sceneResult,
+    "url" in brand ? { label: "brand", url: brand.url } : { label: "brand", error: brand.error },
   ];
 
   const urls: string[] = [];
@@ -232,7 +363,7 @@ export async function generateProductImages(
     ok: urls.length > 0,
     urls,
     warnings,
-    sourceImage: refImageUrl,
+    sourceImage: externalRef,
     error: urls.length === 0 ? "Всичките три снимки не успяха да се генерират." : undefined,
   };
 }

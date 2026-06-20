@@ -17,6 +17,7 @@ import path from "node:path";
 import fs from "node:fs";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { findLogoImage } from "@/lib/image-search";
+import { sanitizePngForCanvas } from "@/lib/png-sanitize";
 
 const LOGO_PATH = path.join(process.cwd(), "public/brand/drinkbring-logo.png");
 const BRANDFETCH_CDN = "https://cdn.brandfetch.io";
@@ -169,24 +170,139 @@ export async function fetchBrandLogo(brand: string): Promise<Buffer | null> {
   return tryImageSearch(brand);
 }
 
+type LogoAnalysis = {
+  /** Source crop rect (uniform border trimmed off). */
+  sx: number;
+  sy: number;
+  sw: number;
+  sh: number;
+  /** Plate colour to fill behind the logo. */
+  bg: string;
+  /** True when the plate is dark (badge then gets a light coaster). */
+  darkBg: boolean;
+};
+
+/**
+ * Decide how to present a logo so the slide never looks boxy or blank:
+ *  1. Trim a uniform border (a white margin around a dark plate, or transparent
+ *     padding) so a framed logo doesn't float in a card.
+ *  2. Pick the plate colour from the trimmed logo's DOMINANT colour — dark plate
+ *     logos (Jack Daniel's white-on-charcoal) get a charcoal slide they melt
+ *     into, light logos get a white slide. Mostly-transparent logos pick white or
+ *     charcoal by ink luminance so light marks don't vanish.
+ * Single corner samples were unreliable (a thin white margin reads as "white
+ * background"), so we use the bounding box + a colour histogram instead.
+ */
+function analyzeLogo(logo: import("@napi-rs/canvas").Image): LogoAnalysis {
+  const w = logo.width;
+  const h = logo.height;
+  const off = createCanvas(w, h);
+  const octx = off.getContext("2d");
+  octx.drawImage(logo, 0, 0);
+  const { data } = octx.getImageData(0, 0, w, h);
+  const at = (x: number, y: number) => (y * w + x) * 4;
+  const lumRGB = (r: number, g: number, b: number) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+
+  // Border reference = top-left pixel. Border is "transparent" or "this colour".
+  const b0 = at(0, 0);
+  const ba = data[b0 + 3];
+  const transparentBorder = ba < 32;
+  const TOL = 20;
+  const isBorder = (i: number): boolean => {
+    const a = data[i + 3];
+    if (transparentBorder) return a < 32;
+    return (
+      a >= 32 &&
+      Math.abs(data[i] - data[b0]) <= TOL &&
+      Math.abs(data[i + 1] - data[b0 + 1]) <= TOL &&
+      Math.abs(data[i + 2] - data[b0 + 2]) <= TOL
+    );
+  };
+
+  let minX = w, minY = h, maxX = -1, maxY = -1;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (!isBorder(at(x, y))) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  if (maxX < 0) {
+    // Whole image is the border colour — nothing to trim, treat as white plate.
+    return { sx: 0, sy: 0, sw: w, sh: h, bg: "#ffffff", darkBg: false };
+  }
+  const pad = Math.round(Math.min(w, h) * 0.015);
+  const sx = Math.max(0, minX - pad);
+  const sy = Math.max(0, minY - pad);
+  const sw = Math.min(w - sx, maxX - minX + 1 + 2 * pad);
+  const sh = Math.min(h - sy, maxY - minY + 1 + 2 * pad);
+
+  // Over the trimmed region: dominant opaque colour + mean ink luminance.
+  const hist = new Map<number, number>();
+  let opaque = 0;
+  let inkLumSum = 0;
+  for (let y = sy; y < sy + sh; y++) {
+    for (let x = sx; x < sx + sw; x++) {
+      const i = at(x, y);
+      if (data[i + 3] < 32) continue;
+      opaque += 1;
+      inkLumSum += lumRGB(data[i], data[i + 1], data[i + 2]);
+      const k = ((data[i] >> 3) << 10) | ((data[i + 1] >> 3) << 5) | (data[i + 2] >> 3);
+      hist.set(k, (hist.get(k) ?? 0) + 1);
+    }
+  }
+
+  if (transparentBorder) {
+    // Transparent logo: the "background" is empty, so the ink IS the content —
+    // contrast it (never match it, or the mark vanishes). White plate for dark
+    // ink (Absolut blue), charcoal plate for light ink.
+    const inkLum = opaque ? inkLumSum / opaque : 0;
+    return inkLum > 140
+      ? { sx, sy, sw, sh, bg: "#15171c", darkBg: true }
+      : { sx, sy, sw, sh, bg: "#ffffff", darkBg: false };
+  }
+
+  // Opaque logo: match the baked-in plate (its dominant colour) so the logo melts
+  // into the slide instead of sitting in a card. Charcoal plate → dark slide.
+  let bestK = -1;
+  let bestC = 0;
+  for (const [k, c] of hist) {
+    if (c > bestC) {
+      bestC = c;
+      bestK = k;
+    }
+  }
+  const R = ((bestK >> 10) & 31) << 3;
+  const G = ((bestK >> 5) & 31) << 3;
+  const B = (bestK & 31) << 3;
+  return { sx, sy, sw, sh, bg: `rgb(${R},${G},${B})`, darkBg: lumRGB(R, G, B) < 110 };
+}
+
 export async function composeBrandSlide(logoBuf: Buffer): Promise<Buffer> {
   const SIZE = 1024;
   const canvas = createCanvas(SIZE, SIZE);
   const ctx = canvas.getContext("2d");
-  ctx.fillStyle = "#ffffff";
+
+  const logo = await loadImage(sanitizePngForCanvas(logoBuf));
+
+  // Trim + plate colour so light/dark/opaque/transparent logos all look
+  // intentional instead of boxy or invisible.
+  const { sx, sy, sw, sh, bg, darkBg } = analyzeLogo(logo);
+  ctx.fillStyle = bg;
   ctx.fillRect(0, 0, SIZE, SIZE);
 
-  const logo = await loadImage(logoBuf);
-  // Fit the logo inside ~58% × 45% of the canvas, preserving aspect ratio.
-  // Wide logos (Bombay Sapphire, Macallan) hit the width cap; tall mark-only
-  // logos (Glenfiddich stag) hit the height cap. Either way the badge corner
-  // stays clear.
-  const maxW = SIZE * 0.58;
-  const maxH = SIZE * 0.45;
-  const scale = Math.min(maxW / logo.width, maxH / logo.height);
-  const w = logo.width * scale;
-  const h = logo.height * scale;
-  ctx.drawImage(logo, (SIZE - w) / 2, (SIZE - h) / 2, w, h);
+  // Fit the TRIMMED logo inside ~62% × 48% of the canvas, preserving aspect
+  // ratio. Wide wordmarks hit the width cap; tall marks hit the height cap.
+  // Either way the badge corner stays clear.
+  const maxW = SIZE * 0.62;
+  const maxH = SIZE * 0.48;
+  const scale = Math.min(maxW / sw, maxH / sh);
+  const w = sw * scale;
+  const h = sh * scale;
+  ctx.drawImage(logo, sx, sy, sw, sh, (SIZE - w) / 2, (SIZE - h) / 2, w, h);
 
   // DrinkBring badge bottom-right, same circular clip as slide 1 so the black
   // square corners drop out. Optional — never fail over a missing badge file.
@@ -198,6 +314,16 @@ export async function composeBrandSlide(logoBuf: Buffer): Promise<Buffer> {
       const bx = SIZE - badgeSize - pad;
       const by = SIZE - badgeSize - pad;
       const r = badgeSize / 2;
+      // On a dark plate, lay a white coaster under the badge so it stays legible.
+      if (darkBg) {
+        ctx.save();
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.arc(bx + r, by + r, r * 1.12, 0, Math.PI * 2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
       ctx.save();
       ctx.beginPath();
       ctx.arc(bx + r, by + r, r, 0, Math.PI * 2);
