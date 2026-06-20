@@ -91,6 +91,9 @@ export type BlogDoc = {
   blocks?: DocBlock[];
   faq?: Array<{ q: string; a: string }>;
   closing_html?: string;
+  /** English photographic scene briefs Claude writes for the image step. */
+  thumbnail_scene?: string;
+  body_scene?: string;
 };
 
 export type GenerateResult = {
