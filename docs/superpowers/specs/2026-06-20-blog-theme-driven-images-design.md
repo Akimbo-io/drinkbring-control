@@ -112,13 +112,42 @@ article's season/occasion (it already has `season.themes` / `season.occasions`).
 - This is the one behavioural change to today's flow: the **cover no longer uses
   product refs** (it's a mood scene); the **body image keeps them** (real bottles).
 
-### 5. Existing posts (optional, flagged)
+### 5. Existing posts — automatic lazy backfill (in scope)
 
-Posts written before this change have no scene briefs and will use the improved
-fallback (now including cocktails). If we want `letni-kokteyli-za-parti` (or any
-old post) to get a *fully* Claude-authored scene, add a small backfill: one cheap
-Claude call given the post's title + body returns just the two scene briefs,
-merged into `doc`. **Not required for the core feature** — listed as a follow-up.
+Posts written before this change have no scene briefs. Rather than a manual step,
+the image route backfills them **lazily and transparently**:
+
+- New helper in `blog-generate.ts`: `generateScenesForPost(title, bodyText)` →
+  one cheap, focused Claude call (reusing the existing streaming `callClaude`
+  infra) that returns `{ thumbnail_scene, body_scene }` only.
+- In `api/blog/[id]/image/route.ts`: if `doc.thumbnail_scene` / `doc.body_scene`
+  are missing, call the helper, **merge the scenes back into `doc`** (persisted),
+  then proceed to image generation with them.
+- If that call fails, fall back to `CLUSTER_SCENE` + season modifier (never a
+  hard failure).
+
+Net effect: regenerating images on `letni-kokteyli-za-parti` (or any old post)
+gives it a fully Claude-authored scene automatically, with no separate endpoint
+or button.
+
+### 6. Showcase artifact (deliverable)
+
+An HTML page (`docs/blog/image-generation-showcase.html`, sibling of
+`preview.html`) demonstrating the change for a few representative articles
+(summer cocktails, whisky-gift roundup, rosé-summer guide):
+
+- **Before:** the old generic prompt (cluster still-life). For
+  `letni-kokteyli-za-parti`, embed the *real* current image as the live "before"
+  (fetched read-only from the storefront/CDN — no cost).
+- **After:** the Claude `thumbnail_scene` / `body_scene` + the final wrapped
+  prompt, plus a **layout mockup** of the cover (mood-scene area + baked title)
+  and the body-image placement.
+- **Variations:** 2-3 alternative scene briefs per article to show range.
+
+The agent does **not** generate real AI photos (client cost / standing
+guardrail). The page shows prompts, scene text, the real "before," and layout
+mockups; once the user authorizes, real "after" samples can be generated from
+the dashboard and dropped in.
 
 ## Anti-hallucination
 
@@ -143,6 +172,9 @@ on the body image. Product cards, prices and URLs are unchanged.
   clause is present and the "no people" clause is gone.
 - **Contract check:** `buildSystemPrompt` output contains `thumbnail_scene` and
   `body_scene` in the JSON example and the rule text.
+- **Backfill helper:** `generateScenesForPost` returns a `{ thumbnail_scene,
+  body_scene }` object; verify the merge into `doc` is non-destructive (keeps the
+  rest of the doc intact). The Claude call itself is exercised in manual testing.
 - **Manual (paid — user-triggered, per the standing guardrail):** generate one
   real draft and one real image set from the dashboard to eyeball quality. The
   agent does not fire gpt-image-2 (client cost).
