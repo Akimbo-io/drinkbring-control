@@ -22,6 +22,8 @@ type CreateBody = {
   caption?: string;
   scheduled_at?: string | null;
   asset_url?: string | null;
+  /** Links the post to the studio video it was created from (for the publish thumbnail). */
+  studio_job?: string | null;
 };
 
 export async function POST(req: Request) {
@@ -87,8 +89,9 @@ export async function POST(req: Request) {
       caption,
       scheduled_at: scheduledAt,
       asset_url: assetUrl,
+      studio_job: body.studio_job?.trim() || null,
     } as never)
-    .select("id, channel, status, caption, scheduled_at, asset_url")
+    .select("id, channel, status, caption, scheduled_at, asset_url, studio_job")
     .single();
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });

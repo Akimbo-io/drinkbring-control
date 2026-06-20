@@ -10,6 +10,7 @@ import { Icons } from "@/components/ui/icons";
 import { StatTile } from "@/components/dashboard/stat-tile";
 import { PostCard, type PostCardData } from "@/components/social/post-card";
 import { NewPostButton } from "@/components/social/new-post-modal";
+import { VideoPostButton } from "@/components/social/video-compose-modal";
 import { EmptyState } from "@/components/ui/empty";
 import { getSocialPostsResult, type SocialPost } from "@/lib/social";
 
@@ -68,7 +69,12 @@ export default async function SocialPage() {
         eyebrow="Социални"
         title="Съдържание и публикуване"
         description="Готови сценарии за Facebook, Instagram и TikTok с тон, който пасва на бранда."
-        actions={<NewPostButton />}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <VideoPostButton />
+            <NewPostButton />
+          </div>
+        }
       />
 
       <section className="grid grid-cols-2 gap-4">

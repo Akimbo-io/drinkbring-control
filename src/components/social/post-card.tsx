@@ -8,6 +8,9 @@ import { ModeBanner } from "@/components/ui/mode-badge";
 import { useDialogA11y } from "@/components/ui/use-dialog-a11y";
 import { cn } from "@/lib/cn";
 
+/** Same rule the publish route uses to decide video vs image from the asset URL. */
+const VIDEO_EXT = /\.(mp4|mov|m4v|webm)(\?|$)/i;
+
 export type Channel = "Instagram" | "Facebook" | "TikTok" | "YouTube";
 export type PostStatus =
   | "drafted"
@@ -96,6 +99,7 @@ export function PostCard({
     text: string;
   } | null>(null);
   const hasCreative = Boolean(creativeUrl);
+  const isVideo = creativeUrl ? VIDEO_EXT.test(creativeUrl) : false;
 
   // Called only from the confirmation dialog — never directly from the card.
   async function triggerPublish() {
@@ -182,23 +186,39 @@ export function PostCard({
       <article className="overflow-hidden rounded-md border border-line bg-surface hover:border-line-strong transition-colors">
         <div className="relative aspect-[16/9] bg-ink-2 overflow-hidden border-b border-line">
           {hasCreative ? (
-            <>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={creativeUrl}
-                alt={post.creativeAlt ?? ""}
-                className={cn(
-                  "absolute inset-0 size-full object-cover transition-opacity duration-500",
-                  revealed ? "opacity-100" : "opacity-0",
-                )}
-              />
-              {revealed && !generating ? (
+            isVideo ? (
+              <>
+                <video
+                  src={creativeUrl}
+                  controls
+                  playsInline
+                  preload="metadata"
+                  className="absolute inset-0 size-full object-contain bg-black"
+                />
                 <div className="absolute top-2 left-2 inline-flex items-center gap-1 rounded-full bg-ink/80 backdrop-blur px-2 py-0.5 text-[10px] uppercase tracking-wider text-cream">
-                  <Icons.sparkles className="size-3 text-brass" />
-                  AI генерирано
+                  <Icons.playCircle className="size-3 text-brass" />
+                  Видео
                 </div>
-              ) : null}
-            </>
+              </>
+            ) : (
+              <>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={creativeUrl}
+                  alt={post.creativeAlt ?? ""}
+                  className={cn(
+                    "absolute inset-0 size-full object-cover transition-opacity duration-500",
+                    revealed ? "opacity-100" : "opacity-0",
+                  )}
+                />
+                {revealed && !generating ? (
+                  <div className="absolute top-2 left-2 inline-flex items-center gap-1 rounded-full bg-ink/80 backdrop-blur px-2 py-0.5 text-[10px] uppercase tracking-wider text-cream">
+                    <Icons.sparkles className="size-3 text-brass" />
+                    AI генерирано
+                  </div>
+                ) : null}
+              </>
+            )
           ) : null}
 
           {generating ? <GeneratingOverlay /> : null}
@@ -284,7 +304,7 @@ export function PostCard({
                 )}
               </Button>
             ) : null}
-            {hasCreative ? (
+            {hasCreative && !isVideo ? (
               <Button
                 variant="ghost"
                 size="sm"
@@ -367,6 +387,7 @@ function PublishConfirmModal({
   const { panelRef, panelProps } = useDialogA11y({ onClose, titleId });
 
   const ChannelIcon = Icons[channelMeta[post.channel].icon];
+  const isVideo = creativeUrl ? VIDEO_EXT.test(creativeUrl) : false;
   const fullText =
     post.fullText ?? [post.title, post.body].filter(Boolean).join("\n");
 
@@ -408,12 +429,22 @@ function PublishConfirmModal({
           </div>
 
           {creativeUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={creativeUrl}
-              alt={post.creativeAlt ?? ""}
-              className="w-full aspect-[16/9] object-cover rounded-md border border-line"
-            />
+            isVideo ? (
+              <video
+                src={creativeUrl}
+                controls
+                playsInline
+                preload="metadata"
+                className="w-full aspect-[16/9] object-contain bg-black rounded-md border border-line"
+              />
+            ) : (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={creativeUrl}
+                alt={post.creativeAlt ?? ""}
+                className="w-full aspect-[16/9] object-cover rounded-md border border-line"
+              />
+            )
           ) : (
             <div className="rounded-md border border-dashed border-line bg-surface/40 p-3 text-xs text-cream-faint">
               Без визуал — постът ще излезе само с текст.

@@ -62,7 +62,7 @@ export async function POST(req: Request) {
   }
   const { data, error } = await sb
     .from("social_posts")
-    .select("id, channel, status, caption, asset_url, scheduled_at, platform_post_id")
+    .select("id, channel, status, caption, asset_url, scheduled_at, platform_post_id, studio_job")
     .eq("id", postId)
     .maybeSingle();
   if (error || !data) {
@@ -76,6 +76,7 @@ export async function POST(req: Request) {
     asset_url: string | null;
     scheduled_at: string | null;
     platform_post_id: string | null;
+    studio_job: string | null;
   };
 
   if (post.platform_post_id) {
@@ -145,6 +146,19 @@ export async function POST(req: Request) {
       ? new Date(post.scheduled_at).toISOString()
       : undefined;
 
+  // For a video posted from the studio library, hand Buffer the clip's poster as
+  // the cover frame (Instagram/Reels expect a thumbnail). Best-effort.
+  let thumbnailUrl: string | undefined;
+  if (isVideo && post.studio_job) {
+    const { data: job } = await sb
+      .from("studio_jobs")
+      .select("poster_url")
+      .eq("id", post.studio_job)
+      .maybeSingle();
+    const poster = (job as { poster_url?: string | null } | null)?.poster_url;
+    if (poster) thumbnailUrl = poster;
+  }
+
   const plan = {
     post_id: post.id,
     buffer_channel: channelName,
@@ -184,6 +198,7 @@ export async function POST(req: Request) {
       text: caption,
       imageUrl: post.asset_url && !isVideo ? post.asset_url : undefined,
       videoUrl: post.asset_url && isVideo ? post.asset_url : undefined,
+      thumbnailUrl,
       dueAt,
     });
     bufferPostId = res.id;

@@ -146,3 +146,61 @@ export async function finishStudioJob(input: {
     p_storyboard: input.storyboard ?? null,
   });
 }
+
+/**
+ * All postable videos: every job that is 'ready' AND has a video URL, newest
+ * first. Used by the social video composer to let the operator pick a clip to
+ * post. Returns both AI-generated jobs and manually uploaded videos (uploads are
+ * stored as ready studio_jobs rows — see insertUploadedVideo).
+ */
+export async function getReadyStudioJobs(limit = 300): Promise<StudioJob[]> {
+  const sb = await client();
+  if (!sb) return [];
+  const { data, error } = await sb
+    .from("studio_jobs")
+    .select(
+      "id, product_id, product_name, status, beats, video_url, poster_url, duration_sec, error_message, created_at, finished_at",
+    )
+    .eq("status", "ready")
+    .not("video_url", "is", null)
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  if (error) return [];
+  // Only absolute https URLs are postable. Jobs generated when Storage upload
+  // was unavailable (local dev / legacy rows) store a RELATIVE path that Buffer
+  // can't fetch and that fails draft creation — keep them out of the library.
+  return ((data ?? []) as StudioJob[]).filter(
+    (j) => typeof j.video_url === "string" && /^https:\/\//i.test(j.video_url),
+  );
+}
+
+/**
+ * Register a user-uploaded video as a ready studio job so it shows up alongside
+ * generated videos in the library. The file itself was already PUT straight to
+ * the public `studio` bucket via a signed upload URL; here we just record the
+ * row (service-role insert — studio_jobs has no anon write policy). beats=0
+ * marks it as not pipeline-generated.
+ */
+export async function insertUploadedVideo(input: {
+  id: string;
+  name: string;
+  videoUrl: string;
+  posterUrl?: string | null;
+}): Promise<boolean> {
+  const sb = getSupabaseAdminClient();
+  if (!sb) return false;
+  const { error } = await sb.from("studio_jobs").insert({
+    id: input.id,
+    product_name: input.name,
+    status: "ready",
+    beats: 0,
+    video_url: input.videoUrl,
+    poster_url: input.posterUrl ?? null,
+    finished_at: new Date().toISOString(),
+  } as never);
+  if (error) {
+    console.error("insertUploadedVideo failed:", error.message);
+    return false;
+  }
+  return true;
+}

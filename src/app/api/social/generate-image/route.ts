@@ -50,15 +50,31 @@ export async function POST(req: Request) {
   // loaders use for their selects).
   const { data, error: postErr } = await sb
     .from("social_posts")
-    .select("id, caption, product_id")
+    .select("id, caption, product_id, asset_url, studio_job")
     .eq("id", postId)
     .maybeSingle();
   if (postErr) {
     return NextResponse.json({ error: `couldn't load post: ${postErr.message}` }, { status: 500 });
   }
-  const post = data as { id: number; caption: string | null; product_id: number | null } | null;
+  const post = data as {
+    id: number;
+    caption: string | null;
+    product_id: number | null;
+    asset_url: string | null;
+    studio_job: string | null;
+  } | null;
   if (!post) {
     return NextResponse.json({ error: "post not found" }, { status: 404 });
+  }
+
+  // Never overwrite a video post's asset with a generated image (the UI hides
+  // the button, but a stale client / direct call must not lose the clip).
+  const VIDEO_EXT = /\.(mp4|mov|m4v|webm)(\?|$)/i;
+  if (post.studio_job || (post.asset_url && VIDEO_EXT.test(post.asset_url))) {
+    return NextResponse.json(
+      { error: "този пост е видео — генерирането на изображение е изключено" },
+      { status: 409 },
+    );
   }
 
   let productName: string | null = null;
