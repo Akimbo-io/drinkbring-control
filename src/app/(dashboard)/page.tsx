@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { formatDistanceToNow } from "date-fns";
 import { bg } from "date-fns/locale";
-import { PageHeader, SectionLabel } from "@/components/ui/sectiontitle";
+import { PageHeader } from "@/components/ui/sectiontitle";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -17,7 +17,6 @@ import {
 } from "@/lib/products";
 import { getBlogInReviewCount, getPulsePriceMetrics } from "@/lib/pulse-metrics";
 import { getSocialPosts } from "@/lib/social";
-import { getExportLeads } from "@/lib/export";
 import { getPendingPushCount } from "@/lib/push";
 import { getLatestDigest } from "@/lib/digest";
 import { getAuthUser } from "@/lib/auth";
@@ -27,7 +26,6 @@ export default async function PulsePage() {
     productPage,
     priceMetrics,
     posts,
-    leads,
     descStatus,
     pendingPush,
     blogInReview,
@@ -38,7 +36,6 @@ export default async function PulsePage() {
     getProducts({ limit: 1 }),
     getPulsePriceMetrics(),
     getSocialPosts(4),
-    getExportLeads(50),
     getProductDescriptionStatus(),
     getPendingPushCount(),
     getBlogInReviewCount(),
@@ -51,7 +48,6 @@ export default async function PulsePage() {
   const enrichedTotal = descStatus.total || totalProducts || 1;
   const pendingDesc = descStatus.without_description;
   const enrichedPct = Math.round((enriched / enrichedTotal) * 100);
-  const activeLeads = leads.filter((l) => l.stage !== "won" && l.stage !== "lost").length;
 
   const metaName =
     typeof user?.user_metadata?.name === "string"
@@ -108,10 +104,10 @@ export default async function PulsePage() {
       <PageHeader
         eyebrow="Пулс"
         title={greeting}
-        description="Това, което си струва вниманието ти днес: каталог, конкуренти и нови сделки."
+        description="Това, което си струва вниманието ти днес: каталог и конкуренти."
       />
 
-      <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <section className="grid grid-cols-2 lg:grid-cols-3 gap-4">
         <StatTile
           variant="primary"
           label="Активни продукти"
@@ -143,14 +139,6 @@ export default async function PulsePage() {
           icon={Icons.radar}
           accent="oxblood"
           href="/competitors"
-        />
-        <StatTile
-          label="Запитвания за износ"
-          value={String(activeLeads)}
-          hint="в активен разговор"
-          icon={Icons.globe}
-          accent="success"
-          href="/export"
         />
       </section>
 
@@ -331,7 +319,7 @@ export default async function PulsePage() {
         </div>
       </section>
 
-      <section className="grid grid-cols-1 md:grid-cols-2 gap-5">
+      <section>
         <Card>
           <CardHeader>
             <div>
@@ -361,46 +349,6 @@ export default async function PulsePage() {
             <Button variant="secondary" size="sm" className="w-full" asChild>
               <Link href="/catalog">
                 <Icons.wand /> Прегледай чакащите описания
-              </Link>
-            </Button>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <div>
-              <CardTitle>Сделки за износ</CardTitle>
-              <CardDescription>В отворен разговор: {activeLeads}</CardDescription>
-            </div>
-            <Icons.globe className="text-brass size-5" />
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <SectionLabel>Топ пазари</SectionLabel>
-            {(() => {
-              const counts = new Map<string, number>();
-              for (const l of leads) {
-                if (!l.market_id) continue;
-                counts.set(l.market_id, (counts.get(l.market_id) ?? 0) + 1);
-              }
-              const top = [...counts.entries()]
-                .sort((a, b) => b[1] - a[1])
-                .slice(0, 4);
-              return top.length === 0 ? (
-                <p className="text-xs text-cream-faint">Все още няма лидове.</p>
-              ) : (
-                <ul className="space-y-2 text-sm">
-                  {top.map(([id, n]) => (
-                    <li key={id} className="flex items-center justify-between">
-                      <span className="text-cream">{id}</span>
-                      <span className="text-cream-faint tabular-nums">{n} лида</span>
-                    </li>
-                  ))}
-                </ul>
-              );
-            })()}
-            <Button variant="secondary" size="sm" className="w-full" asChild>
-              <Link href="/export">
-                <Icons.send /> Отвори износ
               </Link>
             </Button>
           </CardContent>
