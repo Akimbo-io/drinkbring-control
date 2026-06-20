@@ -1,25 +1,27 @@
 /**
  * Per-product image generation for newly-imported catalog rows.
  *
- * Ports Valentin's kie.ai pipeline (XYconst/drinkbring-product-catalog/
- * scripts/image-generation) into the dashboard. Three images per product, in
- * parallel:
+ * Ports Valentin's 3-slide spec from drinkbring-product-catalog/scripts/
+ * image-generation/README.md. Three images per product, generated in parallel:
  *
- *   1. Clean white studio shot (from kie_clean.py)
- *   2. Category-aware lifestyle scene (from kie_batch.py, "scene A")
- *   3. Second lifestyle angle (close-up variant of "scene A")
+ *   1. Clean white studio shot with DrinkBring badge stamped (kie_clean.py)
+ *   2. Brand logo on white with DrinkBring badge (Valentin spec'd this but
+ *      never built it — see lib/brand-logo.ts; uses Clearbit + Claude-haiku
+ *      to derive the brand domain, no kie.ai cost)
+ *   3. Category-aware lifestyle scene (kie_batch.py)
  *
- * The source `filesUrl` is found via DuckDuckGo image search since sheet-
- * uploaded products have no photo yet. kie.ai keeps the bottle/box artwork
- * intact when fed a real reference image — so the prompt is faithful only as
- * long as DDG found a real bottle photo. Results are re-hosted to the durable
- * Supabase `media` bucket so URLs survive kie.ai's temporary CDN.
+ * The source `filesUrl` for slides 1 & 3 is found via DuckDuckGo image search
+ * since sheet-uploaded products have no photo yet. kie.ai keeps the bottle/box
+ * artwork intact when fed a real reference image, so the prompt is faithful
+ * only as long as DDG found a real bottle photo. Results are re-hosted to the
+ * durable Supabase `media` bucket so URLs survive kie.ai's temporary CDN.
  */
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import path from "node:path";
 import fs from "node:fs";
 import { generateImage, rehostImage } from "@/lib/social-image";
 import { findProductSourceImage } from "@/lib/image-search";
+import { generateBrandSlide } from "@/lib/brand-logo";
 
 const LOGO_PATH = path.join(process.cwd(), "public/brand/drinkbring-logo.png");
 
@@ -114,16 +116,6 @@ function buildScenePrompt(scene: string): string {
   );
 }
 
-function buildCloseupPrompt(scene: string): string {
-  return (
-    "Photorealistic premium e-commerce close-up product hero shot. Take the product from the reference image " +
-    `and frame it as a tight three-quarter macro shot in a ${scene}. The label fills most of the frame, ` +
-    "sharp focus on the artwork, the rest falling off into shallow bokeh. Keep the bottle shape, liquid colour " +
-    "and the EXACT label and box artwork identical to the reference. Do not alter, translate or invent any text. " +
-    "Remove any round sticker or watermark from the product. Square 1:1."
-  );
-}
-
 export type CatalogImagesResult = {
   ok: boolean;
   /** Final durable URLs (Supabase Storage). Length is 1–3; missing entries failed. */
@@ -182,43 +174,51 @@ export async function generateProductImages(
   const idPart = productId ?? product.sku ?? keyFragment(name);
   const keyBase = `catalog/${idPart}`;
 
-  type Job = {
-    label: string;
+  type SlideLabel = "clean" | "scene" | "brand";
+  type SlideResult = { label: SlideLabel; url: string } | { label: SlideLabel; error: string };
+  type KieJob = {
+    label: Exclude<SlideLabel, "brand">;
     prompt: string;
     key: string;
-    useRef: boolean;
-    /** Optional post-process applied before upload (e.g. stamp the DB badge). */
     transform?: (buf: Buffer) => Promise<Buffer>;
   };
-  const jobs: Job[] = [
+  const kieJobs: KieJob[] = [
     {
       label: "clean",
       prompt: CLEAN_PROMPT,
       key: `${keyBase}-clean`,
-      useRef: true,
       transform: composeCleanWithBadge,
     },
-    { label: "scene", prompt: buildScenePrompt(scene), key: `${keyBase}-scene`, useRef: true },
-    { label: "closeup", prompt: buildCloseupPrompt(scene), key: `${keyBase}-closeup`, useRef: true },
+    { label: "scene", prompt: buildScenePrompt(scene), key: `${keyBase}-scene` },
   ];
 
-  const settled = await Promise.all(
-    jobs.map(async (j) => {
-      const gen = await generateImage(j.prompt, {
-        size: "1:1",
-        refImageUrl: j.useRef ? refImageUrl : undefined,
-      });
-      if ("error" in gen) return { label: j.label, error: gen.error };
-      const durable = await rehostImage(gen.url, j.key, { transform: j.transform });
-      return { label: j.label, url: durable };
-    }),
-  );
+  // Run kie.ai jobs (clean + lifestyle scene) in parallel with the local
+  // brand-logo composition. Brand has no kie.ai cost — it's a Clearbit fetch
+  // + canvas composite — so it can't fail for capacity reasons even when kie
+  // is having a bad day.
+  const [kieSettled, brand] = await Promise.all([
+    Promise.all(
+      kieJobs.map(async (j): Promise<SlideResult> => {
+        const gen = await generateImage(j.prompt, { size: "1:1", refImageUrl });
+        if ("error" in gen) return { label: j.label, error: gen.error };
+        const durable = await rehostImage(gen.url, j.key, { transform: j.transform });
+        return { label: j.label, url: durable };
+      }),
+    ),
+    generateBrandSlide(name, `${keyBase}-brand`),
+  ]);
+  const settled: SlideResult[] = [
+    ...kieSettled,
+    "url" in brand
+      ? { label: "brand", url: brand.url }
+      : { label: "brand", error: brand.error },
+  ];
 
   const urls: string[] = [];
   const warnings: string[] = [];
   for (const r of settled) {
-    if ("url" in r && r.url) urls.push(r.url);
-    else warnings.push(`${r.label}: ${r.error ?? "generation failed"}`);
+    if ("url" in r) urls.push(r.url);
+    else warnings.push(`${r.label}: ${r.error}`);
   }
 
   return {

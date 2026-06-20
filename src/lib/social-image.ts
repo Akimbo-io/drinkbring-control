@@ -455,13 +455,11 @@ export function buildPrompt(productName: string | null, caption: string | null):
  * Submit a prompt and poll until the image is ready. Bounded to fit a 300s
  * serverless cap (48 × 5s = 240s of polling + submit). Returns {url} or {error}.
  */
-export async function generateImage(
+async function kieAttempt(
   prompt: string,
-  opts: { size?: string; refImageUrl?: string } = {},
+  opts: { size?: string; refImageUrl?: string },
+  key: string,
 ): Promise<ImageGenResult> {
-  const key = process.env.KIE_API_KEY;
-  if (!key) return { error: "KIE_API_KEY not configured" };
-
   const payload: Record<string, unknown> = {
     size: opts.size ?? "3:2",
     nVariants: 1,
@@ -504,6 +502,30 @@ export async function generateImage(
     }
   }
   return { error: "kie generation timed out" };
+}
+
+export async function generateImage(
+  prompt: string,
+  opts: { size?: string; refImageUrl?: string } = {},
+): Promise<ImageGenResult> {
+  const key = process.env.KIE_API_KEY;
+  if (!key) return { error: "KIE_API_KEY not configured" };
+
+  // kie.ai's gpt4o-image fails ~10–15% of generations transiently (per Valentin's
+  // notes in drinkbring-product-catalog/scripts/image-generation/README.md). A
+  // single retry on a "generation failed" / "no image url" / "timed out" turns
+  // most of those into successes for ~$0.02 extra. Submit/network errors aren't
+  // retried — they're usually configuration, and retrying won't help.
+  const first = await kieAttempt(prompt, opts, key);
+  if ("url" in first) return first;
+  const retryable =
+    first.error === "kie generation failed" ||
+    first.error === "kie returned no image url" ||
+    first.error === "kie generation timed out";
+  if (!retryable) return first;
+  const second = await kieAttempt(prompt, opts, key);
+  if ("url" in second) return second;
+  return { error: `${first.error} (retry: ${second.error})` };
 }
 
 function extFor(contentType: string): string {
