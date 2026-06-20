@@ -201,6 +201,44 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
     [getRow, patchRow],
   );
 
+  /* --- generate 3 AI images (clean white + lifestyle + close-up) --- */
+  const startImages = React.useCallback(
+    async (id: string) => {
+      const row = getRow(id);
+      if (!row) return;
+      patchRow(id, { imageStatus: "generating", imageError: undefined });
+      try {
+        const res = await fetch("/api/catalog/generate-images", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            product: { name: row.name, sku: row.sku, category: row.category },
+            productId: row.productId ?? null,
+          }),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          urls?: string[];
+          warnings?: string[];
+          sourceImage?: string;
+          error?: string;
+        };
+        if (!res.ok || !data.ok || !data.urls?.length) {
+          throw new Error(data.error || `HTTP ${res.status}`);
+        }
+        patchRow(id, {
+          imageStatus: "ready",
+          imageUrls: data.urls,
+          imageSource: data.sourceImage,
+          imageError: data.warnings?.length ? data.warnings.join(" · ") : undefined,
+        });
+      } catch (e) {
+        patchRow(id, { imageStatus: "error", imageError: (e as Error).message });
+      }
+    },
+    [getRow, patchRow],
+  );
+
   /* --- confirm (create product + variant) --- */
   const confirmCreate = React.useCallback(
     async (id: string) => {
@@ -392,6 +430,7 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
                         <ProductPanel
                           row={row}
                           onGenerate={() => startApprove(row.id)}
+                          onGenerateImages={() => startImages(row.id)}
                           onChange={(v) => patchRow(row.id, { description: v })}
                           onConfirm={() => confirmCreate(row.id)}
                           onClose={() => collapse(row.id)}
@@ -513,12 +552,14 @@ function RowAction({
 function ProductPanel({
   row,
   onGenerate,
+  onGenerateImages,
   onChange,
   onConfirm,
   onClose,
 }: {
   row: ReviewRow;
   onGenerate: () => void;
+  onGenerateImages: () => void;
   onChange: (v: string) => void;
   onConfirm: () => void;
   onClose: () => void;
@@ -583,19 +624,10 @@ function ProductPanel({
         )}
       </div>
 
-      {/* Images — placeholder for now (Valentin's AI pipeline supplies the real ones) */}
-      <div className="space-y-2.5">
-        <div className="flex items-center gap-2 text-[11px] uppercase tracking-[0.12em] text-cream-faint">
-          <Icons.image className="size-3.5" /> Снимки
-        </div>
-        <div className="flex aspect-square w-full flex-col items-center justify-center gap-2 rounded-md border-2 border-dashed border-line bg-surface/60 px-3 text-center">
-          <Icons.image className="size-7 text-cream-faint/50" />
-          <p className="text-[11px] text-cream-faint">Снимка на продукта</p>
-        </div>
-        <p className="text-[10.5px] leading-snug text-cream-faint">
-          AI снимките се правят отделно (Валентин) и ще се закачат към черновата в CloudCart.
-        </p>
-      </div>
+      {/* Images — 3-slide kie.ai pipeline (clean white + lifestyle + close-up).
+          Source ref photo is found via DDG image search, then Valentin's
+          prompts run on top. Takes ~1–3 minutes; the row keeps working. */}
+      <ImagePanel row={row} onGenerate={onGenerateImages} />
 
       {/* Actions */}
       <div className="flex flex-wrap items-center justify-between gap-2 md:col-span-2">
@@ -614,6 +646,89 @@ function ProductPanel({
           </Button>
         </div>
       </div>
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------------------
+   Per-row image-generation panel
+--------------------------------------------------------------------------- */
+function ImagePanel({ row, onGenerate }: { row: ReviewRow; onGenerate: () => void }) {
+  const status = row.imageStatus ?? "idle";
+  const urls = row.imageUrls ?? [];
+  const generating = status === "generating";
+  const ready = status === "ready" && urls.length > 0;
+
+  return (
+    <div className="space-y-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-[11px] uppercase tracking-[0.12em] text-brass">
+          <Icons.image className="size-3.5" /> AI снимки
+        </div>
+        {ready && !generating ? (
+          <button
+            type="button"
+            onClick={onGenerate}
+            className="flex items-center gap-1 text-[11px] text-cream-faint transition-colors hover:text-brass"
+          >
+            <Icons.refresh className="size-3" /> Регенерирай
+          </button>
+        ) : null}
+      </div>
+
+      {generating ? (
+        <div className="grid grid-cols-3 gap-1.5">
+          {[0, 1, 2].map((i) => (
+            <div
+              key={i}
+              className="flex aspect-square w-full items-center justify-center rounded-md border border-line bg-surface/60"
+            >
+              <Icons.loader className="size-4 animate-spin text-brass" />
+            </div>
+          ))}
+        </div>
+      ) : ready ? (
+        <div className="grid grid-cols-3 gap-1.5">
+          {urls.slice(0, 3).map((u, i) => (
+            <a
+              key={u + i}
+              href={u}
+              target="_blank"
+              rel="noreferrer"
+              className="block aspect-square overflow-hidden rounded-md border border-line bg-surface hover:border-brass"
+              title="Виж в нов прозорец"
+            >
+              {/* Storage URLs are remote; using <img> keeps this panel free of
+                  Next/Image domain configuration (the catalog won't always know
+                  the hostname ahead of time). */}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={u} alt={`Снимка ${i + 1}`} className="size-full object-cover" />
+            </a>
+          ))}
+        </div>
+      ) : (
+        <div className="flex flex-col items-start gap-3 rounded-md border border-dashed border-line bg-surface/60 px-3 py-4">
+          <p className="text-[11px] leading-snug text-cream-muted">
+            3 AI снимки: чисто бяло студио + сцена + макро. Източникова снимка се
+            намира автоматично по име, после kie.ai прави трите.
+          </p>
+          {status === "error" && row.imageError ? (
+            <p className="text-[11.5px] text-danger">⚠ {row.imageError}</p>
+          ) : null}
+          <Button variant="primary" size="sm" onClick={onGenerate}>
+            <Icons.sparkles className="size-3.5" /> Генерирай снимки
+          </Button>
+        </div>
+      )}
+
+      {ready && row.imageError ? (
+        <p className="text-[10.5px] text-warning">⚠ {row.imageError}</p>
+      ) : null}
+      <p className="text-[10.5px] leading-snug text-cream-faint">
+        {generating
+          ? "kie.ai работи… обикновено 1–3 минути."
+          : "Снимките се закачат към черновата в CloudCart при одобрение."}
+      </p>
     </div>
   );
 }

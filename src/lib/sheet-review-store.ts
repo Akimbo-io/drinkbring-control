@@ -22,6 +22,9 @@ export type RowStatus =
   | "created" // live as a draft in CloudCart
   | "error"; // last action failed
 
+/** Independent state for the per-row image-generation panel. */
+export type ImageStatus = "idle" | "generating" | "ready" | "error";
+
 export type ReviewRow = {
   /** Stable local id (the row never moves between sessions). */
   id: string;
@@ -40,6 +43,12 @@ export type ReviewRow = {
   warn?: string;
   /** CloudCart product id once created. */
   productId?: number;
+  /** Per-row 3-image kie.ai pipeline state (independent of `status`). */
+  imageStatus?: ImageStatus;
+  imageUrls?: string[];
+  imageError?: string;
+  /** Source reference photo DDG found, kept for diagnostics. */
+  imageSource?: string;
 };
 
 export type ReviewState = {
