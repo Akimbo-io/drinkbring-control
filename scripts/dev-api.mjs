@@ -10,13 +10,18 @@
  * account), then forges the @supabase/ssr auth cookie ("base64-" + base64url
  * JSON session, chunked at 3180 chars) the middleware expects.
  */
-import { readFileSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
 import { createClient } from "@supabase/supabase-js";
 
-// --- load .env (no dotenv dependency) ---------------------------------------
-for (const line of readFileSync(new URL("../.env", import.meta.url), "utf8").split("\n")) {
-  const m = line.match(/^([A-Z0-9_]+)=(.*)$/);
-  if (m && process.env[m[1]] === undefined) process.env[m[1]] = m[2].trim();
+// --- load env (no dotenv dependency). Try .env, fall back to .env.local. ---
+for (const name of [".env", ".env.local"]) {
+  const u = new URL(`../${name}`, import.meta.url);
+  if (!existsSync(u)) continue;
+  for (const line of readFileSync(u, "utf8").split("\n")) {
+    const m = line.match(/^([A-Z0-9_]+)=(.*)$/);
+    if (m && process.env[m[1]] === undefined) process.env[m[1]] = m[2].trim();
+  }
+  break;
 }
 
 let [method = "GET", path = "/", bodyArg] = process.argv.slice(2);

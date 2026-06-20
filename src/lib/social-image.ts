@@ -39,12 +39,79 @@ function isGiftArticle(title: string): boolean {
   return GIFT_KEYWORDS.some((kw) => lower.includes(kw));
 }
 
+// Cluster → garnish & glassware hint for recipe scenes. Rough but enough to
+// keep the model on theme (e.g. mint+lime for rum, citrus+juniper for gin).
+const CLUSTER_GARNISH: Record<string, string> = {
+  джин: "garnished with a cucumber slice, a lemon twist and fresh juniper berries or basil",
+  уиски: "garnished with an orange peel and a large clear ice sphere or cube",
+  "уискита": "garnished with an orange peel and a large clear ice sphere or cube",
+  ром: "garnished with a lime wheel and a fresh mint sprig",
+  водка: "garnished with a lemon twist or a chilled olive on a pick",
+  текила: "garnished with a lime wedge and a salt-rimmed glass",
+  коняк: "garnished with an orange peel and a single large ice cube",
+  шампанско: "garnished with a fresh raspberry or a citrus twist",
+  вино: "served clean, no heavy garnish, condensation beading on the glass",
+};
+
+export type BlogImagePromptOpts = {
+  postType?: "recipe" | "roundup" | "guide" | string | null;
+  /** Free-text glass hint pulled from the recipe block, e.g. „coupe", „rocks". */
+  recipeGlass?: string | null;
+  /** Cocktail name, when known — helps the model centre on the drink. */
+  recipeName?: string | null;
+};
+
+function recipeScene(
+  cluster: string | null,
+  recipeGlass: string | null | undefined,
+  recipeName: string | null | undefined,
+): string {
+  const garnish =
+    (cluster && CLUSTER_GARNISH[cluster.toLowerCase()]) ??
+    "garnished tastefully on the rim with seasonal fresh elements";
+  const glass = recipeGlass?.trim()
+    ? `a chilled ${recipeGlass.trim()} glass`
+    : "a chilled crystal cocktail glass appropriate to the drink";
+  const named = recipeName?.trim() ? ` (a "${recipeName.trim()}")` : "";
+  return (
+    `Subject: a single freshly-mixed cocktail${named} in ${glass}, ` +
+    `${garnish}, fine condensation on the glass, a clean pour with no spill. ` +
+    `Place it slightly right of centre on a warm walnut bar surface. ` +
+    `Background: softly out-of-focus bar setting with one spirits bottle (the base spirit) ` +
+    `partly visible, plus a few of the actual ingredients (citrus peel, herbs, berries) scattered around the base of the glass.`
+  );
+}
+
 /**
  * Build a prompt for the in-article BODY HERO image.
- * When `hasRefs` is true (real product photos supplied), instructs the model to
- * show those exact bottles; otherwise falls back to a generic selection scene.
+ * For recipe posts the subject is the finished cocktail; for roundup/guide
+ * posts it's a selection of bottles. When `hasRefs` is true (real product
+ * photos supplied), the bottles in the scene are anchored to those references.
  */
-export function buildBlogHeroPrompt(title: string, cluster: string | null, hasRefs = false): string {
+export function buildBlogHeroPrompt(
+  title: string,
+  cluster: string | null,
+  hasRefs = false,
+  opts: BlogImagePromptOpts = {},
+): string {
+  if (opts.postType === "recipe") {
+    const scene = recipeScene(cluster, opts.recipeGlass, opts.recipeName);
+    const refLine = hasRefs
+      ? `If a bottle is visible in the background, match the label and shape of the reference product image of the base spirit. `
+      : "";
+    return (
+      `Premium editorial cocktail photograph for a drinks magazine recipe: "${title}". ` +
+      scene +
+      ` ` +
+      refLine +
+      `Lighting: bright soft-box natural light from the left, glowing highlights through the liquid, even exposure, soft shadows — ` +
+      `BRIGHT and airy, not dark or moody. ` +
+      `Colour palette: warm gold, honey amber, fresh greens and citrus, soft whites — appetising and inviting. ` +
+      `Camera: 85mm equivalent, f/2.8, shallow depth of field on the glass; the cocktail is the hero, never a bottle. ` +
+      `Style: premium cocktail editorial photography, magazine quality. ` +
+      `Absolutely no text, no labels added by AI, no watermarks, no people, no faces, no hands.`
+    );
+  }
   const scene =
     (cluster && CLUSTER_SCENE[cluster.toLowerCase()]) ??
     "four premium spirits bottles arranged on a light marble surface with elegant glassware";
@@ -79,7 +146,28 @@ const CLEAN_PLATE =
   `Leave the lower-left third of the frame relatively calm and uncluttered ` +
   `(simpler background, gentle shadow) so a caption can be overlaid there later. ` +
   `Absolutely no text, no letters, no words, no captions, no logos, no watermarks, no people. `;
-export function buildBlogThumbnailPrompt(title: string, cluster: string | null, hasRefs = false): string {
+export function buildBlogThumbnailPrompt(
+  title: string,
+  cluster: string | null,
+  hasRefs = false,
+  opts: BlogImagePromptOpts = {},
+): string {
+  if (opts.postType === "recipe") {
+    const scene = recipeScene(cluster, opts.recipeGlass, opts.recipeName);
+    const refLine = hasRefs
+      ? `If a bottle is visible in the background, match the label of the reference product image of the base spirit. `
+      : "";
+    return (
+      `Eye-catching thumbnail photograph for a premium drinks blog cocktail recipe: "${title}". ` +
+      scene +
+      ` ` +
+      refLine +
+      `Lighting: warm golden-hour side light, glowing highlights through the cocktail, rich but bright. ` +
+      `Colour palette: deep amber or fresh herbal green (matching the drink), warm gold, rich walnut, inviting. ` +
+      CLEAN_PLATE +
+      `Style: magazine cover quality cocktail editorial — the drink is the hero, never a bottle.`
+    );
+  }
   const bottleInstruction = hasRefs
     ? `Feature the exact bottles shown in the reference product images — render their labels, shapes, and colours faithfully. `
     : "";
@@ -440,6 +528,7 @@ function extFor(contentType: string): string {
 export async function rehostImage(
   sourceUrl: string,
   keyBase: string,
+  opts: { transform?: (buf: Buffer) => Promise<Buffer> } = {},
 ): Promise<string> {
   const sb = getSupabaseAdminClient();
   if (!sb) return sourceUrl;
@@ -449,8 +538,21 @@ export async function rehostImage(
       console.error(`rehostImage: source fetch ${res.status} for ${sourceUrl}`);
       return sourceUrl;
     }
-    const contentType = res.headers.get("content-type") ?? "image/png";
-    const body = Buffer.from(await res.arrayBuffer());
+    let contentType = res.headers.get("content-type") ?? "image/png";
+    let body = Buffer.from(await res.arrayBuffer());
+    // Optional in-flight transform (e.g. composite a logo badge before upload).
+    // Fail-soft: if the transform throws, ship the untouched image rather than
+    // losing the (already paid for) generation.
+    if (opts.transform) {
+      try {
+        body = Buffer.from(await opts.transform(body));
+        // A transform always emits PNG bytes via canvas.toBuffer("image/png"),
+        // so override the source MIME so the upload + ext match the new bytes.
+        contentType = "image/png";
+      } catch (e) {
+        console.error(`rehostImage transform failed (${keyBase}): ${(e as Error).message}`);
+      }
+    }
     const key = `${keyBase}.${extFor(contentType)}`;
     const { error } = await sb.storage
       .from(MEDIA_BUCKET)

@@ -97,6 +97,55 @@ export type GenerateResult = {
 // ---------------------------------------------------------------------------
 // 1. Shortlist — vetted candidates from the LIVE catalog
 // ---------------------------------------------------------------------------
+
+/** How many recent posts to scan for rotation. ~3 months at 1 post/day. */
+const ROTATION_LOOKBACK_POSTS = 120;
+/** A product that's been featured once is allowed back after this. */
+const ROTATION_COOLDOWN_DAYS = 60;
+
+type ProductUsage = { count: number; lastUsedAt: number };
+
+/**
+ * Per-product feature count + most-recent feature time, from the model's
+ * structured output on past posts. `doc.blocks` is authoritative — it's what
+ * the renderer keys off and what survives rerenderPost(), so it stays correct
+ * even if the rendered HTML is regenerated.
+ */
+async function loadRecentProductUsage(): Promise<Map<number, ProductUsage>> {
+  const sb = getSupabaseAdminClient();
+  if (!sb) return new Map();
+  const { data, error } = await sb
+    .from("blog_posts")
+    .select("doc, created_at")
+    .order("created_at", { ascending: false })
+    .limit(ROTATION_LOOKBACK_POSTS);
+  if (error || !data) return new Map();
+  const usage = new Map<number, ProductUsage>();
+  for (const row of data as Array<{ doc: BlogDoc | null; created_at: string }>) {
+    const t = new Date(row.created_at).getTime();
+    const blocks = row.doc?.blocks ?? [];
+    for (const b of blocks) {
+      if (b && b.type === "product" && typeof b.id === "number") {
+        const cur = usage.get(b.id);
+        if (cur) {
+          cur.count += 1;
+          if (t > cur.lastUsedAt) cur.lastUsedAt = t;
+        } else {
+          usage.set(b.id, { count: 1, lastUsedAt: t });
+        }
+      }
+    }
+  }
+  return usage;
+}
+
+/** Even sample across the array — cheap way to keep price diversity. */
+function priceSpread(arr: ShortlistProduct[], n: number): ShortlistProduct[] {
+  if (arr.length <= n) return arr;
+  const step = arr.length / n;
+  return Array.from({ length: n }, (_, i) => arr[Math.floor(i * step)]);
+}
+
 export async function shortlist(typeGroups: string[]): Promise<ShortlistProduct[]> {
   const sb = getSupabaseAdminClient();
   if (!sb) throw new Error("needs SUPABASE_SERVICE_ROLE_KEY configured");
@@ -126,11 +175,33 @@ export async function shortlist(typeGroups: string[]): Promise<ShortlistProduct[
       url: r.url as string,
     }));
 
-  // Spread across price tiers (the pool is price-sorted) so the article can
-  // offer budget + premium picks — same sampling as the Python original.
   if (pool.length <= SHORTLIST_SIZE) return pool;
-  const step = pool.length / SHORTLIST_SIZE;
-  return Array.from({ length: SHORTLIST_SIZE }, (_, i) => pool[Math.floor(i * step)]);
+
+  // Rotation: prefer products we haven't featured recently. Catalog has no
+  // sales/stock-count column, only availability=InStock (already filtered),
+  // so "freshness vs. recent posts" is the editorial signal we can build.
+  // Tier 0: not featured in the lookback window.
+  // Tier 1: featured once, cooled off (last use > COOLDOWN_DAYS ago).
+  // Tier 2: featured recently or repeatedly — drawn from only as fallback.
+  const usage = await loadRecentProductUsage();
+  const now = Date.now();
+  const cooldownMs = ROTATION_COOLDOWN_DAYS * 24 * 3600 * 1000;
+  const t0: ShortlistProduct[] = [];
+  const t1: ShortlistProduct[] = [];
+  const t2: ShortlistProduct[] = [];
+  for (const p of pool) {
+    const u = usage.get(p.id);
+    if (!u) t0.push(p);
+    else if (u.count <= 1 && now - u.lastUsedAt > cooldownMs) t1.push(p);
+    else t2.push(p);
+  }
+
+  const picked: ShortlistProduct[] = [];
+  for (const tier of [t0, t1, t2]) {
+    if (picked.length >= SHORTLIST_SIZE) break;
+    picked.push(...priceSpread(tier, SHORTLIST_SIZE - picked.length));
+  }
+  return picked;
 }
 
 // ---------------------------------------------------------------------------
@@ -319,7 +390,7 @@ function productCard(p: ShortlistProduct, bestFor: string, rank: number): string
   // bottle floats cleanly on the white card (no grey tile needed).
   const badge = `<span style="position:absolute;top:-6px;left:-6px;width:30px;height:30px;line-height:30px;text-align:center;background:${INK};color:${BRASS};font-family:${SERIF};font-size:15px;font-weight:700;border-radius:50%;box-shadow:0 2px 7px rgba(0,0,0,0.18);">${rank}</span>`;
   const tag = bestFor
-    ? `<span style="display:inline-block;background:#faf4e8;color:${BRASS_DK};border:1px solid #ecdcbf;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:5px 11px;border-radius:999px;white-space:nowrap;">&#9733;&nbsp;${esc(bestFor)}</span>`
+    ? `<span style="display:inline-block;background:#faf4e8;color:${BRASS_DK};border:1px solid #ecdcbf;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:5px 11px;border-radius:14px;line-height:1.35;max-width:100%;overflow-wrap:break-word;">&#9733;&nbsp;${esc(bestFor)}</span>`
     : "";
   return `  <div style="max-width:580px;margin:24px auto;border:1px solid #ededed;border-radius:16px;background:#ffffff;box-shadow:0 8px 26px rgba(20,20,30,0.07);">
     <div style="display:flex;gap:22px;align-items:center;padding:22px 26px;">
@@ -328,8 +399,8 @@ function productCard(p: ShortlistProduct, bestFor: string, rank: number): string
         <img src="${esc(p.image)}" alt="${esc(name)}" style="width:132px;height:auto;display:block;border-radius:6px;">
       </div>
       <div style="flex:1;min-width:0;">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:9px;">
-          <span style="font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:${MUTED};">${esc(p.category)}</span>
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:9px;flex-wrap:wrap;">
+          <span style="font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:${MUTED};white-space:nowrap;">${esc(p.category)}</span>
           ${tag}
         </div>
         <div style="font-family:${SERIF};font-size:22px;font-weight:700;line-height:1.22;color:#1a1a1a;margin-bottom:11px;">${esc(name)}</div>
@@ -453,13 +524,16 @@ function styleProse(html: string): string {
   return h;
 }
 
-/** Turn the first paragraph into an editorial lead with a drop cap. */
+/** Turn the first paragraph into an editorial lead with a book-chapter drop cap.
+ *  Spans the first two lines of the lead paragraph (21px × 1.6 ≈ 67px), painted
+ *  in brand orange. Bulgarian intros often open with a „…" quote — we pull the
+ *  opening punctuation into the dropped initial so the cap reads as one mark. */
 function styleIntro(html: string): string {
   return html.replace(/<p>([\s\S]*?)<\/p>/, (_m, inner: string) => {
     const dc = inner.replace(
-      /^(\s*)([^\s<])/,
+      /^(\s*)([„«"'“„‘«]?[^\s<])/,
       (_mm: string, sp: string, ch: string) =>
-        `${sp}<span style="float:left;font-family:${SERIF};font-size:60px;line-height:0.78;font-weight:700;color:${ACCENT};margin:8px 12px 0 0;">${ch}</span>`,
+        `${sp}<span style="float:left;font-family:${SERIF};font-size:68px;line-height:1;font-weight:700;color:${ACCENT};margin:4px 10px -4px 0;">${ch}</span>`,
     );
     return `<p style="margin:0 0 22px;font-size:21px;line-height:1.6;color:#1a1a1a;">${dc}</p>`;
   });

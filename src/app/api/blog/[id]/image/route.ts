@@ -47,7 +47,7 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
   }
   const { data: row, error } = await sb
     .from("blog_posts")
-    .select("id, slug, title, cluster, status, body_html")
+    .select("id, slug, title, cluster, status, body_html, post_type, doc")
     .eq("id", postId)
     .maybeSingle();
   if (error || !row) {
@@ -63,6 +63,19 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
   const title = (row as { title: string }).title;
   const cluster = (row as { cluster: string | null }).cluster;
   const bodyHtml = (row as { body_html: string | null }).body_html ?? "";
+  const postType = (row as { post_type: string | null }).post_type ?? null;
+  // First recipe block in the structured doc — only used when post_type=recipe
+  // to anchor the image on the actual cocktail (glass + name).
+  const doc = (row as { doc: { blocks?: Array<{ type?: string; name?: string; glass?: string }> } | null }).doc;
+  const recipeBlock =
+    postType === "recipe"
+      ? doc?.blocks?.find((b) => b?.type === "recipe") ?? null
+      : null;
+  const promptOpts = {
+    postType,
+    recipeGlass: recipeBlock?.glass ?? null,
+    recipeName: recipeBlock?.name ?? null,
+  };
 
   // SEO-friendly object names from the post slug (transliterated Cyrillic→Latin),
   // e.g. blog/42/top-uiskita-za-podaruk-cover.png instead of blog/42/thumbnail.png.
@@ -77,8 +90,8 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
   const refImageUrls = await findCatalogProductImages(productNames, cluster);
 
   const hasRefs = refImageUrls.length > 0;
-  const heroPrompt = buildBlogHeroPrompt(title, cluster, hasRefs);
-  const thumbPrompt = buildBlogThumbnailPrompt(title, cluster, hasRefs);
+  const heroPrompt = buildBlogHeroPrompt(title, cluster, hasRefs, promptOpts);
+  const thumbPrompt = buildBlogThumbnailPrompt(title, cluster, hasRefs, promptOpts);
 
   // Generate body hero + listing cover in parallel (gpt-image-2, b64 → Storage).
   // If we have catalog product images, use the /edits endpoint so real bottles appear.
