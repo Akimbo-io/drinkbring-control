@@ -18,11 +18,10 @@ import { NextResponse } from "next/server";
 import {
   generateBlogHeroImage,
   generateBlogHeroImageWithRefs,
-  buildBlogHeroPrompt,
-  buildBlogThumbnailPrompt,
   extractBlogProducts,
   findCatalogProductImages,
 } from "@/lib/social-image";
+import { buildBlogHeroPrompt, buildBlogThumbnailPrompt } from "@/lib/blog-image-prompts";
 import { composeBlogCover } from "@/lib/blog-cover";
 import { slugify } from "@/lib/blog-standard";
 import { rerenderPost } from "@/lib/blog-generate";
@@ -77,8 +76,8 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
   const refImageUrls = await findCatalogProductImages(productNames, cluster);
 
   const hasRefs = refImageUrls.length > 0;
-  const heroPrompt = buildBlogHeroPrompt(title, cluster, hasRefs);
-  const thumbPrompt = buildBlogThumbnailPrompt(title, cluster, hasRefs);
+  const heroPrompt = buildBlogHeroPrompt(title, cluster, { hasRefs });
+  const thumbPrompt = buildBlogThumbnailPrompt(title, cluster, { hasRefs });
 
   // Generate body hero + listing cover in parallel (gpt-image-2, b64 → Storage).
   // If we have catalog product images, use the /edits endpoint so real bottles appear.
