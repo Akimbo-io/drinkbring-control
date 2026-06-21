@@ -208,7 +208,7 @@ begin
       (actor_user_id, action, entity_type, entity_id, entity_label, url,
        after_text, mode, status, created_at)
     select null, 'blog.publish', 'blog_post', b.id::text, b.title,
-           'https://drinkbring.com/blog/' || b.slug,
+           'https://drinkbring.com/article/' || b.slug,
            'Публикувана статия', 'на живо', 'published',
            coalesce(b.published_at, b.created_at)
     from public.blog_posts b
