@@ -143,8 +143,9 @@ export function buildBlogHeroPrompt(
  * uncluttered to leave room for that overlay.
  */
 const CLEAN_PLATE =
-  `Leave the lower-left third of the frame relatively calm and uncluttered ` +
-  `(simpler background, gentle shadow) so a caption can be overlaid there later. ` +
+  `Composition: place the main subject on the RIGHT side of the frame and keep the ` +
+  `LEFT THIRD a calm, clean, softly-lit empty area (simple darker background, no objects, ` +
+  `gentle shadow) reserved for a title overlay. ` +
   `Absolutely no text, no letters, no words, no captions, no logos, no watermarks, no people. `;
 export function buildBlogThumbnailPrompt(
   title: string,

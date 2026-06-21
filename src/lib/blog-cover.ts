@@ -15,6 +15,7 @@
 import { createCanvas, loadImage, GlobalFonts, type SKRSContext2D } from "@napi-rs/canvas";
 import path from "node:path";
 import fs from "node:fs";
+import { sanitizePngForCanvas } from "@/lib/png-sanitize";
 
 const FONT_PATH = path.join(process.cwd(), "src/assets/fonts/CormorantGaramond.ttf");
 const LOGO_PATH = path.join(process.cwd(), "public/brand/drinkbring-logo.png");
@@ -71,40 +72,45 @@ export async function composeBlogCover(
   const canvas = createCanvas(W, H);
   const ctx = canvas.getContext("2d");
 
-  // 1. Background, cover-fit (fill the frame, centre-crop the overflow)
-  const bg = await loadImage(baseImage);
+  // 1. Background, cover-fit (fill the frame, centre-crop the overflow).
+  //    Sanitise first: gpt-image-2 PNGs carry a C2PA `caBX` chunk that the pinned
+  //    @napi-rs/canvas decoder rejects ("Invalid SVG image"). Without this the
+  //    whole composite throws and the caller ships the bare, text-less plate.
+  const bg = await loadImage(sanitizePngForCanvas(baseImage));
   const scale = Math.max(W / bg.width, H / bg.height);
   const dw = bg.width * scale;
   const dh = bg.height * scale;
   ctx.drawImage(bg, (W - dw) / 2, (H - dh) / 2, dw, dh);
 
-  // 2. Bottom scrim so white text reads on any photo
-  const grad = ctx.createLinearGradient(0, H * 0.42, 0, H);
-  grad.addColorStop(0, "rgba(12,16,28,0)");
-  grad.addColorStop(1, "rgba(12,16,28,0.80)");
+  // 2. Left-side scrim so the title reads on the empty half while the subject
+  //    (kept on the right by the generation prompt) stays clear and untouched.
+  const grad = ctx.createLinearGradient(0, 0, W * 0.62, 0);
+  grad.addColorStop(0, "rgba(11,15,26,0.86)");
+  grad.addColorStop(0.55, "rgba(11,15,26,0.46)");
+  grad.addColorStop(1, "rgba(11,15,26,0)");
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, W, H);
 
-  // 3. Title, lower-left. Fit to <=3 lines and keep the right third clear
-  //    for the badge so text and logo never collide.
-  const padX = 76;
-  const maxTextWidth = W * 0.62;
-  const maxLines = 3;
-  let size = 108;
+  // 3. Title in the LEFT empty zone, vertically centred. Width is capped to the
+  //    left ~46% so it never crosses into the subject on the right.
+  const padX = 84;
+  const maxTextWidth = W * 0.46;
+  const maxLines = 4;
+  let size = 112;
   let lines: string[] = [];
-  for (; size >= 60; size -= 4) {
+  for (; size >= 50; size -= 4) {
     ctx.font = `600 ${size}px "${family}"`;
     lines = wrapLines(ctx, title, maxTextWidth);
     if (lines.length <= maxLines) break;
   }
-  const lineHeight = size * 1.05;
+  const lineHeight = size * 1.08;
   const blockH = lineHeight * lines.length;
-  const bottomPad = 88;
-  const topY = H - bottomPad - blockH;
+  // Centre the text block, nudged slightly above the optical middle.
+  const topY = Math.max(96, (H - blockH) / 2 - H * 0.04);
 
   // gold rule above the title
   ctx.fillStyle = BRASS;
-  ctx.fillRect(padX, topY - 30, 66, 4);
+  ctx.fillRect(padX, topY - 34, 66, 4);
 
   // title lines
   ctx.font = `600 ${size}px "${family}"`;
