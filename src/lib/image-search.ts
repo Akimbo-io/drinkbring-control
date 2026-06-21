@@ -64,26 +64,9 @@ function biggerBingThumbnail(url: string, ow?: number, oh?: number): string {
   }
 }
 
-/**
- * Find the top white-background product photo URL for a product. Biases the
- * query toward "bottle white background" so we get a clean studio shot.
- * Returns null when search fails / nothing is found — the caller should treat
- * "no source image" as a non-fatal skip, not an error.
- */
-export async function findProductSourceImage(
-  productName: string,
-  category?: string | null,
-): Promise<string | null> {
-  const name = productName.trim();
-  if (!name) return null;
-  const cat = category?.toLowerCase() ?? "";
-  const noun = cat.includes("вино") || cat.includes("wine")
-    ? "wine bottle"
-    : cat.includes("бира") || cat.includes("beer")
-      ? "beer bottle"
-      : "bottle";
-  const query = `${name} ${noun} white background`;
-
+/** The DuckDuckGo half of the source search (free, but blocked from datacenter
+ *  IPs so it returns null on Vercel). Returns a fetchable photo URL or null. */
+async function ddgProductImage(query: string): Promise<string | null> {
   try {
     const vqd = await getVqd(query);
     if (!vqd) return null;
@@ -110,6 +93,65 @@ export async function findProductSourceImage(
   } catch {
     return null;
   }
+}
+
+/**
+ * Paid SerpAPI Google-Images fallback. Only runs when SERPAPI_API_KEY is set, so
+ * locally (where the free DuckDuckGo search works) it never fires and costs
+ * nothing. On Vercel — where DuckDuckGo is blocked by datacenter-IP filtering —
+ * this is what makes auto-search work. ~$0.01 per lookup.
+ */
+async function serpApiImage(query: string): Promise<string | null> {
+  const key = process.env.SERPAPI_API_KEY;
+  if (!key) return null;
+  try {
+    const u = new URL("https://serpapi.com/search.json");
+    u.searchParams.set("engine", "google_images");
+    u.searchParams.set("q", query);
+    u.searchParams.set("ijn", "0");
+    u.searchParams.set("api_key", key);
+    const res = await fetch(u);
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      images_results?: Array<{
+        original?: string;
+        thumbnail?: string;
+        original_width?: number;
+        original_height?: number;
+      }>;
+    };
+    const results = data.images_results ?? [];
+    const good =
+      results.find(
+        (r) => r.original && (r.original_width ?? 0) >= 300 && (r.original_height ?? 0) >= 300,
+      ) ?? results[0];
+    return good?.original ?? good?.thumbnail ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Find the top white-background product photo URL for a product. Biases the
+ * query toward "bottle white background" so we get a clean studio shot. Tries
+ * the free DuckDuckGo search first; falls back to paid SerpAPI when DDG is
+ * unavailable (datacenter IPs on Vercel) AND a key is configured. Returns null
+ * when both come up empty — the caller treats "no source" as a non-fatal skip.
+ */
+export async function findProductSourceImage(
+  productName: string,
+  category?: string | null,
+): Promise<string | null> {
+  const name = productName.trim();
+  if (!name) return null;
+  const cat = category?.toLowerCase() ?? "";
+  const noun = cat.includes("вино") || cat.includes("wine")
+    ? "wine bottle"
+    : cat.includes("бира") || cat.includes("beer")
+      ? "beer bottle"
+      : "bottle";
+  const query = `${name} ${noun} white background`;
+  return (await ddgProductImage(query)) ?? (await serpApiImage(query));
 }
 
 // Words that appear in logo-search captions but carry no brand meaning, so they
@@ -202,6 +244,15 @@ function logoScore(r: DdgImage, brandTokens: Set<string>): number | null {
   return extra;
 }
 
+/** Paid SerpAPI logo fallback for the brand slide — same gating as serpApiImage
+ *  (no SERPAPI_API_KEY = no-op), used when DuckDuckGo can't reach a logo (Vercel). */
+async function serpApiLogo(brand: string): Promise<string | null> {
+  if (!brand) return null;
+  const url = await serpApiImage(`${brand} logo png transparent`);
+  if (!url) return null;
+  return (await urlYieldsImage(url)) ? url : null;
+}
+
 /**
  * Find a brand logo URL when Clearbit doesn't have it. Returns a URL that is
  * actually fetchable and is the plainest available brand mark:
@@ -261,8 +312,8 @@ export async function findLogoImage(brand: string): Promise<string | null> {
       if (await urlYieldsImage(r.image)) return r.image;
       if (r.thumbnail && (await urlYieldsImage(r.thumbnail))) return r.thumbnail;
     }
-    return null;
+    return await serpApiLogo(b); // DDG had no usable logo — try the paid fallback
   } catch {
-    return null;
+    return await serpApiLogo(brand.trim()); // DDG blocked entirely (e.g. on Vercel)
   }
 }
