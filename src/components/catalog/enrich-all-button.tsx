@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Icons } from "@/components/ui/icons";
 import { useDialogA11y } from "@/components/ui/use-dialog-a11y";
-import { costOfUsd, creditsToEur, RAW_USD } from "@/lib/credits/pricing";
+import { costOfUsd, formatEur, RAW_USD } from "@/lib/credits/pricing";
 
 /**
  * "Обработи всички" — client-driven loop over the existing batch endpoint.
@@ -200,8 +200,8 @@ export function EnrichAllButton({
             </span>
           ) : result.kind === "no_credits" ? (
             <span role="alert" className="text-[11px] text-warning">
-              Недостатъчно кредити. Готови: {result.ok.toLocaleString("bg-BG")}.
-              Зареди от „Кредити“ и продължи.
+              Недостатъчно средства. Готови: {result.ok.toLocaleString("bg-BG")}.
+              Захрани от „Баланс“ и продължи.
             </span>
           ) : (
             <span role="status" className="text-[11px] text-cream-faint">
@@ -288,10 +288,9 @@ function ConfirmDialog({
             <p className="rounded-md border border-brass/20 bg-brass/5 px-2.5 py-1.5 text-[11px] text-cream-muted">
               Очаквана цена:{" "}
               <span className="font-medium text-brass tabular-nums">
-                ~{estimateCredits.toLocaleString("bg-BG")} кредита
-              </span>{" "}
-              (≈ €{creditsToEur(estimateCredits).toFixed(2)}). Таксува се само за
-              успешно обработените.
+                ~{formatEur(estimateCredits)}
+              </span>
+              . Таксува се само за успешно обработените.
             </p>
             <p className="text-[11px] text-cream-faint">
               Страницата трябва да остане отворена, докато тече обработката.

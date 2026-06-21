@@ -23,7 +23,7 @@ export function GenerateDigestButton() {
       const json = (await res.json()) as { ok?: boolean; error?: string; message?: string };
       if (res.status === 402) {
         // Out of credits — this message is ours (Bulgarian) and safe to show.
-        setError(json.message ?? "Недостатъчно кредити. Зареди от „Кредити“.");
+        setError(json.message ?? "Недостатъчно средства. Захрани от „Баланс“.");
         return;
       }
       if (!res.ok || !json.ok) {

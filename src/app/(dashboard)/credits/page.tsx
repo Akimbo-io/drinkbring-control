@@ -12,7 +12,7 @@ import { getCurrentProfile } from "@/lib/auth";
 import { getCreditBalance, getCreditLedger } from "@/lib/credits";
 import {
   creditsFor,
-  creditsToEur,
+  formatEur,
   actionLabelBg,
   type MeteredAction,
 } from "@/lib/credits/pricing";
@@ -57,9 +57,9 @@ export default async function CreditsPage() {
   return (
     <>
       <PageHeader
-        eyebrow="Кредити"
-        title="Кредити и разход"
-        description="Всяко AI действие (статия, изображение, видео, описание) струва кредити според реалната цена на API-то, с тънък марж. Балансът е общ за целия екип. Зарежда се ръчно от собственика."
+        eyebrow="Баланс"
+        title="Баланс и разход"
+        description="Всяко AI действие (статия, изображение, видео, описание) струва пари според реалната цена на API-то, с тънък марж. Всичко е в евро. Балансът е общ за целия екип и се захранва ръчно от собственика."
       />
 
       {/* ===================== BALANCE + TOP-UP ===================== */}
@@ -83,17 +83,9 @@ export default async function CreditsPage() {
             </div>
             <div className="ml-auto text-right">
               {configured ? (
-                <>
-                  <div className="display text-3xl font-medium tabular-nums text-cream">
-                    {balance.toLocaleString("bg-BG")}
-                    <span className="ml-1.5 text-base font-normal text-cream-faint">
-                      кредита
-                    </span>
-                  </div>
-                  <div className="text-xs text-cream-faint">
-                    ≈ €{creditsToEur(balance).toFixed(2)}
-                  </div>
-                </>
+                <div className="display text-3xl font-medium tabular-nums text-cream">
+                  {formatEur(balance)}
+                </div>
               ) : (
                 <Badge tone="neutral">не е активирано</Badge>
               )}
@@ -105,11 +97,11 @@ export default async function CreditsPage() {
             <div className="rounded-md border border-dashed border-line bg-surface/40 p-6 text-center">
               <Icons.coins className="mx-auto mb-2 size-6 text-cream-faint" />
               <div className="text-sm text-cream">
-                Кредитната система още не е активирана
+                Балансът още не е активиран
               </div>
               <p className="mx-auto mt-1 max-w-md text-xs text-cream-faint">
                 След прилагане на миграция db/036 тук се появяват балансът,
-                зареждането и историята на разхода.
+                захранването и историята на разхода.
               </p>
             </div>
           ) : (
@@ -119,20 +111,20 @@ export default async function CreditsPage() {
                   <Icons.info className="mt-0.5 size-3.5 shrink-0" />
                   <span>
                     Балансът е нисък. Някои действия може да се блокират, докато не
-                    заредиш кредити.
+                    захраниш сметката.
                   </span>
                 </div>
               ) : null}
               {isOwner ? (
                 <div>
                   <div className="mb-3 text-[11px] uppercase tracking-[0.16em] text-cream-faint">
-                    Зареди кредити
+                    Захрани сметката
                   </div>
                   <TopUpForm />
                 </div>
               ) : (
                 <p className="text-xs text-cream-faint">
-                  Само собственик може да зарежда кредити. Свържи се с него, ако
+                  Само собственик може да захранва сметката. Свържи се с него, ако
                   балансът е нисък.
                 </p>
               )}
@@ -147,36 +139,28 @@ export default async function CreditsPage() {
           <div>
             <CardTitle id="prices-h">Колко струва кое действие</CardTitle>
             <CardDescription>
-              Цените са по реалния разход на API-то плюс 15% марж. Закръгля се
-              нагоре до цял кредит.
+              Цените са по реалния разход на API-то плюс 15% марж, в евро.
+              Закръгля се нагоре до цял цент.
             </CardDescription>
           </div>
           <Icons.tag className="size-5 text-brass" />
         </CardHeader>
         <CardContent className="p-0">
           <ul className="divide-y divide-line">
-            {PRICE_ROWS.map(({ action, hint }) => {
-              const credits = creditsFor(action);
-              return (
-                <li
-                  key={action}
-                  className="flex items-center justify-between gap-3 px-5 py-3"
-                >
-                  <div className="min-w-0">
-                    <div className="text-sm text-cream">{actionLabelBg(action)}</div>
-                    <div className="text-[11px] text-cream-faint">{hint}</div>
-                  </div>
-                  <div className="shrink-0 text-right">
-                    <div className="text-sm font-medium tabular-nums text-brass">
-                      {credits.toLocaleString("bg-BG")} кр.
-                    </div>
-                    <div className="text-[11px] text-cream-faint">
-                      ≈ €{creditsToEur(credits).toFixed(2)}
-                    </div>
-                  </div>
-                </li>
-              );
-            })}
+            {PRICE_ROWS.map(({ action, hint }) => (
+              <li
+                key={action}
+                className="flex items-center justify-between gap-3 px-5 py-3"
+              >
+                <div className="min-w-0">
+                  <div className="text-sm text-cream">{actionLabelBg(action)}</div>
+                  <div className="text-[11px] text-cream-faint">{hint}</div>
+                </div>
+                <div className="shrink-0 text-sm font-medium tabular-nums text-brass">
+                  {formatEur(creditsFor(action))}
+                </div>
+              </li>
+            ))}
           </ul>
         </CardContent>
       </Card>
@@ -205,7 +189,7 @@ export default async function CreditsPage() {
                     <th className="px-5 py-2.5 font-medium">Дата</th>
                     <th className="px-3 py-2.5 font-medium">Действие</th>
                     <th className="px-3 py-2.5 font-medium">Кой</th>
-                    <th className="px-3 py-2.5 text-right font-medium">Кредити</th>
+                    <th className="px-3 py-2.5 text-right font-medium">Сума</th>
                     <th className="px-5 py-2.5 text-right font-medium">Баланс</th>
                   </tr>
                 </thead>
@@ -237,10 +221,10 @@ export default async function CreditsPage() {
                           }
                         >
                           {isTopup ? "+" : "−"}
-                          {e.credits.toLocaleString("bg-BG")}
+                          {formatEur(e.credits)}
                         </td>
                         <td className="whitespace-nowrap px-5 py-2.5 text-right tabular-nums text-cream-faint">
-                          {e.balanceAfter.toLocaleString("bg-BG")}
+                          {formatEur(e.balanceAfter)}
                         </td>
                       </tr>
                     );

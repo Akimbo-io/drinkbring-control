@@ -86,19 +86,24 @@ export function costOf(action: MeteredAction): Charge {
   return costOfUsd(RAW_USD[action]);
 }
 
-/** Whole credits → EUR (for display). */
-export function creditsToEur(credits: number): number {
-  return Math.round(credits * CREDIT_VALUE_EUR * 100) / 100;
+// Everything is denominated in EUR for the user. Internally the amount is an
+// integer number of euro cents (1 = €0.01), which keeps money math exact and
+// matches the bigint columns in db/036. The helpers below convert that internal
+// cents amount to the EUR the user actually sees.
+
+/** Internal cents amount → EUR number. */
+export function creditsToEur(cents: number): number {
+  return Math.round(cents * CREDIT_VALUE_EUR * 100) / 100;
 }
 
-/** EUR → whole credits (for the top-up form). */
+/** EUR amount → internal cents (for the top-up form). */
 export function eurToCredits(eur: number): number {
   return Math.round(eur / CREDIT_VALUE_EUR);
 }
 
-/** Format a credit amount as "84 кредита (≈ €0.84)" for UI copy. */
-export function formatCredits(credits: number): string {
-  return `${credits} ${credits === 1 ? "кредит" : "кредита"} (≈ €${creditsToEur(credits).toFixed(2)})`;
+/** Format an internal cents amount as a EUR string, e.g. "€0.85". */
+export function formatEur(cents: number): string {
+  return `€${creditsToEur(cents).toFixed(2)}`;
 }
 
 /** Bulgarian labels for the ledger + confirm dialogs (informal, no em dashes). */
@@ -111,7 +116,7 @@ export const ACTION_LABELS_BG: Record<string, string> = {
   "social.caption": "AI текст за пост",
   "product.description": "AI описание на продукт",
   "description.refine": "Подобряване на описание",
-  topup: "Зареждане на кредити",
+  topup: "Захранване на сметката",
   adjust: "Корекция на баланса",
 };
 

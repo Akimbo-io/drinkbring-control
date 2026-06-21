@@ -170,7 +170,7 @@ export function VideoStudio({
         if (res.status === 402) {
           const data = (await res.json().catch(() => ({}))) as { message?: string };
           setPhase("error");
-          setError(data.message ?? "Недостатъчно кредити. Зареди от „Кредити“.");
+          setError(data.message ?? "Недостатъчно средства. Захрани от „Баланс“.");
           return;
         }
         if (!res.ok || !res.body) {

@@ -21,6 +21,7 @@
 import { NextResponse } from "next/server";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
+import { formatEur } from "./pricing";
 
 /** db/036 not applied yet, or RPC/table missing from the schema cache. */
 function isMissingMigration(err: { code?: string; message?: string } | null): boolean {
@@ -132,7 +133,7 @@ export async function canAfford(needed: number): Promise<AffordCheck> {
  */
 export function insufficientCredits(check: AffordCheck): NextResponse {
   const have = check.balance ?? 0;
-  const message = `Нямаш достатъчно кредити: трябват ${check.needed}, налични ${have}. Зареди от „Кредити“.`;
+  const message = `Няма достатъчно средства: нужни ${formatEur(check.needed)}, налични ${formatEur(have)}. Захрани от „Баланс”.`;
   return NextResponse.json(
     {
       error: message,

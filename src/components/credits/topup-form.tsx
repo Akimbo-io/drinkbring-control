@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Icons } from "@/components/ui/icons";
-import { eurToCredits, creditsToEur } from "@/lib/credits/pricing";
+import { eurToCredits, formatEur } from "@/lib/credits/pricing";
 
 const QUICK_EUR = [10, 25, 50, 100];
 
@@ -49,7 +49,7 @@ export function TopUpForm() {
           throw new Error(data.error || "Зареждането не успя. Опитай отново.");
         }
         toast.success(
-          `Заредени ${credits.toLocaleString("bg-BG")} кредита. Нов баланс: ${(data.balance ?? 0).toLocaleString("bg-BG")}.`,
+          `Сметката е захранена с €${eurNum.toFixed(2)}. Нов баланс: ${formatEur(data.balance ?? 0)}.`,
         );
         setEur("");
         setNote("");
@@ -119,15 +119,7 @@ export function TopUpForm() {
       </div>
 
       <p className="text-xs text-cream-faint">
-        {credits > 0 ? (
-          <>
-            = <span className="font-medium text-brass tabular-nums">{credits.toLocaleString("bg-BG")}</span> кредита
-            {" "}
-            (1 кредит = €0.01, тоест 100 кредита = €1).
-          </>
-        ) : (
-          <>1 кредит = €0.01. 100 кредита = €1.</>
-        )}
+        Сумата се добавя към общия баланс на екипа.
       </p>
     </form>
   );

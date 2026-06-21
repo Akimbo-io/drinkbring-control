@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { Icons } from "@/components/ui/icons";
 import { cn } from "@/lib/cn";
-import { creditsToEur } from "@/lib/credits/pricing";
+import { formatEur } from "@/lib/credits/pricing";
 
 /**
  * Live balance pill for the sidebar footer. Polls /api/credits (cheap) every
@@ -53,21 +53,14 @@ export function CreditsBadge({ lowThreshold = 200 }: { lowThreshold?: number }) 
           ? "border-warning/40 bg-warning/5 text-warning hover:border-warning/60"
           : "border-line bg-surface/60 text-cream-muted hover:border-brass/40 hover:text-cream",
       )}
-      aria-label="Кредити"
+      aria-label="Баланс"
     >
       <span className="flex items-center gap-2">
         <Icons.coins className={cn("size-3.5", low ? "text-warning" : "text-brass")} />
-        <span className="font-medium">Кредити</span>
+        <span className="font-medium">Баланс</span>
       </span>
       <span className="tabular-nums">
-        {balance == null ? (
-          "…"
-        ) : (
-          <>
-            {balance.toLocaleString("bg-BG")}
-            <span className="ml-1 text-cream-faint">≈ €{creditsToEur(balance).toFixed(2)}</span>
-          </>
-        )}
+        {balance == null ? "…" : formatEur(balance)}
       </span>
     </Link>
   );

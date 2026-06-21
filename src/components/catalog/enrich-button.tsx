@@ -32,7 +32,7 @@ export function EnrichButton({ batchSize = 10 }: { batchSize?: number }) {
       });
       if (res.status === 402) {
         const data = (await res.json().catch(() => ({}))) as { message?: string };
-        setError(data.message ?? "Недостатъчно кредити. Зареди от „Кредити“.");
+        setError(data.message ?? "Недостатъчно средства. Захрани от „Баланс“.");
         return;
       }
       if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
