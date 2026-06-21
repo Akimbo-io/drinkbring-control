@@ -52,6 +52,44 @@ type ExistingRow = {
   brief: { autoDate?: string } | null;
 };
 
+/** A single brief from the 12-week seed plan. */
+export type SeedBrief = (typeof SEED_CALENDAR)[number];
+
+/**
+ * Pick the next seed brief to write: the first plan keyword with no post yet
+ * (so the opening ~24 articles each cover a distinct topic), and once the plan
+ * is exhausted, a fresh take on the seed topic whose newest post is the oldest.
+ *
+ * Pure — the caller supplies existing posts NEWEST-FIRST (so the first row per
+ * keyword is that keyword's latest). Returns null only if the plan is empty.
+ * Shared by the daily auto-draft cron and the on-demand „Нова статия" button.
+ */
+export function pickSeedBrief(
+  rows: Array<{ keyword: string | null; created_at: string }>,
+): SeedBrief | null {
+  const usedKeywords = new Set(
+    rows.map((r) => (r.keyword ?? "").toLowerCase()).filter(Boolean),
+  );
+  const fresh = SEED_CALENDAR.find(
+    (b) => !usedKeywords.has(b.keyword.toLowerCase()),
+  );
+  if (fresh) return fresh;
+
+  // Calendar exhausted — refresh the seed topic whose newest post is oldest.
+  const latestByKeyword = new Map<string, string>();
+  for (const r of rows) {
+    const k = (r.keyword ?? "").toLowerCase();
+    if (k && !latestByKeyword.has(k)) latestByKeyword.set(k, r.created_at);
+  }
+  return (
+    [...SEED_CALENDAR].sort((a, b) => {
+      const la = latestByKeyword.get(a.keyword.toLowerCase()) ?? "";
+      const lb = latestByKeyword.get(b.keyword.toLowerCase()) ?? "";
+      return la.localeCompare(lb); // oldest-newest-post first
+    })[0] ?? null
+  );
+}
+
 export async function generateDailyDraft(
   opts: { force?: boolean } = {},
 ): Promise<AutoDraftSummary> {
@@ -84,27 +122,8 @@ export async function generateDailyDraft(
     return { ok: true, enabled, skipped: "вече има авто-чернова за днес" };
   }
 
-  // Pick the brief.
-  const usedKeywords = new Set(
-    rows.map((r) => (r.keyword ?? "").toLowerCase()).filter(Boolean),
-  );
-  let pick = SEED_CALENDAR.find(
-    (b) => !usedKeywords.has(b.keyword.toLowerCase()),
-  );
-  if (!pick) {
-    // Calendar exhausted — refresh the seed topic whose newest post is oldest.
-    // rows are sorted newest-first, so the first hit per keyword is its latest.
-    const latestByKeyword = new Map<string, string>();
-    for (const r of rows) {
-      const k = (r.keyword ?? "").toLowerCase();
-      if (k && !latestByKeyword.has(k)) latestByKeyword.set(k, r.created_at);
-    }
-    pick = [...SEED_CALENDAR].sort((a, b) => {
-      const la = latestByKeyword.get(a.keyword.toLowerCase()) ?? "";
-      const lb = latestByKeyword.get(b.keyword.toLowerCase()) ?? "";
-      return la.localeCompare(lb); // oldest-newest-post first
-    })[0];
-  }
+  // Pick the brief (shared with the on-demand „Нова статия" button).
+  const pick = pickSeedBrief(rows);
   if (!pick) {
     return { ok: false, enabled, error: "SEED_CALENDAR е празен" };
   }
