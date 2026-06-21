@@ -894,3 +894,104 @@ export async function rerenderPost(
   if (updErr) return { ok: false, error: updErr.message };
   return { ok: true, warnings };
 }
+
+/**
+ * Regenerate an EXISTING draft from an edited brief — the „Регенерирай" action
+ * in the edit modal. Same pipeline as generateBlogPost, but it UPDATES the row
+ * in place (stable id + slug) instead of inserting a new post, and clears the
+ * cover so the (now stale-titled) old image doesn't linger — the caller chains
+ * the image step to repaint it. Published posts are refused (their URL is live).
+ */
+export async function regenerateBlogPost(
+  postId: number,
+  brief: BlogBrief,
+): Promise<GenerateResult> {
+  const empty = { id: postId, warnings: [], wordCount: 0, productsUsed: 0 };
+  try {
+    const sb = getSupabaseAdminClient();
+    if (!sb) return { ok: false, ...empty, error: "needs SUPABASE_SERVICE_ROLE_KEY configured" };
+
+    const { data: row, error: readErr } = await sb
+      .from("blog_posts")
+      .select("id, slug, status, brief, created_at")
+      .eq("id", postId)
+      .maybeSingle();
+    if (readErr || !row) {
+      return { ok: false, ...empty, error: readErr?.message ?? "статията не е намерена" };
+    }
+    const r = row as {
+      slug: string;
+      status: string;
+      brief: Partial<BlogBrief> | null;
+      created_at: string;
+    };
+    if (r.status === "published") {
+      return { ok: false, ...empty, error: "публикувана статия не може да се регенерира" };
+    }
+
+    const stored = r.brief ?? {};
+    const month = brief.month ?? stored.month ?? sofiaMonth();
+    const season = seasonFor(month);
+    const groups = brief.typesFilter?.length ? brief.typesFilter : season.types;
+    const cands = await shortlist(groups);
+    if (cands.length < 2) {
+      return { ok: false, ...empty, error: `твърде малко кандидат-продукти за: ${groups.join(", ")}` };
+    }
+
+    const system = buildSystemPrompt(brief.type);
+    const user = buildUserBrief(brief, season, cands);
+    let doc: BlogDoc;
+    try {
+      doc = await callClaude(system, user);
+    } catch (e) {
+      if (e instanceof TruncatedError) throw e;
+      console.warn("blog regenerate: first attempt failed, retrying:", (e as Error).message);
+      doc = await callClaude(system, user);
+    }
+
+    // Keep the existing slug — the post's identity/URL stays stable.
+    doc.slug = r.slug;
+    const byId = new Map(cands.map((p) => [p.id, p]));
+    const { html, warnings, words, productsUsed } = renderArticle(doc, byId, {
+      cluster: brief.cluster ?? null,
+      author: brief.author ?? "DrinkBring",
+      postType: brief.type,
+      pubDate: String(r.created_at).slice(0, 10),
+    });
+
+    const { error: updErr } = await sb
+      .from("blog_posts")
+      .update({
+        title: doc.title,
+        keyword: brief.keyword,
+        post_type: brief.type,
+        cluster: brief.cluster ?? null,
+        category: doc.category ?? null,
+        tags: doc.tags ?? [],
+        meta_title: doc.meta_title ?? null,
+        meta_description: doc.meta_description ?? null,
+        excerpt: doc.meta_description ?? null,
+        doc,
+        body_html: html,
+        warnings,
+        word_count: words,
+        cover_image_url: null,
+        brief: { ...stored, ...brief, month, season: season.key, candidates: cands.map((c) => c.id) },
+        model: MODEL,
+      } as never)
+      .eq("id", postId);
+    if (updErr) return { ok: false, ...empty, error: `update failed: ${updErr.message}` };
+
+    return {
+      ok: true,
+      id: postId,
+      slug: r.slug,
+      title: doc.title,
+      warnings,
+      wordCount: words,
+      productsUsed,
+    };
+  } catch (e) {
+    return { ok: false, ...empty, error: (e as Error).message };
+  }
+}

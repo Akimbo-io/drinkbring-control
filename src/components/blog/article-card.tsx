@@ -1,23 +1,34 @@
 "use client";
 
 /**
- * One generated article: status, review-gate warnings, inline editor
- * (SEO fields + body HTML + [ДАННИ:] fill-in forms — the daily review job
- * closes its loop here), live preview (iframe srcdoc), copy-ready HTML, and
- * the action row — hero image → review flip → publish gate (confirmed +
- * master env switch).
+ * One generated article. The collapsed card (row / featured / grid) opens a
+ * master-detail EDIT MODAL: a left config rail (Бриф + SEO) and a right live
+ * preview + action row.
+ *
+ *  - „Регенерирай" (primary) re-writes the article AND the cover image from the
+ *    edited brief. Locked until the brief is actually changed, so a typo fix
+ *    never burns a full re-generation.
+ *  - „Запази" (secondary) persists SEO/HTML edits instantly — no regeneration.
+ *  - The action row keeps the image step, the review flip, the publish gate
+ *    (confirmed + master env switch), delete and copy-HTML.
  *
  * The publish mode (live vs test) is read server-side in the blog page and
  * passed down as `publishLive` — visible BEFORE the click, never as an env name.
  */
 import * as React from "react";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Icons } from "@/components/ui/icons";
 import { ModeBanner } from "@/components/ui/mode-badge";
-import { POST_TYPES, type PostType } from "@/lib/blog-standard";
+import {
+  CLUSTERS,
+  POST_TYPES,
+  TYPE_GROUPS,
+  type PostType,
+} from "@/lib/blog-standard";
 import type { BlogPostRow } from "@/lib/blog";
 
 const STATUS_META: Record<BlogPostRow["status"], { label: string; tone: "neutral" | "warning" | "success" }> = {
@@ -25,6 +36,11 @@ const STATUS_META: Record<BlogPostRow["status"], { label: string; tone: "neutral
   in_review: { label: "за преглед", tone: "warning" },
   published: { label: "публикувана", tone: "success" },
 };
+
+const TYPE_OPTIONS = Object.entries(POST_TYPES).map(([value, t]) => ({
+  value: value as PostType,
+  label: t.label,
+}));
 
 function postTypeLabel(type: string): string {
   return POST_TYPES[type as PostType]?.label ?? type;
@@ -68,17 +84,18 @@ const DANNI_RE = /\[ДАННИ:([^\]]*)\]/g;
  *  - "row"      — the original compact list row (default, used elsewhere).
  *  - "featured" — the big editorial cover (lead article on /blog).
  *  - "grid"     — a 2-up editorial card (remaining articles on /blog).
- * The EXPANDED body and every action below are identical across variants, so
- * all working flows (editor, [ДАННИ:] forms, preview, publish gate) are shared.
+ * Every variant opens the SAME edit modal, so all working flows (editor,
+ * [ДАННИ:] forms, preview, regenerate, publish gate) are shared.
  */
 export type ArticleCardVariant = "row" | "featured" | "grid";
 
 /** A striped "заглавно изображение" placeholder shown when a post has no cover
- *  image yet. Decorative only — the diagonal stripes are pure CSS. */
+ *  image yet. Decorative only — the diagonal stripes are pure CSS. Borders and
+ *  rounding are supplied by the call site so it can sit flush in a card. */
 function CoverPlaceholder({ className }: { className?: string }) {
   return (
     <div
-      className={`flex items-center justify-center border border-line bg-[repeating-linear-gradient(135deg,var(--color-surface-2)_0,var(--color-surface-2)_10px,transparent_10px,transparent_20px)] ${className ?? ""}`}
+      className={`flex items-center justify-center overflow-hidden bg-[repeating-linear-gradient(135deg,var(--color-surface-2)_0,var(--color-surface-2)_10px,transparent_10px,transparent_20px)] ${className ?? ""}`}
       aria-hidden
     >
       <span className="text-[10px] uppercase tracking-wider text-cream-faint">
@@ -86,6 +103,25 @@ function CoverPlaceholder({ className }: { className?: string }) {
       </span>
     </div>
   );
+}
+
+/** The cover panel for the editorial cards: the real generated cover when the
+ *  post has one, otherwise the striped placeholder. Sizing/borders/rounding all
+ *  ride in via `className` so the same panel fits the featured hero and the grid
+ *  cards. Decorative (the title beside it carries the meaning), hence aria-hidden. */
+function CoverVisual({ post, className }: { post: BlogPostRow; className?: string }) {
+  if (post.cover_image_url) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element -- CloudCart/remote covers, not a static asset
+      <img
+        src={post.cover_image_url}
+        alt=""
+        aria-hidden
+        className={`object-cover ${className ?? ""}`}
+      />
+    );
+  }
+  return <CoverPlaceholder className={className} />;
 }
 
 /** The shared meta line: word count · type · cluster · keyword · date. */
@@ -132,22 +168,44 @@ export function ArticleCard({
   const [confirmOpen, setConfirmOpen] = React.useState(false);
   const [warningsReviewed, setWarningsReviewed] = React.useState(false);
 
-  // Inline-editor drafts (pre-filled from the stored row). The body draft is
-  // what the [ДАННИ:] fill-in forms operate on, so unsaved manual edits are
-  // never clobbered by a fill — the whole draft is saved together.
+  // SEO + body drafts (pre-filled from the stored row). The body draft is what
+  // the [ДАННИ:] fill-in forms operate on, so unsaved manual edits are never
+  // clobbered by a fill — the whole draft is saved together.
   const [metaTitle, setMetaTitle] = React.useState(post.meta_title ?? "");
   const [metaDescription, setMetaDescription] = React.useState(post.meta_description ?? "");
   const [category, setCategory] = React.useState(post.category ?? "");
   const [tagsText, setTagsText] = React.useState((post.tags ?? []).join(", "));
   const [bodyDraft, setBodyDraft] = React.useState(post.body_html);
 
-  // The server can re-render the body outside this editor (hero image step
-  // rewrites the article) — when the stored body moves, the draft follows.
+  // Brief drafts — the regeneration inputs. `topic` and `typesFilter` live only
+  // in the stored brief; everything else also has a top-level column fallback.
+  const baseTopic = post.brief?.topic ?? post.title;
+  const baseKeyword = post.brief?.keyword ?? post.keyword;
+  const baseType = (post.brief?.type ?? post.post_type) as PostType;
+  const baseCluster = post.brief?.cluster ?? post.cluster ?? "";
+  const baseTypes = React.useMemo(() => post.brief?.typesFilter ?? [], [post.brief]);
+  const [topic, setTopic] = React.useState(baseTopic);
+  const [keyword, setKeyword] = React.useState(baseKeyword);
+  const [briefType, setBriefType] = React.useState<PostType>(baseType);
+  const [cluster, setCluster] = React.useState(baseCluster);
+  const [typesFilter, setTypesFilter] = React.useState<string[]>(baseTypes);
+
+  // The server re-renders the row outside this editor (regenerate, image step,
+  // save) — when the stored body moves, re-sync the whole form to server truth.
   // React's "adjust state during render" pattern; same-value sets are no-ops.
   const [seenBody, setSeenBody] = React.useState(post.body_html);
   if (post.body_html !== seenBody) {
     setSeenBody(post.body_html);
     setBodyDraft(post.body_html);
+    setMetaTitle(post.meta_title ?? "");
+    setMetaDescription(post.meta_description ?? "");
+    setCategory(post.category ?? "");
+    setTagsText((post.tags ?? []).join(", "));
+    setTopic(post.brief?.topic ?? post.title);
+    setKeyword(post.brief?.keyword ?? post.keyword);
+    setBriefType((post.brief?.type ?? post.post_type) as PostType);
+    setCluster(post.brief?.cluster ?? post.cluster ?? "");
+    setTypesFilter(post.brief?.typesFilter ?? []);
   }
 
   const metaTitleId = React.useId();
@@ -155,6 +213,11 @@ export function ArticleCard({
   const categoryId = React.useId();
   const tagsId = React.useId();
   const bodyId = React.useId();
+  const topicId = React.useId();
+  const keywordId = React.useId();
+  const clusterId = React.useId();
+  const typeLabelId = React.useId();
+  const groupsLabelId = React.useId();
 
   const status = STATUS_META[post.status];
   const warnings = post.warnings ?? [];
@@ -174,6 +237,20 @@ export function ArticleCard({
     }
     return out;
   }, [bodyDraft]);
+
+  // Dirty tracking: the brief unlocks „Регенерирай"; SEO/HTML unlocks „Запази".
+  const briefDirty =
+    topic.trim() !== (baseTopic ?? "").trim() ||
+    keyword.trim() !== (baseKeyword ?? "").trim() ||
+    briefType !== baseType ||
+    (cluster || "") !== (baseCluster || "") ||
+    [...typesFilter].sort().join("|") !== [...baseTypes].sort().join("|");
+  const saveDirty =
+    metaTitle !== (post.meta_title ?? "") ||
+    metaDescription !== (post.meta_description ?? "") ||
+    category !== (post.category ?? "") ||
+    tagsText !== (post.tags ?? []).join(", ") ||
+    bodyDraft !== post.body_html;
 
   const call = async (
     label: string,
@@ -264,6 +341,66 @@ export function ArticleCard({
     if (data?.ok) afterSave(data, nextBody);
   };
 
+  const toggleType = (g: string) =>
+    setTypesFilter((cur) => (cur.includes(g) ? cur.filter((x) => x !== g) : [...cur, g]));
+
+  /** „Регенерирай" — rewrite the article from the edited brief, then repaint the
+   *  cover/hero. Two requests (each AI step runs for minutes); progress rides a
+   *  non-blocking sonner toast so the modal stays usable. */
+  const regenerate = async () => {
+    if (busy || !briefDirty) return;
+    setBusy("regenerate");
+    setError(null);
+    setNotice(null);
+    const tid = toast.loading("Пренаписвам статията по новия бриф… (1–3 мин)");
+    try {
+      const res = await fetch(`/api/blog/${post.id}/regenerate`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          topic: topic.trim(),
+          keyword: keyword.trim(),
+          type: briefType,
+          types_filter: typesFilter.length ? typesFilter : undefined,
+          cluster: cluster || undefined,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error ?? "Регенерирането не мина. Опитай пак след малко.");
+      }
+      router.refresh();
+      toast.loading("Правя ново заглавно изображение… (1–4 мин)", { id: tid });
+
+      const imgRes = await fetch(`/api/blog/${post.id}/image`, { method: "POST" });
+      const imgData = (await imgRes.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      router.refresh();
+      if (imgRes.status === 402) {
+        toast.error(
+          humanizeError(
+            imgData.error,
+            "Статията е пренаписана, но няма кредити за изображението.",
+          ),
+          { id: tid },
+        );
+      } else if (!imgRes.ok || !imgData.ok) {
+        toast.warning(
+          "Статията е пренаписана, но изображението не се получи. Пробвай бутона „Заглавно изображение“.",
+          { id: tid },
+        );
+      } else {
+        toast.success("Готово — статията и изображението са обновени.", { id: tid });
+      }
+    } catch (e) {
+      toast.error(
+        humanizeError((e as Error).message, "Регенерирането не мина. Опитай пак след малко."),
+        { id: tid },
+      );
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const openPublishDialog = () => {
     setWarningsReviewed(false);
     setConfirmOpen(true);
@@ -291,7 +428,10 @@ export function ArticleCard({
   const discard = async () => {
     if (!window.confirm(`Изтриване на черновата „${post.title}“?`)) return;
     const data = await call("delete", { url: `/api/blog/${post.id}`, method: "DELETE" });
-    if (data?.ok) router.refresh();
+    if (data?.ok) {
+      setOpen(false);
+      router.refresh();
+    }
   };
 
   const copyHtml = async () => {
@@ -318,85 +458,103 @@ export function ArticleCard({
   return (
     <div className="rounded-md border border-line bg-surface-2/40">
       {variant === "featured" ? (
-        /* Editorial lead "cover": eyebrow, big serif title, badges, lead
-           paragraph, meta line, then the two CTAs. "Прегледай и редактирай"
-           expands the SAME accordion body below; "Заглавно изображение" runs
-           the real image-gen action. */
-        <div className="p-5">
-          {!post.cover_image_url ? (
-            <CoverPlaceholder className="mb-4 h-28 w-full rounded-md sm:h-32" />
-          ) : null}
-          {post.status === "in_review" ? (
-            <p className="mb-2 text-[11px] uppercase tracking-[0.16em] text-brass">
-              Чака твоя преглед
-            </p>
-          ) : null}
-          <button
-            onClick={() => setOpen((o) => !o)}
-            aria-expanded={open}
-            className="block w-full cursor-pointer text-left"
-          >
-            <h3 className="display text-2xl font-medium leading-tight text-cream">
-              {post.title}
-            </h3>
-          </button>
-          <div className="mt-2.5 flex flex-wrap items-center gap-2">
-            {headerBadges}
+        /* Editorial lead "cover": a full-height image panel on the LEFT, then
+           the eyebrow, big serif title, badges, lead paragraph, meta line and
+           the two CTAs on the RIGHT. "Прегледай и редактирай" opens the edit
+           modal; "Заглавно изображение" runs the image-gen. */
+        <div className="flex flex-col sm:flex-row">
+          <div className="sm:w-[34%] sm:shrink-0">
+            <CoverVisual
+              post={post}
+              className="h-44 w-full rounded-t-md border-b border-line sm:h-full sm:min-h-[15rem] sm:rounded-l-md sm:rounded-tr-none sm:border-b-0 sm:border-r"
+            />
           </div>
-          {post.meta_description ? (
-            <p className="mt-3 text-sm leading-relaxed text-cream-muted">
-              {post.meta_description}
-            </p>
-          ) : null}
-          <div className="mt-3">
-            <ArticleMeta post={post} />
-          </div>
-          <div className="mt-4 flex flex-wrap items-center gap-2">
-            <Button size="sm" onClick={() => setOpen((o) => !o)}>
-              <Icons.pen /> Прегледай и редактирай
-            </Button>
-            {post.status !== "published" && !post.cover_image_url ? (
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={generateHero}
-                disabled={!!busy}
-              >
-                {busy === "hero" ? (
-                  <Icons.loader className="animate-spin" />
-                ) : (
-                  <Icons.image />
-                )}
-                Заглавно изображение
-              </Button>
+          <div className="min-w-0 flex-1 p-5">
+            {post.status === "in_review" ? (
+              <p className="mb-2 flex items-center gap-1.5 text-[11px] uppercase tracking-[0.16em] text-brass">
+                <span
+                  className="inline-block size-1.5 rounded-[1px] bg-brass"
+                  aria-hidden
+                />
+                Чака твоя преглед
+              </p>
             ) : null}
+            <button
+              onClick={() => setOpen(true)}
+              aria-haspopup="dialog"
+              className="block w-full cursor-pointer text-left"
+            >
+              <h3 className="display text-2xl font-medium leading-tight text-cream">
+                {post.title}
+              </h3>
+            </button>
+            <div className="mt-2.5 flex flex-wrap items-center gap-2">
+              {headerBadges}
+            </div>
+            {post.meta_description ? (
+              <p className="mt-3 text-sm leading-relaxed text-cream-muted">
+                {post.meta_description}
+              </p>
+            ) : null}
+            <div className="mt-3">
+              <ArticleMeta post={post} />
+            </div>
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              <Button size="sm" onClick={() => setOpen(true)}>
+                <Icons.pen /> Прегледай и редактирай
+              </Button>
+              {post.status !== "published" && !post.cover_image_url ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={generateHero}
+                  disabled={!!busy}
+                >
+                  {busy === "hero" ? (
+                    <Icons.loader className="animate-spin" />
+                  ) : (
+                    <Icons.image />
+                  )}
+                  Заглавно изображение
+                </Button>
+              ) : null}
+            </div>
           </div>
         </div>
       ) : variant === "grid" ? (
-        /* Compact editorial card for the 2-up grid. */
+        /* Compact editorial card for the 2-up grid: cover panel on the LEFT
+           (real cover or placeholder), title + meta on the RIGHT. Pure drafts
+           with no cover stay text-only — the visual comes once they advance. */
         <button
-          onClick={() => setOpen((o) => !o)}
-          aria-expanded={open}
-          className="block w-full cursor-pointer p-4 text-left"
+          onClick={() => setOpen(true)}
+          aria-haspopup="dialog"
+          className="flex w-full cursor-pointer text-left"
         >
-          {!post.cover_image_url && post.status !== "published" ? (
-            <CoverPlaceholder className="mb-3 h-20 w-full rounded-md" />
+          {post.cover_image_url || post.status !== "draft" ? (
+            <div className="w-[32%] shrink-0">
+              <CoverVisual
+                post={post}
+                className="h-full min-h-[6.5rem] w-full rounded-l-md border-r border-line"
+              />
+            </div>
           ) : null}
-          <div className="mb-2 flex flex-wrap items-center gap-2">
-            {headerBadges}
-          </div>
-          <h3 className="display text-base font-medium leading-snug text-cream">
-            {post.title}
-          </h3>
-          <div className="mt-2">
-            <ArticleMeta post={post} />
+          <div className="min-w-0 flex-1 p-4">
+            <div className="mb-2 flex flex-wrap items-center gap-2">
+              {headerBadges}
+            </div>
+            <h3 className="display text-base font-medium leading-snug text-cream">
+              {post.title}
+            </h3>
+            <div className="mt-2">
+              <ArticleMeta post={post} />
+            </div>
           </div>
         </button>
       ) : (
-        /* Default compact list row (unchanged behaviour). */
+        /* Default compact list row. */
         <button
-          onClick={() => setOpen((o) => !o)}
-          aria-expanded={open}
+          onClick={() => setOpen(true)}
+          aria-haspopup="dialog"
           className="w-full flex items-start justify-between gap-3 p-4 text-left cursor-pointer"
         >
           <div className="min-w-0">
@@ -410,224 +568,376 @@ export function ArticleCard({
               <ArticleMeta post={post} />
             </div>
           </div>
-          <Icons.chevronDown
-            className={`size-4 text-cream-faint shrink-0 mt-1 transition-transform ${open ? "rotate-180" : ""}`}
-          />
+          <Icons.pen className="size-4 text-cream-faint shrink-0 mt-1" />
         </button>
       )}
 
-      {open ? (
-        <div className="border-t border-line p-4 space-y-4">
-          {warnings.length > 0 ? (
-            <div className="space-y-1.5">
-              {warnings.map((w) => (
-                <div
-                  key={w}
-                  className="rounded-md border-l-2 border-warning bg-warning/5 px-3 py-2 text-[11px] text-cream-muted"
+      {/* ----------------------------------------------------------------- */}
+      {/* Edit modal: master (config) / detail (preview) */}
+      {/* ----------------------------------------------------------------- */}
+      <Dialog.Root open={open} onOpenChange={(o) => !busy && setOpen(o)}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-ink/80 backdrop-blur-sm" />
+          <Dialog.Content
+            className="fixed left-1/2 top-1/2 z-50 flex h-[90vh] w-[calc(100%-1.5rem)] max-w-5xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border border-line-strong bg-ink-2 shadow-2xl"
+            onInteractOutside={(e) => busy && e.preventDefault()}
+            onEscapeKeyDown={(e) => busy && e.preventDefault()}
+          >
+            <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-line px-5">
+              <div className="flex min-w-0 items-center gap-2">
+                <Icons.pen className="size-4 shrink-0 text-brass" />
+                <Dialog.Title className="truncate text-sm text-cream">
+                  {post.title}
+                </Dialog.Title>
+                <div className="hidden shrink-0 items-center gap-2 sm:flex">{headerBadges}</div>
+              </div>
+              <Dialog.Close asChild>
+                <button
+                  aria-label="Затвори"
+                  disabled={!!busy}
+                  className="shrink-0 text-cream-faint transition-colors hover:text-cream disabled:opacity-40"
                 >
-                  ⚠ {w}
-                </div>
-              ))}
-            </div>
-          ) : (
-            <p className="text-[11px] text-success">✓ Преминава прегледа по стандарта.</p>
-          )}
+                  <Icons.x className="size-5" />
+                </button>
+              </Dialog.Close>
+            </header>
 
-          {editable ? (
-            <>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5 text-[11px]">
-                <Field label="Уеб адрес" value={post.slug} />
-                {post.cloudcart_post_id ? (
-                  <Field label="Статия в CloudCart" value={`№${post.cloudcart_post_id}`} />
-                ) : null}
-              </div>
+            <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+              {/* LEFT — config rail */}
+              <div className="w-full shrink-0 space-y-5 overflow-y-auto border-b border-line p-5 lg:w-[348px] lg:border-b-0 lg:border-r">
+                {editable ? (
+                  <>
+                    {/* Бриф — the regeneration inputs */}
+                    <section className="space-y-3">
+                      <p className="text-[11px] uppercase tracking-[0.16em] text-brass">
+                        Бриф
+                      </p>
+                      <div>
+                        <label htmlFor={topicId} className={LABEL_CLS}>
+                          Тема / работно заглавие
+                        </label>
+                        <input
+                          id={topicId}
+                          value={topic}
+                          onChange={(e) => setTopic(e.target.value)}
+                          className={INPUT_CLS}
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor={keywordId} className={LABEL_CLS}>
+                          Основна ключова дума
+                        </label>
+                        <input
+                          id={keywordId}
+                          value={keyword}
+                          onChange={(e) => setKeyword(e.target.value)}
+                          className={INPUT_CLS}
+                        />
+                      </div>
+                      <div>
+                        <span id={typeLabelId} className={LABEL_CLS}>
+                          Тип статия
+                        </span>
+                        <div className="flex flex-wrap gap-1.5" role="group" aria-labelledby={typeLabelId}>
+                          {TYPE_OPTIONS.map((t) => (
+                            <button
+                              key={t.value}
+                              type="button"
+                              onClick={() => setBriefType(t.value)}
+                              aria-pressed={briefType === t.value}
+                              className={`rounded-md border px-2.5 py-1.5 text-xs transition-colors cursor-pointer ${
+                                briefType === t.value
+                                  ? "border-brass/60 bg-brass/10 text-brass"
+                                  : "border-line bg-surface/40 text-cream-muted hover:border-line-strong"
+                              }`}
+                            >
+                              {t.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div>
+                        <label htmlFor={clusterId} className={LABEL_CLS}>
+                          Клъстър
+                        </label>
+                        <select
+                          id={clusterId}
+                          value={cluster}
+                          onChange={(e) => setCluster(e.target.value)}
+                          className={`${INPUT_CLS} [color-scheme:light]`}
+                        >
+                          <option value="">—</option>
+                          {CLUSTERS.map((c) => (
+                            <option key={c} value={c}>
+                              {c}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <span id={groupsLabelId} className={LABEL_CLS}>
+                          Продуктови типове (празно = сезонни)
+                        </span>
+                        <div className="flex flex-wrap gap-1.5" role="group" aria-labelledby={groupsLabelId}>
+                          {Object.keys(TYPE_GROUPS).map((g) => (
+                            <button
+                              key={g}
+                              type="button"
+                              onClick={() => toggleType(g)}
+                              aria-pressed={typesFilter.includes(g)}
+                              className={`rounded-full border px-2.5 py-1 text-[11px] transition-colors cursor-pointer ${
+                                typesFilter.includes(g)
+                                  ? "border-brass/60 bg-brass/10 text-brass"
+                                  : "border-line bg-surface/40 text-cream-muted hover:border-line-strong"
+                              }`}
+                            >
+                              {g}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <Button
+                        size="sm"
+                        onClick={regenerate}
+                        disabled={!briefDirty || !!busy}
+                        className="w-full"
+                      >
+                        {busy === "regenerate" ? (
+                          <Icons.loader className="animate-spin" />
+                        ) : (
+                          <Icons.sparkles />
+                        )}
+                        Регенерирай статия и изображение
+                      </Button>
+                      <p className="text-[10px] leading-relaxed text-cream-faint">
+                        {briefDirty
+                          ? "Пренаписва текста по новия бриф и прави ново заглавно изображение (1–4 мин, нов разход)."
+                          : "Промени нещо в брифа, за да отключиш регенерирането."}
+                      </p>
+                    </section>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label htmlFor={metaTitleId} className={LABEL_CLS}>
-                    SEO заглавие
-                  </label>
-                  <input
-                    id={metaTitleId}
-                    value={metaTitle}
-                    onChange={(e) => setMetaTitle(e.target.value)}
-                    className={INPUT_CLS}
-                  />
-                  <p
-                    className={`mt-1 text-[10px] ${metaTitle.length > 70 ? "text-warning" : "text-cream-faint"}`}
-                  >
-                    {metaTitle.length}/70 знака
-                    {metaTitle.length > 70
-                      ? " — Google може да отреже по-дългото заглавие"
-                      : ""}
-                  </p>
-                </div>
-                <div>
-                  <label htmlFor={categoryId} className={LABEL_CLS}>
-                    Категория
-                  </label>
-                  <input
-                    id={categoryId}
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value)}
-                    className={INPUT_CLS}
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label htmlFor={metaDescId} className={LABEL_CLS}>
-                  SEO описание
-                </label>
-                <textarea
-                  id={metaDescId}
-                  value={metaDescription}
-                  onChange={(e) => setMetaDescription(e.target.value)}
-                  rows={2}
-                  className={`${INPUT_CLS} resize-y`}
-                />
-                <p
-                  className={`mt-1 text-[10px] ${metaDescription.length > 160 ? "text-warning" : "text-cream-faint"}`}
-                >
-                  {metaDescription.length}/160 знака
-                  {metaDescription.length > 160
-                    ? " — Google може да отреже по-дългото описание"
-                    : ""}
-                </p>
-              </div>
-
-              <div>
-                <label htmlFor={tagsId} className={LABEL_CLS}>
-                  Тагове (разделени със запетая)
-                </label>
-                <input
-                  id={tagsId}
-                  value={tagsText}
-                  onChange={(e) => setTagsText(e.target.value)}
-                  className={INPUT_CLS}
-                />
-              </div>
-
-              {danniTokens.length > 0 ? (
-                <div className="rounded-md border border-warning/40 bg-warning/5 p-3 space-y-3">
-                  <p className="text-[11px] text-cream leading-relaxed">
-                    Непопълнени данни в текста ({danniTokens.length}). Агентът не
-                    измисля числа — попълни реалната стойност и тя влиза в
-                    статията веднага.
-                  </p>
-                  {danniTokens.map((t) => (
-                    <TokenFillForm
-                      key={t.token}
-                      hint={t.hint}
-                      disabled={!!busy}
-                      onFill={(v) => fillToken(t.token, v)}
-                    />
-                  ))}
-                </div>
-              ) : null}
-
-              <div>
-                <label htmlFor={bodyId} className={LABEL_CLS}>
-                  HTML на статията
-                </label>
-                <textarea
-                  id={bodyId}
-                  value={bodyDraft}
-                  onChange={(e) => setBodyDraft(e.target.value)}
-                  rows={12}
-                  spellCheck={false}
-                  className="w-full rounded-md border border-line bg-surface/40 px-3 py-2 font-mono text-[11px] leading-relaxed text-cream focus:border-brass focus:outline-none focus-visible:ring-2 focus-visible:ring-brass/60 resize-y"
-                />
-                <p className="mt-1 text-[10px] text-cream-faint">
-                  Прегледът отдолу се обновява след „Запази“.
-                </p>
-              </div>
-
-              <Button size="sm" onClick={saveEdits} disabled={!!busy}>
-                {busy === "save" ? <Icons.loader className="animate-spin" /> : <Icons.check />}
-                Запази
-              </Button>
-            </>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5 text-[11px]">
-              <Field label="Уеб адрес" value={post.slug} />
-              <Field label="Категория" value={post.category ?? "—"} />
-              <Field label="SEO заглавие" value={post.meta_title ?? "—"} />
-              <Field label="Тагове" value={(post.tags ?? []).join(", ") || "—"} />
-              <div className="sm:col-span-2">
-                <Field label="SEO описание" value={post.meta_description ?? "—"} />
-              </div>
-              {post.cloudcart_post_id ? (
-                <Field label="Статия в CloudCart" value={`№${post.cloudcart_post_id}`} />
-              ) : null}
-            </div>
-          )}
-
-          <iframe
-            srcDoc={previewDoc(post.body_html)}
-            sandbox=""
-            title={`Преглед: ${post.title}`}
-            className="w-full h-[480px] rounded-md border border-line bg-white"
-          />
-
-          {notice ? (
-            <div
-              role="status"
-              className="rounded-md border border-brass/30 bg-brass/5 p-3 text-xs text-cream-muted"
-            >
-              {busy ? <Icons.loader className="inline size-3.5 mr-1.5 text-brass animate-spin" /> : null}
-              {notice}
-            </div>
-          ) : null}
-          {error ? (
-            <div
-              role="alert"
-              className="rounded-md border border-danger/30 bg-danger/5 p-3 text-xs text-cream-muted"
-            >
-              <Icons.x className="inline size-3.5 mr-1.5 text-danger" />
-              {error}
-            </div>
-          ) : null}
-
-          <div className="flex items-center gap-2 flex-wrap">
-            {post.status !== "published" ? (
-              <>
-                {!post.cover_image_url ? (
-                  <Button variant="ghost" size="sm" onClick={generateHero} disabled={!!busy}>
-                    {busy === "hero" ? <Icons.loader className="animate-spin" /> : <Icons.image />}
-                    Заглавно изображение
-                  </Button>
-                ) : null}
-                {post.status === "draft" ? (
-                  <Button variant="ghost" size="sm" onClick={() => flipStatus("in_review")} disabled={!!busy}>
-                    <Icons.eye /> За преглед
-                  </Button>
+                    {/* SEO — instant save, no regeneration */}
+                    <section className="space-y-3 border-t border-line pt-5">
+                      <p className="text-[11px] uppercase tracking-[0.16em] text-brass">
+                        SEO
+                      </p>
+                      <div>
+                        <label htmlFor={metaTitleId} className={LABEL_CLS}>
+                          SEO заглавие
+                        </label>
+                        <input
+                          id={metaTitleId}
+                          value={metaTitle}
+                          onChange={(e) => setMetaTitle(e.target.value)}
+                          className={INPUT_CLS}
+                        />
+                        <p
+                          className={`mt-1 text-[10px] ${metaTitle.length > 70 ? "text-warning" : "text-cream-faint"}`}
+                        >
+                          {metaTitle.length}/70 знака
+                          {metaTitle.length > 70 ? " — Google може да отреже заглавието" : ""}
+                        </p>
+                      </div>
+                      <div>
+                        <label htmlFor={metaDescId} className={LABEL_CLS}>
+                          SEO описание
+                        </label>
+                        <textarea
+                          id={metaDescId}
+                          value={metaDescription}
+                          onChange={(e) => setMetaDescription(e.target.value)}
+                          rows={3}
+                          className={`${INPUT_CLS} resize-y`}
+                        />
+                        <p
+                          className={`mt-1 text-[10px] ${metaDescription.length > 160 ? "text-warning" : "text-cream-faint"}`}
+                        >
+                          {metaDescription.length}/160 знака
+                        </p>
+                      </div>
+                      <div>
+                        <label htmlFor={categoryId} className={LABEL_CLS}>
+                          Категория
+                        </label>
+                        <input
+                          id={categoryId}
+                          value={category}
+                          onChange={(e) => setCategory(e.target.value)}
+                          className={INPUT_CLS}
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor={tagsId} className={LABEL_CLS}>
+                          Тагове (разделени със запетая)
+                        </label>
+                        <input
+                          id={tagsId}
+                          value={tagsText}
+                          onChange={(e) => setTagsText(e.target.value)}
+                          className={INPUT_CLS}
+                        />
+                      </div>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={saveEdits}
+                        disabled={!saveDirty || !!busy}
+                        className="w-full"
+                      >
+                        {busy === "save" ? (
+                          <Icons.loader className="animate-spin" />
+                        ) : (
+                          <Icons.check />
+                        )}
+                        Запази промените
+                      </Button>
+                    </section>
+                  </>
                 ) : (
-                  <Button variant="ghost" size="sm" onClick={() => flipStatus("draft")} disabled={!!busy}>
-                    <Icons.pen /> Обратно в чернова
-                  </Button>
+                  <section className="space-y-2 text-[11px]">
+                    <p className="text-[11px] uppercase tracking-[0.16em] text-brass">
+                      Детайли
+                    </p>
+                    <Field label="Уеб адрес" value={post.slug} />
+                    <Field label="Категория" value={post.category ?? "—"} />
+                    <Field label="SEO заглавие" value={post.meta_title ?? "—"} />
+                    <Field label="SEO описание" value={post.meta_description ?? "—"} />
+                    <Field label="Тагове" value={(post.tags ?? []).join(", ") || "—"} />
+                    {post.cloudcart_post_id ? (
+                      <Field label="Статия в CloudCart" value={`№${post.cloudcart_post_id}`} />
+                    ) : null}
+                  </section>
                 )}
-                <Button size="sm" onClick={openPublishDialog} disabled={!!busy}>
-                  {busy === "publish" ? <Icons.loader className="animate-spin" /> : <Icons.upload />}
-                  {publishLive ? "Публикувай в CloudCart" : "Тестово публикуване"}
-                </Button>
-                <Button variant="ghost" size="sm" onClick={discard} disabled={!!busy}>
-                  <Icons.trash /> Изтрий
-                </Button>
-              </>
-            ) : null}
-            <Button variant="ghost" size="sm" onClick={copyHtml}>
-              {copied ? <Icons.check /> : <Icons.copy />}
-              {copied ? "Копирано" : "Копирай HTML"}
-            </Button>
-          </div>
-        </div>
-      ) : null}
+              </div>
+
+              {/* RIGHT — review state, preview, advanced HTML, actions */}
+              <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-5">
+                {warnings.length > 0 ? (
+                  <div className="space-y-1.5">
+                    {warnings.map((w) => (
+                      <div
+                        key={w}
+                        className="rounded-md border-l-2 border-warning bg-warning/5 px-3 py-2 text-[11px] text-cream-muted"
+                      >
+                        ⚠ {w}
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-success">✓ Преминава прегледа по стандарта.</p>
+                )}
+
+                {editable && danniTokens.length > 0 ? (
+                  <div className="space-y-3 rounded-md border border-warning/40 bg-warning/5 p-3">
+                    <p className="text-[11px] leading-relaxed text-cream">
+                      Непопълнени данни в текста ({danniTokens.length}). Агентът не измисля
+                      числа — попълни реалната стойност и тя влиза в статията веднага.
+                    </p>
+                    {danniTokens.map((t) => (
+                      <TokenFillForm
+                        key={t.token}
+                        hint={t.hint}
+                        disabled={!!busy}
+                        onFill={(v) => fillToken(t.token, v)}
+                      />
+                    ))}
+                  </div>
+                ) : null}
+
+                <iframe
+                  srcDoc={previewDoc(post.body_html)}
+                  sandbox=""
+                  title={`Преглед: ${post.title}`}
+                  className="min-h-[420px] w-full flex-1 rounded-md border border-line bg-white"
+                />
+
+                {editable ? (
+                  <details className="rounded-md border border-line bg-surface/30">
+                    <summary className="cursor-pointer select-none px-3 py-2 text-[11px] text-cream-muted">
+                      Разширено: HTML на статията
+                    </summary>
+                    <div className="border-t border-line p-3">
+                      <label htmlFor={bodyId} className="sr-only">
+                        HTML на статията
+                      </label>
+                      <textarea
+                        id={bodyId}
+                        value={bodyDraft}
+                        onChange={(e) => setBodyDraft(e.target.value)}
+                        rows={12}
+                        spellCheck={false}
+                        className="w-full resize-y rounded-md border border-line bg-surface/40 px-3 py-2 font-mono text-[11px] leading-relaxed text-cream focus:border-brass focus:outline-none focus-visible:ring-2 focus-visible:ring-brass/60"
+                      />
+                      <p className="mt-1 text-[10px] text-cream-faint">
+                        Прегледът горе се обновява след „Запази“.
+                      </p>
+                    </div>
+                  </details>
+                ) : null}
+
+                {notice ? (
+                  <div
+                    role="status"
+                    className="rounded-md border border-brass/30 bg-brass/5 p-3 text-xs text-cream-muted"
+                  >
+                    {busy ? (
+                      <Icons.loader className="mr-1.5 inline size-3.5 animate-spin text-brass" />
+                    ) : null}
+                    {notice}
+                  </div>
+                ) : null}
+                {error ? (
+                  <div
+                    role="alert"
+                    className="rounded-md border border-danger/30 bg-danger/5 p-3 text-xs text-cream-muted"
+                  >
+                    <Icons.x className="mr-1.5 inline size-3.5 text-danger" />
+                    {error}
+                  </div>
+                ) : null}
+
+                <div className="flex flex-wrap items-center gap-2 border-t border-line pt-4">
+                  {post.status !== "published" ? (
+                    <>
+                      {!post.cover_image_url ? (
+                        <Button variant="ghost" size="sm" onClick={generateHero} disabled={!!busy}>
+                          {busy === "hero" ? <Icons.loader className="animate-spin" /> : <Icons.image />}
+                          Заглавно изображение
+                        </Button>
+                      ) : null}
+                      {post.status === "draft" ? (
+                        <Button variant="ghost" size="sm" onClick={() => flipStatus("in_review")} disabled={!!busy}>
+                          <Icons.eye /> За преглед
+                        </Button>
+                      ) : (
+                        <Button variant="ghost" size="sm" onClick={() => flipStatus("draft")} disabled={!!busy}>
+                          <Icons.pen /> Обратно в чернова
+                        </Button>
+                      )}
+                      <Button size="sm" onClick={openPublishDialog} disabled={!!busy}>
+                        {busy === "publish" ? <Icons.loader className="animate-spin" /> : <Icons.upload />}
+                        {publishLive ? "Публикувай в CloudCart" : "Тестово публикуване"}
+                      </Button>
+                      <Button variant="ghost" size="sm" onClick={discard} disabled={!!busy}>
+                        <Icons.trash /> Изтрий
+                      </Button>
+                    </>
+                  ) : null}
+                  <Button variant="ghost" size="sm" onClick={copyHtml}>
+                    {copied ? <Icons.check /> : <Icons.copy />}
+                    {copied ? "Копирано" : "Копирай HTML"}
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
 
       <Dialog.Root open={confirmOpen} onOpenChange={setConfirmOpen}>
         <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 z-50 bg-ink/80 backdrop-blur-sm" />
-          <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-xl border border-line-strong bg-ink-2 shadow-2xl overflow-hidden">
+          <Dialog.Overlay className="fixed inset-0 z-[60] bg-ink/80 backdrop-blur-sm" />
+          <Dialog.Content className="fixed left-1/2 top-1/2 z-[60] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-xl border border-line-strong bg-ink-2 shadow-2xl overflow-hidden">
             <header className="flex items-center justify-between border-b border-line px-5 h-14">
               <Dialog.Title className="flex items-center gap-2 text-sm text-cream">
                 <Icons.upload className="size-4 text-brass" />

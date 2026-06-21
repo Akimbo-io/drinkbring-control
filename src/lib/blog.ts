@@ -27,10 +27,20 @@ export type BlogPostRow = {
   published_at: string | null;
   created_at: string;
   updated_at: string;
+  /** The brief this post was generated from — surfaced so the edit modal can
+   *  pre-fill its config rail (topic + product types live only here). */
+  brief: {
+    topic?: string;
+    keyword?: string;
+    type?: string;
+    cluster?: string;
+    typesFilter?: string[];
+    month?: number;
+  } | null;
 };
 
 const LIST_COLUMNS =
-  "id, slug, title, keyword, post_type, cluster, category, tags, author, meta_title, meta_description, body_html, cover_image_url, status, warnings, word_count, cloudcart_post_id, published_at, created_at, updated_at";
+  "id, slug, title, keyword, post_type, cluster, category, tags, author, meta_title, meta_description, body_html, cover_image_url, status, warnings, word_count, cloudcart_post_id, published_at, created_at, updated_at, brief";
 
 export async function getBlogPosts(limit = 50): Promise<BlogPostRow[]> {
   try {
