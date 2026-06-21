@@ -492,10 +492,14 @@ export function findMatches(rawName, rawVolumeMl, products, index, opts = {}) {
       // Mirror image: our mini against their (assumed-standard) bottle.
       continue;
     } else if (effectiveRawVolume != null && productVolume == null) {
-      // Large competitor formats (1L, 1.5L, 4.5L magnums) must match an
-      // explicit volume on our side — our volume-less names are standard
-      // 700ml bottles ("Chivas Regal 12" ↔ "Chivas Regal 12 1.5L" ≠ same).
-      if (effectiveRawVolume >= 1000) continue;
+      // Our volume-less names are standard bottles (≈700/750ml). A competitor
+      // that states an explicitly NON-standard format is a different SKU:
+      //   - 1L+/magnums  ("Chivas Regal 12" ↔ "Chivas Regal 12 1.5L")
+      //   - half-bottles / flasks (375ml, 500ml: "Johnnie Walker Red" ↔
+      //     "...Red 500ml"; "Taittinger Rose Prestige" ↔ "...375ml").
+      // Both undercut on VOLUME, not price, so pricing our 700ml against them
+      // made us look overpriced. Standard 600–999ml stays comparable.
+      if (effectiveRawVolume >= 1000 || effectiveRawVolume < 600) continue;
       score -= 0.03;
     } else if (productVolume != null && productVolume >= 1000 && effectiveRawVolume == null) {
       continue; // our magnum vs their (assumed-standard) bottle

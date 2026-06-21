@@ -25,6 +25,8 @@ import * as sid from "@/lib/scrape/sid-shop.mjs";
 import * as whiskeybrands from "@/lib/scrape/whiskeybrands.mjs";
 import * as didico from "@/lib/scrape/didico.mjs";
 import { buildIndex, findMatches } from "@/lib/scrape/matcher.mjs";
+import { collectDiscounts } from "@/lib/scrape/drinkbring-discounts.mjs";
+import { getWrongMatchKeys, dismissalKey } from "@/lib/competitors";
 
 type Adapter = {
   id: string;
@@ -40,7 +42,7 @@ const ADAPTERS: Adapter[] = [
 ];
 
 export type CronStageResult = {
-  stage: "sync" | "scrape" | "match";
+  stage: "sync" | "scrape" | "match" | "discounts";
   ok: boolean;
   durationMs: number;
   details: Record<string, unknown>;
@@ -225,6 +227,13 @@ async function stageMatch(): Promise<CronStageResult> {
     const priceRows: Record<string, string>[] = [];
     const sb = await getSupabaseServerClient();
 
+    // (product, shop) pairs the operator rejected as a wrong match (db/034).
+    // Without this guard the nightly cron would re-link them every run (the
+    // reject RPC clears matched_product_id, so they re-enter the unmatched
+    // set) and keep recreating their competitor_prices rows. Empty before
+    // db/034 is applied, so matching is unaffected then.
+    const wrongMatch = await getWrongMatchKeys(sb);
+
     // Build matches purely in memory — one RPC per row would cost
     // ~50-100ms × N rows, blowing the 300s budget. The
     // matched_product_id stamp is only an optimisation for the manual
@@ -234,7 +243,11 @@ async function stageMatch(): Promise<CronStageResult> {
     for (const r of raw) {
       const candidates = findMatches(r.name, r.volume_ml, products, index);
       if (candidates.length === 0) continue;
-      const top = candidates[0];
+      // Take the best candidate that isn't a rejected wrong match for this shop.
+      const top = candidates.find(
+        (c) => !wrongMatch.has(dismissalKey(c.productId, r.shop_id)),
+      );
+      if (!top) continue;
       matched += 1;
       const priceEur = rawPriceEur(r);
       priceRows.push({
@@ -317,6 +330,61 @@ export async function runDailyCron(
     finishedAt: new Date().toISOString(),
     durationMs: Date.now() - t0,
     stages,
+  };
+}
+
+/**
+ * Storefront discount sweep. CloudCart applies catalog promotions on the
+ * storefront only, so the admin API (stage 1) reports the regular price even
+ * when a product is discounted. We read drinkbring.com category pages — each
+ * embeds {id, price, discount_price} per product — and record the effective
+ * price into products.discount_price (null clears a lapsed promotion).
+ *
+ * Runs as its OWN cron (paginated sweep is ~2-3 min, too heavy to ride the
+ * nightly sync+scrape+match inside one 300s function). Idempotent.
+ */
+async function stageDiscounts(): Promise<CronStageResult> {
+  const t0 = Date.now();
+  let seen = 0;
+  let discounted = 0;
+  let updated = 0;
+  let error: string | undefined;
+  try {
+    const rows = await collectDiscounts();
+    seen = rows.length;
+    discounted = rows.filter((r) => r.discount_price != null).length;
+    const sb = await getSupabaseServerClient();
+    for (let i = 0; i < rows.length; i += 500) {
+      const batch = rows.slice(i, i + 500);
+      const { data, error: rpcErr } = await sb.rpc("products_discounts_record", {
+        p_rows: batch,
+      });
+      if (rpcErr) throw new Error(`discounts_record: ${rpcErr.message}`);
+      updated += Number(data) || 0;
+    }
+  } catch (e) {
+    error = (e as Error).message;
+  }
+  return {
+    stage: "discounts",
+    ok: !error,
+    durationMs: Date.now() - t0,
+    details: { seen, discounted, updated },
+    error,
+  };
+}
+
+/** Run just the storefront discount sweep (its own cron entry point). */
+export async function runDiscountSync(): Promise<CronRunSummary> {
+  const startedAt = new Date().toISOString();
+  const t0 = Date.now();
+  const stage = await stageDiscounts();
+  return {
+    ok: stage.ok,
+    startedAt,
+    finishedAt: new Date().toISOString(),
+    durationMs: Date.now() - t0,
+    stages: [stage],
   };
 }
 

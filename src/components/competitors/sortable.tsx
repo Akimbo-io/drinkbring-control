@@ -65,13 +65,17 @@ export function SortableTh<K extends string>({
   onToggle,
   align,
   className,
+  hint,
 }: {
   label: string;
   sortKey: K;
   sort: SortState<K>;
   onToggle: (key: K) => void;
-  align?: "right";
+  align?: "right" | "center";
   className?: string;
+  /** Explanatory tooltip + info icon (e.g. what "Съвпадение" means). When
+   *  set, it replaces the default "Сортирай по …" title. */
+  hint?: string;
 }) {
   const dir = sort?.key === sortKey ? sort.dir : null;
   return (
@@ -80,19 +84,25 @@ export function SortableTh<K extends string>({
       aria-sort={
         dir === "asc" ? "ascending" : dir === "desc" ? "descending" : "none"
       }
-      className={cn(align === "right" && "text-right", className)}
+      className={cn(
+        align === "right" && "text-right",
+        align === "center" && "text-center",
+        className,
+      )}
     >
       <button
         type="button"
         onClick={() => onToggle(sortKey)}
-        title={`Сортирай по ${label}`}
+        title={hint ?? `Сортирай по ${label}`}
         className={cn(
           "inline-flex items-center gap-1 cursor-pointer select-none",
+          align === "center" && "justify-center",
           "transition-colors hover:text-cream",
           dir ? "text-cream" : "text-cream-faint",
         )}
       >
         {label}
+        {hint ? <Icons.info className="size-3 shrink-0 opacity-70" aria-hidden /> : null}
         {dir === "asc" ? (
           <Icons.arrowUp className="size-3 shrink-0" aria-hidden />
         ) : dir === "desc" ? (
