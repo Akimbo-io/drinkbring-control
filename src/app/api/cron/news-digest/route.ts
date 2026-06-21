@@ -16,6 +16,8 @@ import { NextResponse } from "next/server";
 import { timingSafeEqual } from "node:crypto";
 import { generateNewsDigest } from "@/lib/news-digest";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { recordUsage } from "@/lib/credits";
+import { costOf } from "@/lib/credits/pricing";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -46,6 +48,24 @@ export async function POST(req: Request) {
   const summary = await generateNewsDigest();
   const finishedAt = new Date().toISOString();
   const durationMs = Date.now() - new Date(startedAt).getTime();
+
+  // System spend: meter it (with the service-role client, no user session) but
+  // never block — a cron cannot pop a confirm dialog. Only when Claude ran.
+  if (summary.ok && summary.itemsScanned > 0) {
+    const charge = costOf("news.digest");
+    await recordUsage(
+      {
+        action: "news.digest",
+        credits: charge.credits,
+        rawUsd: charge.rawUsd,
+        rawEur: charge.rawEur,
+        entityType: "digest",
+        entityLabel: "Новинарски дайджест (по график)",
+        metadata: { scanned: summary.itemsScanned, picked: summary.itemsPicked },
+      },
+      { system: true },
+    );
+  }
 
   try {
     const sb = await getSupabaseServerClient();

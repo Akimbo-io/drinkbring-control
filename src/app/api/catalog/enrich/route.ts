@@ -23,6 +23,8 @@ import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { generateAiDescription, mineProductKeywords } from "@/lib/ai-enrichment";
 import { getAuthUser, unauthorized } from "@/lib/auth";
 import { logActivity } from "@/lib/activity-log";
+import { canAfford, insufficientCredits, recordUsage } from "@/lib/credits";
+import { costOfUsd, RAW_USD } from "@/lib/credits/pricing";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -79,6 +81,15 @@ export async function POST(req: Request) {
     );
   }
   const queue = (rows ?? []) as Row[];
+
+  // Pre-flight against the worst case (every queued product). The batch is
+  // charged as one debit at the end, on the ACTUAL successful count, so the
+  // per-item rounding never inflates a large run.
+  if (queue.length > 0) {
+    const estimate = costOfUsd(queue.length * RAW_USD["product.description"]);
+    const gate = await canAfford(estimate.credits);
+    if (!gate.ok) return insufficientCredits(gate);
+  }
 
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
@@ -140,6 +151,19 @@ export async function POST(req: Request) {
         status: "generated",
         metadata: { ok, failed, total: queue.length, mode: urls ? "regenerate" : "fill" },
       });
+      // One debit for the whole batch, on the actual successful count.
+      if (ok > 0) {
+        const charge = costOfUsd(ok * RAW_USD["product.description"]);
+        await recordUsage({
+          action: "product.description",
+          credits: charge.credits,
+          rawUsd: charge.rawUsd,
+          rawEur: charge.rawEur,
+          entityType: "catalog",
+          entityLabel: `${ok} описания`,
+          metadata: { products: ok, failed, mode: urls ? "regenerate" : "fill" },
+        });
+      }
       send({ event: "done", ok, failed });
       controller.close();
     },

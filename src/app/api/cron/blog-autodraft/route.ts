@@ -20,6 +20,8 @@ import { NextResponse } from "next/server";
 import { timingSafeEqual } from "node:crypto";
 import { generateDailyDraft } from "@/lib/blog-autodraft";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { recordUsage } from "@/lib/credits";
+import { costOf } from "@/lib/credits/pricing";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -58,6 +60,26 @@ export async function POST(req: Request) {
   const summary = await generateDailyDraft({ force });
   const finishedAt = new Date().toISOString();
   const durationMs = Date.now() - new Date(startedAt).getTime();
+
+  // Charge only when a draft was truly generated. A skipped run (feature off, or
+  // today's draft already exists) makes no Claude call and is free. System spend:
+  // metered with the service-role client, never blocked.
+  if (summary.ok && !summary.skipped) {
+    const charge = costOf("blog.generate");
+    await recordUsage(
+      {
+        action: "blog.generate",
+        credits: charge.credits,
+        rawUsd: charge.rawUsd,
+        rawEur: charge.rawEur,
+        entityType: "blog_post",
+        entityId: summary.id ?? null,
+        entityLabel: summary.title ?? "Авто-чернова",
+        metadata: { auto: true, words: summary.wordCount },
+      },
+      { system: true },
+    );
+  }
 
   try {
     const sb = await getSupabaseServerClient();

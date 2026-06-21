@@ -19,6 +19,8 @@ import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { buildPrompt, generateImage, rehostImage } from "@/lib/social-image";
 import { getAuthUser, unauthorized } from "@/lib/auth";
 import { logActivity } from "@/lib/activity-log";
+import { canAfford, insufficientCredits, recordUsage } from "@/lib/credits";
+import { costOf } from "@/lib/credits/pricing";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -88,6 +90,10 @@ export async function POST(req: Request) {
     productName = (product as { name: string | null } | null)?.name ?? null;
   }
 
+  const charge = costOf("social.image");
+  const gate = await canAfford(charge.credits);
+  if (!gate.ok) return insufficientCredits(gate);
+
   const prompt = buildPrompt(productName, post.caption);
   const result = await generateImage(prompt);
   if ("error" in result) {
@@ -118,6 +124,15 @@ export async function POST(req: Request) {
     entityId: postId,
     entityLabel: "Изображение за пост",
     status: "generated",
+  });
+  await recordUsage({
+    action: "social.image",
+    credits: charge.credits,
+    rawUsd: charge.rawUsd,
+    rawEur: charge.rawEur,
+    entityType: "social_post",
+    entityId: postId,
+    entityLabel: "Изображение за пост",
   });
   return NextResponse.json({ ok: true, url: assetUrl });
 }

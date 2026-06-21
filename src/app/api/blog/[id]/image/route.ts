@@ -29,6 +29,8 @@ import { rerenderPost } from "@/lib/blog-generate";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getAuthUser, unauthorized } from "@/lib/auth";
 import { logActivity } from "@/lib/activity-log";
+import { canAfford, insufficientCredits, recordUsage } from "@/lib/credits";
+import { costOf, costOfUsd, UNIT_USD } from "@/lib/credits/pricing";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -77,6 +79,12 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
   const productNames = bodyHtml ? await extractBlogProducts(bodyHtml) : [];
   const refImageUrls = await findCatalogProductImages(productNames, cluster);
 
+  // Pre-flight against the worst case (both images). Actual charge below is
+  // computed from how many image calls truly succeeded.
+  const estimate = costOf("blog.image");
+  const gate = await canAfford(estimate.credits);
+  if (!gate.ok) return insufficientCredits(gate);
+
   const hasRefs = refImageUrls.length > 0;
   const heroPrompt = buildBlogHeroPrompt(title, cluster, hasRefs);
   const thumbPrompt = buildBlogThumbnailPrompt(title, cluster, hasRefs);
@@ -122,6 +130,24 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
     entityLabel: title,
     status: "generated",
     metadata: { hasRefs, refs: refImageUrls.length },
+  });
+
+  // Charge for what actually ran: 1 image if the cover fell back to the hero,
+  // 2 if both rendered; the /edits ref-input surcharge only when refs were used;
+  // plus the gpt-4o-mini product extraction whenever the body was scanned.
+  const imagesOk = 1 + (("error" in thumbResult) ? 0 : 1);
+  const perImage = UNIT_USD.gptImage + (hasRefs ? UNIT_USD.gptImageRefSurcharge : 0);
+  const rawUsd = imagesOk * perImage + (bodyHtml ? UNIT_USD.extract : 0);
+  const charge = costOfUsd(rawUsd);
+  await recordUsage({
+    action: "blog.image",
+    credits: charge.credits,
+    rawUsd: charge.rawUsd,
+    rawEur: charge.rawEur,
+    entityType: "blog_post",
+    entityId: postId,
+    entityLabel: title,
+    metadata: { images: imagesOk, hasRefs, refs: refImageUrls.length },
   });
 
   return NextResponse.json({ ok: true, hero_url: heroUrl, thumbnail_url: thumbnailUrl, warnings: rer.warnings });

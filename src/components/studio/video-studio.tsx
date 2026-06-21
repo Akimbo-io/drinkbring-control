@@ -166,6 +166,13 @@ export function VideoStudio({
           body: JSON.stringify({ product: p, beats }),
           signal: ctrl.signal,
         });
+        // Out of credits: show the (Bulgarian) reason, not the generic error.
+        if (res.status === 402) {
+          const data = (await res.json().catch(() => ({}))) as { message?: string };
+          setPhase("error");
+          setError(data.message ?? "Недостатъчно кредити. Зареди от „Кредити“.");
+          return;
+        }
         if (!res.ok || !res.body) {
           throw new Error("bad response");
         }

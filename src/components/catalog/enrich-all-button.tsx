@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Icons } from "@/components/ui/icons";
 import { useDialogA11y } from "@/components/ui/use-dialog-a11y";
+import { costOfUsd, creditsToEur, RAW_USD } from "@/lib/credits/pricing";
 
 /**
  * "Обработи всички" — client-driven loop over the existing batch endpoint.
@@ -23,7 +24,8 @@ const ROLLING_WINDOW = 5;
 type RunResult =
   | { kind: "done"; ok: number; failed: number }
   | { kind: "stopped"; ok: number; failed: number; remaining: number }
-  | { kind: "halted"; ok: number; failed: number };
+  | { kind: "halted"; ok: number; failed: number }
+  | { kind: "no_credits"; ok: number; failed: number };
 
 function formatEta(ms: number): string {
   const minutes = Math.round(ms / 60_000);
@@ -86,6 +88,11 @@ export function EnrichAllButton({
             headers: { "content-type": "application/json" },
             body: JSON.stringify({ limit: batchSize }),
           });
+          // Out of credits: stop cleanly with a clear message, not a generic fail.
+          if (res.status === 402) {
+            setResult({ kind: "no_credits", ok: okTotal, failed: failedTotal });
+            break;
+          }
           if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
           const reader = res.body.getReader();
           const decoder = new TextDecoder();
@@ -191,6 +198,11 @@ export function EnrichAllButton({
               Спряхме след 3 поредни неуспешни стъпки. Готови:{" "}
               {result.ok.toLocaleString("bg-BG")}. Опитай отново по-късно.
             </span>
+          ) : result.kind === "no_credits" ? (
+            <span role="alert" className="text-[11px] text-warning">
+              Недостатъчно кредити. Готови: {result.ok.toLocaleString("bg-BG")}.
+              Зареди от „Кредити“ и продължи.
+            </span>
           ) : (
             <span role="status" className="text-[11px] text-cream-faint">
               {result.kind === "stopped"
@@ -230,6 +242,7 @@ export function EnrichAllButton({
       {confirmOpen ? (
         <ConfirmDialog
           count={pendingCount}
+          estimateCredits={costOfUsd(pendingCount * RAW_USD["product.description"]).credits}
           onConfirm={runAll}
           onClose={() => setConfirmOpen(false)}
         />
@@ -240,10 +253,12 @@ export function EnrichAllButton({
 
 function ConfirmDialog({
   count,
+  estimateCredits,
   onConfirm,
   onClose,
 }: {
   count: number;
+  estimateCredits: number;
   onConfirm: () => void;
   onClose: () => void;
 }) {
@@ -267,9 +282,16 @@ function ConfirmDialog({
               Обработка на целия каталог
             </h2>
             <p className="text-xs text-cream-muted leading-relaxed">
-              Ще обработим {count.toLocaleString("bg-BG")} продукта с AI. Това
-              отнема дълго и струва пари за всяко описание. Можеш да спреш по
-              всяко време. Продължи?
+              Ще обработим {count.toLocaleString("bg-BG")} продукта с AI. Можеш да
+              спреш по всяко време. Продължи?
+            </p>
+            <p className="rounded-md border border-brass/20 bg-brass/5 px-2.5 py-1.5 text-[11px] text-cream-muted">
+              Очаквана цена:{" "}
+              <span className="font-medium text-brass tabular-nums">
+                ~{estimateCredits.toLocaleString("bg-BG")} кредита
+              </span>{" "}
+              (≈ €{creditsToEur(estimateCredits).toFixed(2)}). Таксува се само за
+              успешно обработените.
             </p>
             <p className="text-[11px] text-cream-faint">
               Страницата трябва да остане отворена, докато тече обработката.

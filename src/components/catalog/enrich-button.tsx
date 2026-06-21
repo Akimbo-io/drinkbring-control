@@ -30,6 +30,11 @@ export function EnrichButton({ batchSize = 10 }: { batchSize?: number }) {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ limit: batchSize }),
       });
+      if (res.status === 402) {
+        const data = (await res.json().catch(() => ({}))) as { message?: string };
+        setError(data.message ?? "Недостатъчно кредити. Зареди от „Кредити“.");
+        return;
+      }
       if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
       const reader = res.body.getReader();
       const decoder = new TextDecoder();

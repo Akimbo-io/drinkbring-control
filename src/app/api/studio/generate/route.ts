@@ -6,6 +6,8 @@ import { join } from "node:path";
 import { startStudioJob, finishStudioJob, uploadStudioArtifacts } from "@/lib/studio";
 import { getAuthUser, unauthorized } from "@/lib/auth";
 import { logActivity } from "@/lib/activity-log";
+import { canAfford, insufficientCredits, recordUsage } from "@/lib/credits";
+import { costOfUsd, UNIT_USD } from "@/lib/credits/pricing";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -30,7 +32,8 @@ function slugFromProduct(p: StudioProductInput): string {
 }
 
 export async function POST(req: Request) {
-  if (!(await getAuthUser())) return unauthorized();
+  const user = await getAuthUser();
+  if (!user) return unauthorized();
   let body: { product?: StudioProductInput; beats?: number };
   try {
     body = await req.json();
@@ -42,6 +45,13 @@ export async function POST(req: Request) {
     return new Response(JSON.stringify({ error: "product (with name) is required" }), { status: 400 });
   }
   const beats = Math.min(Math.max(body.beats ?? 6, 4), 8);
+
+  // Cost scales with the beat count: one storyboard call + one kie.ai image per
+  // beat (voiceover is free-tier). Pre-flight blocks before we spawn the pipeline;
+  // the actual charge is recorded only when the pipeline reports "done" below.
+  const charge = costOfUsd(UNIT_USD.storyboard + beats * UNIT_USD.kieImage);
+  const gate = await canAfford(charge.credits);
+  if (!gate.ok) return insufficientCredits(gate);
 
   const jobId = `${slugFromProduct(product)}-${randomUUID().slice(0, 8)}`;
   const csDir = join(process.cwd(), "tools", "content-studio");
@@ -195,6 +205,22 @@ export async function POST(req: Request) {
               posterUrl,
               durationSec: local.duration,
             }).catch(() => {});
+            // Charge only now that the clip is truly done. We're past the request
+            // scope (no cookies), so meter with the service-role client and
+            // attribute it to the worker captured when the job started.
+            await recordUsage(
+              {
+                action: "video.generate",
+                credits: charge.credits,
+                rawUsd: charge.rawUsd,
+                rawEur: charge.rawEur,
+                entityType: "studio_job",
+                entityId: jobId,
+                entityLabel: product.name,
+                metadata: { beats },
+              },
+              { system: true, actorUserId: user.id },
+            );
             // Tell the browser the durable URL (it already played the local
             // one from the pipeline's own "done" line).
             send({ event: "stored", video: videoUrl, poster: posterUrl });

@@ -20,7 +20,12 @@ export function GenerateDigestButton() {
     setError(null);
     try {
       const res = await fetch("/api/digest/generate", { method: "POST" });
-      const json = (await res.json()) as { ok?: boolean; error?: string };
+      const json = (await res.json()) as { ok?: boolean; error?: string; message?: string };
+      if (res.status === 402) {
+        // Out of credits — this message is ours (Bulgarian) and safe to show.
+        setError(json.message ?? "Недостатъчно кредити. Зареди от „Кредити“.");
+        return;
+      }
       if (!res.ok || !json.ok) {
         // json.error is a raw English dev string; never show it to the user.
         setError("Генерирането не успя. Опитай пак след малко.");
