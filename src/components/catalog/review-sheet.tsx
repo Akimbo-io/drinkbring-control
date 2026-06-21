@@ -19,6 +19,7 @@ import {
   type ReviewRow,
   type ReviewState,
   type RowStatus,
+  type RowImages,
 } from "@/lib/sheet-review-store";
 
 /* ---------------------------------------------------------------------------
@@ -238,6 +239,86 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
     [getRow, patchRow, collapse],
   );
 
+  /* --- generate images (streams the 3-slide pipeline) --- */
+  const startImages = React.useCallback(
+    async (id: string, opts?: { sourceUrl?: string }) => {
+      const row = getRow(id);
+      if (!row) return;
+      const manualSource = opts?.sourceUrl ?? row.images?.manualSource;
+      let acc: RowImages = { status: "running", steps: {}, confidence: null, manualSource };
+      patchRow(id, { images: { ...acc } });
+      try {
+        const res = await fetch("/api/catalog/generate-images", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            name: row.name,
+            sku: row.sku,
+            category: row.category,
+            sourceUrl: opts?.sourceUrl || null,
+          }),
+        });
+        if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buf = "";
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += decoder.decode(value, { stream: true });
+          let idx: number;
+          while ((idx = buf.indexOf("\n")) >= 0) {
+            const line = buf.slice(0, idx).trim();
+            buf = buf.slice(idx + 1);
+            if (!line) continue;
+            let ev: Record<string, unknown>;
+            try {
+              ev = JSON.parse(line);
+            } catch {
+              continue;
+            }
+            if (ev.event === "step") {
+              const step = ev.step as keyof NonNullable<RowImages["steps"]>;
+              acc = { ...acc, steps: { ...acc.steps, [step]: ev.status as string } };
+              if (step === "source" && ev.status === "ok") {
+                acc.source = (ev.url as string) ?? null;
+                acc.confidence = (ev.confidence as number) ?? null;
+              }
+              if (ev.status === "ok" && ev.url) {
+                if (step === "slide1") acc.slide1 = ev.url as string;
+                else if (step === "slide2") acc.slide2 = ev.url as string;
+                else if (step === "slide3") acc.slide3 = ev.url as string;
+              }
+              patchRow(id, { images: { ...acc } });
+            } else if (ev.event === "done") {
+              const slides = (ev.slides ?? {}) as Record<string, string>;
+              acc = {
+                ...acc,
+                status: "ready",
+                source: (ev.source as string) ?? acc.source,
+                confidence: (ev.sourceConfidence as number) ?? acc.confidence,
+                slide1: slides.slide1 ?? acc.slide1,
+                slide2: slides.slide2 ?? acc.slide2,
+                slide3: slides.slide3 ?? acc.slide3,
+                warnings: (ev.warnings as string[]) ?? [],
+              };
+              if (!acc.slide1 && !acc.slide2 && !acc.slide3) {
+                acc.status = "error";
+                acc.error = (acc.warnings && acc.warnings[0]) || "Неуспешно генериране на снимки.";
+              }
+              patchRow(id, { images: { ...acc } });
+            }
+          }
+        }
+      } catch (e) {
+        patchRow(id, {
+          images: { status: "error", error: (e as Error).message, manualSource },
+        });
+      }
+    },
+    [getRow, patchRow],
+  );
+
   const newFile = () => {
     clearReview();
     router.push("/catalog");
@@ -404,6 +485,7 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
                           onChange={(v) => patchRow(row.id, { description: v })}
                           onConfirm={() => confirmCreate(row.id)}
                           onClose={() => collapse(row.id)}
+                          onGenerateImages={(opts) => startImages(row.id, opts)}
                         />
                       </Td>
                     </Tr>
@@ -424,9 +506,9 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
       </div>
 
       <p className="text-[11px] text-cream-faint">
-        Продуктите се създават като <strong className="text-cream-muted">чернови</strong> (скрити в магазина). Валентин
-        добавя снимки и публикува от CloudCart. Редактирай тук, преди да одобриш. Нищо не се изпраща, докато не натиснеш
-        „Потвърди и създай“.
+        Продуктите се създават като <strong className="text-cream-muted">чернови</strong> (скрити в магазина). Снимките
+        се генерират и преглеждат тук; на сайта отиват само след одобрение. Редактирай преди да одобриш. Нищо не се
+        изпраща, докато не натиснеш „Потвърди и създай“.
       </p>
     </div>
   );
@@ -525,12 +607,14 @@ function ProductPanel({
   onChange,
   onConfirm,
   onClose,
+  onGenerateImages,
 }: {
   row: ReviewRow;
   onGenerate: () => void;
   onChange: (v: string) => void;
   onConfirm: () => void;
   onClose: () => void;
+  onGenerateImages: (opts?: { sourceUrl?: string }) => void;
 }) {
   const describing = row.status === "describing";
   const creating = row.status === "creating";
@@ -539,7 +623,7 @@ function ProductPanel({
   const words = hasDesc ? row.description.trim().split(/\s+/).length : 0;
 
   return (
-    <div className="grid gap-5 px-4 py-4 md:grid-cols-[1fr_15rem]">
+    <div className="space-y-5 px-4 py-4">
       {/* AI description */}
       <div className="space-y-2.5">
         <div className="flex items-center justify-between gap-2">
@@ -592,22 +676,11 @@ function ProductPanel({
         )}
       </div>
 
-      {/* Images — placeholder for now (Valentin's AI pipeline supplies the real ones) */}
-      <div className="space-y-2.5">
-        <div className="flex items-center gap-2 text-[11px] uppercase tracking-[0.12em] text-cream-faint">
-          <Icons.image className="size-3.5" /> Снимки
-        </div>
-        <div className="flex aspect-square w-full flex-col items-center justify-center gap-2 rounded-md border-2 border-dashed border-line bg-surface/60 px-3 text-center">
-          <Icons.image className="size-7 text-cream-faint/50" />
-          <p className="text-[11px] text-cream-faint">Снимка на продукта</p>
-        </div>
-        <p className="text-[10.5px] leading-snug text-cream-faint">
-          AI снимките се правят отделно (Валентин) и ще се закачат към черновата в CloudCart.
-        </p>
-      </div>
+      {/* Images — Valentin's 3-slide pipeline, generated + reviewed in-app */}
+      <ImagesPanel row={row} onGenerate={onGenerateImages} />
 
       {/* Actions */}
-      <div className="flex flex-wrap items-center justify-between gap-2 md:col-span-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         {row.status === "error" && hasDesc && row.error ? (
           <p className="text-[12px] text-danger">⚠ {row.error}</p>
         ) : (
@@ -623,6 +696,184 @@ function ProductPanel({
           </Button>
         </div>
       </div>
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------------------
+   Images — Valentin's 3-slide pipeline (source → clean+reflection / logo / scene)
+--------------------------------------------------------------------------- */
+const IMAGE_STEPS: Array<{ key: "source" | "slide1" | "slide3" | "slide2"; label: string }> = [
+  { key: "source", label: "Източник" },
+  { key: "slide1", label: "Основна снимка" },
+  { key: "slide3", label: "Сцена" },
+  { key: "slide2", label: "Лого" },
+];
+
+function ImagesPanel({
+  row,
+  onGenerate,
+}: {
+  row: ReviewRow;
+  onGenerate: (opts?: { sourceUrl?: string }) => void;
+}) {
+  const img = row.images;
+  const running = img?.status === "running";
+  const ready = img?.status === "ready";
+  const errored = img?.status === "error";
+  const [manual, setManual] = React.useState(img?.manualSource ?? "");
+  const lowConfidence = !!img && img.confidence != null && img.confidence < 0.5;
+
+  const trigger = () => onGenerate(manual.trim() ? { sourceUrl: manual.trim() } : undefined);
+
+  return (
+    <div className="space-y-3 rounded-md border border-line bg-surface/40 p-3">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-[11px] uppercase tracking-[0.12em] text-brass">
+          <Icons.image className="size-3.5" /> Снимки · 3 слайда
+        </div>
+        {(ready || errored) && !running ? (
+          <button
+            type="button"
+            onClick={trigger}
+            className="flex items-center gap-1 text-[11px] text-cream-faint transition-colors hover:text-brass"
+          >
+            <Icons.refresh className="size-3" /> Генерирай наново
+          </button>
+        ) : null}
+      </div>
+
+      {/* Idle — first run */}
+      {!img ? (
+        <div className="space-y-2.5">
+          <p className="text-[12px] leading-relaxed text-cream-muted">
+            AI намира снимка по името, премахва фона и водните знаци и прави 3 слайда: основна с отражение, сцена и
+            лого. Снимките остават тук за преглед, нищо не отива на сайта без одобрение.
+          </p>
+          <SourceRow manual={manual} setManual={setManual} onTrigger={trigger} primary />
+        </div>
+      ) : null}
+
+      {/* Running — step checklist */}
+      {running ? <StepChecklist steps={img.steps} /> : null}
+
+      {/* Ready / errored — thumbnails + retry */}
+      {ready || errored ? (
+        <div className="space-y-3">
+          {lowConfidence ? (
+            <p className="flex items-start gap-1.5 text-[12px] text-warning">
+              <span>⚠</span>
+              <span>
+                Възможно несъответствие на снимката (ниска увереност
+                {img?.confidence != null ? ` · ${Math.round(img.confidence * 100)}%` : ""}). Провери преди одобрение.
+              </span>
+            </p>
+          ) : null}
+          <div className="grid grid-cols-3 gap-2">
+            <SlideThumb label="Основна" url={img?.slide1} />
+            <SlideThumb label="Сцена" url={img?.slide3} />
+            <SlideThumb label="Лого" url={img?.slide2} skipNote="нужен Brandfetch ключ" />
+          </div>
+          {errored && img?.error ? <p className="text-[12px] text-danger">⚠ {img.error}</p> : null}
+          {img?.warnings?.length ? (
+            <p className="text-[11px] leading-snug text-cream-faint">{img.warnings.join(" · ")}</p>
+          ) : null}
+          <SourceRow manual={manual} setManual={setManual} onTrigger={trigger} />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function SourceRow({
+  manual,
+  setManual,
+  onTrigger,
+  primary,
+}: {
+  manual: string;
+  setManual: (v: string) => void;
+  onTrigger: () => void;
+  primary?: boolean;
+}) {
+  return (
+    <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+      <input
+        type="url"
+        value={manual}
+        placeholder="Връзка към снимка (по избор)"
+        onChange={(e) => setManual(e.target.value)}
+        className="flex-1 rounded-md border border-line bg-surface px-2.5 py-1.5 text-[12px] text-cream placeholder:text-cream-faint focus:border-brass focus:outline-none"
+      />
+      <Button variant={primary ? "primary" : "secondary"} size="sm" onClick={onTrigger}>
+        <Icons.wand className="size-3.5" /> {primary ? "Генерирай снимки" : "Опитай пак"}
+      </Button>
+    </div>
+  );
+}
+
+function StepChecklist({ steps }: { steps?: RowImages["steps"] }) {
+  return (
+    <ul className="space-y-1.5">
+      {IMAGE_STEPS.map(({ key, label }) => {
+        const st = steps?.[key];
+        return (
+          <li key={key} className="flex items-center gap-2 text-[12px]">
+            <StepIcon status={st} />
+            <span
+              className={cn(
+                st === "ok"
+                  ? "text-cream"
+                  : st === "error"
+                    ? "text-danger"
+                    : st === "skip"
+                      ? "text-cream-faint"
+                      : st === "start"
+                        ? "text-cream-muted"
+                        : "text-cream-faint",
+              )}
+            >
+              {label}
+              {st === "skip" ? " · пропуснат" : ""}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function StepIcon({ status }: { status?: "start" | "ok" | "skip" | "error" }) {
+  if (status === "start") return <Icons.loader className="size-3.5 animate-spin text-brass" />;
+  if (status === "ok") return <Icons.check className="size-3.5 text-success" />;
+  if (status === "error") return <span className="grid size-3.5 place-items-center text-[11px] text-danger">⚠</span>;
+  if (status === "skip") return <span className="grid size-3.5 place-items-center text-cream-faint">—</span>;
+  return <span className="grid size-3.5 place-items-center text-cream-faint/50">·</span>;
+}
+
+function SlideThumb({ label, url, skipNote }: { label: string; url?: string; skipNote?: string }) {
+  return (
+    <div className="space-y-1">
+      <a
+        href={url || undefined}
+        target="_blank"
+        rel="noreferrer"
+        className={cn(
+          "block aspect-square w-full overflow-hidden rounded-md border border-line bg-surface",
+          !url && "pointer-events-none",
+        )}
+      >
+        {url ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={url} alt={label} className="h-full w-full object-contain" />
+        ) : (
+          <div className="flex h-full w-full flex-col items-center justify-center gap-1 px-1 text-center">
+            <Icons.image className="size-5 text-cream-faint/40" />
+            {skipNote ? <span className="text-[9px] leading-tight text-cream-faint">{skipNote}</span> : null}
+          </div>
+        )}
+      </a>
+      <p className="text-center text-[10px] text-cream-faint">{label}</p>
     </div>
   );
 }
