@@ -309,7 +309,7 @@ function VideoComposeModal({ onClose }: { onClose: () => void }) {
           {/* 4. Schedule */}
           <div>
             <label className="text-[11px] uppercase tracking-wider text-cream-faint block mb-2">
-              Кога (по избор — празно = следващ слот в опашката)
+              Кога (по избор · празно = следващ слот в опашката)
             </label>
             <input
               type="datetime-local"
@@ -332,7 +332,7 @@ function VideoComposeModal({ onClose }: { onClose: () => void }) {
 
         <footer className="border-t border-line px-5 py-3 flex flex-wrap items-center justify-between gap-2 shrink-0">
           <span className="text-[10.5px] text-cream-faint">
-            Създава чернова — публикуването минава през „Одобри“.
+            Създава чернова · публикуването минава през „Одобри“.
           </span>
           <div className="flex items-center gap-2">
             <Button variant="ghost" size="sm" onClick={onClose}>

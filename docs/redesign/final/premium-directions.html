@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Премиум посоки — типография · DrinkBring Control</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300;0,9..144,400;0,9..144,500;0,9..144,600;0,9..144,700;0,9..144,900;1,9..144,400;1,9..144,500&family=Bodoni+Moda:ital,opsz,wght@0,6..96,400;0,6..96,500;0,6..96,600;0,6..96,700;0,6..96,900;1,6..96,400&family=Instrument+Serif:ital@0;1&family=Hanken+Grotesk:wght@300;400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  *{box-sizing:border-box;margin:0;padding:0;}
+  body{background:#e4dccb;color:#2a2218;font-family:'Hanken Grotesk',system-ui,sans-serif;-webkit-font-smoothing:antialiased;}
+  .wrap{max-width:1080px;margin:0 auto;padding:48px 40px 90px;}
+
+  /* page intro */
+  .intro{margin-bottom:44px;max-width:760px;}
+  .intro .kick{font:600 11px 'IBM Plex Mono',monospace;letter-spacing:.24em;text-transform:uppercase;color:#9a7a36;margin-bottom:14px;}
+  .intro h1{font:600 40px/1.08 'Fraunces',serif;letter-spacing:-.01em;color:#1c150f;margin-bottom:14px;}
+  .intro p{font:400 16px/1.65 'Hanken Grotesk',sans-serif;color:#5f5446;}
+  .intro em{font:italic 500 16px 'Fraunces',serif;color:#8a2b2b;}
+
+  /* per-direction label */
+  .dir{margin-bottom:48px;}
+  .label{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;margin-bottom:14px;}
+  .label .n{font:700 13px 'Hanken Grotesk';letter-spacing:.14em;text-transform:uppercase;color:#1c150f;}
+  .label .nm{font:600 22px 'Fraunces',serif;color:#1c150f;}
+  .label .fonts{font:500 11.5px 'IBM Plex Mono',monospace;color:#8a7c69;letter-spacing:.02em;}
+  .why{font:400 13.5px/1.55 'Hanken Grotesk';color:#6b6053;max-width:780px;margin-bottom:18px;}
+  .frame{border-radius:16px;overflow:hidden;box-shadow:0 2px 4px rgba(60,40,20,.08),0 34px 70px -42px rgba(40,25,12,.55);}
+
+  /* ================= A · EDITORIAL CELLAR (warm light, Fraunces) ================ */
+  .tA{--ink:#1b140e;--body:#574c3f;--faint:#8a7c69;--paper:#efe7d7;--card:#faf4e8;--line:#d7cab2;--ox:#8a2b2b;--gold:#9a7a36;
+    background:var(--paper);padding:38px 42px;font-family:'Hanken Grotesk';color:var(--body);}
+  .tA .eb{font:600 11px 'IBM Plex Mono';letter-spacing:.22em;text-transform:uppercase;color:var(--gold);}
+  .tA h2{font:380 46px/1.02 'Fraunces',serif;letter-spacing:-.018em;color:var(--ink);margin:12px 0 8px;font-optical-sizing:auto;}
+  .tA .sub{font:400 15px/1.5 'Hanken Grotesk';color:var(--body);max-width:520px;}
+  .tA .rule{height:1px;background:var(--line);margin:26px 0;}
+  .tA .rule.ox{height:2px;background:var(--ox);width:38px;margin:22px 0 18px;}
+  .tA .spot{display:grid;grid-template-columns:1fr auto;gap:8px 24px;align-items:start;padding:0;}
+  .tA .flag{font:600 10.5px 'IBM Plex Mono';letter-spacing:.2em;text-transform:uppercase;color:var(--ox);}
+  .tA .spot h3{font:500 30px 'Fraunces',serif;color:var(--ink);letter-spacing:-.01em;margin:8px 0 6px;grid-column:1;}
+  .tA .spot p{font:400 14px/1.55 'Hanken Grotesk';color:var(--body);max-width:430px;grid-column:1;}
+  .tA .bignum{grid-column:2;grid-row:1/4;text-align:right;font:300 60px 'Fraunces',serif;color:var(--ox);line-height:.9;font-variant-numeric:lining-nums;letter-spacing:-.02em;}
+  .tA .bignum small{display:block;font:600 10.5px 'IBM Plex Mono';letter-spacing:.16em;text-transform:uppercase;color:var(--faint);margin-top:8px;}
+  .tA .prev{display:flex;align-items:center;gap:14px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:12px 0;margin:18px 0;font-size:13.5px;grid-column:1/3;}
+  .tA .prev b{color:var(--ink);font-weight:600;} .tA .tnum{font-variant-numeric:tabular-nums;}
+  .tA .cta{grid-column:1/3;display:flex;align-items:center;gap:16px;margin-top:4px;}
+  .tA .btn{background:var(--ox);color:#f6ece0;border:none;border-radius:4px;padding:12px 22px;font:600 14px 'Hanken Grotesk';cursor:pointer;letter-spacing:.01em;}
+  .tA .note{font:500 11px 'IBM Plex Mono';color:var(--faint);letter-spacing:.04em;}
+  .tA .row2{display:flex;gap:42px;margin-top:30px;}
+  .tA .qrow{flex:1;display:flex;align-items:baseline;justify-content:space-between;border-top:2px solid var(--ink);padding-top:10px;}
+  .tA .qrow .t{font:500 16px 'Fraunces',serif;color:var(--ink);}
+  .tA .qrow .s{font:400 12px 'Hanken Grotesk';color:var(--faint);}
+  .tA .qrow .c{font:400 28px 'Fraunces',serif;color:var(--ink);font-variant-numeric:tabular-nums;}
+  .tA .stats{display:flex;gap:0;margin-top:30px;border-top:1px solid var(--line);}
+  .tA .stat{flex:1;padding:16px 0;border-right:1px solid var(--line);}
+  .tA .stat:last-child{border-right:none;}
+  .tA .stat .l{font:600 10px 'IBM Plex Mono';letter-spacing:.16em;text-transform:uppercase;color:var(--faint);}
+  .tA .stat .v{font:400 30px 'Fraunces',serif;color:var(--ink);font-variant-numeric:lining-nums tabular-nums;margin-top:8px;letter-spacing:-.01em;}
+  .tA .stat .v.ox{color:var(--ox);}
+
+  /* ================= B · MAISON NOIR (dark luxe, Bodoni Moda) ================ */
+  .tB{--ink:#f4e9d6;--body:#c4b5a1;--faint:#8d7c69;--bg:#1c1310;--card:#271b16;--line:#3a2a23;--gold:#cBA45a;--gold2:#caa24b;--ox:#bd5a4d;
+    background:radial-gradient(120% 80% at 15% 0%,#2a1c17 0%,#1c1310 60%);padding:40px 44px;font-family:'Hanken Grotesk';color:var(--body);}
+  .tB .eb{font:600 11px 'IBM Plex Mono';letter-spacing:.24em;text-transform:uppercase;color:var(--gold2);}
+  .tB h2{font:500 48px/1 'Bodoni Moda',serif;color:var(--ink);margin:14px 0 8px;letter-spacing:.005em;}
+  .tB .sub{font:400 14.5px/1.55 'Hanken Grotesk';color:var(--body);max-width:520px;}
+  .tB .hr{height:1px;background:linear-gradient(90deg,var(--gold2),transparent);opacity:.5;margin:26px 0;}
+  .tB .spot{background:var(--card);border:1px solid var(--line);border-top:2px solid var(--gold2);border-radius:8px;padding:24px 26px;position:relative;}
+  .tB .flag{font:600 10px 'IBM Plex Mono';letter-spacing:.22em;text-transform:uppercase;color:var(--gold2);}
+  .tB .spot h3{font:500 30px 'Bodoni Moda',serif;color:var(--ink);margin:10px 0 6px;}
+  .tB .spot p{font:400 13.5px/1.55 'Hanken Grotesk';color:var(--body);max-width:440px;}
+  .tB .prev{display:flex;align-items:center;gap:14px;margin:18px 0;padding:13px 16px;background:#1f1511;border:1px solid var(--line);border-radius:6px;font-size:13px;color:var(--body);}
+  .tB .prev b{color:var(--ink);} .tB .tnum{font-variant-numeric:tabular-nums;color:var(--ink);}
+  .tB .pct{font:600 11px 'IBM Plex Mono';color:#e7a59a;background:rgba(189,90,77,.16);border:1px solid rgba(189,90,77,.4);border-radius:20px;padding:3px 9px;}
+  .tB .cta{display:flex;align-items:center;gap:16px;margin-top:18px;}
+  .tB .btn{background:var(--gold2);color:#23170f;border:none;border-radius:5px;padding:12px 22px;font:700 13.5px 'Hanken Grotesk';cursor:pointer;letter-spacing:.02em;}
+  .tB .note{font:500 10.5px 'IBM Plex Mono';color:var(--faint);letter-spacing:.04em;}
+  .tB .grid{display:flex;gap:14px;margin-top:18px;}
+  .tB .qrow{flex:1;display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px 16px;}
+  .tB .qrow .t{font:600 14px 'Hanken Grotesk';color:var(--ink);}
+  .tB .qrow .s{font:400 11.5px 'Hanken Grotesk';color:var(--faint);margin-top:2px;}
+  .tB .qrow .c{margin-left:auto;font:500 20px 'Bodoni Moda',serif;color:var(--gold);font-variant-numeric:tabular-nums;}
+  .tB .stats{display:flex;margin-top:18px;background:var(--card);border:1px solid var(--line);border-radius:8px;}
+  .tB .stat{flex:1;padding:16px 20px;border-right:1px solid var(--line);} .tB .stat:last-child{border:none;}
+  .tB .stat .l{font:600 9.5px 'IBM Plex Mono';letter-spacing:.16em;text-transform:uppercase;color:var(--faint);}
+  .tB .stat .v{font:500 26px 'Bodoni Moda',serif;color:var(--ink);font-variant-numeric:tabular-nums;margin-top:6px;}
+  .tB .stat .v.ox{color:var(--ox);}
+
+  /* ================= C · QUIET LUXE (minimal warm-mono, Instrument Serif) ====== */
+  .tC{--ink:#211d17;--body:#6b6256;--faint:#a89e8e;--bg:#f4f0e8;--line:#e4ddcf;--ox:#8a2b2b;
+    background:var(--bg);padding:54px 56px;font-family:'Hanken Grotesk';color:var(--body);}
+  .tC .eb{font:500 11px 'Hanken Grotesk';letter-spacing:.28em;text-transform:uppercase;color:var(--faint);}
+  .tC h2{font:400 58px/1 'Instrument Serif',serif;color:var(--ink);margin:16px 0 10px;letter-spacing:0;}
+  .tC .sub{font:400 15px/1.6 'Hanken Grotesk';color:var(--body);max-width:480px;}
+  .tC .gap{height:42px;}
+  .tC .spot{}
+  .tC .flag{font:500 10.5px 'Hanken Grotesk';letter-spacing:.24em;text-transform:uppercase;color:var(--ox);}
+  .tC .spot h3{font:400 38px 'Instrument Serif',serif;color:var(--ink);margin:10px 0 8px;}
+  .tC .spot p{font:400 14.5px/1.6 'Hanken Grotesk';color:var(--body);max-width:460px;}
+  .tC .prev{display:flex;align-items:center;gap:16px;margin:24px 0;font-size:14px;color:var(--body);}
+  .tC .prev b{color:var(--ink);font-weight:600;} .tC .tnum{font-variant-numeric:tabular-nums;}
+  .tC .prev .pct{font:italic 400 22px 'Instrument Serif',serif;color:var(--ox);}
+  .tC .cta{display:flex;align-items:center;gap:20px;margin-top:8px;}
+  .tC .btn{background:none;border:1px solid var(--ink);color:var(--ink);border-radius:0;padding:12px 26px;font:500 13px 'Hanken Grotesk';letter-spacing:.06em;text-transform:uppercase;cursor:pointer;}
+  .tC .note{font:400 11px 'Hanken Grotesk';color:var(--faint);letter-spacing:.04em;}
+  .tC .line{height:1px;background:var(--line);margin:40px 0;}
+  .tC .row2{display:flex;gap:56px;}
+  .tC .qrow{flex:1;}
+  .tC .qrow .c{font:400 40px 'Instrument Serif',serif;color:var(--ink);font-variant-numeric:tabular-nums;line-height:1;}
+  .tC .qrow .t{font:500 14px 'Hanken Grotesk';color:var(--ink);margin-top:6px;}
+  .tC .qrow .s{font:400 12px 'Hanken Grotesk';color:var(--faint);margin-top:2px;}
+  .tC .stats{display:flex;gap:48px;margin-top:44px;}
+  .tC .stat .l{font:500 10px 'Hanken Grotesk';letter-spacing:.2em;text-transform:uppercase;color:var(--faint);}
+  .tC .stat .v{font:400 36px 'Instrument Serif',serif;color:var(--ink);font-variant-numeric:tabular-nums;margin-top:8px;line-height:1;}
+  .tC .stat .v.ox{color:var(--ox);}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="intro">
+    <div class="kick">DrinkBring Control · премиум посоки</div>
+    <h1>Една и съща страница, три премиум характера</h1>
+    <p>Подредбата е същата („Опашка“, която избра). Това, което се променя, е <em>усещането</em>: шрифт, контраст, занаят. Всяка посока бяга от „AI“ вида по различен начин. Избери коя диша най-скъпо, после я правя за всички екрани.</p>
+  </div>
+
+  <!-- ===================== A ===================== -->
+  <section class="dir">
+    <div class="label"><span class="n">A</span><span class="nm">Editorial Cellar</span><span class="fonts">Fraunces · Hanken Grotesk · Plex Mono</span></div>
+    <div class="why">Топла, печатна, като разтворена страница от премиум винен каталог. Серифът Fraunces носи характер (мек, „жив“, оптичен), големи числа в серифа, тънки линии вместо меки сенки, един ангажиран оксблъд акцент, повече въздух и контраст в мастилото.</div>
+    <div class="frame"><div class="tA">
+      <div class="eb">Пулс · вторник, 20 юни</div>
+      <h2>Здравей, Мая</h2>
+      <div class="sub">Четири неща чакат решението ти тази сутрин. Подредени по спешност.</div>
+      <div class="rule ox"></div>
+      <div class="spot">
+        <div class="flag">Най-спешно</div>
+        <div class="bignum">274<small>под цената</small></div>
+        <h3>Ценови предложения</h3>
+        <p>Продукти, които се продават под цената на конкурент. Прегледай и одобри корекциите, нищо не тръгва без теб.</p>
+        <div class="prev"><b>Glenfiddich 12 г.</b><span class="faint">нашата</span> <span class="tnum">41,90 €</span> <span class="faint">· Vinprom.bg</span> <b class="tnum">35,40 €</b> <span style="margin-left:auto;color:var(--ox);font-weight:600" class="tnum">−15%</span></div>
+        <div class="cta"><button class="btn">Прегледай 274-те</button><span class="note">проверено 06:30 · 12 магазина · ±50% защита</span></div>
+      </div>
+      <div class="row2">
+        <div class="qrow"><div><div class="t">AI описания</div><div class="s">63 чернови за одобрение</div></div><div class="c">63</div></div>
+        <div class="qrow"><div><div class="t">Социални</div><div class="s">3 поста за преглед</div></div><div class="c">3</div></div>
+        <div class="qrow"><div><div class="t">Блог</div><div class="s">1 чернова готова</div></div><div class="c">1</div></div>
+      </div>
+      <div class="stats">
+        <div class="stat"><div class="l">Активни продукти</div><div class="v">3 059</div></div>
+        <div class="stat"><div class="l">С AI описание</div><div class="v">98%</div></div>
+        <div class="stat"><div class="l">Под цената</div><div class="v ox">274</div></div>
+        <div class="stat"><div class="l">Износ</div><div class="v">4</div></div>
+      </div>
+    </div></div>
+  </section>
+
+  <!-- ===================== B ===================== -->
+  <section class="dir">
+    <div class="label"><span class="n">B</span><span class="nm">Maison Noir</span><span class="fonts">Bodoni Moda · Hanken Grotesk · gold</span></div>
+    <div class="why">Тъмна, драматична, като етикет на премиум спиртна напитка или частен клуб. Дълбок еспресо фон, кремаво мастило, златни тънки линии. Високо-контрастният Bodoni крещи „лукс“. Тъмната котва убива бежавата монотонност, която правеше дизайна евтин.</div>
+    <div class="frame"><div class="tB">
+      <div class="eb">Пулс · вторник, 20 юни</div>
+      <h2>Здравей, Мая</h2>
+      <div class="sub">Четири неща чакат решението ти тази сутрин. Подредени по спешност.</div>
+      <div class="hr"></div>
+      <div class="spot">
+        <div class="flag">◆ Най-спешно</div>
+        <h3>Ценови предложения</h3>
+        <p>274 продукта се продават под цената на конкурент. Прегледай и одобри корекциите, нищо не тръгва без теб.</p>
+        <div class="prev"><b>Glenfiddich 12 г.</b><span style="color:var(--faint)">нашата</span> <span class="tnum">41,90 €</span> <span style="color:var(--faint)">· Vinprom.bg</span> <b class="tnum">35,40 €</b><span class="pct" style="margin-left:auto">−15%</span></div>
+        <div class="cta"><button class="btn">Прегледай 274-те</button><span class="note">проверено 06:30 · 12 магазина · ±50% защита</span></div>
+      </div>
+      <div class="grid">
+        <div class="qrow"><div><div class="t">AI описания</div><div class="s">63 за одобрение</div></div><div class="c">63</div></div>
+        <div class="qrow"><div><div class="t">Социални</div><div class="s">3 за преглед</div></div><div class="c">3</div></div>
+        <div class="qrow"><div><div class="t">Блог</div><div class="s">1 готова</div></div><div class="c">1</div></div>
+      </div>
+      <div class="stats">
+        <div class="stat"><div class="l">Активни</div><div class="v">3 059</div></div>
+        <div class="stat"><div class="l">Описани</div><div class="v">98%</div></div>
+        <div class="stat"><div class="l">Под цената</div><div class="v ox">274</div></div>
+        <div class="stat"><div class="l">Износ</div><div class="v">4</div></div>
+      </div>
+    </div></div>
+  </section>
+
+  <!-- ===================== C ===================== -->
+  <section class="dir">
+    <div class="label"><span class="n">C</span><span class="nm">Quiet Luxe</span><span class="fonts">Instrument Serif · Hanken Grotesk</span></div>
+    <div class="why">Минимална, модерна, швейцарско-сдържана. Премиум чрез празнота и прецизност, не чрез декорация. Огромен лек серифен дисплей (Instrument Serif), почти монохромна топла гама, един оксблъд акцент, много въздух, тънки линии. Скъпото е в дисциплината.</div>
+    <div class="frame"><div class="tC">
+      <div class="eb">Пулс · вторник, 20 юни</div>
+      <h2>Здравей, Мая</h2>
+      <div class="sub">Четири неща чакат решението ти тази сутрин. Подредени по спешност.</div>
+      <div class="gap"></div>
+      <div class="spot">
+        <div class="flag">Най-спешно</div>
+        <h3>Ценови предложения</h3>
+        <p>274 продукта се продават под цената на конкурент. Прегледай и одобри корекциите, нищо не тръгва без теб.</p>
+        <div class="prev"><b>Glenfiddich 12 г.</b> <span class="faint">нашата</span> <span class="tnum">41,90 €</span> <span class="faint">· Vinprom.bg</span> <b class="tnum">35,40 €</b> <span class="pct">−15%</span></div>
+        <div class="cta"><button class="btn">Прегледай 274-те</button><span class="note">проверено 06:30 · 12 магазина</span></div>
+      </div>
+      <div class="line"></div>
+      <div class="row2">
+        <div class="qrow"><div class="c">63</div><div class="t">AI описания</div><div class="s">за одобрение</div></div>
+        <div class="qrow"><div class="c">3</div><div class="t">Социални</div><div class="s">за преглед</div></div>
+        <div class="qrow"><div class="c">1</div><div class="t">Блог</div><div class="s">готова чернова</div></div>
+      </div>
+      <div class="stats">
+        <div class="stat"><div class="l">Активни</div><div class="v">3 059</div></div>
+        <div class="stat"><div class="l">Описани</div><div class="v">98%</div></div>
+        <div class="stat"><div class="l">Под цената</div><div class="v ox">274</div></div>
+        <div class="stat"><div class="l">Износ</div><div class="v">4</div></div>
+      </div>
+    </div></div>
+  </section>
+
+</div>
+</body>
+</html>

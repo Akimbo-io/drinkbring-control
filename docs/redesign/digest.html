@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Дайджест · четири направления · DrinkBring Control</title>
+<link rel="stylesheet" href="kit.css">
+<style>
+  /* ---- page-local widgets specific to the Дайджест screen ---- */
+  .tg{width:30px;height:17px;border-radius:20px;background:#cdb98a;position:relative;flex:none;}
+  .tg.live{background:#9cc09f;}
+  .tg i{position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:#fffdf8;box-shadow:0 1px 2px rgba(0,0,0,.25);}
+  .tg.live i{left:15px;}
+
+  /* small "→ съдържание" action chips reused across directions */
+  .act{display:inline-flex;align-items:center;gap:5px;font:600 11.5px var(--sans);border-radius:7px;
+    padding:4px 9px;border:1px solid var(--line-strong);background:var(--card-2);color:var(--ink-2);cursor:pointer;white-space:nowrap;}
+  .act:hover{border-color:var(--gold-2);color:var(--oxblood);}
+  .act .a-ico{font-size:12px;color:var(--gold);}
+  .act.ox{border-color:#e8c2bd;background:var(--oxblood-soft);color:var(--oxblood);}
+  .act.ox .a-ico{color:var(--oxblood);}
+
+  /* the source-tag line (Regal.bg · 20 юни · EN) */
+  .src{display:inline-flex;align-items:center;gap:7px;font:500 11px var(--sans);color:var(--faint);}
+  .src .en{font:600 10px var(--mono);letter-spacing:.1em;color:var(--gold);border:1px solid #e6cf94;border-radius:4px;padding:0 4px;background:var(--gold-soft);}
+
+  /* category eyebrow with brass hairline */
+  .cat-rule{display:flex;align-items:center;gap:10px;margin:4px 0 12px;}
+  .cat-rule .ico-chip{width:26px;height:26px;font-size:13px;}
+  .cat-rule .ln{flex:1;height:1px;background:linear-gradient(90deg,rgba(154,122,54,.5),transparent);}
+
+  /* 01 Списание - magazine column rules + drop initial */
+  .mag-lead{font:400 17px/1.62 var(--serif);color:var(--ink-2);}
+  .mag-lead .drop{float:left;font:600 54px/0.8 var(--serif);color:var(--oxblood);margin:5px 12px 0 0;}
+  .mag-item{padding:16px 0;border-bottom:1px solid var(--line-2);}
+  .mag-item:last-child{border-bottom:none;}
+  .mag-h{font:600 17px/1.3 var(--serif);color:var(--ink);}
+  .mag-sum{font:400 13px/1.6 var(--sans);color:var(--muted);margin-top:5px;}
+
+  /* 02 Лента - timeline day cards */
+  .day-card{background:var(--card-2);border:1px solid var(--line);border-radius:12px;padding:14px 16px;}
+  .day-card.coll{background:var(--paper-2);}
+  .day-card.coll:hover{border-color:var(--line-strong);}
+
+  /* 03 Раздел - list rows already in kit (.list-row) */
+  .detail-h{font:600 22px/1.25 var(--serif);color:var(--ink);}
+
+  /* 04 Бриф - hero + actionable rows */
+  .hero{background:linear-gradient(180deg,var(--card-3),var(--card-2));border:1px solid var(--line-strong);
+    border-radius:var(--r-lg);padding:22px 26px;box-shadow:var(--shadow);position:relative;overflow:hidden;}
+  .hero::after{content:"";position:absolute;right:-30px;top:-30px;width:160px;height:160px;border-radius:50%;
+    background:radial-gradient(circle,rgba(154,122,54,.12),transparent 70%);}
+  .brow{display:flex;align-items:center;gap:14px;padding:12px 14px;border:1px solid var(--line);
+    border-radius:11px;background:var(--card-2);}
+  .brow + .brow{margin-top:9px;}
+  .brow:hover{border-color:var(--line-strong);}
+  .brow-n{width:26px;height:26px;border-radius:7px;flex:none;display:flex;align-items:center;justify-content:center;
+    font:600 12px var(--mono);background:var(--paper-3);color:var(--muted);}
+</style>
+</head>
+<body>
+<div class="canvas">
+
+  <!-- ===================== SHOWCASE HEAD ===================== -->
+  <header class="sc-head">
+    <div class="eyebrow">DrinkBring Control · проучване на оформление</div>
+    <h1>Дайджест · четири направления</h1>
+    <p>Същият екран, същите реални данни, четири структурно различни оформления за един и същ въпрос: <em>какво от бранша си струва вниманието тази сутрин и как с едно докосване да го превърнеш в пост или блог тема.</em> Превърти надолу, за да ги сравниш. Препоръката е в края. Цветовете са едни и същи навсякъде, тук сравняваме <em>подредбата</em>, не марката.</p>
+  </header>
+
+  <!-- ===================== DIRECTION 01 · СПИСАНИЕ ===================== -->
+  <section class="dir">
+    <div class="dir-head">
+      <div class="dir-label"><span class="n">01</span> Списание · редакционна колона</div>
+      <div class="dir-why">Дайджестът като сутрешна страница от списание. Серифен водещ абзац с буквица, после статиите една под друга в четима колона, групирани по рубрика с тънка месингова линия. Премиум и спокойно, като да четеш каталог на сутрешно кафе. Действията „към съдържание“ се появяват дискретно под всеки материал.</div>
+    </div>
+    <div class="spec">
+      <div><b>Структура</b>шапка → водещ абзац (буквица) → рубрики с месингова линия → статии в една колона · вдясно източници</div>
+      <div><b>Фокус</b>четенето. Текстът е героят, премиум редакционно усещане</div>
+      <div><b>Към съдържание</b>дискретно под всяка статия: → Пост · → Блог тема</div>
+      <div><b>Моб.</b>отлично, една четима колона, страничните карти падат отдолу</div>
+    </div>
+    <div class="frame">
+      <div class="shell">
+        <!-- RAIL -->
+        <aside class="rail">
+          <div class="brand"><div class="brand-mark">D</div><div><div class="brand-name">DrinkBring</div><div class="brand-sub">CONTROL</div></div></div>
+          <div class="mode-switch"><div class="row between mb8"><span class="kicker">Режим</span><span class="tg"><i></i></span></div><div class="row g8"><span class="dot dot-amber"></span><span class="w600 f14" style="color:#6a4e16">Тренировка</span></div></div>
+          <nav class="grow">
+            <div class="nav-sec"><div class="kicker">Операции</div>
+              <div class="nav-item"><span class="nav-ico">◎</span>Пулс</div>
+              <div class="nav-item"><span class="nav-ico">▦</span>Каталог<span class="nav-badge">51</span></div>
+              <div class="nav-item"><span class="nav-ico">⇄</span>Конкуренти<span class="nav-badge dot">274</span></div></div>
+            <div class="nav-sec"><div class="kicker">Растеж</div>
+              <div class="nav-item"><span class="nav-ico">✦</span>Социални</div>
+              <div class="nav-item"><span class="nav-ico">✎</span>Блог<span class="nav-badge">1</span></div>
+              <div class="nav-item"><span class="nav-ico">▶</span>Видео студио</div></div>
+            <div class="nav-sec"><div class="kicker">Инструменти</div>
+              <div class="nav-item active"><span class="nav-ico">▤</span>Дайджест</div>
+              <div class="nav-item"><span class="nav-ico">◷</span>Дневник</div>
+              <div class="nav-item"><span class="nav-ico">⚙</span>Настройки</div></div>
+          </nav>
+          <div class="acct"><div class="avatar">М</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">Мая</div><div class="f11 faint">собственик</div></div><span class="faint" style="cursor:pointer">⎋</span></div>
+        </aside>
+        <!-- MAIN -->
+        <div class="main">
+          <div class="topbar"><div class="search"><span>⌕</span> Търси в дайджеста…</div><div class="grow"></div><span class="pill"><span class="dot dot-amber"></span>Тренировка</span><span style="font-size:18px">⌁</span></div>
+          <div class="content">
+            <div class="row between start">
+              <div class="page-head"><div class="eyebrow">Дайджест · вторник, 20 юни</div><div class="page-title">Новини от бранша</div><div class="page-desc">Сутрешна селекция за Мая: пазар на напитки, търговия и регулации, само това, което си струва.</div></div>
+              <div class="col end g8" style="text-align:right"><span class="badge b-green"><span class="dot dot-green" style="width:6px;height:6px"></span>Генериран днес в 08:02</span><span class="f11 faint">6 избрани от 48 прегледани</span></div>
+            </div>
+
+            <div class="row stretch g20">
+              <!-- magazine column -->
+              <div class="grow" style="flex:2.3">
+                <div class="card" style="background:var(--card-2)"><div class="card-body" style="padding:22px 26px">
+                  <!-- lead -->
+                  <div class="eyebrow mb12" style="color:var(--gold)">Накратко</div>
+                  <p class="mag-lead"><span class="drop">У</span>искито поскъпва на едро заради нова реколта шотландски малц, а у нас Министерството отлага вдигането на акциза с тримесечие. Регал отчита 9% ръст на онлайн поръчките за алкохол през пролетта, докато конкуренти свалят цените на джина преди лятото.</p>
+
+                  <div class="brass-rule" style="margin:22px 0 6px"></div>
+
+                  <!-- РУБРИКА: Пазар и тенденции -->
+                  <div class="cat-rule mt16"><div class="ico-chip chip-gold">↗</div><h4 class="kicker" style="color:var(--gold)">Пазар и тенденции</h4><div class="ln"></div></div>
+
+                  <div class="mag-item">
+                    <div class="mag-h">Онлайн продажбите на алкохол растат с 9% през пролетта</div>
+                    <p class="mag-sum">Regal отчита силен сезон за e-commerce доставките на напитки, водени от премиум уиски и розе. Доставките до дома изпреварват взимането от магазин за първи път.</p>
+                    <div class="row between mt8 wrap g8"><span class="src">Regal.bg<span>·</span>20 юни</span><div class="row g6"><span class="act"><span class="a-ico">✦</span>→ Пост</span><span class="act"><span class="a-ico">✎</span>→ Блог тема</span></div></div>
+                  </div>
+                  <div class="mag-item">
+                    <div class="mag-h">Шотландският малц поскъпва, цените на едро тръгват нагоре</div>
+                    <p class="mag-sum">Слаба реколта на ечемик вдига себестойността на single malt. Glenfiddich и Macallan вероятно ще поскъпнат до есента, разумно е да заредиш сега.</p>
+                    <div class="row between mt8 wrap g8"><span class="src">The Drinks Business<span>·</span>19 юни<span class="en">EN</span></span><div class="row g6"><span class="act"><span class="a-ico">✦</span>→ Пост</span><span class="act"><span class="a-ico">✎</span>→ Блог тема</span></div></div>
+                  </div>
+
+                  <!-- РУБРИКА: Конкуренция и търговия -->
+                  <div class="cat-rule mt20"><div class="ico-chip chip-ox">⇄</div><h4 class="kicker" style="color:var(--oxblood)">Конкуренция и търговия</h4><div class="ln"></div></div>
+
+                  <div class="mag-item">
+                    <div class="mag-h">eDrinks.bg сваля цените на джина преди летния сезон</div>
+                    <p class="mag-sum">Bombay Sapphire и Beefeater с до 18% намаление при конкурента. Струва си да сверим нашите цени в Конкуренти, преди да тръгнат летните коктейли.</p>
+                    <div class="row between mt8 wrap g8"><span class="src">Economic.bg<span>·</span>18 юни</span><div class="row g6"><span class="act"><span class="a-ico">✦</span>→ Пост</span><span class="act"><span class="a-ico">✎</span>→ Блог тема</span></div></div>
+                  </div>
+                  <div class="mag-item">
+                    <div class="mag-h">Безплатната доставка става стандарт при онлайн търговците на напитки</div>
+                    <p class="mag-sum">Все повече вериги вдигат прага за безплатна доставка под 50 €. Имаме същия праг, добра тема да го припомним на клиентите преди уикенда.</p>
+                    <div class="row between mt8 wrap g8"><span class="src">Economic.bg<span>·</span>17 юни</span><div class="row g6"><span class="act"><span class="a-ico">✦</span>→ Пост</span><span class="act"><span class="a-ico">✎</span>→ Блог тема</span></div></div>
+                  </div>
+
+                  <!-- РУБРИКА: Регулации и акцизи -->
+                  <div class="cat-rule mt20"><div class="ico-chip chip-amber">⚑</div><h4 class="kicker" style="color:var(--amber)">Регулации и акцизи</h4><div class="ln"></div></div>
+
+                  <div class="mag-item">
+                    <div class="mag-h">Вдигането на акциза върху спиртните напитки се отлага за есента</div>
+                    <p class="mag-sum">Министерството дава тримесечен гратис на търговците. Текущите цени остават валидни поне до октомври, няма нужда от спешна корекция.</p>
+                    <div class="row between mt8 wrap g8"><span class="src">Capital.bg<span>·</span>18 юни</span><div class="row g6"><span class="act"><span class="a-ico">✦</span>→ Пост</span><span class="act"><span class="a-ico">✎</span>→ Блог тема</span></div></div>
+                  </div>
+
+                  <!-- РУБРИКА: Продукти и брандове -->
+                  <div class="cat-rule mt20"><div class="ico-chip chip-gold">🍷</div><h4 class="kicker" style="color:var(--gold)">Продукти и брандове</h4><div class="ln"></div></div>
+
+                  <div class="mag-item">
+                    <div class="mag-h">Aperol пуска лимитирана серия за лятото на 2026</div>
+                    <p class="mag-sum">Нова бутилка и кампания около Aperol Spritz. Добра тема за сезонен пост, ние държим артикула на склад в две разфасовки.</p>
+                    <div class="row between mt8 wrap g8"><span class="src">VinePair<span>·</span>17 юни<span class="en">EN</span></span><div class="row g6"><span class="act"><span class="a-ico">✦</span>→ Пост</span><span class="act"><span class="a-ico">✎</span>→ Блог тема</span></div></div>
+                  </div>
+                </div></div>
+              </div>
+
+              <!-- right rail: sources + archive -->
+              <div class="col g20" style="flex:1;min-width:0">
+                <div class="card raised"><div class="card-head"><div><div class="card-title">Източници</div><div class="card-desc">Какво беше прегледано</div></div><span class="faint" style="font-size:16px">⊕</span></div>
+                  <div class="card-body col g10" style="padding-top:10px">
+                    <div class="row between f13"><span class="src">Regal.bg <span class="en">BG</span></span><span class="f12 faint tnum">14 заглавия</span></div>
+                    <div class="row between f13"><span class="src">Economic.bg <span class="en">BG</span></span><span class="f12 faint tnum">9 заглавия</span></div>
+                    <div class="row between f13"><span class="src">Capital.bg <span class="en">BG</span></span><span class="f12 faint tnum">7 заглавия</span></div>
+                    <div class="row between f13"><span class="src">The Drinks Business <span class="en">EN</span></span><span class="f12 faint tnum">11 заглавия</span></div>
+                    <div class="row between f13"><span class="src">VinePair <span class="en">EN</span></span><span class="f12 faint tnum">7 заглавия</span></div>
+                    <div class="row between f13"><span class="src">PUNCH <span class="en">EN</span></span><span class="badge b-danger">грешка</span></div>
+                  </div></div>
+                <div class="card"><div class="card-head"><div><div class="card-title">Архив</div><div class="card-desc">Последните 2 седмици</div></div><span class="faint" style="font-size:16px">◷</span></div>
+                  <div class="card-body col g8" style="padding-top:10px">
+                    <div class="row between qrow" style="margin:0;padding:10px 12px"><span class="grow f13" style="color:var(--ink)">понеделник, 19 юни</span><span class="f11 faint">7 материала</span></div>
+                    <div class="row between qrow" style="margin:0;padding:10px 12px"><span class="grow f13" style="color:var(--ink)">петък, 16 юни</span><span class="f11 faint">5 материала</span></div>
+                    <div class="row between qrow" style="margin:0;padding:10px 12px"><span class="grow f13" style="color:var(--ink)">четвъртък, 15 юни</span><span class="f11 faint">8 материала</span></div>
+                  </div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== DIRECTION 02 · ЛЕНТА ===================== -->
+  <section class="dir">
+    <div class="dir-head">
+      <div class="dir-label"><span class="n">02</span> Лента · хронология на дайджестите</div>
+      <div class="dir-why">Дайджестът като лента във времето. Вертикална хронология ден по ден, днешният е разгънат най-горе с материалите си, старите са свити като дневник, който можеш да отвориш. Добро за усещането „това се случва всяка сутрин“ и за бързо връщане към вчерашна тема, която не си използвал.</div>
+    </div>
+    <div class="spec">
+      <div><b>Структура</b>шапка → вертикална хронология: днес (разгънат, с материали) → вчера, петък… (свити)</div>
+      <div><b>Фокус</b>ритъмът и приемствеността: всяка сутрин нов дайджест, нищо не се губи</div>
+      <div><b>Към съдържание</b>бутони → Пост / → Блог тема на всеки разгънат материал</div>
+      <div><b>Моб.</b>хронологията е вертикална по природа, пада чисто в една колона</div>
+    </div>
+    <div class="frame">
+      <div class="shell">
+        <aside class="rail">
+          <div class="brand"><div class="brand-mark">D</div><div><div class="brand-name">DrinkBring</div><div class="brand-sub">CONTROL</div></div></div>
+          <div class="mode-switch"><div class="row between mb8"><span class="kicker">Режим</span><span class="tg"><i></i></span></div><div class="row g8"><span class="dot dot-amber"></span><span class="w600 f14" style="color:#6a4e16">Тренировка</span></div></div>
+          <nav class="grow">
+            <div class="nav-sec"><div class="kicker">Операции</div>
+              <div class="nav-item"><span class="nav-ico">◎</span>Пулс</div>
+              <div class="nav-item"><span class="nav-ico">▦</span>Каталог<span class="nav-badge">51</span></div>
+              <div class="nav-item"><span class="nav-ico">⇄</span>Конкуренти<span class="nav-badge dot">274</span></div></div>
+            <div class="nav-sec"><div class="kicker">Растеж</div>
+              <div class="nav-item"><span class="nav-ico">✦</span>Социални</div>
+              <div class="nav-item"><span class="nav-ico">✎</span>Блог<span class="nav-badge">1</span></div>
+              <div class="nav-item"><span class="nav-ico">▶</span>Видео студио</div></div>
+            <div class="nav-sec"><div class="kicker">Инструменти</div>
+              <div class="nav-item active"><span class="nav-ico">▤</span>Дайджест</div>
+              <div class="nav-item"><span class="nav-ico">◷</span>Дневник</div>
+              <div class="nav-item"><span class="nav-ico">⚙</span>Настройки</div></div>
+          </nav>
+          <div class="acct"><div class="avatar">М</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">Мая</div><div class="f11 faint">собственик</div></div><span class="faint" style="cursor:pointer">⎋</span></div>
+        </aside>
+        <div class="main">
+          <div class="topbar"><div class="search"><span>⌕</span> Търси в дайджеста…</div><div class="grow"></div><span class="pill"><span class="dot dot-amber"></span>Тренировка</span><span style="font-size:18px">⌁</span></div>
+          <div class="content">
+            <div class="row between start">
+              <div class="page-head"><div class="eyebrow">Дайджест</div><div class="page-title">Новини от бранша</div><div class="page-desc">Лента на сутрешните селекции. Днешната е отворена, по-старите се отварят с едно докосване.</div></div>
+              <span class="btn btn-secondary btn-sm">Генерирай сега ↻</span>
+            </div>
+
+            <!-- timeline of digests -->
+            <div class="tl" style="padding-left:26px">
+              <!-- TODAY (expanded) -->
+              <div class="tl-item ox" style="padding-bottom:22px">
+                <div class="row between mb8 wrap g8">
+                  <div class="row g10"><span class="display f18" style="color:var(--ink)">вторник, 20 юни</span><span class="badge b-green"><span class="dot dot-green" style="width:6px;height:6px"></span>днес в 08:02</span></div>
+                  <span class="f12 faint">6 избрани от 48 прегледани</span>
+                </div>
+                <div class="day-card">
+                  <div class="row g8 mb12"><span class="kicker" style="color:var(--gold)">Накратко</span><div class="grow" style="height:1px;background:var(--line);margin-top:6px"></div></div>
+                  <p class="f13" style="color:var(--ink-2);line-height:1.6;margin:0 0 14px">Уискито поскъпва на едро заради слаба реколта малц, а у нас вдигането на акциза се отлага за есента. Regal отчита 9% ръст на онлайн поръчките, конкуренти свалят цените на джина преди лятото.</p>
+
+                  <div class="col g10">
+                    <div class="row between qrow" style="margin:0;padding:11px 13px;align-items:flex-start">
+                      <div class="grow"><div class="row g8 mb4"><span class="badge b-gold">Пазар</span><span class="w600 f13" style="color:var(--ink)">Онлайн продажбите на алкохол растат с 9%</span></div><span class="src">Regal.bg<span>·</span>20 юни</span></div>
+                      <div class="row g6 none"><span class="act"><span class="a-ico">✦</span>→ Пост</span><span class="act"><span class="a-ico">✎</span>→ Блог тема</span></div>
+                    </div>
+                    <div class="row between qrow" style="margin:0;padding:11px 13px;align-items:flex-start">
+                      <div class="grow"><div class="row g8 mb4"><span class="badge b-gold">Пазар</span><span class="w600 f13" style="color:var(--ink)">Шотландският малц поскъпва, цените на едро нагоре</span></div><span class="src">The Drinks Business<span>·</span>19 юни<span class="en">EN</span></span></div>
+                      <div class="row g6 none"><span class="act"><span class="a-ico">✦</span>→ Пост</span><span class="act"><span class="a-ico">✎</span>→ Блог тема</span></div>
+                    </div>
+                    <div class="row between qrow" style="margin:0;padding:11px 13px;align-items:flex-start">
+                      <div class="grow"><div class="row g8 mb4"><span class="badge b-ox">Конкуренция</span><span class="w600 f13" style="color:var(--ink)">eDrinks.bg сваля цените на джина преди лятото</span></div><span class="src">Economic.bg<span>·</span>18 юни</span></div>
+                      <div class="row g6 none"><span class="act"><span class="a-ico">✦</span>→ Пост</span><span class="act"><span class="a-ico">✎</span>→ Блог тема</span></div>
+                    </div>
+                    <div class="row between qrow" style="margin:0;padding:11px 13px;align-items:flex-start">
+                      <div class="grow"><div class="row g8 mb4"><span class="badge b-amber">Акцизи</span><span class="w600 f13" style="color:var(--ink)">Вдигането на акциза се отлага за есента</span></div><span class="src">Capital.bg<span>·</span>18 юни</span></div>
+                      <div class="row g6 none"><span class="act"><span class="a-ico">✦</span>→ Пост</span><span class="act"><span class="a-ico">✎</span>→ Блог тема</span></div>
+                    </div>
+                    <div class="row between qrow" style="margin:0;padding:11px 13px;align-items:flex-start">
+                      <div class="grow"><div class="row g8 mb4"><span class="badge b-gold">Брандове</span><span class="w600 f13" style="color:var(--ink)">Aperol пуска лимитирана серия за лятото на 2026</span></div><span class="src">VinePair<span>·</span>17 юни<span class="en">EN</span></span></div>
+                      <div class="row g6 none"><span class="act"><span class="a-ico">✦</span>→ Пост</span><span class="act"><span class="a-ico">✎</span>→ Блог тема</span></div>
+                    </div>
+                    <div class="row between qrow" style="margin:0;padding:11px 13px;align-items:flex-start">
+                      <div class="grow"><div class="row g8 mb4"><span class="badge b-ox">Конкуренция</span><span class="w600 f13" style="color:var(--ink)">Безплатната доставка става стандарт при търговците</span></div><span class="src">Economic.bg<span>·</span>17 юни</span></div>
+                      <div class="row g6 none"><span class="act"><span class="a-ico">✦</span>→ Пост</span><span class="act"><span class="a-ico">✎</span>→ Блог тема</span></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- YESTERDAY (collapsed) -->
+              <div class="tl-item green">
+                <div class="day-card coll row between" style="cursor:pointer">
+                  <div><div class="row g10"><span class="w600 f15" style="color:var(--ink)">понеделник, 19 юни</span><span class="f11 faint">7 материала</span></div>
+                    <p class="f12 faint" style="margin:6px 0 0;line-height:1.5">Хенеси отбелязва ръст в Азия, а у нас вериги залагат на локални винарни за лятото…</p></div>
+                  <span class="faint none" style="font-size:18px">⌄</span>
+                </div>
+              </div>
+              <!-- FRIDAY (collapsed) -->
+              <div class="tl-item green">
+                <div class="day-card coll row between" style="cursor:pointer">
+                  <div><div class="row g10"><span class="w600 f15" style="color:var(--ink)">петък, 16 юни</span><span class="f11 faint">5 материала</span></div>
+                    <p class="f12 faint" style="margin:6px 0 0;line-height:1.5">Нов регламент за етикетиране на калориите влиза в сила от 2027, време е да подготвим описанията…</p></div>
+                  <span class="faint none" style="font-size:18px">⌄</span>
+                </div>
+              </div>
+              <!-- THURSDAY (collapsed) -->
+              <div class="tl-item green">
+                <div class="day-card coll row between" style="cursor:pointer">
+                  <div><div class="row g10"><span class="w600 f15" style="color:var(--ink)">четвъртък, 15 юни</span><span class="f11 faint">8 материала</span></div>
+                    <p class="f12 faint" style="margin:6px 0 0;line-height:1.5">Безалкохолните коктейли превземат менютата, Aperol и Campari анонсират летни кампании…</p></div>
+                  <span class="faint none" style="font-size:18px">⌄</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== DIRECTION 03 · РАЗДЕЛ ===================== -->
+  <section class="dir">
+    <div class="dir-head">
+      <div class="dir-label"><span class="n">03</span> Раздел · списък и работен материал</div>
+      <div class="dir-why">Майстор-детайл за работа по дайджеста. Вляво списък с материалите (рубрика, заглавие, източник), вдясно отвореният материал на цял ред с резюмето и едрите действия „→ Пост“ и „→ Блог тема“. За Мая, която отваря дайджеста, за да реши какво да направи съдържание, а не просто да чете.</div>
+    </div>
+    <div class="spec">
+      <div><b>Структура</b>шапка → две колони: списък материали | детайл на избрания + едри действия</div>
+      <div><b>Фокус</b>превръщане в съдържание: избери материал → виж резюме → → Пост / → Блог тема</div>
+      <div><b>Към съдържание</b>централно: два едри бутона в детайла, не дребни чипове</div>
+      <div><b>Моб.</b>списъкът отгоре, детайлът се отваря на цял екран при докосване</div>
+    </div>
+    <div class="frame">
+      <div class="shell">
+        <aside class="rail">
+          <div class="brand"><div class="brand-mark">D</div><div><div class="brand-name">DrinkBring</div><div class="brand-sub">CONTROL</div></div></div>
+          <div class="mode-switch"><div class="row between mb8"><span class="kicker">Режим</span><span class="tg"><i></i></span></div><div class="row g8"><span class="dot dot-amber"></span><span class="w600 f14" style="color:#6a4e16">Тренировка</span></div></div>
+          <nav class="grow">
+            <div class="nav-sec"><div class="kicker">Операции</div>
+              <div class="nav-item"><span class="nav-ico">◎</span>Пулс</div>
+              <div class="nav-item"><span class="nav-ico">▦</span>Каталог<span class="nav-badge">51</span></div>
+              <div class="nav-item"><span class="nav-ico">⇄</span>Конкуренти<span class="nav-badge dot">274</span></div></div>
+            <div class="nav-sec"><div class="kicker">Растеж</div>
+              <div class="nav-item"><span class="nav-ico">✦</span>Социални</div>
+              <div class="nav-item"><span class="nav-ico">✎</span>Блог<span class="nav-badge">1</span></div>
+              <div class="nav-item"><span class="nav-ico">▶</span>Видео студио</div></div>
+            <div class="nav-sec"><div class="kicker">Инструменти</div>
+              <div class="nav-item active"><span class="nav-ico">▤</span>Дайджест</div>
+              <div class="nav-item"><span class="nav-ico">◷</span>Дневник</div>
+              <div class="nav-item"><span class="nav-ico">⚙</span>Настройки</div></div>
+          </nav>
+          <div class="acct"><div class="avatar">М</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">Мая</div><div class="f11 faint">собственик</div></div><span class="faint" style="cursor:pointer">⎋</span></div>
+        </aside>
+        <div class="main">
+          <div class="topbar"><div class="search"><span>⌕</span> Търси в дайджеста…</div><div class="grow"></div><span class="pill"><span class="dot dot-amber"></span>Тренировка</span><span style="font-size:18px">⌁</span></div>
+          <div class="content">
+            <div class="row between start">
+              <div class="page-head"><div class="eyebrow">Дайджест · 20 юни</div><div class="page-title">Новини от бранша</div><div class="page-desc">Избери материал отляво, за да го прегледаш и превърнеш в пост или блог тема.</div></div>
+              <span class="badge b-green"><span class="dot dot-green" style="width:6px;height:6px"></span>Генериран днес в 08:02</span>
+            </div>
+
+            <div class="split" style="min-height:430px">
+              <!-- list -->
+              <div class="split-list" style="width:320px">
+                <div class="row between" style="padding:12px 16px;border-bottom:1px solid var(--line)"><span class="kicker">6 материала днес</span><span class="f11 faint">48 прегледани</span></div>
+                <div class="list-row sel">
+                  <div class="row g8 mb4"><span class="badge b-gold">Пазар</span></div>
+                  <div class="f13 w600" style="color:var(--ink);line-height:1.35">Онлайн продажбите на алкохол растат с 9%</div>
+                  <div class="src mt4">Regal.bg<span>·</span>20 юни</div>
+                </div>
+                <div class="list-row">
+                  <div class="row g8 mb4"><span class="badge b-gold">Пазар</span></div>
+                  <div class="f13 w600" style="color:var(--ink);line-height:1.35">Шотландският малц поскъпва, цените нагоре</div>
+                  <div class="src mt4">The Drinks Business<span>·</span>19 юни<span class="en">EN</span></div>
+                </div>
+                <div class="list-row">
+                  <div class="row g8 mb4"><span class="badge b-ox">Конкуренция</span></div>
+                  <div class="f13 w600" style="color:var(--ink);line-height:1.35">eDrinks.bg сваля цените на джина преди лятото</div>
+                  <div class="src mt4">Economic.bg<span>·</span>18 юни</div>
+                </div>
+                <div class="list-row">
+                  <div class="row g8 mb4"><span class="badge b-amber">Акцизи</span></div>
+                  <div class="f13 w600" style="color:var(--ink);line-height:1.35">Вдигането на акциза се отлага за есента</div>
+                  <div class="src mt4">Capital.bg<span>·</span>18 юни</div>
+                </div>
+                <div class="list-row">
+                  <div class="row g8 mb4"><span class="badge b-gold">Брандове</span></div>
+                  <div class="f13 w600" style="color:var(--ink);line-height:1.35">Aperol пуска лимитирана серия за лятото</div>
+                  <div class="src mt4">VinePair<span>·</span>17 юни<span class="en">EN</span></div>
+                </div>
+                <div class="list-row">
+                  <div class="row g8 mb4"><span class="badge b-ox">Конкуренция</span></div>
+                  <div class="f13 w600" style="color:var(--ink);line-height:1.35">Безплатната доставка става стандарт при търговците</div>
+                  <div class="src mt4">Economic.bg<span>·</span>17 юни</div>
+                </div>
+              </div>
+              <!-- detail -->
+              <div class="split-detail" style="padding:24px 28px">
+                <div class="row g8 mb12"><span class="badge b-gold"><span class="a-ico" style="color:var(--gold)">↗</span> Пазар и тенденции</span><span class="src">Regal.bg<span>·</span>20 юни</span></div>
+                <div class="detail-h">Онлайн продажбите на алкохол растат с 9% през пролетта</div>
+                <p class="f14" style="color:var(--muted);line-height:1.65;margin:14px 0 20px;max-width:560px">Regal отчита силен сезон за e-commerce доставките на напитки, водени от премиум уиски и розе. Доставките до дома изпреварват взимането от магазин за първи път. Сигнал, че онлайн каналът става основен за категорията, и добра тема за нашата аудитория.</p>
+
+                <div class="card flush" style="background:var(--gold-soft);border:1px solid #e6cf94;border-radius:11px;margin-bottom:20px"><div class="card-body" style="padding:14px 16px">
+                  <div class="kicker mb8" style="color:var(--gold)">Защо те засяга</div>
+                  <p class="f13" style="color:var(--ink-2);line-height:1.6;margin:0">Ние вече водим в доставките до дома. Това е момент да го комуникираме, премиум уиски и розе са в наличност и в промо.</p>
+                </div></div>
+
+                <div class="brass-rule mb16"></div>
+                <div class="kicker mb12">Превърни в съдържание</div>
+                <div class="row g10 wrap">
+                  <span class="btn btn-primary"><span style="color:var(--gold-soft)">✦</span> → Социален пост</span>
+                  <span class="btn btn-secondary"><span style="color:var(--gold)">✎</span> → Блог тема</span>
+                  <span class="btn btn-ghost">Отвори източника ↗</span>
+                </div>
+                <p class="f11 faint mt12">Черновата отива в Социални / Блог за твоя преглед. Нищо не се публикува без одобрение.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== DIRECTION 04 · БРИФ ===================== -->
+  <section class="dir">
+    <div class="dir-head">
+      <div class="dir-label"><span class="n">04</span> Бриф · герой и редове за действие</div>
+      <div class="dir-why">Един едър „брифинг“ панел горе с резюмето на деня и честни знаци (генериран в 08:02, прегледани източници), после материалите като чисти редове за действие, всеки с номер, рубрика и двете действия отдясно. Най-практичното за всекидневна работа: прочети резюмето, мини по редовете, превърни каквото става в съдържание.</div>
+    </div>
+    <div class="spec">
+      <div><b>Структура</b>шапка → герой-бриф (резюме + честни знаци + лента източници) → номерирани редове за действие</div>
+      <div><b>Фокус</b>деен: резюме веднъж, после материалите един по един като задачи</div>
+      <div><b>Към съдържание</b>двойка действия на всеки ред, винаги на едно и също място</div>
+      <div><b>Моб.</b>героят се свива, редовете стават вертикален списък без прекрояване</div>
+    </div>
+    <div class="frame">
+      <div class="shell">
+        <aside class="rail">
+          <div class="brand"><div class="brand-mark">D</div><div><div class="brand-name">DrinkBring</div><div class="brand-sub">CONTROL</div></div></div>
+          <div class="mode-switch live"><div class="row between mb8"><span class="kicker">Режим</span><span class="tg live"><i></i></span></div><div class="row g8"><span class="dot dot-green"></span><span class="w600 f14" style="color:#23492f">На живо</span></div></div>
+          <nav class="grow">
+            <div class="nav-sec"><div class="kicker">Операции</div>
+              <div class="nav-item"><span class="nav-ico">◎</span>Пулс</div>
+              <div class="nav-item"><span class="nav-ico">▦</span>Каталог<span class="nav-badge">51</span></div>
+              <div class="nav-item"><span class="nav-ico">⇄</span>Конкуренти<span class="nav-badge dot">274</span></div></div>
+            <div class="nav-sec"><div class="kicker">Растеж</div>
+              <div class="nav-item"><span class="nav-ico">✦</span>Социални</div>
+              <div class="nav-item"><span class="nav-ico">✎</span>Блог<span class="nav-badge">1</span></div>
+              <div class="nav-item"><span class="nav-ico">▶</span>Видео студио</div></div>
+            <div class="nav-sec"><div class="kicker">Инструменти</div>
+              <div class="nav-item active"><span class="nav-ico">▤</span>Дайджест</div>
+              <div class="nav-item"><span class="nav-ico">◷</span>Дневник</div>
+              <div class="nav-item"><span class="nav-ico">⚙</span>Настройки</div></div>
+          </nav>
+          <div class="acct"><div class="avatar">М</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">Мая</div><div class="f11 faint">собственик</div></div><span class="faint" style="cursor:pointer">⎋</span></div>
+        </aside>
+        <div class="main">
+          <div class="topbar"><div class="search"><span>⌕</span> Търси в дайджеста…</div><div class="grow"></div><span class="pill"><span class="dot dot-green"></span>На живо</span><span style="font-size:18px">⌁</span></div>
+          <div class="content">
+            <div class="page-head"><div class="eyebrow">Дайджест</div><div class="page-title">Новини от бранша</div><div class="page-desc">Сутрешна селекция за Мая. Прочети брифа, после мини по материалите.</div></div>
+
+            <!-- HERO brief -->
+            <div class="hero">
+              <div class="row between start mb12 wrap g12">
+                <div class="row g10"><div class="ico-chip chip-ox" style="width:34px;height:34px;font-size:16px">▤</div>
+                  <div><div class="display f20" style="color:var(--ink)">Брифинг за вторник, 20 юни</div><div class="row g8 mt4"><span class="badge b-green"><span class="dot dot-green" style="width:6px;height:6px"></span>Генериран днес в 08:02</span><span class="f12 faint">6 избрани от 48 прегледани заглавия</span></div></div></div>
+                <span class="btn btn-secondary btn-sm">Генерирай отново ↻</span>
+              </div>
+              <div class="brass-rule mb12" style="position:relative;z-index:1"></div>
+              <p class="f14" style="color:var(--ink-2);line-height:1.68;margin:0;max-width:640px;position:relative;z-index:1">Уискито поскъпва на едро заради слаба реколта малц, а у нас вдигането на акциза се отлага за есента, текущите цени са спокойни до октомври. Regal отчита 9% ръст на онлайн поръчките, а eDrinks.bg сваля цените на джина преди лятото, разумно е да сверим нашите.</p>
+              <div class="row g16 mt16 wrap" style="position:relative;z-index:1">
+                <span class="f11 faint">Прегледани:</span>
+                <span class="src">Regal.bg</span><span class="src">Economic.bg</span><span class="src">Capital.bg</span><span class="src">The Drinks Business <span class="en">EN</span></span><span class="src">VinePair <span class="en">EN</span></span>
+                <span class="src" style="color:var(--danger)">PUNCH (грешка)</span>
+              </div>
+            </div>
+
+            <!-- actionable rows -->
+            <div class="card"><div class="card-head"><div><div class="card-title serif">Материали за днес</div><div class="card-desc">Всеки ред можеш да превърнеш в пост или блог тема с едно докосване.</div></div><span class="badge b-quiet tnum">6 броя</span></div>
+              <div class="card-body" style="padding-top:12px">
+                <div class="brow">
+                  <span class="brow-n">01</span>
+                  <div class="grow"><div class="row g8 mb4 wrap"><span class="badge b-gold">Пазар</span><span class="w600 f14" style="color:var(--ink)">Онлайн продажбите на алкохол растат с 9%</span></div><div class="f12 muted" style="line-height:1.5">Силен сезон за e-commerce доставки, водени от премиум уиски и розе.</div><div class="src mt6">Regal.bg<span>·</span>20 юни</div></div>
+                  <div class="row g6 none"><span class="act ox"><span class="a-ico">✦</span>→ Пост</span><span class="act"><span class="a-ico">✎</span>→ Блог тема</span></div>
+                </div>
+                <div class="brow">
+                  <span class="brow-n">02</span>
+                  <div class="grow"><div class="row g8 mb4 wrap"><span class="badge b-gold">Пазар</span><span class="w600 f14" style="color:var(--ink)">Шотландският малц поскъпва, цените на едро нагоре</span></div><div class="f12 muted" style="line-height:1.5">Glenfiddich и Macallan вероятно ще поскъпнат до есента, заредѝ сега.</div><div class="src mt6">The Drinks Business<span>·</span>19 юни<span class="en">EN</span></div></div>
+                  <div class="row g6 none"><span class="act ox"><span class="a-ico">✦</span>→ Пост</span><span class="act"><span class="a-ico">✎</span>→ Блог тема</span></div>
+                </div>
+                <div class="brow">
+                  <span class="brow-n">03</span>
+                  <div class="grow"><div class="row g8 mb4 wrap"><span class="badge b-ox">Конкуренция</span><span class="w600 f14" style="color:var(--ink)">eDrinks.bg сваля цените на джина преди лятото</span></div><div class="f12 muted" style="line-height:1.5">Bombay Sapphire и Beefeater с до 18% намаление при конкурента.</div><div class="src mt6">Economic.bg<span>·</span>18 юни</div></div>
+                  <div class="row g6 none"><span class="act ox"><span class="a-ico">✦</span>→ Пост</span><span class="act"><span class="a-ico">✎</span>→ Блог тема</span></div>
+                </div>
+                <div class="brow">
+                  <span class="brow-n">04</span>
+                  <div class="grow"><div class="row g8 mb4 wrap"><span class="badge b-amber">Акцизи</span><span class="w600 f14" style="color:var(--ink)">Вдигането на акциза се отлага за есента</span></div><div class="f12 muted" style="line-height:1.5">Тримесечен гратис, текущите цени са валидни поне до октомври.</div><div class="src mt6">Capital.bg<span>·</span>18 юни</div></div>
+                  <div class="row g6 none"><span class="act ox"><span class="a-ico">✦</span>→ Пост</span><span class="act"><span class="a-ico">✎</span>→ Блог тема</span></div>
+                </div>
+                <div class="brow">
+                  <span class="brow-n">05</span>
+                  <div class="grow"><div class="row g8 mb4 wrap"><span class="badge b-gold">Брандове</span><span class="w600 f14" style="color:var(--ink)">Aperol пуска лимитирана серия за лятото на 2026</span></div><div class="f12 muted" style="line-height:1.5">Нова бутилка и кампания около Aperol Spritz, държим артикула на склад.</div><div class="src mt6">VinePair<span>·</span>17 юни<span class="en">EN</span></div></div>
+                  <div class="row g6 none"><span class="act ox"><span class="a-ico">✦</span>→ Пост</span><span class="act"><span class="a-ico">✎</span>→ Блог тема</span></div>
+                </div>
+                <div class="brow">
+                  <span class="brow-n">06</span>
+                  <div class="grow"><div class="row g8 mb4 wrap"><span class="badge b-ox">Конкуренция</span><span class="w600 f14" style="color:var(--ink)">Безплатната доставка става стандарт при онлайн търговците</span></div><div class="f12 muted" style="line-height:1.5">Вериги вдигат прага под 50 €, имаме същия праг, добра тема да го припомним.</div><div class="src mt6">Economic.bg<span>·</span>17 юни</div></div>
+                  <div class="row g6 none"><span class="act ox"><span class="a-ico">✦</span>→ Пост</span><span class="act"><span class="a-ico">✎</span>→ Блог тема</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== RECOMMENDATION ===================== -->
+  <div class="rec">
+    <h3>Препоръка</h3>
+    <p><b>04 · Бриф</b> е най-добрият избор по подразбиране за този екран. Героят-бриф дава честните знаци, които одитът поиска (генериран в 08:02, кои източници са прегледани, предупреждение при липсващ дайджест), а номерираните редове правят находката от одита очевидна: всеки материал има „→ Пост“ и „→ Блог тема“ на едно и също място. Превръщането на новина в съдържание е едно докосване, точно работата на този екран.</p>
+    <p><b>01 · Списание</b> печели, ако държим на премиум усещането и Мая първо чете, после действа, най-вярно на марката „Хартия“. <b>03 · Раздел</b> е по-силен, когато целта е концентрирана работа върху един материал наведнъж, едрите действия в детайла са най-ясни. <b>02 · Лента</b> е най-добра, ако приемствеността е важна, лесно връщане към вчерашна тема и усещане за ритъм.</p>
+    <p style="color:#9a8a73;margin-top:14px">Можем да смесваме: героят-бриф на 04 + редакционните рубрики на 01, или редовете за действие на 04 с детайл-панела на 03 при докосване. Кажи кои елементи ти допадат и ще ги слея.</p>
+  </div>
+
+</div>
+</body>
+</html>

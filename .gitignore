@@ -49,8 +49,11 @@ __pycache__/
 /tools/content-studio/assets/_smoke/
 /tools/content-studio/assets/_frames/
 /tools/content-studio/assets/_test-product.json
-# stray screenshots from local browser checks
+# stray screenshots / capture frames from local browser checks
 /*.png
+/*.jpeg
+/*.jpg
+.imgout/
 .playwright-mcp/
 
 # vercel

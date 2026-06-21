@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Дневник · четири направления · DrinkBring Control</title>
+<link rel="stylesheet" href="kit.css">
+<style>
+  /* ---- page-local widgets (genuinely specific to the Дневник screen) ---- */
+
+  /* filter chips row shared by every direction */
+  .chips{display:flex;flex-wrap:wrap;gap:7px;}
+  .chip{display:inline-flex;align-items:center;gap:7px;border-radius:20px;padding:5px 12px;
+    font:600 12px var(--sans);border:1px solid var(--line);background:var(--card-2);
+    color:var(--muted);cursor:pointer;white-space:nowrap;}
+  .chip:hover{border-color:var(--line-strong);}
+  .chip.on{background:var(--oxblood-soft);border-color:#e8c2bd;color:var(--oxblood);}
+  .chip .c{font:600 11px var(--mono);opacity:.8;}
+  .who{display:flex;align-items:center;gap:7px;border:1px solid var(--line);border-radius:9px;
+    padding:6px 11px;background:var(--card-2);color:var(--ink-2);font:500 12.5px var(--sans);}
+
+  /* before → after price token (the "Преди → След" column of meaning) */
+  .pa{display:inline-flex;align-items:center;gap:7px;font-variant-numeric:tabular-nums;white-space:nowrap;}
+  .pa .b{color:var(--faint);text-decoration:line-through;text-decoration-color:#c6b79e;}
+  .pa .ar{color:var(--gold);font-size:13px;}
+  .pa .a{color:var(--ink);font-weight:600;}
+
+  /* kind dot used in the timeline + grouped views */
+  .kdot{width:10px;height:10px;border-radius:50%;flex:none;}
+  .k-price{background:var(--oxblood);}
+  .k-desc{background:var(--amber);}
+  .k-blog{background:var(--gold-2);}
+  .k-social{background:var(--info);}
+  .k-member{background:#7a5a8a;}
+  .k-system{background:var(--faint);}
+
+  /* legend strip */
+  .legend{display:flex;flex-wrap:wrap;gap:14px;align-items:center;}
+  .legend .lg{display:inline-flex;align-items:center;gap:6px;font:500 11.5px var(--sans);color:var(--muted);}
+
+  /* timeline (01) · rail-colored entries with a left action stripe */
+  .ev{position:relative;padding:13px 16px 13px 18px;border:1px solid var(--line);border-radius:11px;
+    background:var(--card-2);}
+  .ev + .ev{margin-top:10px;}
+  .ev::before{content:"";position:absolute;left:0;top:12px;bottom:12px;width:3px;border-radius:3px;background:var(--line-strong);}
+  .ev.price::before{background:var(--oxblood);}
+  .ev.desc::before{background:var(--amber);}
+  .ev.blog::before{background:var(--gold-2);}
+  .ev.social::before{background:var(--info);}
+  .ev.member::before{background:#7a5a8a;}
+  .ev.system::before{background:var(--faint);}
+  .day-rule{display:flex;align-items:center;gap:12px;margin:6px 0 12px;}
+  .day-rule .dl{font:600 11px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--faint);white-space:nowrap;}
+  .day-rule .ln{flex:1;height:1px;background:linear-gradient(90deg,var(--line-strong),transparent);}
+
+  /* master-detail list rows (03) */
+  .lrow{display:flex;gap:11px;align-items:flex-start;padding:12px 16px;border-bottom:1px solid var(--line-2);cursor:pointer;}
+  .lrow:hover{background:var(--card-3);}
+  .lrow.sel{background:var(--card-3);box-shadow:inset 3px 0 0 var(--oxblood);}
+
+  /* grouped day header (04) */
+  .gday{display:flex;align-items:center;gap:12px;padding:12px 18px;background:var(--paper-2);
+    border:1px solid var(--line);border-radius:11px;cursor:pointer;}
+  .gday .cv{font:600 11px var(--mono);color:var(--gold);background:var(--gold-soft);border:1px solid #e6cf94;
+    border-radius:20px;padding:1px 9px;}
+  .caret{font-size:12px;color:var(--faint);transition:none;}
+
+  /* detail value block (03) */
+  .kv{display:flex;justify-content:space-between;gap:16px;padding:9px 0;border-bottom:1px solid var(--line-2);}
+  .kv:last-child{border-bottom:none;}
+  .kv .k{font:500 12.5px var(--sans);color:var(--faint);}
+  .kv .v{font:600 13px var(--sans);color:var(--ink);text-align:right;}
+</style>
+</head>
+<body>
+<div class="canvas">
+
+  <!-- ===================== SHOWCASE HEAD ===================== -->
+  <header class="sc-head">
+    <div class="eyebrow">DrinkBring Control · проучване на оформление</div>
+    <h1>Дневник · четири направления</h1>
+    <p>Същият екран, същите реални данни, четири структурно различни оформления за един и същ въпрос: <em>какво докосна магазина, кога, кой го направи и мога ли да го върна.</em> Всяко записано действие (качена цена, AI описание, публикуван блог или социален пост) минава оттук, с режим Тренировка или На живо и възможност да върнеш предишната цена. Превърти надолу, за да ги сравниш. Препоръката е в края. Цветовете са едни и същи навсякъде, тук сравняваме <em>подредбата</em>, не марката.</p>
+  </header>
+
+  <!-- ===================== DIRECTION 01 · ХРОНОЛОГИЯ ===================== -->
+  <section class="dir">
+    <div class="dir-head">
+      <div class="dir-label"><span class="n">01</span> Хронология · разказ по време</div>
+      <div class="dir-why">Една колона, най-новото отгоре, всяко действие като карта с цветна лента по вида (цена, описание, блог, социални). Чете се като разказ: „ето какво се случи с магазина“. Най-малко мисловно натоварване, върни предишната цена живее вътре в самата карта.</div>
+    </div>
+    <div class="spec">
+      <div><b>Структура</b>филтри → една вертикална хронология, новото отгоре, лента по вида, разделители по дни</div>
+      <div><b>Фокус</b>разказът: какво докосна магазина и кога, в естествен ред</div>
+      <div><b>Връщане</b>бутон „Върни предишната цена“ вътре в картата на ценовото действие</div>
+      <div><b>Моб.</b>идеално, една колона си остава една колона</div>
+    </div>
+    <div class="frame">
+      <div class="shell">
+        <aside class="rail">
+          <div class="brand"><div class="brand-mark">D</div><div><div class="brand-name">DrinkBring</div><div class="brand-sub">CONTROL</div></div></div>
+          <div class="mode-switch"><div class="row between mb8"><span class="kicker">Режим</span><span class="tg"><i></i></span></div><div class="row g8"><span class="dot dot-amber"></span><span class="w600 f14" style="color:#6a4e16">Тренировка</span></div></div>
+          <nav class="grow">
+            <div class="nav-sec"><div class="kicker">Операции</div>
+              <div class="nav-item"><span class="nav-ico">◎</span>Пулс</div>
+              <div class="nav-item"><span class="nav-ico">▦</span>Каталог<span class="nav-badge">51</span></div>
+              <div class="nav-item"><span class="nav-ico">⇄</span>Конкуренти<span class="nav-badge dot">274</span></div></div>
+            <div class="nav-sec"><div class="kicker">Растеж</div>
+              <div class="nav-item"><span class="nav-ico">✦</span>Социални</div>
+              <div class="nav-item"><span class="nav-ico">✎</span>Блог<span class="nav-badge">1</span></div>
+              <div class="nav-item"><span class="nav-ico">▶</span>Видео студио</div></div>
+            <div class="nav-sec"><div class="kicker">Инструменти</div>
+              <div class="nav-item"><span class="nav-ico">▤</span>Дайджест</div>
+              <div class="nav-item active"><span class="nav-ico">◷</span>Дневник</div>
+              <div class="nav-item"><span class="nav-ico">⚙</span>Настройки</div></div>
+          </nav>
+          <div class="acct"><div class="avatar">М</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">Мая</div><div class="f11 faint">собственик</div></div><span class="faint" style="cursor:pointer">⎋</span></div>
+        </aside>
+        <div class="main">
+          <div class="topbar"><div class="search"><span>⌕</span> Търси в дневника…</div><div class="grow"></div><span class="pill"><span class="dot dot-amber"></span>Тренировка</span><span style="font-size:18px">⌁</span></div>
+          <div class="content">
+            <div class="page-head"><div class="eyebrow">История</div><div class="page-title">Дневник</div><div class="page-desc">Какво се промени, кога и от кого. Всяко действие е записано срещу човека, който го е направил.</div></div>
+
+            <!-- filter chips + who -->
+            <div class="row between wrap g12">
+              <div class="chips">
+                <span class="chip on">Всички <span class="c">200</span></span>
+                <span class="chip">Цени <span class="c">86</span></span>
+                <span class="chip">Описания <span class="c">63</span></span>
+                <span class="chip">Блог <span class="c">4</span></span>
+                <span class="chip">Социални <span class="c">11</span></span>
+                <span class="chip">Екип <span class="c">7</span></span>
+                <span class="chip">Система <span class="c">29</span></span>
+              </div>
+              <span class="who"><span class="faint">◔</span> Всички хора <span class="faint">▾</span></span>
+            </div>
+
+            <!-- legend -->
+            <div class="legend" style="padding:0 2px">
+              <span class="lg"><span class="kdot k-price"></span>Цена</span>
+              <span class="lg"><span class="kdot k-desc"></span>Описание</span>
+              <span class="lg"><span class="kdot k-blog"></span>Блог</span>
+              <span class="lg"><span class="kdot k-social"></span>Социални</span>
+              <span class="lg"><span class="kdot k-member"></span>Екип</span>
+              <span class="lg"><span class="kdot k-system"></span>Система</span>
+            </div>
+
+            <div class="card flush" style="background:transparent;border:none;box-shadow:none">
+              <div class="day-rule"><span class="dl">Днес · 20 юни</span><span class="ln"></span></div>
+
+              <div class="ev price">
+                <div class="row between g12 start">
+                  <div class="grow">
+                    <div class="row g8 mb4"><span class="badge b-green">приложено</span><span class="badge b-green">На живо</span><span class="f11 mono faint">08:12</span></div>
+                    <div class="w600 f14" style="color:var(--ink)">Цена · Glenfiddich 12 г.</div>
+                    <div class="row g10 mt6"><span class="pa"><span class="b">44,90 €</span><span class="ar">→</span><span class="a">41,90 €</span></span><span class="f12 faint">за да сме под Vinprom.bg</span></div>
+                  </div>
+                  <div class="col end g8 none right">
+                    <div class="row g8"><span class="avatar" style="width:24px;height:24px;font-size:11px">М</span><span class="f12" style="color:var(--ink)">Мая</span></div>
+                    <span class="btn btn-secondary btn-sm">↩ Върни 44,90 €</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="ev desc">
+                <div class="row between g12 start">
+                  <div class="grow">
+                    <div class="row g8 mb4"><span class="badge b-green">приложено</span><span class="badge b-amber">Тренировка</span><span class="f11 mono faint">08:05</span></div>
+                    <div class="w600 f14" style="color:var(--ink)">Описание · Hennessy VS 0.7</div>
+                    <div class="f12 faint mt6" style="max-width:430px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">„Кехлибарен коняк с нотки на ванилия и дъб, идеален за бавна вечер…“</div>
+                  </div>
+                  <div class="col end g8 none"><div class="row g8"><span class="avatar" style="width:24px;height:24px;font-size:11px;background:#6f7a4a">П</span><span class="f12" style="color:var(--ink)">Пламен</span></div></div>
+                </div>
+              </div>
+
+              <div class="ev social">
+                <div class="row between g12 start">
+                  <div class="grow">
+                    <div class="row g8 mb4"><span class="badge b-green">публикувано</span><span class="badge b-green">На живо</span><span class="f11 mono faint">07:40</span></div>
+                    <div class="w600 f14" style="color:var(--ink)">Социални · „Лятна селекция розе“</div>
+                    <div class="f12 faint mt6">Instagram + Facebook · 3 снимки</div>
+                  </div>
+                  <div class="col end g8 none"><div class="row g8"><span class="avatar" style="width:24px;height:24px;font-size:11px">М</span><span class="f12" style="color:var(--ink)">Мая</span></div></div>
+                </div>
+              </div>
+
+              <div class="ev system">
+                <div class="row between g12 start">
+                  <div class="grow">
+                    <div class="row g8 mb4"><span class="badge b-info">готово</span><span class="f11 mono faint">06:30</span></div>
+                    <div class="w600 f14" style="color:var(--ink)">Проверка на цени у конкуренти</div>
+                    <div class="f12 faint mt6">12 магазина сверени · 274 продукта под нашите цени</div>
+                  </div>
+                  <div class="col end g8 none"><div class="row g6"><span class="faint">◔</span><span class="f12 faint">Система · автоматично</span></div></div>
+                </div>
+              </div>
+
+              <div class="day-rule mt16"><span class="dl">Вчера · 19 юни</span><span class="ln"></span></div>
+
+              <div class="ev price">
+                <div class="row between g12 start">
+                  <div class="grow">
+                    <div class="row g8 mb4"><span class="badge b-quiet">отказано</span><span class="badge b-amber">Тренировка</span><span class="f11 mono faint">17:55</span></div>
+                    <div class="w600 f14" style="color:var(--ink)">Цена · Jameson 0.7</div>
+                    <div class="row g10 mt6"><span class="pa"><span class="b">23,90 €</span><span class="ar">→</span><span class="a">21,50 €</span></span><span class="f12 faint">Ивелин реши да не сваля</span></div>
+                  </div>
+                  <div class="col end g8 none"><div class="row g8"><span class="avatar" style="width:24px;height:24px;font-size:11px;background:#4a6f7a">И</span><span class="f12" style="color:var(--ink)">Ивелин</span></div></div>
+                </div>
+              </div>
+
+              <div class="ev blog">
+                <div class="row between g12 start">
+                  <div class="grow">
+                    <div class="row g8 mb4"><span class="badge b-green">публикувано</span><span class="badge b-green">На живо</span><span class="f11 mono faint">15:20</span></div>
+                    <div class="w600 f14 row g6" style="color:var(--ink)">Блог · „Уиски за начинаещи“ <span class="f11 faint">↗</span></div>
+                    <div class="f12 faint mt6">Статия в магазина · 1 240 думи</div>
+                  </div>
+                  <div class="col end g8 none"><div class="row g8"><span class="avatar" style="width:24px;height:24px;font-size:11px">М</span><span class="f12" style="color:var(--ink)">Мая</span></div></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== DIRECTION 02 · ТАБЛИЦА ===================== -->
+  <section class="dir">
+    <div class="dir-head">
+      <div class="dir-label"><span class="n">02</span> Таблица · колони на смисъла</div>
+      <div class="dir-why">Една плътна таблица със стабилни колони: Кога · Кой · Какво · Преди → След · Режим · Връщане. Най-силна за сверяване и одит, когато искаш да минеш през много редове бързо или да докажеш кой какво е направил. „Върни предишната цена“ е действие в края на реда.</div>
+    </div>
+    <div class="spec">
+      <div><b>Структура</b>филтри → една плътна таблица · Кога · Кой · Какво · Преди→След · Режим · действие</div>
+      <div><b>Фокус</b>сверяване и одит: много редове, фиксирани колони, бърз преглед</div>
+      <div><b>Връщане</b>бутон „Върни“ в последната колона, само при качена цена на живо</div>
+      <div><b>Моб.</b>таблицата се скролва водоравно, или пада в компактни редове</div>
+    </div>
+    <div class="frame">
+      <div class="shell">
+        <aside class="rail">
+          <div class="brand"><div class="brand-mark">D</div><div><div class="brand-name">DrinkBring</div><div class="brand-sub">CONTROL</div></div></div>
+          <div class="mode-switch"><div class="row between mb8"><span class="kicker">Режим</span><span class="tg"><i></i></span></div><div class="row g8"><span class="dot dot-amber"></span><span class="w600 f14" style="color:#6a4e16">Тренировка</span></div></div>
+          <nav class="grow">
+            <div class="nav-sec"><div class="kicker">Операции</div>
+              <div class="nav-item"><span class="nav-ico">◎</span>Пулс</div>
+              <div class="nav-item"><span class="nav-ico">▦</span>Каталог<span class="nav-badge">51</span></div>
+              <div class="nav-item"><span class="nav-ico">⇄</span>Конкуренти<span class="nav-badge dot">274</span></div></div>
+            <div class="nav-sec"><div class="kicker">Растеж</div>
+              <div class="nav-item"><span class="nav-ico">✦</span>Социални</div>
+              <div class="nav-item"><span class="nav-ico">✎</span>Блог<span class="nav-badge">1</span></div>
+              <div class="nav-item"><span class="nav-ico">▶</span>Видео студио</div></div>
+            <div class="nav-sec"><div class="kicker">Инструменти</div>
+              <div class="nav-item"><span class="nav-ico">▤</span>Дайджест</div>
+              <div class="nav-item active"><span class="nav-ico">◷</span>Дневник</div>
+              <div class="nav-item"><span class="nav-ico">⚙</span>Настройки</div></div>
+          </nav>
+          <div class="acct"><div class="avatar">М</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">Мая</div><div class="f11 faint">собственик</div></div><span class="faint" style="cursor:pointer">⎋</span></div>
+        </aside>
+        <div class="main">
+          <div class="topbar"><div class="search"><span>⌕</span> Търси в дневника…</div><div class="grow"></div><span class="pill"><span class="dot dot-amber"></span>Тренировка</span><span style="font-size:18px">⌁</span></div>
+          <div class="content">
+            <div class="page-head"><div class="eyebrow">История</div><div class="page-title">Дневник</div><div class="page-desc">Какво се промени, кога и от кого. Всяко действие е записано срещу човека, който го е направил.</div></div>
+
+            <div class="row between wrap g12">
+              <div class="chips">
+                <span class="chip on">Всички <span class="c">200</span></span>
+                <span class="chip">Цени <span class="c">86</span></span>
+                <span class="chip">Описания <span class="c">63</span></span>
+                <span class="chip">Блог <span class="c">4</span></span>
+                <span class="chip">Социални <span class="c">11</span></span>
+                <span class="chip">Екип <span class="c">7</span></span>
+                <span class="chip">Система <span class="c">29</span></span>
+              </div>
+              <span class="who"><span class="faint">◔</span> Всички хора <span class="faint">▾</span></span>
+            </div>
+
+            <div class="card">
+              <div class="card-body" style="padding:16px 18px 10px">
+                <table class="tbl">
+                  <thead><tr>
+                    <th>Кога</th><th>Кой</th><th>Какво</th><th>Преди → След</th><th>Режим</th><th class="right"></th>
+                  </tr></thead>
+                  <tbody>
+                    <tr>
+                      <td class="nowrap tnum"><div style="color:var(--ink-2)">20.06.26</div><div class="sub">08:12</div></td>
+                      <td class="nowrap"><div class="row g8"><span class="avatar" style="width:24px;height:24px;font-size:11px">М</span><div><div class="f12" style="color:var(--ink)">Мая</div><div class="f11" style="color:var(--gold)">собственик</div></div></div></td>
+                      <td><div class="row g8"><span class="kdot k-price"></span><div><div class="w600 f13" style="color:var(--ink)">Glenfiddich 12 г.</div><div class="sub">Цена · приложено</div></div></div></td>
+                      <td><span class="pa"><span class="b">44,90</span><span class="ar">→</span><span class="a">41,90 €</span></span></td>
+                      <td><span class="badge b-green">На живо</span></td>
+                      <td class="right"><span class="btn btn-secondary btn-sm nowrap">↩ Върни 44,90 €</span></td>
+                    </tr>
+                    <tr>
+                      <td class="nowrap tnum"><div style="color:var(--ink-2)">20.06.26</div><div class="sub">08:05</div></td>
+                      <td class="nowrap"><div class="row g8"><span class="avatar" style="width:24px;height:24px;font-size:11px;background:#6f7a4a">П</span><div class="f12" style="color:var(--ink)">Пламен</div></div></td>
+                      <td><div class="row g8"><span class="kdot k-desc"></span><div><div class="w600 f13" style="color:var(--ink)">Hennessy VS 0.7</div><div class="sub">Описание · приложено</div></div></div></td>
+                      <td><span class="f12 faint">текст обновен</span></td>
+                      <td><span class="badge b-amber">Тренировка</span></td>
+                      <td class="right"></td>
+                    </tr>
+                    <tr>
+                      <td class="nowrap tnum"><div style="color:var(--ink-2)">20.06.26</div><div class="sub">07:40</div></td>
+                      <td class="nowrap"><div class="row g8"><span class="avatar" style="width:24px;height:24px;font-size:11px">М</span><div class="f12" style="color:var(--ink)">Мая</div></div></td>
+                      <td><div class="row g8"><span class="kdot k-social"></span><div><div class="w600 f13" style="color:var(--ink)">„Лятна селекция розе“</div><div class="sub">Социални · публикувано</div></div></div></td>
+                      <td><span class="f12 faint">Instagram + Facebook</span></td>
+                      <td><span class="badge b-green">На живо</span></td>
+                      <td class="right"></td>
+                    </tr>
+                    <tr>
+                      <td class="nowrap tnum"><div style="color:var(--ink-2)">20.06.26</div><div class="sub">06:30</div></td>
+                      <td class="nowrap"><div class="row g6"><span class="faint">◔</span><div><div class="f12" style="color:var(--ink)">Система</div><div class="sub">автоматично</div></div></div></td>
+                      <td><div class="row g8"><span class="kdot k-system"></span><div><div class="w600 f13" style="color:var(--ink)">Проверка на цени</div><div class="sub">Система · готово</div></div></div></td>
+                      <td><span class="f12 faint">12 магазина · 274 под нас</span></td>
+                      <td><span class="f12 faint">·</span></td>
+                      <td class="right"></td>
+                    </tr>
+                    <tr>
+                      <td class="nowrap tnum"><div style="color:var(--ink-2)">19.06.26</div><div class="sub">17:55</div></td>
+                      <td class="nowrap"><div class="row g8"><span class="avatar" style="width:24px;height:24px;font-size:11px;background:#4a6f7a">И</span><div class="f12" style="color:var(--ink)">Ивелин</div></div></td>
+                      <td><div class="row g8"><span class="kdot k-price"></span><div><div class="w600 f13" style="color:var(--ink)">Jameson 0.7</div><div class="sub">Цена · отказано</div></div></div></td>
+                      <td><span class="pa"><span class="b">23,90</span><span class="ar">→</span><span class="a" style="color:var(--faint);font-weight:500">21,50 €</span></span></td>
+                      <td><span class="badge b-amber">Тренировка</span></td>
+                      <td class="right"></td>
+                    </tr>
+                    <tr>
+                      <td class="nowrap tnum"><div style="color:var(--ink-2)">19.06.26</div><div class="sub">15:20</div></td>
+                      <td class="nowrap"><div class="row g8"><span class="avatar" style="width:24px;height:24px;font-size:11px">М</span><div class="f12" style="color:var(--ink)">Мая</div></div></td>
+                      <td><div class="row g8"><span class="kdot k-blog"></span><div><div class="w600 f13 row g6" style="color:var(--ink)">„Уиски за начинаещи“ <span class="f11 faint">↗</span></div><div class="sub">Блог · публикувано</div></div></div></td>
+                      <td><span class="f12 faint">статия в магазина</span></td>
+                      <td><span class="badge b-green">На живо</span></td>
+                      <td class="right"></td>
+                    </tr>
+                    <tr>
+                      <td class="nowrap tnum"><div style="color:var(--ink-2)">19.06.26</div><div class="sub">11:08</div></td>
+                      <td class="nowrap"><div class="row g8"><span class="avatar" style="width:24px;height:24px;font-size:11px">М</span><div class="f12" style="color:var(--ink)">Мая</div></div></td>
+                      <td><div class="row g8"><span class="kdot k-price"></span><div><div class="w600 f13" style="color:var(--ink)">Grey Goose 0.7</div><div class="sub">Цена · върнато</div></div></div></td>
+                      <td><span class="pa"><span class="b">42,30</span><span class="ar">→</span><span class="a">46,00 €</span></span></td>
+                      <td><span class="badge b-green">На живо</span></td>
+                      <td class="right"><span class="f11 faint nowrap">върната от Мая</span></td>
+                    </tr>
+                    <tr>
+                      <td class="nowrap tnum"><div style="color:var(--ink-2)">19.06.26</div><div class="sub">09:14</div></td>
+                      <td class="nowrap"><div class="row g6"><span class="faint">◔</span><div class="f12" style="color:var(--ink)">Система</div></div></td>
+                      <td><div class="row g8"><span class="kdot k-member"></span><div><div class="w600 f13" style="color:var(--ink)">Ивелин влезе в таблото</div><div class="sub">Екип · вход</div></div></div></td>
+                      <td><span class="f12 faint">·</span></td>
+                      <td><span class="f12 faint">·</span></td>
+                      <td class="right"></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <div class="card-body" style="padding:0 18px 16px"><div class="row between"><span class="f12 faint">Показани 8 от 200 записа · подредени по време</span><span class="f12 faint mono">обновено 08:14</span></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== DIRECTION 03 · РАЗДЕЛ ===================== -->
+  <section class="dir">
+    <div class="dir-head">
+      <div class="dir-label"><span class="n">03</span> Раздел · списък и пълна карта</div>
+      <div class="dir-why">Списък с компактни събития вляво, цялата истина за избраното събитие вдясно: кога точно, кой, преди и след, в кой режим, плюс едно ясно действие „Върни предишната цена“ с потвърждение. Най-добра, когато едно връщане е важно и не искаш да го объркаш.</div>
+    </div>
+    <div class="spec">
+      <div><b>Структура</b>филтри → две колони: списък събития вляво · пълна карта на избраното вдясно</div>
+      <div><b>Фокус</b>едно събитие на фокус: целият контекст преди да върнеш или провериш</div>
+      <div><b>Връщане</b>голям бутон в детайла, с потвърждение „ще се качи на живо“</div>
+      <div><b>Моб.</b>избор отваря детайла на цял екран, със стрелка назад към списъка</div>
+    </div>
+    <div class="frame">
+      <div class="shell">
+        <aside class="rail">
+          <div class="brand"><div class="brand-mark">D</div><div><div class="brand-name">DrinkBring</div><div class="brand-sub">CONTROL</div></div></div>
+          <div class="mode-switch live"><div class="row between mb8"><span class="kicker">Режим</span><span class="tg live"><i></i></span></div><div class="row g8"><span class="dot dot-green"></span><span class="w600 f14" style="color:#23492f">На живо</span></div></div>
+          <nav class="grow">
+            <div class="nav-sec"><div class="kicker">Операции</div>
+              <div class="nav-item"><span class="nav-ico">◎</span>Пулс</div>
+              <div class="nav-item"><span class="nav-ico">▦</span>Каталог<span class="nav-badge">51</span></div>
+              <div class="nav-item"><span class="nav-ico">⇄</span>Конкуренти<span class="nav-badge dot">274</span></div></div>
+            <div class="nav-sec"><div class="kicker">Растеж</div>
+              <div class="nav-item"><span class="nav-ico">✦</span>Социални</div>
+              <div class="nav-item"><span class="nav-ico">✎</span>Блог<span class="nav-badge">1</span></div>
+              <div class="nav-item"><span class="nav-ico">▶</span>Видео студио</div></div>
+            <div class="nav-sec"><div class="kicker">Инструменти</div>
+              <div class="nav-item"><span class="nav-ico">▤</span>Дайджест</div>
+              <div class="nav-item active"><span class="nav-ico">◷</span>Дневник</div>
+              <div class="nav-item"><span class="nav-ico">⚙</span>Настройки</div></div>
+          </nav>
+          <div class="acct"><div class="avatar">М</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">Мая</div><div class="f11 faint">собственик</div></div><span class="faint" style="cursor:pointer">⎋</span></div>
+        </aside>
+        <div class="main">
+          <div class="topbar"><div class="search"><span>⌕</span> Търси в дневника…</div><div class="grow"></div><span class="pill"><span class="dot dot-green"></span>На живо</span><span style="font-size:18px">⌁</span></div>
+          <div class="content">
+            <div class="page-head"><div class="eyebrow">История</div><div class="page-title">Дневник</div><div class="page-desc">Какво се промени, кога и от кого. Всяко действие е записано срещу човека, който го е направил.</div></div>
+
+            <div class="chips">
+              <span class="chip on">Всички <span class="c">200</span></span>
+              <span class="chip">Цени <span class="c">86</span></span>
+              <span class="chip">Описания <span class="c">63</span></span>
+              <span class="chip">Блог <span class="c">4</span></span>
+              <span class="chip">Социални <span class="c">11</span></span>
+              <span class="chip">Екип <span class="c">7</span></span>
+              <span class="chip">Система <span class="c">29</span></span>
+            </div>
+
+            <div class="split">
+              <!-- list -->
+              <div class="split-list">
+                <div class="row between" style="padding:11px 16px;border-bottom:1px solid var(--line)"><span class="kicker">200 записа</span><span class="who" style="padding:3px 9px;font-size:11.5px">Всички хора ▾</span></div>
+                <div class="lrow sel">
+                  <span class="kdot k-price mt4"></span>
+                  <div class="grow"><div class="w600 f13" style="color:var(--ink)">Glenfiddich 12 г.</div><div class="f11 faint mt2">Цена · Мая · 41,90 €</div></div>
+                  <div class="col end none"><span class="f11 mono faint">08:12</span><span class="badge b-green mt4" style="font-size:10px;padding:1px 7px">На живо</span></div>
+                </div>
+                <div class="lrow">
+                  <span class="kdot k-desc mt4"></span>
+                  <div class="grow"><div class="w600 f13" style="color:var(--ink)">Hennessy VS 0.7</div><div class="f11 faint mt2">Описание · Пламен</div></div>
+                  <div class="col end none"><span class="f11 mono faint">08:05</span></div>
+                </div>
+                <div class="lrow">
+                  <span class="kdot k-social mt4"></span>
+                  <div class="grow"><div class="w600 f13" style="color:var(--ink)">„Лятна селекция розе“</div><div class="f11 faint mt2">Социални · Мая</div></div>
+                  <div class="col end none"><span class="f11 mono faint">07:40</span></div>
+                </div>
+                <div class="lrow">
+                  <span class="kdot k-system mt4"></span>
+                  <div class="grow"><div class="w600 f13" style="color:var(--ink)">Проверка на цени</div><div class="f11 faint mt2">Система · 12 магазина</div></div>
+                  <div class="col end none"><span class="f11 mono faint">06:30</span></div>
+                </div>
+                <div class="lrow">
+                  <span class="kdot k-price mt4"></span>
+                  <div class="grow"><div class="w600 f13" style="color:var(--ink)">Jameson 0.7</div><div class="f11 faint mt2">Цена · Ивелин · отказано</div></div>
+                  <div class="col end none"><span class="f11 mono faint">вчера</span></div>
+                </div>
+                <div class="lrow">
+                  <span class="kdot k-blog mt4"></span>
+                  <div class="grow"><div class="w600 f13" style="color:var(--ink)">„Уиски за начинаещи“</div><div class="f11 faint mt2">Блог · Мая · публикувано</div></div>
+                  <div class="col end none"><span class="f11 mono faint">вчера</span></div>
+                </div>
+              </div>
+              <!-- detail -->
+              <div class="split-detail">
+                <div class="card-head" style="padding:18px 22px 0"><div><div class="row g8 mb8"><span class="badge b-ox">Цена</span><span class="badge b-green">приложено</span><span class="badge b-green">На живо</span></div><div class="card-title serif" style="font-size:20px">Glenfiddich 12 годишно уиски</div><div class="card-desc">Качена цена в магазина · обновено в CloudCart</div></div></div>
+                <div class="card-body" style="padding:14px 22px 6px">
+                  <div class="kv"><span class="k">Кога</span><span class="v">20 юни 2026, 08:12</span></div>
+                  <div class="kv"><span class="k">Кой</span><span class="v"><span class="row g8 end"><span class="avatar" style="width:22px;height:22px;font-size:10px">М</span>Мая · собственик</span></span></div>
+                  <div class="kv"><span class="k">Преди → След</span><span class="v"><span class="pa" style="font-size:15px"><span class="b">44,90 €</span><span class="ar">→</span><span class="a">41,90 €</span></span></span></div>
+                  <div class="kv"><span class="k">Защо</span><span class="v" style="font-weight:500;color:var(--muted);max-width:280px">за да сме под Vinprom.bg (35,40 €)</span></div>
+                  <div class="kv"><span class="k">Режим</span><span class="v"><span class="badge b-green">На живо · в магазина</span></span></div>
+                  <div class="kv"><span class="k">Артикул</span><span class="v mono" style="font-weight:500">WHIS-0421</span></div>
+                </div>
+                <div class="brass-rule" style="margin:8px 22px"></div>
+                <div class="card-body" style="padding:6px 22px 20px">
+                  <div class="card raised card-pad">
+                    <div class="row between g12">
+                      <div class="grow"><div class="w600 f14" style="color:var(--ink)">Върни предишната цена</div><div class="f12 faint mt2">Връща Glenfiddich 12 на <b style="color:var(--ink-2)">44,90 €</b>. Магазинът е <b style="color:var(--green)">На живо</b>, промяната ще се качи веднага.</div></div>
+                      <span class="btn btn-primary none nowrap">↩ Върни 44,90 €</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== DIRECTION 04 · ГРУПИРАН ===================== -->
+  <section class="dir">
+    <div class="dir-head">
+      <div class="dir-label"><span class="n">04</span> Групиран · по дни, сгъваемо</div>
+      <div class="dir-why">Дневникът, нарязан на дни. Всеки ден е заглавен ред с дата и брой действия, който се отваря и затваря. Добра, когато искаш да отговориш на „какво стана в понеделник“ или да минеш история назад, без да се давиш в един безкраен списък. Връщането е вътре в реда на деня.</div>
+    </div>
+    <div class="spec">
+      <div><b>Структура</b>филтри → дни като сгъваеми секции с дневен брой → редове действия вътре</div>
+      <div><b>Фокус</b>ритъмът по дни: колко и какво се случи всеки ден, със свиване</div>
+      <div><b>Връщане</b>компактен бутон „Върни“ в реда на ценовото действие вътре в деня</div>
+      <div><b>Моб.</b>чудесно, дните остават сгънати, отваряш само деня, който търсиш</div>
+    </div>
+    <div class="frame">
+      <div class="shell">
+        <aside class="rail">
+          <div class="brand"><div class="brand-mark">D</div><div><div class="brand-name">DrinkBring</div><div class="brand-sub">CONTROL</div></div></div>
+          <div class="mode-switch"><div class="row between mb8"><span class="kicker">Режим</span><span class="tg"><i></i></span></div><div class="row g8"><span class="dot dot-amber"></span><span class="w600 f14" style="color:#6a4e16">Тренировка</span></div></div>
+          <nav class="grow">
+            <div class="nav-sec"><div class="kicker">Операции</div>
+              <div class="nav-item"><span class="nav-ico">◎</span>Пулс</div>
+              <div class="nav-item"><span class="nav-ico">▦</span>Каталог<span class="nav-badge">51</span></div>
+              <div class="nav-item"><span class="nav-ico">⇄</span>Конкуренти<span class="nav-badge dot">274</span></div></div>
+            <div class="nav-sec"><div class="kicker">Растеж</div>
+              <div class="nav-item"><span class="nav-ico">✦</span>Социални</div>
+              <div class="nav-item"><span class="nav-ico">✎</span>Блог<span class="nav-badge">1</span></div>
+              <div class="nav-item"><span class="nav-ico">▶</span>Видео студио</div></div>
+            <div class="nav-sec"><div class="kicker">Инструменти</div>
+              <div class="nav-item"><span class="nav-ico">▤</span>Дайджест</div>
+              <div class="nav-item active"><span class="nav-ico">◷</span>Дневник</div>
+              <div class="nav-item"><span class="nav-ico">⚙</span>Настройки</div></div>
+          </nav>
+          <div class="acct"><div class="avatar">М</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">Мая</div><div class="f11 faint">собственик</div></div><span class="faint" style="cursor:pointer">⎋</span></div>
+        </aside>
+        <div class="main">
+          <div class="topbar"><div class="search"><span>⌕</span> Търси в дневника…</div><div class="grow"></div><span class="pill"><span class="dot dot-amber"></span>Тренировка</span><span style="font-size:18px">⌁</span></div>
+          <div class="content">
+            <div class="page-head"><div class="eyebrow">История</div><div class="page-title">Дневник</div><div class="page-desc">Какво се промени, кога и от кого. Всяко действие е записано срещу човека, който го е направил.</div></div>
+
+            <div class="row between wrap g12">
+              <div class="chips">
+                <span class="chip on">Всички <span class="c">200</span></span>
+                <span class="chip">Цени <span class="c">86</span></span>
+                <span class="chip">Описания <span class="c">63</span></span>
+                <span class="chip">Блог <span class="c">4</span></span>
+                <span class="chip">Социални <span class="c">11</span></span>
+                <span class="chip">Екип <span class="c">7</span></span>
+                <span class="chip">Система <span class="c">29</span></span>
+              </div>
+              <span class="who"><span class="faint">◔</span> Всички хора <span class="faint">▾</span></span>
+            </div>
+
+            <!-- DAY: today (open) -->
+            <div class="col g10">
+              <div class="gday">
+                <span class="caret">▾</span>
+                <div class="grow"><div class="w600" style="color:var(--ink);font-family:var(--serif);font-size:15px">Днес · вторник, 20 юни</div><div class="f12 faint">4 действия · 1 цена, 1 описание, 1 социални, 1 проверка</div></div>
+                <span class="cv">4</span>
+              </div>
+              <div class="card" style="margin-left:18px"><div class="card-body" style="padding:6px 18px">
+                <table class="tbl">
+                  <tbody>
+                    <tr>
+                      <td class="nowrap tnum sub" style="width:54px">08:12</td>
+                      <td><div class="row g8"><span class="kdot k-price"></span><div><div class="w600 f13" style="color:var(--ink)">Цена · Glenfiddich 12 г.</div><div class="sub"><span class="pa"><span class="b">44,90</span> <span class="ar">→</span> <span class="a">41,90 €</span></span> · Мая</div></div></div></td>
+                      <td><span class="badge b-green">На живо</span></td>
+                      <td class="right"><span class="btn btn-secondary btn-sm nowrap">↩ Върни</span></td>
+                    </tr>
+                    <tr>
+                      <td class="nowrap tnum sub">08:05</td>
+                      <td><div class="row g8"><span class="kdot k-desc"></span><div><div class="w600 f13" style="color:var(--ink)">Описание · Hennessy VS 0.7</div><div class="sub">текст обновен · Пламен</div></div></div></td>
+                      <td><span class="badge b-amber">Тренировка</span></td>
+                      <td class="right"></td>
+                    </tr>
+                    <tr>
+                      <td class="nowrap tnum sub">07:40</td>
+                      <td><div class="row g8"><span class="kdot k-social"></span><div><div class="w600 f13" style="color:var(--ink)">Социални · „Лятна селекция розе“</div><div class="sub">Instagram + Facebook · Мая</div></div></div></td>
+                      <td><span class="badge b-green">На живо</span></td>
+                      <td class="right"></td>
+                    </tr>
+                    <tr>
+                      <td class="nowrap tnum sub">06:30</td>
+                      <td><div class="row g8"><span class="kdot k-system"></span><div><div class="w600 f13" style="color:var(--ink)">Проверка на цени у конкуренти</div><div class="sub">12 магазина · 274 под нас · Система</div></div></div></td>
+                      <td><span class="f12 faint">·</span></td>
+                      <td class="right"></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div></div>
+            </div>
+
+            <!-- DAY: yesterday (open) -->
+            <div class="col g10">
+              <div class="gday">
+                <span class="caret">▾</span>
+                <div class="grow"><div class="w600" style="color:var(--ink);font-family:var(--serif);font-size:15px">Вчера · понеделник, 19 юни</div><div class="f12 faint">9 действия · 5 цени, 2 описания, 1 блог, 1 вход</div></div>
+                <span class="cv">9</span>
+              </div>
+              <div class="card" style="margin-left:18px"><div class="card-body" style="padding:6px 18px">
+                <table class="tbl">
+                  <tbody>
+                    <tr>
+                      <td class="nowrap tnum sub" style="width:54px">17:55</td>
+                      <td><div class="row g8"><span class="kdot k-price"></span><div><div class="w600 f13" style="color:var(--ink)">Цена · Jameson 0.7</div><div class="sub">отказано · Ивелин реши да не сваля</div></div></div></td>
+                      <td><span class="badge b-amber">Тренировка</span></td>
+                      <td class="right"></td>
+                    </tr>
+                    <tr>
+                      <td class="nowrap tnum sub">15:20</td>
+                      <td><div class="row g8"><span class="kdot k-blog"></span><div><div class="w600 f13 row g6" style="color:var(--ink)">Блог · „Уиски за начинаещи“ <span class="f11 faint">↗</span></div><div class="sub">публикувано · Мая</div></div></div></td>
+                      <td><span class="badge b-green">На живо</span></td>
+                      <td class="right"></td>
+                    </tr>
+                    <tr>
+                      <td class="nowrap tnum sub">11:08</td>
+                      <td><div class="row g8"><span class="kdot k-price"></span><div><div class="w600 f13" style="color:var(--ink)">Цена · Grey Goose 0.7</div><div class="sub"><span class="pa"><span class="b">42,30</span> <span class="ar">→</span> <span class="a">46,00 €</span></span> · върнато от Мая</div></div></div></td>
+                      <td><span class="badge b-green">На живо</span></td>
+                      <td class="right"><span class="f11 faint nowrap">върната</span></td>
+                    </tr>
+                    <tr>
+                      <td class="nowrap tnum sub">09:14</td>
+                      <td><div class="row g8"><span class="kdot k-member"></span><div><div class="w600 f13" style="color:var(--ink)">Ивелин влезе в таблото</div><div class="sub">Екип · вход</div></div></div></td>
+                      <td><span class="f12 faint">·</span></td>
+                      <td class="right"></td>
+                    </tr>
+                  </tbody>
+                </table>
+                <div class="row center" style="padding:6px 0 2px"><span class="btn btn-ghost btn-sm">Покажи всичките 9 от деня ▾</span></div>
+              </div></div>
+            </div>
+
+            <!-- DAY: collapsed -->
+            <div class="gday">
+              <span class="caret">▸</span>
+              <div class="grow"><div class="w600" style="color:var(--ink);font-family:var(--serif);font-size:15px">Неделя, 18 юни</div><div class="f12 faint">31 действия · предимно AI описания</div></div>
+              <span class="cv">31</span>
+            </div>
+            <div class="gday">
+              <span class="caret">▸</span>
+              <div class="grow"><div class="w600" style="color:var(--ink);font-family:var(--serif);font-size:15px">Събота, 17 юни</div><div class="f12 faint">12 действия · 8 цени, 4 описания</div></div>
+              <span class="cv">12</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== RECOMMENDATION ===================== -->
+  <div class="rec">
+    <h3>Препоръка</h3>
+    <p><b>02 · Таблица</b> е най-вярна на това, което Дневникът прави всеки ден: доказва кой какво е направил и ти дава всички колони на смисъла (Кога · Кой · Какво · Преди → След · Режим) в едно сверяемо тяло, с „Върни предишната цена“ точно където го търсиш, в края на реда. Това е безопасният подразбиращ се избор за одит и за многото хора в екипа.</p>
+    <p><b>01 · Хронология</b> е по-топла и по-лесна за четене „какво се случи“, силна за Фрина, която не сверява, а преглежда. <b>03 · Раздел</b> печели, когато едно връщане е важно и искаш целия контекст и потвърждение, преди да докоснеш живия магазин. <b>04 · Групиран</b> е най-добър за връщане назад във времето („какво стана миналия понеделник“), без да се давиш в безкраен списък.</p>
+    <p style="color:#9a8a73;margin-top:14px">Можем да смесваме: таблицата на 02 като основа, плюс сгъването по дни от 04 за дългата история, и детайла-с-потвърждение от 03, който се отваря при клик на ред. Кажи кои елементи ти допадат и ще ги слея.</p>
+  </div>
+
+</div>
+</body>
+</html>

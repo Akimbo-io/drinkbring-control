@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Вход · четири направления · DrinkBring Control</title>
+<link rel="stylesheet" href="kit.css">
+<style>
+  /* ----------------------------------------------------------------------
+     PAGE-LOCAL: auth-screen widgets that don't exist in the shared kit.
+     Everything visual (colours, type, buttons, badges) still comes from kit.css.
+  ---------------------------------------------------------------------- */
+
+  /* the auth stage (replaces .shell for the login page, no rail) */
+  .auth{min-height:660px;display:flex;background:var(--paper);}
+
+  /* a real text field (login is the one screen where inputs are the content) */
+  .field{display:block;margin-bottom:15px;}
+  .field > .lbl{font:600 12px var(--sans);color:var(--ink-2);display:block;margin-bottom:7px;letter-spacing:.01em;}
+  .inp{width:100%;background:var(--card-2);border:1px solid var(--line-strong);border-radius:var(--r-sm);
+    padding:11px 13px;font:400 14px var(--sans);color:var(--ink);display:flex;align-items:center;gap:9px;}
+  .inp .ph{color:var(--faint);}
+  .inp.focus{border-color:var(--oxblood);box-shadow:0 0 0 3px var(--oxblood-soft);}
+  .inp .ico{color:var(--faint);font-size:15px;flex:none;}
+  .inp .reveal{margin-left:auto;color:var(--faint);font-size:12px;cursor:pointer;}
+
+  /* the dark editorial brand panel (01) */
+  .brandwall{position:relative;flex:none;background:#221a16;color:#efe3d2;overflow:hidden;
+    display:flex;flex-direction:column;justify-content:space-between;padding:40px 42px;}
+  .brandwall::after{content:"";position:absolute;inset:0;pointer-events:none;
+    background:
+      radial-gradient(680px 420px at 22% 14%, rgba(154,122,54,.22), transparent 62%),
+      radial-gradient(560px 460px at 88% 96%, rgba(132,45,45,.34), transparent 60%);}
+  .brandwall > *{position:relative;z-index:1;}
+  .bw-mark{width:42px;height:42px;border-radius:11px;background:var(--oxblood);display:flex;
+    align-items:center;justify-content:center;color:#f7efe2;font:700 22px var(--serif);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.2);}
+  .bw-rule{height:1px;background:linear-gradient(90deg,rgba(184,138,60,.85),rgba(184,138,60,0));margin:0 0 22px;width:140px;}
+  .bw-display{font:500 38px/1.12 var(--serif);color:#f6ecda;letter-spacing:-.01em;}
+  .bw-sub{font:400 15px/1.6 var(--sans);color:#c9b89f;max-width:380px;margin-top:18px;}
+  .bw-chip{display:inline-flex;align-items:center;font:600 10.5px var(--sans);letter-spacing:.14em;
+    text-transform:uppercase;color:#d8c6a6;border:1px solid rgba(216,198,166,.32);border-radius:20px;
+    padding:5px 11px;background:rgba(255,255,255,.03);}
+  .bw-foot{display:flex;align-items:center;gap:9px;font:600 10.5px var(--sans);letter-spacing:.16em;
+    text-transform:uppercase;color:#9c8b73;}
+
+  /* the centred-card paper texture (02) */
+  .paperstage{flex:1;display:flex;align-items:center;justify-content:center;padding:40px;position:relative;
+    background:
+      radial-gradient(900px 520px at 50% -8%, var(--paper-2), transparent 70%),
+      repeating-linear-gradient(135deg, rgba(154,122,54,.035) 0 2px, transparent 2px 22px),
+      var(--paper);}
+  .authcard{width:392px;max-width:100%;background:var(--card-2);border:1px solid var(--line);
+    border-radius:var(--r-lg);box-shadow:var(--shadow-lg);padding:34px 36px;}
+  .authcard.tight{padding:30px 32px;}
+
+  /* full editorial wine-catalogue background (03) */
+  .winewall{flex:1;position:relative;display:flex;align-items:center;padding:0 64px;overflow:hidden;
+    background:linear-gradient(105deg,#231a16 0%,#2f2019 46%,#3a2620 100%);}
+  .winewall::before{content:"";position:absolute;inset:0;
+    background:
+      radial-gradient(520px 600px at 84% 30%, rgba(154,122,54,.20), transparent 60%),
+      radial-gradient(420px 520px at 70% 110%, rgba(132,45,45,.40), transparent 60%);}
+  /* a "shelf" of bottles rendered purely in CSS, set into the right of the scene */
+  .shelf{position:absolute;right:54px;bottom:0;top:0;width:360px;display:flex;align-items:flex-end;
+    justify-content:center;gap:16px;opacity:.9;pointer-events:none;}
+  .bot{width:38px;border-radius:8px 8px 4px 4px;position:relative;
+    background:linear-gradient(180deg,rgba(255,255,255,.10),rgba(0,0,0,.25));
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.12), 0 -10px 30px -10px rgba(0,0,0,.5);}
+  .bot::before{content:"";position:absolute;left:50%;top:-16px;transform:translateX(-50%);
+    width:11px;height:18px;border-radius:3px;background:linear-gradient(180deg,#b58a3c,#8a6326);}
+  .bot::after{content:"";position:absolute;left:50%;top:38%;transform:translateX(-50%);
+    width:26px;height:34px;border-radius:3px;background:rgba(247,237,212,.92);
+    box-shadow:0 1px 0 rgba(0,0,0,.08);}
+  .bot.b1{height:62%;background-color:#5a2b2b;} .bot.b2{height:78%;background-color:#3a3a55;}
+  .bot.b3{height:54%;background-color:#3d5340;} .bot.b4{height:70%;background-color:#5c4626;}
+  .bot.b5{height:60%;background-color:#46314a;}
+  .scenecard{position:relative;z-index:2;width:380px;max-width:100%;background:var(--card-2);
+    border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:0 40px 90px -40px rgba(0,0,0,.6);
+    padding:32px 34px;}
+  .scene-eyebrow{font:600 10.5px var(--sans);letter-spacing:.2em;text-transform:uppercase;color:#e2c89a;}
+
+  /* minimal, mostly type (04) */
+  .minstage{flex:1;display:flex;align-items:center;justify-content:center;padding:48px;background:var(--paper);}
+  .minwrap{width:340px;max-width:100%;}
+  .min-rule{height:1px;width:46px;background:var(--oxblood);margin:0 0 20px;}
+
+  /* small shared bits */
+  .auth-meta{font:500 11px var(--mono);letter-spacing:.04em;color:var(--faint);}
+  .auth-link{font:600 13px var(--sans);color:var(--oxblood);cursor:pointer;}
+  .auth-link:hover{text-decoration:underline;}
+  .sess{display:inline-flex;align-items:center;gap:7px;font:600 10.5px var(--sans);letter-spacing:.14em;
+    text-transform:uppercase;color:var(--green);}
+</style>
+</head>
+<body>
+<div class="canvas">
+
+  <!-- ===================== SHOWCASE HEAD ===================== -->
+  <header class="sc-head">
+    <div class="eyebrow">DrinkBring Control · проучване на оформление</div>
+    <h1>Вход · четири направления</h1>
+    <p>Същият екран, същите реални думи, четири структурно различни оформления за едно и също нещо: <em>първото впечатление и спокойният, сигурен вход на екипа.</em> Без странична лента, без табло, само вратата към командния център. Превърти надолу, за да ги сравниш. Препоръката е в края. Цветовете са едни и същи навсякъде, тук сравняваме <em>подредбата</em>, не марката.</p>
+  </header>
+
+  <!-- ===================== DIRECTION 01 · РАЗДЕЛЕН ===================== -->
+  <section class="dir">
+    <div class="dir-head">
+      <div class="dir-label"><span class="n">01</span> Разделен · тъмно платно и форма</div>
+      <div class="dir-why">Вляво тъмно платно с марката, поздравът и обещанието. Вдясно светла, фокусирана форма. Класиката за вход в премиум продукт: емоция и доверие отляво, действие отдясно. Формата е сама на спокоен фон, нищо не я разсейва.</div>
+    </div>
+    <div class="spec">
+      <div><b>Структура</b>две платна 1:1 · тъмна редакционна страна + светла форма</div>
+      <div><b>Фокус</b>баланс: марка и обещание вляво, вход вдясно</div>
+      <div><b>Първо впечатление</b>премиум и уверено, като корица на винен каталог</div>
+      <div><b>Тон</b>топъл, изискан, „това е сериозно място“</div>
+    </div>
+    <div class="frame">
+      <div class="auth">
+        <!-- left: dark editorial brand panel -->
+        <div class="brandwall" style="width:48%">
+          <div class="row g12">
+            <div class="bw-mark">D</div>
+            <div><div class="display" style="font-size:18px;color:#f6ecda">DrinkBring</div><div class="auth-meta" style="color:#a8957a;letter-spacing:.22em">CONTROL</div></div>
+          </div>
+          <div>
+            <div class="bw-rule"></div>
+            <div class="bw-display">Магазинът ти,<br>под контрол.</div>
+            <div class="bw-sub">Прегледай какво е подготвил асистентът, докато спеше, и го одобри с едно натискане. Цени, описания, социални публикации, всичко на едно място.</div>
+            <div class="row wrap g8 mt20">
+              <span class="bw-chip">Каталог</span><span class="bw-chip">Конкуренти</span><span class="bw-chip">Социални</span><span class="bw-chip">Блог</span><span class="bw-chip">Цени</span>
+            </div>
+          </div>
+          <div class="bw-foot"><span class="dot dot-green"></span> Сесията е защитена · drinkbring.com</div>
+        </div>
+        <!-- right: form -->
+        <div class="grow row center" style="padding:40px">
+          <div style="width:340px;max-width:100%">
+            <div class="eyebrow mb8">Само за екипа</div>
+            <div class="display" style="font-size:27px;margin-bottom:6px">Влез в командния център</div>
+            <div class="f13 muted mb24">Здравей. Въведи имейла и паролата си, за да продължиш.</div>
+
+            <div class="field"><span class="lbl">Имейл</span>
+              <div class="inp"><span class="ico">@</span><span>frina@drinkbring.com</span></div></div>
+            <div class="field"><span class="lbl">Парола</span>
+              <div class="inp focus"><span class="ico">⌘</span><span class="ph">••••••••</span><span class="reveal">покажи</span></div></div>
+
+            <div class="btn btn-primary btn-lg full" style="margin-top:6px">Влез</div>
+
+            <div class="row center mt16"><span class="auth-link">Забрави паролата? Възстанови я</span></div>
+            <div class="brass-rule mt24 mb16"></div>
+            <div class="row center"><span class="auth-meta">~3 000 продукта · CloudCart · цени в евро</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== DIRECTION 02 · ЦЕНТРИРАН ===================== -->
+  <section class="dir">
+    <div class="dir-head">
+      <div class="dir-label"><span class="n">02</span> Центриран · карта на текстувана хартия</div>
+      <div class="dir-why">Една карта, точно в средата на топъл, леко текстуран паперен фон. Цялата марка и формата живеят вътре в картата, нищо отстрани. Най-спокойният, най-„книжен“ вариант, чете се еднакво добре на лаптоп и на телефон, защото е една центрирана колона.</div>
+    </div>
+    <div class="spec">
+      <div><b>Структура</b>една центрирана карта върху текстуран паперен фон</div>
+      <div><b>Фокус</b>самата форма · всичко в едно тяло, нула разсейване</div>
+      <div><b>Първо впечатление</b>тихо и подредено, като добре отпечатана страница</div>
+      <div><b>Тон</b>спокоен, камерен, доверителен</div>
+    </div>
+    <div class="frame">
+      <div class="auth">
+        <div class="paperstage">
+          <div class="authcard">
+            <div class="row g12 mb20">
+              <div class="bw-mark" style="width:38px;height:38px;font-size:19px">D</div>
+              <div><div class="display" style="font-size:16px;color:var(--ink)">DrinkBring</div><div class="auth-meta" style="letter-spacing:.22em">CONTROL</div></div>
+            </div>
+            <div class="display" style="font-size:24px;color:var(--ink);line-height:1.15">Магазинът ти, под контрол.</div>
+            <div class="f13 muted mt8 mb24" style="line-height:1.6">Прегледай какво е подготвил асистентът и го одобри с едно натискане.</div>
+
+            <div class="field"><span class="lbl">Имейл</span>
+              <div class="inp"><span class="ico">@</span><span>frina@drinkbring.com</span></div></div>
+            <div class="field"><span class="lbl">Парола</span>
+              <div class="inp"><span class="ico">⌘</span><span class="ph">••••••••</span><span class="reveal">покажи</span></div></div>
+
+            <div class="btn btn-primary btn-lg full" style="margin-top:6px">Влез</div>
+
+            <div class="row between mt16">
+              <span class="auth-link">Забрави паролата?</span>
+              <span class="sess"><span class="dot dot-green"></span>Сесията е защитена</span>
+            </div>
+            <div class="hr mt20 mb14"></div>
+            <div class="row center"><span class="auth-meta">~3 000 продукта · CloudCart · цени в евро</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== DIRECTION 03 · ЦЯЛ ФОН ===================== -->
+  <section class="dir">
+    <div class="dir-head">
+      <div class="dir-label"><span class="n">03</span> Цял фон · витрина и плаваща форма</div>
+      <div class="dir-why">Цял редакционен фон, рафт с бутилки като в магазина, отгоре плаваща плътна карта (не стъклена, плътна и четима). Най-силното първо впечатление, „това е магазин за хубав алкохол“. Формата е компактна, кацнала вляво над сцената.</div>
+    </div>
+    <div class="spec">
+      <div><b>Структура</b>цял фон-витрина · плътна плаваща карта вляво</div>
+      <div><b>Фокус</b>атмосфера първо, после вход · продуктът се усеща</div>
+      <div><b>Първо впечатление</b>най-силно и най-търговско от четирите</div>
+      <div><b>Тон</b>богат, премиум, малко театрален</div>
+    </div>
+    <div class="frame">
+      <div class="auth">
+        <div class="winewall">
+          <!-- css bottle shelf set into the scene -->
+          <div class="shelf">
+            <div class="bot b1"></div><div class="bot b2"></div><div class="bot b3"></div><div class="bot b4"></div><div class="bot b5"></div>
+          </div>
+          <!-- floating solid card -->
+          <div class="scenecard">
+            <div class="row g10 mb16">
+              <div class="bw-mark" style="width:34px;height:34px;font-size:17px">D</div>
+              <div><div class="display" style="font-size:15px;color:var(--ink)">DrinkBring</div><div class="auth-meta" style="letter-spacing:.22em">CONTROL</div></div>
+            </div>
+            <div class="scene-eyebrow" style="color:var(--gold)">Командният център</div>
+            <div class="display" style="font-size:23px;color:var(--ink);line-height:1.14;margin:7px 0 6px">Магазинът ти, под контрол.</div>
+            <div class="f13 muted mb20" style="line-height:1.55">Прегледай подготвеното от асистента и одобри с едно натискане.</div>
+
+            <div class="field"><span class="lbl">Имейл</span>
+              <div class="inp"><span class="ico">@</span><span>frina@drinkbring.com</span></div></div>
+            <div class="field"><span class="lbl">Парола</span>
+              <div class="inp focus"><span class="ico">⌘</span><span class="ph">••••••••</span><span class="reveal">покажи</span></div></div>
+
+            <div class="btn btn-primary btn-lg full" style="margin-top:6px">Влез</div>
+            <div class="row between mt16">
+              <span class="auth-link">Забрави паролата?</span>
+              <span class="auth-meta">~3 000 продукта · €</span>
+            </div>
+          </div>
+          <!-- a quiet editorial caption sitting on the dark scene -->
+          <div style="position:absolute;left:64px;bottom:34px;z-index:2;max-width:300px">
+            <div class="display" style="font-size:15px;color:#e7d3a8;font-style:italic;line-height:1.4">„Добре подреденият магазин започва с добре подреден екран.“</div>
+            <div class="auth-meta mt8" style="color:#9c8b73">CloudCart · цени в евро · сесията е защитена</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== DIRECTION 04 · МИНИМАЛ ===================== -->
+  <section class="dir">
+    <div class="dir-head">
+      <div class="dir-label"><span class="n">04</span> Минимал · почти само текст</div>
+      <div class="dir-why">Тихо, въздушно, почти изцяло типография. Никаква рамка около формата, никакъв фон, само марката, едно изречение и две полета. За екип, който влиза по двайсет пъти на ден и иска вратата да не им се пречка. Премиум чрез сдържаност.</div>
+    </div>
+    <div class="spec">
+      <div><b>Структура</b>една тясна колона, без карта, без фон, само тип</div>
+      <div><b>Фокус</b>минимум елементи · вход за две секунди</div>
+      <div><b>Първо впечатление</b>сдържано, уверено, без излишно</div>
+      <div><b>Тон</b>спокоен, делови, премиум чрез простота</div>
+    </div>
+    <div class="frame">
+      <div class="auth">
+        <div class="minstage">
+          <div class="minwrap">
+            <div class="row g10 mb24">
+              <div class="bw-mark" style="width:32px;height:32px;font-size:16px">D</div>
+              <div><div class="display" style="font-size:15px;color:var(--ink)">DrinkBring</div><div class="auth-meta" style="letter-spacing:.22em">CONTROL</div></div>
+            </div>
+
+            <div class="min-rule"></div>
+            <div class="display" style="font-size:26px;color:var(--ink);line-height:1.12">Магазинът ти,<br>под контрол.</div>
+            <div class="f13 muted mt10 mb24" style="line-height:1.6;max-width:300px">Прегледай подготвеното и одобри с едно натискане.</div>
+
+            <div class="field" style="margin-bottom:13px"><span class="lbl">Имейл</span>
+              <div class="inp" style="background:transparent;border-color:var(--line);"><span>frina@drinkbring.com</span></div></div>
+            <div class="field" style="margin-bottom:18px"><span class="lbl">Парола</span>
+              <div class="inp" style="background:transparent;border-color:var(--line);"><span class="ph">••••••••</span><span class="reveal">покажи</span></div></div>
+
+            <div class="row between">
+              <div class="btn btn-primary" style="padding:10px 22px">Влез</div>
+              <span class="auth-link">Забрави паролата?</span>
+            </div>
+
+            <div class="row g8 mt24"><span class="dot dot-green"></span><span class="auth-meta">~3 000 продукта · CloudCart · цени в евро</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== RECOMMENDATION ===================== -->
+  <div class="rec">
+    <h3>Препоръка</h3>
+    <p><b>01 · Разделен</b> е най-силният подразбиращ се избор за вход. Дава цялото първо впечатление, тъмното платно с марката и обещанието „Магазинът ти, под контрол.“, без да усложнява самия вход, който си остава светъл и фокусиран вдясно. Това е тонът „Хартия“ на първата врата: топло, изискано, уверено, и работи отлично, защото на телефон платното просто се скрива и остава чистата форма.</p>
+    <p><b>02 · Центриран</b> печели, ако искаме максимална тишина и един и същ изглед навсякъде, най-безопасният и най-камерният. <b>03 · Цял фон</b> прави най-силно търговско впечатление („хубав алкохол“), но е по-тежък и по-театрален от нужното за ежедневен вход на екипа. <b>04 · Минимал</b> е за момента, в който екипът влиза по двайсет пъти на ден и иска вратата да не им се пречка.</p>
+    <p style="color:#9a8a73;margin-top:14px">Лесно се смесва: платното и поздравът от 01 + изчистената компактна форма от 04. Кажи кое впечатление ти допада и ще ги слея.</p>
+  </div>
+
+</div>
+</body>
+</html>

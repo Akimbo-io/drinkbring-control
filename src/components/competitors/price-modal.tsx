@@ -80,7 +80,8 @@ export function PriceModal({
   dismissedKeys: string[];
   liveEnabled: boolean;
   onNavigate: (index: number) => void;
-  onApproved: (productId: number) => void;
+  /** committedPriceEur = the price actually pushed (the operator may have edited it). */
+  onApproved: (productId: number, committedPriceEur?: number) => void;
   /** Called after the dismiss API confirmed hiding the row's pair. */
   onDismissed: (item: PriceModalItem) => void;
   onClose: () => void;
@@ -203,7 +204,9 @@ export function PriceModal({
       const data = (await res.json()) as CommitResponse;
       setCommitResult(data);
       if (data.ok && !data.dry_run) {
-        onApproved(row.productId);
+        // Pass the price that was actually committed (the response echoes it;
+        // fall back to the parsed input) so the row's applied note is exact.
+        onApproved(row.productId, data.pushed_price_eur ?? parsedPrice);
         router.refresh();
         if (nextPendingIndex != null) {
           // Conveyor: straight to the next pending row (fresh preview there).

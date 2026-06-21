@@ -18,7 +18,7 @@ import { Table, THead, TBody, Tr, Th, Td } from "@/components/ui/table";
 import type { Member } from "@/lib/members";
 
 function formatWhen(iso: string | null): string {
-  if (!iso) return "—";
+  if (!iso) return "няма данни";
   return new Date(iso).toLocaleString("bg-BG", {
     day: "numeric",
     month: "short",
@@ -177,7 +177,7 @@ export function MembersManager({
         </div>
         <p className="text-[11px] text-cream-faint">
           Работникът вижда и работи по таблото. Собственикът може и да управлява
-          екипа. Дай имейла и временната парола на човека — той ще ги смени след
+          екипа. Дай имейла и временната парола на човека, той ще ги смени след
           първия вход.
         </p>
         <div className="flex justify-end">
@@ -209,12 +209,12 @@ export function MembersManager({
                 <Tr key={m.userId}>
                   <Td>
                     <div className="text-sm text-cream">
-                      {m.displayName ?? "—"}
+                      {m.displayName ?? "няма име"}
                       {isSelf ? (
                         <span className="ml-1.5 text-[11px] text-cream-faint">(ти)</span>
                       ) : null}
                     </div>
-                    <div className="text-[11px] text-cream-faint mono-num">{m.email ?? "—"}</div>
+                    <div className="font-mono text-[11px] text-cream-faint">{m.email ?? "без имейл"}</div>
                   </Td>
                   <Td>
                     <Badge tone={m.role === "owner" ? "info" : "neutral"}>

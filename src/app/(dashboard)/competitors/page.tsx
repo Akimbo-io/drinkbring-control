@@ -1,4 +1,3 @@
-import { PageHeader, SectionLabel } from "@/components/ui/sectiontitle";
 import {
   Card,
   CardContent,
@@ -6,14 +5,9 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { SectionLabel } from "@/components/ui/sectiontitle";
 import { Icons } from "@/components/ui/icons";
-import { StatTile } from "@/components/dashboard/stat-tile";
-import { Table, THead, Tr, Th, TBody, Td } from "@/components/ui/table";
-import { eur } from "@/lib/format";
 import { EmptyState } from "@/components/ui/empty";
-import { RefreshPricesButton } from "@/components/competitors/refresh-prices-button";
-import { DownloadCsvButton } from "@/components/competitors/csv-button";
 import {
   getCompetitorShops,
   getCompetitorPriceData,
@@ -23,12 +17,12 @@ import {
 } from "@/lib/competitors";
 import { suggestPrice, DEFAULT_RULES } from "@/lib/price-rules";
 import { isLivePushEnabled } from "@/lib/push";
-import {
-  PriceSuggestions,
-  type SuggestionRow,
-} from "@/components/competitors/price-suggestions";
-import { PriceTable } from "@/components/competitors/price-table";
+import { PriceMonitor, type SuggestionRow } from "@/components/competitors/price-monitor";
+import { PricePager } from "@/components/competitors/price-pager";
+import { QuarantineStrip } from "@/components/competitors/quarantine-strip";
 import { DismissedList } from "@/components/competitors/dismissed-list";
+
+const PAGE_SIZE = 50;
 
 /** "12 юни 2026" from a YYYY-MM-DD scrape date. */
 function formatScrapeDate(iso: string): string {
@@ -44,7 +38,18 @@ function todaySofia(): string {
   return new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Sofia" });
 }
 
-export default async function CompetitorsPage() {
+export default async function CompetitorsPage({
+  searchParams,
+}: {
+  // Next 16: searchParams is async — await before reading (per the App Router
+  // docs in node_modules/next/dist/docs). Drives the numbered pager (?page=N).
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
+}) {
+  const sp = await searchParams;
+  const pageParam = Array.isArray(sp.page) ? sp.page[0] : sp.page;
+  const pageNum = Math.max(1, Number.parseInt(pageParam ?? "1", 10) || 1);
+  const offset = (pageNum - 1) * PAGE_SIZE;
+
   // Dismissed pairs first ("Отхвърли", db/030) — the suggestion engine must
   // skip them. Defensive: returns an empty set while the migration is absent.
   const dismissals = await getPriceDismissals();
@@ -52,23 +57,21 @@ export default async function CompetitorsPage() {
     dismissals.map((d) => dismissalKey(d.productId, d.shopId)),
   );
 
-  const [{ rows, total, undercut, above, anchorDate }, shops, outliers] =
-    await Promise.all([
-      getCompetitorPriceData({ limit: 50, dismissedPairs }),
-      getCompetitorShops(),
-      getPriceOutliers(),
-    ]);
+  const [data, shops, outliers] = await Promise.all([
+    getCompetitorPriceData({ limit: PAGE_SIZE, offset, dismissedPairs }),
+    getCompetitorShops(),
+    getPriceOutliers(),
+  ]);
+  const { rows, total, undercut, even, aboveStrict, avgDiff, anchorDate } = data;
 
   const shopsCount = shops.length;
   const stale = anchorDate != null && anchorDate < todaySofia();
-
-  // Approval queue: run the pricing rules over the displayed rows; only rows
-  // with a CloudCart id can be corrected (the PATCH needs the live variant).
-  // Suggestions build on the credible lowest offer — an offer at ≤ half our
-  // price (a 50ml mini, a wrong price) is quarantined to "За проверка", a
-  // dismissed pair is skipped (the next credible competitor takes over), and
-  // neither ever drives a correction.
   const liveEnabled = isLivePushEnabled();
+
+  // Eligible apply queue for THIS page: run the pricing rules over the loaded
+  // rows; only rows with a CloudCart id AND a credible undercut produce a
+  // suggestion (the PATCH needs the live variant). Built in the same order the
+  // table shows (biggest drop first) so PriceModal's ←/→ walk it naturally.
   const suggestions: SuggestionRow[] = [];
   for (const r of rows) {
     if (r.cloudcartId == null) continue;
@@ -85,231 +88,128 @@ export default async function CompetitorsPage() {
       cloudcartId: r.cloudcartId,
       productName: r.productName,
       productUrl: r.productUrl,
-      ourPrice: r.ourPrice,
       lowestPrice: r.credibleLowestPrice,
       lowestShopId: r.credibleLowestShopId,
       lowestShopName: r.credibleLowestShopName ?? "—",
       lowestShopUrl: r.credibleLowestShopUrl,
-      matchConfidence: r.credibleLowestConfidence,
       suggestedEur: s.suggestedEur,
-      deltaEur: s.deltaEur,
-      dropPct: s.dropPct,
-      capped: s.capped,
-      reason: s.reason,
     });
   }
-  suggestions.sort((a, b) => b.dropPct - a.dropPct);
+  suggestions.sort((a, b) => {
+    // Biggest absolute drop (our − suggested) first, matching the table order.
+    const da = a.lowestPrice - a.suggestedEur;
+    const db = b.lowestPrice - b.suggestedEur;
+    return db - da;
+  });
+
+  const csvRows = rows.map((r) => ({
+    productName: r.productName,
+    productSku: r.productSku,
+    ourPrice: r.ourPrice,
+    lowestPrice: r.lowestPrice,
+    lowestShopName: r.lowestShopName,
+    marketAvg: r.marketAvg,
+    marketMax: r.marketMax,
+    ourRank: r.ourRank,
+    totalShops: r.totalShops,
+    matchConfidence: r.matchConfidence,
+  }));
+
+  const sub = anchorDate ? (
+    <>
+      <b className="font-semibold text-cream tabular-nums">
+        {total.toLocaleString("bg-BG")}
+      </b>{" "}
+      продукта се следят ·{" "}
+      <b className="font-semibold text-cream tabular-nums">
+        {shopsCount.toLocaleString("bg-BG")}
+      </b>{" "}
+      магазина · последна проверка {formatScrapeDate(anchorDate)}
+    </>
+  ) : (
+    <>
+      <b className="font-semibold text-cream tabular-nums">
+        {shopsCount.toLocaleString("bg-BG")}
+      </b>{" "}
+      магазина · все още няма проверка на цените
+    </>
+  );
+
+  // Whole-set average gap for the ribbon's "Средна разлика" cell.
+  const avgDiffLabel =
+    avgDiff != null
+      ? `${avgDiff >= 0 ? "+" : "−"}${Math.abs(avgDiff).toFixed(2)} €`
+      : "—";
 
   return (
     <>
-      <PageHeader
+      <PriceMonitor
         eyebrow="Конкуренти"
-        title="Ценова разузнаваща мрежа"
-        description="Онлайн магазините под един поглед. Изненадите в цените се улавят в момента, в който се случват."
-        actions={<RefreshPricesButton />}
+        title="Ценови монитор"
+        sub={sub}
+        rows={rows}
+        suggestions={suggestions}
+        csvRows={csvRows}
+        undercut={undercut}
+        even={even}
+        aboveStrict={aboveStrict}
+        total={total}
+        outliersCount={outliers.length}
+        liveEnabled={liveEnabled}
       />
 
+      {/* ── Freshness ribbon: single horizontal bar with a left gold accent ── */}
       {anchorDate ? (
-        <div className="flex flex-wrap items-center gap-2 text-[11px] text-cream-faint -mt-2">
-          <span className="size-1.5 rounded-full bg-brass/70" aria-hidden />
-          <span>
-            Последна проверка:{" "}
-            <span className="text-cream-muted">
-              {formatScrapeDate(anchorDate)}
+        <div
+          className="flex flex-wrap items-center gap-x-5 gap-y-3 rounded-xl border border-line bg-surface-2 px-5 py-3.5 card-varnish"
+          style={{ borderLeftWidth: 3, borderLeftColor: "var(--color-gold)" }}
+        >
+          <div className="flex items-center gap-2.5 text-[13px] text-cream-muted">
+            <span
+              aria-hidden
+              className={`inline-block size-2 rounded-full ${stale ? "bg-warning" : "bg-success"}`}
+            />
+            <span>
+              {stale ? (
+                <>
+                  <span className="font-semibold text-warning">
+                    Днешното сканиране липсва
+                  </span>{" "}
+                  · последно {formatScrapeDate(anchorDate)}
+                </>
+              ) : (
+                <>
+                  <span className="font-semibold text-cream">Актуално</span> ·
+                  проверено {formatScrapeDate(anchorDate)}
+                </>
+              )}{" "}
+              · {shopsCount.toLocaleString("bg-BG")} магазина
             </span>
-          </span>
-          <span>· {shopsCount} магазина</span>
-          {stale ? (
-            <Badge tone="warning" className="normal-case tracking-normal">
-              Днешното сканиране липсва. Данните са от{" "}
-              {formatScrapeDate(anchorDate)}.
-            </Badge>
-          ) : null}
+          </div>
+
+          <dl className="ms-auto flex flex-wrap items-stretch divide-x divide-line">
+            <RibbonCell k="Под нас" v={undercut.toLocaleString("bg-BG")} ox />
+            <RibbonCell k="Наравно" v={even.toLocaleString("bg-BG")} />
+            <RibbonCell k="Над нас" v={aboveStrict.toLocaleString("bg-BG")} />
+            <RibbonCell k="Средна разлика" v={avgDiffLabel} />
+          </dl>
         </div>
       ) : null}
 
-      <section className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3 lg:gap-4">
-        <StatTile
-          variant="primary"
-          label="Под нашата цена"
-          value={String(undercut)}
-          hint="конкуренти ни бият"
-          icon={Icons.trendDown}
-          accent="oxblood"
-        />
-        <StatTile
-          label="Над нашата цена"
-          value={String(above)}
-          hint="ние сме конкурентни"
-          icon={Icons.trendUp}
-          accent="success"
-        />
-        <StatTile
-          label="Следени продукти"
-          value={String(total)}
-          hint="след първото сканиране"
-          icon={Icons.radar}
-          accent="brass"
-        />
-        <StatTile
-          label="Източници"
-          value={String(shopsCount)}
-          hint="онлайн магазини"
-          icon={Icons.globe}
-        />
-      </section>
+      {/* ── Pager: REAL ?page navigation re-windowing the server query ── */}
+      <PricePager
+        offset={offset}
+        pageSize={PAGE_SIZE}
+        total={total}
+        undercut={undercut}
+      />
 
-      <PriceSuggestions rows={suggestions} liveEnabled={liveEnabled} />
+      {/* ── Quarantine "За проверка" ── */}
+      <div id="quarantine">
+        <QuarantineStrip rows={outliers} />
+      </div>
 
       <DismissedList rows={dismissals} />
-
-      <Card>
-        <CardHeader>
-          <div>
-            <CardTitle>Цени днес</CardTitle>
-            <CardDescription>
-              Сравнение по продукт спрямо най-ниската цена в мрежата.
-            </CardDescription>
-          </div>
-          <DownloadCsvButton
-            rows={rows.map((r) => ({
-              productName: r.productName,
-              productSku: r.productSku,
-              ourPrice: r.ourPrice,
-              lowestPrice: r.lowestPrice,
-              lowestShopName: r.lowestShopName,
-              marketAvg: r.marketAvg,
-              marketMax: r.marketMax,
-              ourRank: r.ourRank,
-              totalShops: r.totalShops,
-              matchConfidence: r.matchConfidence,
-            }))}
-          />
-        </CardHeader>
-        <CardContent className="pt-0">
-          {rows.length === 0 ? (
-            <EmptyState
-              icon={Icons.radar}
-              title="Все още няма данни за конкурентни цени"
-              description="Добави магазини за следене от Настройки и пусни проверка на цените."
-            />
-          ) : (
-            <PriceTable rows={rows} />
-          )}
-          {total > rows.length ? (
-            <p className="text-[11px] text-cream-faint mt-2">
-              Показваме първите {rows.length} от {total} следени продукта —
-              най-големите разлики са отгоре. Сортирането пренарежда само
-              заредените редове.
-            </p>
-          ) : null}
-        </CardContent>
-      </Card>
-
-      {outliers.length > 0 ? (
-        <Card>
-          <CardHeader>
-            <div>
-              <CardTitle>За проверка</CardTitle>
-              <CardDescription>
-                {outliers.length} сравнения с разлика над 2× — грешна цена,
-                различен обем или (рядко) грешно съвпадение. Провери и поправи
-                при източника.
-              </CardDescription>
-            </div>
-            <Icons.flag className="text-warning size-5" />
-          </CardHeader>
-          <CardContent className="pt-0">
-            <Table>
-              <THead>
-                <Tr>
-                  <Th>Продукт</Th>
-                  <Th className="text-right">Наша</Th>
-                  <Th className="text-right">Конкурент</Th>
-                  <Th className="text-right">Разлика</Th>
-                  <Th className="text-right">Сигурност</Th>
-                  <Th>Вероятна причина</Th>
-                </Tr>
-              </THead>
-              <TBody>
-                {outliers.slice(0, 15).map((o) => (
-                  <Tr key={`${o.productId}-${o.shopName}`}>
-                    <Td className="max-w-[22rem]">
-                      <span className="text-cream line-clamp-1">{o.productName}</span>
-                    </Td>
-                    <Td className="text-right tabular-nums">
-                      {o.productUrl ? (
-                        <a
-                          href={o.productUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          aria-label={`Отвори ${o.productName} в drinkbring.com`}
-                          title="Отвори в drinkbring.com"
-                          className="text-cream hover:text-brass underline-offset-2 hover:underline inline-flex items-center justify-end gap-1"
-                        >
-                          {eur(o.ourPrice)}
-                          <Icons.external
-                            className="size-3 opacity-60 shrink-0"
-                            aria-hidden
-                          />
-                        </a>
-                      ) : (
-                        <>{eur(o.ourPrice)}</>
-                      )}
-                    </Td>
-                    <Td className="text-right tabular-nums">
-                      {o.compUrl ? (
-                        <a
-                          href={o.compUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          aria-label={`Отвори офертата в ${o.shopName}`}
-                          title={`Отвори в ${o.shopName}`}
-                          className="hover:text-brass underline-offset-2 hover:underline inline-flex items-center gap-1"
-                        >
-                          {eur(o.compPrice)}
-                          <span className="text-[10px] text-cream-faint">
-                            {o.shopName}
-                          </span>
-                          <Icons.external
-                            className="size-3 opacity-60 shrink-0"
-                            aria-hidden
-                          />
-                        </a>
-                      ) : (
-                        <>
-                          {eur(o.compPrice)}
-                          <span className="text-[10px] text-cream-faint ml-1">
-                            {o.shopName}
-                          </span>
-                        </>
-                      )}
-                    </Td>
-                    <Td className="text-right tabular-nums">
-                      <Badge tone={o.ratio >= 2 ? "warning" : "oxblood"}>
-                        ×{o.ratio >= 1 ? o.ratio.toFixed(1) : o.ratio.toFixed(2)}
-                      </Badge>
-                    </Td>
-                    <Td className="text-right tabular-nums text-cream-muted">
-                      {o.matchConfidence != null
-                        ? `${Math.round(o.matchConfidence * 100)}%`
-                        : "—"}
-                    </Td>
-                    <Td className="text-xs text-cream-faint max-w-[18rem]">
-                      {o.hint}
-                    </Td>
-                  </Tr>
-                ))}
-              </TBody>
-            </Table>
-            {outliers.length > 15 ? (
-              <p className="text-[11px] text-cream-faint mt-2">
-                … и още {outliers.length - 15} (най-крайните са отгоре)
-              </p>
-            ) : null}
-          </CardContent>
-        </Card>
-      ) : null}
 
       <section className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         <Card className="lg:col-span-2">
@@ -382,7 +282,7 @@ export default async function CompetitorsPage() {
               </li>
               <li className="flex items-start gap-2">
                 <Icons.clock className="text-cream-faint size-3.5 mt-0.5 shrink-0" />
-                Праг на марж — чака доставни цени от Microinvest
+                Праг на марж · чака доставни цени от Microinvest
               </li>
             </ul>
             <p className="text-[11px] text-cream-faint">
@@ -393,5 +293,23 @@ export default async function CompetitorsPage() {
         </Card>
       </section>
     </>
+  );
+}
+
+/** One divided numeric cell in the freshness ribbon. */
+function RibbonCell({ k, v, ox }: { k: string; v: string; ox?: boolean }) {
+  return (
+    <div className="flex flex-col gap-1 px-4 first:ps-0 last:pe-0">
+      <dt className="font-mono text-[9.5px] uppercase tracking-[0.13em] text-cream-faint">
+        {k}
+      </dt>
+      <dd
+        className={`text-[17px] font-semibold leading-none tabular-nums ${
+          ox ? "text-oxblood-strong" : "text-cream"
+        }`}
+      >
+        {v}
+      </dd>
+    </div>
   );
 }

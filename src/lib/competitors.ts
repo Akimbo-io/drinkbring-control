@@ -231,9 +231,11 @@ function makeTrend(now: number | null, from: number | null): PriceTrend {
 export type PriceOutlier = {
   productId: number;
   productName: string;
+  productSku: string | null;
   productUrl: string | null;
   ourPrice: number;
   compPrice: number;        // EUR-normalized
+  shopId: string;           // for the quarantine "Пренебрегни" → dismiss API
   shopName: string;
   compUrl: string | null;
   matchConfidence: number | null;
@@ -270,7 +272,7 @@ export async function getPriceOutliers(): Promise<PriceOutlier[]> {
   const { data, error } = await sb
     .from("products")
     .select(
-      `id, name, price, url,
+      `id, name, sku, price, url,
        competitor_prices_latest!inner (
          shop_id, price, currency, url, match_confidence,
          competitor_shops ( name )
@@ -281,6 +283,7 @@ export async function getPriceOutliers(): Promise<PriceOutlier[]> {
   type Row = {
     id: number;
     name: string;
+    sku: string | null;
     price: number | null;
     url: string | null;
     competitor_prices_latest: Array<{
@@ -305,9 +308,11 @@ export async function getPriceOutliers(): Promise<PriceOutlier[]> {
       out.push({
         productId: p.id,
         productName: p.name,
+        productSku: p.sku,
         productUrl: p.url,
         ourPrice: our,
         compPrice: comp,
+        shopId: c.shop_id,
         shopName: c.competitor_shops?.name ?? c.shop_id,
         compUrl: c.url,
         matchConfidence: c.match_confidence,
@@ -323,14 +328,31 @@ export async function getPriceOutliers(): Promise<PriceOutlier[]> {
 }
 
 export type CompetitorPriceData = {
-  /** Top `limit` rows for display, ordered by largest undercut (EUR) first. */
+  /** The display window for the requested page, ordered by largest undercut first. */
   rows: CompetitorPriceRow[];
-  /** Exact number of tracked products — `rows` is just the top slice. */
+  /** Exact number of tracked products — `rows` is just one page. */
   total: number;
   /** Across ALL tracked products: how many the market currently undercuts. */
   undercut: number;
-  /** Across ALL tracked products: how many we sell at/below the market-lowest. */
+  /**
+   * Across ALL tracked products: how many we sell at/below the market-lowest
+   * (the complement of `undercut`). Kept for back-compat; `even` + `aboveStrict`
+   * split this exactly for the ribbon's separate "Наравно" / "Над нас" cells.
+   */
   above: number;
+  /** Across ALL tracked products: how many sit exactly at the market-lowest. */
+  even: number;
+  /** Across ALL tracked products: how many we price strictly above the lowest. */
+  aboveStrict: number;
+  /**
+   * Average (ourPrice − lowestPrice) over every comparable tracked product,
+   * in EUR. Positive = on average we sit above the cheapest competitor.
+   * Computed over the WHOLE set (not just the page) so the ribbon is exact.
+   * null when no row has both prices.
+   */
+  avgDiff: number | null;
+  /** 0-based offset of `rows` within the full ordered set (for the pager). */
+  offset: number;
   /** Newest scrape_date present anywhere in the data ("последна проверка"). */
   anchorDate: string | null;
 };
@@ -346,11 +368,28 @@ export type CompetitorPriceData = {
  * of ~850 pairs.
  */
 export async function getCompetitorPriceData(
-  opts: { limit?: number; dismissedPairs?: ReadonlySet<string> } = {},
+  opts: {
+    limit?: number;
+    /** 0-based offset into the ordered set — drives the numbered pager. */
+    offset?: number;
+    dismissedPairs?: ReadonlySet<string>;
+  } = {},
 ): Promise<CompetitorPriceData> {
   const sb = await client();
-  if (!sb) return { rows: [], total: 0, undercut: 0, above: 0, anchorDate: null };
+  if (!sb)
+    return {
+      rows: [],
+      total: 0,
+      undercut: 0,
+      above: 0,
+      even: 0,
+      aboveStrict: 0,
+      avgDiff: null,
+      offset: 0,
+      anchorDate: null,
+    };
   const limit = opts.limit ?? 50;
+  const offset = Math.max(0, opts.offset ?? 0);
   // Dismissed (product, shop) pairs (db/030, keys via dismissalKey): the
   // operator marked these matches as wrong/intentional, so the suggestion
   // engine must skip them and fall through to the next credible competitor.
@@ -481,6 +520,23 @@ export async function getCompetitorPriceData(
   ).length;
   const above = total - undercut;
 
+  // Whole-set even/above split + average gap, using the SAME even predicate the
+  // table renders (|our − lowest| < 0.005). Counting here keeps the ribbon
+  // exact across all tracked products, not just the displayed page.
+  let even = 0;
+  let aboveStrict = 0;
+  let diffSum = 0;
+  let diffCount = 0;
+  for (const r of allRows) {
+    if (r.ourPrice == null || r.lowestPrice == null) continue;
+    const d = r.ourPrice - r.lowestPrice;
+    diffSum += d;
+    diffCount += 1;
+    if (Math.abs(d) < 0.005) even += 1;
+    else if (d > 0) aboveStrict += 1;
+  }
+  const avgDiff = diffCount > 0 ? diffSum / diffCount : null;
+
   // Deterministic ordering: largest undercut (EUR) first, ties by product id.
   const undercutEur = (r: CompetitorPriceRow) =>
     r.ourPrice != null && r.lowestPrice != null
@@ -492,7 +548,9 @@ export async function getCompetitorPriceData(
     if (ua !== ub) return ub - ua;
     return a.productId - b.productId;
   });
-  const rows = allRows.slice(0, limit);
+  // Clamp the page window so an out-of-range ?page never yields an empty view.
+  const pageOffset = offset >= total ? Math.max(0, total - limit) : offset;
+  const rows = allRows.slice(pageOffset, pageOffset + limit);
 
   // 7d/30d movement only for the displayed slice — history is the heavy part.
   if (rows.length > 0 && anchorDate) {
@@ -520,7 +578,17 @@ export async function getCompetitorPriceData(
     }
   }
 
-  return { rows, total, undercut, above, anchorDate };
+  return {
+    rows,
+    total,
+    undercut,
+    above,
+    even,
+    aboveStrict,
+    avgDiff,
+    offset: pageOffset,
+    anchorDate,
+  };
 }
 
 /**

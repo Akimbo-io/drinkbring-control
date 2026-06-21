@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Вход · DrinkBring Control</title>
+<link rel="stylesheet" href="../kit.css">
+<style>
+  .ic{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;}
+  .ic-sm{width:15px;height:15px;} .ic-xs{width:13px;height:13px;}
+
+  /* ----------------------------------------------------------------------
+     LOGIN · direction 03 · full-bleed showcase + floating form, standalone
+  ---------------------------------------------------------------------- */
+  .login{min-height:100dvh;display:flex;background:var(--paper);}
+
+  /* ===== LEFT · the showcase (витрина) ===== */
+  .showcase{position:relative;flex:0 0 58%;overflow:hidden;color:#efe3d2;
+    display:flex;flex-direction:column;justify-content:space-between;padding:54px 56px;
+    background:linear-gradient(168deg,#2b1d18 0%,#3a2620 52%,#2a1916 100%);}
+  /* soft gold + oxblood radial glows */
+  .showcase::before{content:"";position:absolute;inset:0;pointer-events:none;
+    background:
+      radial-gradient(640px 480px at 78% 18%, rgba(181,138,60,.22), transparent 62%),
+      radial-gradient(560px 540px at 24% 104%, rgba(132,45,45,.42), transparent 60%);}
+  /* paper grain via inline noise svg */
+  .showcase .grain{position:absolute;inset:0;pointer-events:none;opacity:.10;mix-blend-mode:overlay;}
+  .showcase > *{position:relative;z-index:2;}
+
+  /* huge faint bottle silhouettes as decoration */
+  .deco{position:absolute;inset:0;z-index:1;pointer-events:none;overflow:hidden;}
+  .deco .bsil{position:absolute;color:#caa24b;}
+  .deco .b-a{right:-40px;top:-70px;width:360px;height:540px;opacity:.07;transform:rotate(8deg);}
+  .deco .b-b{right:160px;bottom:-150px;width:300px;height:460px;opacity:.05;transform:rotate(-6deg);}
+  .deco .b-c{left:34%;top:18%;width:200px;height:320px;opacity:.035;transform:rotate(3deg);}
+  .deco .bsil svg{width:100%;height:100%;display:block;stroke:currentColor;fill:none;stroke-width:.6;}
+
+  /* brand lockup */
+  .sc-brand{display:flex;align-items:center;gap:13px;}
+  .sc-mark{width:46px;height:46px;border-radius:12px;background:var(--oxblood);display:flex;
+    align-items:center;justify-content:center;color:#f7efe2;font:700 24px var(--serif);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 8px 24px -10px rgba(0,0,0,.6);flex:none;}
+  .sc-word{font:600 19px var(--serif);color:#f6ecda;line-height:1.05;}
+  .sc-kick{font:500 10.5px var(--mono);letter-spacing:.24em;color:#a8957a;margin-top:1px;}
+
+  /* editorial centre block */
+  .sc-mid{max-width:560px;}
+  .sc-rule{height:1px;width:150px;margin:0 0 26px;
+    background:linear-gradient(90deg,rgba(202,162,75,.9),rgba(202,162,75,0));}
+  .sc-head{font:500 48px/1.1 var(--serif);color:#f7eddb;letter-spacing:-.012em;}
+  .sc-subhead{font:400 17px/1.6 var(--sans);color:#cbb89c;margin-top:20px;max-width:460px;}
+
+  /* trust stats row */
+  .sc-trust{display:flex;align-items:center;gap:13px;flex-wrap:wrap;
+    font:500 12px var(--sans);color:#a89377;letter-spacing:.01em;}
+  .sc-trust .num{color:#e2c89a;font-weight:600;font-variant-numeric:tabular-nums;}
+  .sc-trust .mid{color:#7c6a52;}
+
+  /* ===== RIGHT · floating form ===== */
+  .formstage{flex:1;display:flex;align-items:center;justify-content:center;padding:48px 40px;
+    background:
+      radial-gradient(900px 560px at 60% -10%, var(--paper-2), transparent 70%),
+      var(--paper);}
+  .formcard{width:392px;max-width:100%;background:var(--card-2);
+    border:1px solid var(--line);border-radius:var(--r-lg);
+    box-shadow:var(--shadow-lg);padding:38px 38px 32px;position:relative;}
+  /* subtle gold hairline at the top edge */
+  .formcard::before{content:"";position:absolute;left:24px;right:24px;top:0;height:2px;border-radius:2px;
+    background:linear-gradient(90deg,transparent,rgba(181,138,60,.7) 50%,transparent);}
+
+  .fc-h1{font:600 28px var(--serif);color:var(--ink);letter-spacing:-.01em;line-height:1.1;}
+  .fc-sub{font:400 13.5px/1.55 var(--sans);color:var(--muted);margin-top:6px;}
+
+  /* fields */
+  .field{display:block;margin-top:18px;}
+  .field .lbl{font:600 12px var(--sans);color:var(--ink-2);display:block;margin-bottom:7px;letter-spacing:.01em;}
+  .inp{display:flex;align-items:center;gap:9px;width:100%;background:var(--card-3);
+    border:1px solid var(--line-strong);border-radius:var(--r-sm);padding:0 12px;
+    transition:border-color .15s,box-shadow .15s;}
+  .inp:focus-within{border-color:var(--oxblood);box-shadow:0 0 0 3px var(--oxblood-soft);}
+  .inp .ic{color:var(--faint);}
+  .inp input{flex:1;min-width:0;border:none;background:none;outline:none;
+    font:400 14px var(--sans);color:var(--ink);padding:11px 0;}
+  .inp input::placeholder{color:var(--faint);}
+  .reveal{display:flex;align-items:center;justify-content:center;border:none;background:none;cursor:pointer;
+    color:var(--faint);padding:6px;margin-right:-4px;border-radius:6px;}
+  .reveal:hover{color:var(--ink-2);}
+
+  /* remember row */
+  .rememberrow{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:16px;}
+  .checkwrap{display:inline-flex;align-items:center;gap:9px;cursor:pointer;
+    font:500 13px var(--sans);color:var(--ink-2);user-select:none;}
+  .checkwrap input{position:absolute;opacity:0;width:0;height:0;}
+  .ck{width:17px;height:17px;border:1.5px solid var(--line-strong);border-radius:5px;background:var(--card-3);
+    display:inline-flex;align-items:center;justify-content:center;flex:none;color:transparent;
+    transition:border-color .12s,background .12s,color .12s;}
+  .checkwrap:hover .ck{border-color:var(--faint);}
+  .checkwrap input:checked + .ck{background:var(--oxblood);border-color:var(--oxblood);color:#f7ece0;}
+  .checkwrap input:checked + .ck .ic{stroke-width:2.8;}
+  .checkwrap input:focus-visible + .ck{outline:2px solid var(--gold);outline-offset:2px;}
+  .forgot{font:600 13px var(--sans);color:var(--oxblood);background:none;border:none;cursor:pointer;padding:0;}
+  .forgot:hover{text-decoration:underline;text-underline-offset:2px;}
+
+  .submit{margin-top:22px;}
+
+  /* "или" divider */
+  .ordiv{display:flex;align-items:center;gap:12px;margin:20px 0;}
+  .ordiv .ln{flex:1;height:1px;background:var(--line);}
+  .ordiv span{font:600 11px var(--sans);letter-spacing:.06em;color:var(--faint);text-transform:lowercase;}
+
+  .gbtn{width:100%;}
+  .gmark{width:16px;height:16px;flex:none;}
+
+  /* footer note */
+  .fc-foot{display:flex;align-items:center;gap:8px;margin-top:24px;
+    font:500 11.5px var(--sans);color:var(--faint);}
+
+  /* ===== narrow screens: stack ===== */
+  @media (max-width:860px){
+    .login{flex-direction:column;min-height:100dvh;}
+    .showcase{flex:none;padding:30px 26px 28px;gap:22px;justify-content:flex-start;}
+    .showcase .sc-mid{max-width:none;}
+    .sc-rule{margin-bottom:16px;width:110px;}
+    .sc-head{font-size:30px;}
+    .sc-subhead{font-size:14.5px;margin-top:12px;}
+    .deco .b-a{width:200px;height:300px;right:-30px;top:-40px;}
+    .deco .b-b,.deco .b-c{display:none;}
+    .formstage{flex:1;padding:28px 20px 40px;}
+    .formcard{padding:30px 26px 26px;box-shadow:var(--shadow);}
+  }
+  @media (max-width:860px){
+    .sc-trust{display:none;}
+  }
+
+  *:focus-visible{outline:2px solid var(--gold);outline-offset:2px;}
+  @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+  <symbol id="i-bottle" viewBox="0 0 24 24"><path d="M10 2h4v3l1 2v14a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1V7l1-2Z"/><path d="M9 11h6"/></symbol>
+  <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M10.7 5.1A10.4 10.4 0 0 1 12 5c6.5 0 10 7 10 7a18.5 18.5 0 0 1-2.2 3.2"/><path d="M6.6 6.6A18.6 18.6 0 0 0 2 12s3.5 7 10 7a10 10 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="m2 2 20 20"/></symbol>
+  <symbol id="i-mail" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m2 7 10 6 10-6"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+</svg>
+
+<div class="login">
+
+  <!-- ===================== LEFT · ВИТРИНА ===================== -->
+  <section class="showcase" aria-label="DrinkBring Control">
+    <!-- paper grain -->
+    <svg class="grain" aria-hidden="true" preserveAspectRatio="none">
+      <filter id="grain-noise"><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" stitchTiles="stitch"/></filter>
+      <rect width="100%" height="100%" filter="url(#grain-noise)"/>
+    </svg>
+    <!-- huge faint bottle silhouettes -->
+    <div class="deco" aria-hidden="true">
+      <div class="bsil b-a"><svg viewBox="0 0 24 24"><use href="#i-bottle"/></svg></div>
+      <div class="bsil b-b"><svg viewBox="0 0 24 24"><use href="#i-bottle"/></svg></div>
+      <div class="bsil b-c"><svg viewBox="0 0 24 24"><use href="#i-bottle"/></svg></div>
+    </div>
+
+    <!-- brand lockup -->
+    <div class="sc-brand">
+      <div class="sc-mark">D</div>
+      <div>
+        <div class="sc-word">DrinkBring</div>
+        <div class="sc-kick">CONTROL</div>
+      </div>
+    </div>
+
+    <!-- editorial headline -->
+    <div class="sc-mid">
+      <div class="sc-rule"></div>
+      <h1 class="sc-head">Командният център за твоя магазин.</h1>
+      <p class="sc-subhead">Цени, каталог и съдържание, под един покрив.</p>
+    </div>
+
+    <!-- trust stats -->
+    <div class="sc-trust">
+      <span><span class="num">3 059</span> продукта</span>
+      <span class="mid">·</span>
+      <span><span class="num">12</span> следени магазина</span>
+      <span class="mid">·</span>
+      <span>по график всеки ден</span>
+    </div>
+  </section>
+
+  <!-- ===================== RIGHT · ФОРМА ===================== -->
+  <div class="formstage">
+    <form class="formcard" aria-labelledby="login-title">
+      <h2 class="fc-h1" id="login-title">Вход</h2>
+      <p class="fc-sub">Влез в командния център.</p>
+
+      <div class="field">
+        <label class="lbl" for="email">Имейл</label>
+        <div class="inp">
+          <svg class="ic ic-sm"><use href="#i-mail"/></svg>
+          <input id="email" name="email" type="email" autocomplete="email"
+            placeholder="maya@drinkbring.com" inputmode="email">
+        </div>
+      </div>
+
+      <div class="field">
+        <label class="lbl" for="password">Парола</label>
+        <div class="inp">
+          <svg class="ic ic-sm"><use href="#i-lock"/></svg>
+          <input id="password" name="password" type="password" autocomplete="current-password"
+            placeholder="••••••••">
+          <button type="button" class="reveal" aria-label="Покажи паролата" aria-pressed="false">
+            <svg class="ic ic-sm"><use href="#i-eye"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="rememberrow">
+        <label class="checkwrap">
+          <input type="checkbox" name="remember">
+          <span class="ck"><svg class="ic ic-xs"><use href="#i-check"/></svg></span>
+          Запомни ме
+        </label>
+        <button type="button" class="forgot">Забравена парола?</button>
+      </div>
+
+      <button type="submit" class="btn btn-primary btn-lg full submit">
+        Влез <svg class="ic ic-sm"><use href="#i-arrow"/></svg>
+      </button>
+
+      <div class="ordiv"><span class="ln"></span><span>или</span><span class="ln"></span></div>
+
+      <button type="button" class="btn btn-secondary btn-lg full gbtn">
+        <svg class="gmark" viewBox="0 0 24 24" aria-hidden="true">
+          <path fill="#4285F4" d="M22.5 12.27c0-.79-.07-1.54-.2-2.27H12v4.29h5.9a5.05 5.05 0 0 1-2.19 3.31v2.75h3.54c2.07-1.91 3.25-4.72 3.25-8.08Z"/>
+          <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.54-2.75c-.98.66-2.24 1.06-3.74 1.06-2.87 0-5.3-1.94-6.17-4.55H2.18v2.84A11 11 0 0 0 12 23Z"/>
+          <path fill="#FBBC05" d="M5.83 14.1a6.6 6.6 0 0 1 0-4.2V7.06H2.18a11 11 0 0 0 0 9.88l3.65-2.84Z"/>
+          <path fill="#EA4335" d="M12 5.38c1.62 0 3.07.56 4.21 1.65l3.14-3.14C17.45 2.09 14.97 1 12 1A11 11 0 0 0 2.18 7.06l3.65 2.84C6.7 7.3 9.13 5.38 12 5.38Z"/>
+        </svg>
+        Влез с Google
+      </button>
+
+      <div class="fc-foot">
+        <span class="dot dot-amber"></span>
+        Средата е в режим Тренировка
+      </div>
+    </form>
+  </div>
+
+</div>
+
+<script>
+  (function(){
+    var btn=document.querySelector('.reveal');
+    var pw=document.getElementById('password');
+    if(btn&&pw){btn.addEventListener('click',function(){
+      var show=pw.type==='password';
+      pw.type=show?'text':'password';
+      btn.setAttribute('aria-pressed',String(show));
+      btn.setAttribute('aria-label',show?'Скрий паролата':'Покажи паролата');
+      btn.querySelector('use').setAttribute('href',show?'#i-eye-off':'#i-eye');
+    });}
+  })();
+</script>
+</body>
+</html>

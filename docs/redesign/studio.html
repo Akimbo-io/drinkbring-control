@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Видео студио · четири направления · DrinkBring Control</title>
+<link rel="stylesheet" href="kit.css">
+<style>
+  /* page-local helpers for the rail toggle (shared chrome) */
+  .tg{width:30px;height:17px;border-radius:20px;background:#cdb98a;position:relative;flex:none;}
+  .tg.live{background:#9cc09f;}
+  .tg i{position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:#fffdf8;box-shadow:0 1px 2px rgba(0,0,0,.25);}
+  .tg.live i{left:15px;}
+
+  /* ---- page-specific: 9:16 video tiles (not in the kit) ---- */
+  .vid{position:relative;aspect-ratio:9/16;border-radius:12px;overflow:hidden;border:1px solid var(--line-strong);
+    background:linear-gradient(165deg,#3a2f2a,#1c1714);flex:none;box-shadow:0 14px 30px -20px rgba(70,45,20,.6);}
+  .vid::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(20,14,11,0) 38%,rgba(20,14,11,.74) 100%);}
+  .vid .bottle{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:30px;opacity:.5;}
+  .vid .cap{position:absolute;left:0;right:0;bottom:0;padding:10px 11px;z-index:2;}
+  .vid .cap .t{font:600 12.5px/1.25 var(--serif);color:#f3e7d4;}
+  .vid .cap .p{font:600 11px var(--mono);color:#e8c79a;margin-top:2px;}
+  .vid .play{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:38px;height:38px;border-radius:50%;
+    background:rgba(247,239,226,.92);display:flex;align-items:center;justify-content:center;color:var(--oxblood);
+    font-size:15px;z-index:3;box-shadow:0 4px 14px rgba(0,0,0,.35);}
+  .vid .tag{position:absolute;top:8px;left:8px;z-index:3;}
+  .vid .dur{position:absolute;top:8px;right:8px;z-index:3;font:600 10px var(--mono);color:#f3e7d4;
+    background:rgba(20,14,11,.6);border-radius:6px;padding:2px 6px;}
+  .vid.gen::after{background:linear-gradient(180deg,rgba(20,14,11,.35),rgba(20,14,11,.82));}
+
+  /* gallery grid of finished 9:16 cards */
+  .gallery{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;}
+  .gcard{background:var(--card-2);border:1px solid var(--line);border-radius:14px;padding:11px;box-shadow:var(--shadow);}
+
+  /* search hero (gallery dir) */
+  .searchbig{display:flex;align-items:center;gap:11px;background:var(--card-2);border:1px solid var(--line-strong);
+    border-radius:13px;padding:13px 17px;box-shadow:var(--shadow);}
+  .searchbig input{all:unset;flex:1;font:400 15px var(--sans);color:var(--ink);}
+  .searchbig input::placeholder{color:var(--faint);}
+
+  /* step ladder for active generation */
+  .ladder{display:flex;flex-direction:column;gap:9px;}
+  .ladder .stp{display:flex;align-items:center;gap:9px;font:500 12px var(--sans);}
+  .ladder .stp .ico{width:17px;height:17px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;
+    font-size:10px;border:1.5px solid var(--line-strong);color:var(--faint);}
+  .ladder .stp.done{color:var(--muted);} .ladder .stp.done .ico{background:var(--gold-soft);border-color:#e6cf94;color:var(--gold);}
+  .ladder .stp.now{color:var(--ink);font-weight:600;} .ladder .stp.now .ico{border-color:var(--gold-2);color:var(--gold-2);}
+  .ladder .stp.wait{color:var(--faint);}
+
+  /* search-row in pick-first direction */
+  .prow{display:flex;align-items:center;gap:13px;padding:11px 14px;border-bottom:1px solid var(--line-2);cursor:pointer;}
+  .prow:hover{background:var(--card-3);}
+  .prow.sel{background:var(--card-3);box-shadow:inset 3px 0 0 var(--oxblood);}
+  .pthumb{width:42px;height:42px;border-radius:9px;flex:none;background:linear-gradient(160deg,#efe7d8,#e0d4bf);
+    border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-size:18px;}
+
+  @media(max-width:1100px){.gallery{grid-template-columns:repeat(2,1fr);}}
+</style>
+</head>
+<body>
+<div class="canvas">
+
+  <!-- ===================== SHOWCASE HEAD ===================== -->
+  <header class="sc-head">
+    <div class="eyebrow">DrinkBring Control · проучване на оформление</div>
+    <h1>Видео студио · четири направления</h1>
+    <p>Същият екран, същите реални данни, четири структурно различни оформления за един и същ въпрос: <em>намери бутилка от целия каталог и направи от нея кратко вертикално видео, после го прати в Социални.</em> Едно е свято навсякъде: „Виж видеото“ е безплатно и моментално, „Генерирай ново“ струва пари и трае няколко минути, затова двете никога не се бъркат. Превърти надолу да ги сравниш. Препоръката е в края. Цветовете са едни и същи, тук сравняваме <em>подредбата</em>, не марката.</p>
+  </header>
+
+  <!-- ===================== DIRECTION 01 · ГАЛЕРИЯ ===================== -->
+  <section class="dir">
+    <div class="dir-head">
+      <div class="dir-label"><span class="n">01</span> Галерия · готовите видеа отпред</div>
+      <div class="dir-why">Екранът е витрина с готови вертикални клипове, точно както ще изглеждат в Reels. Голямо търсене горе пуска целия каталог (3 059 бутилки), не само витрината. Всяка плочка ясно дели безплатното „Виж“ от платеното „Генерирай ново“, така че едно докосване никога не пуска скъпа задача по случайност.</div>
+    </div>
+    <div class="spec">
+      <div><b>Структура</b>един широк ред търсене (целите 3 059) → решетка 9:16 готови видеа → „Генерирай за нова бутилка“ под нея</div>
+      <div><b>Фокус</b>това, което вече е направено · преглеждаш и публикуваш наготово</div>
+      <div><b>Цена/време</b>„Виж“ безплатно и мигновено · „Генерирай ново“ ясно отделено с етикет</div>
+      <div><b>Моб.</b>решетката пада на 2, после 1 колона · търсенето остава закотвено горе</div>
+    </div>
+    <div class="frame">
+      <div class="shell">
+        <!-- RAIL -->
+        <aside class="rail">
+          <div class="brand"><div class="brand-mark">D</div><div><div class="brand-name">DrinkBring</div><div class="brand-sub">CONTROL</div></div></div>
+          <div class="mode-switch"><div class="row between mb8"><span class="kicker">Режим</span><span class="tg"><i></i></span></div><div class="row g8"><span class="dot dot-amber"></span><span class="w600 f14" style="color:#6a4e16">Тренировка</span></div></div>
+          <nav class="grow">
+            <div class="nav-sec"><div class="kicker">Операции</div>
+              <div class="nav-item"><span class="nav-ico">◎</span>Пулс</div>
+              <div class="nav-item"><span class="nav-ico">▦</span>Каталог<span class="nav-badge">51</span></div>
+              <div class="nav-item"><span class="nav-ico">⇄</span>Конкуренти<span class="nav-badge dot">274</span></div></div>
+            <div class="nav-sec"><div class="kicker">Растеж</div>
+              <div class="nav-item"><span class="nav-ico">✦</span>Социални</div>
+              <div class="nav-item"><span class="nav-ico">✎</span>Блог<span class="nav-badge">1</span></div>
+              <div class="nav-item active"><span class="nav-ico">▶</span>Видео студио</div></div>
+            <div class="nav-sec"><div class="kicker">Инструменти</div>
+              <div class="nav-item"><span class="nav-ico">▤</span>Дайджест</div>
+              <div class="nav-item"><span class="nav-ico">◷</span>Дневник</div>
+              <div class="nav-item"><span class="nav-ico">⚙</span>Настройки</div></div>
+          </nav>
+          <div class="acct"><div class="avatar">М</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">Мая</div><div class="f11 faint">собственик</div></div><span class="faint" style="cursor:pointer">⎋</span></div>
+        </aside>
+        <!-- MAIN -->
+        <div class="main">
+          <div class="topbar"><div class="search"><span>⌕</span> Търси продукт, цена…</div><div class="grow"></div><span class="pill"><span class="dot dot-amber"></span>Тренировка</span><span style="font-size:18px">⌁</span></div>
+          <div class="content">
+            <div class="page-head"><div class="eyebrow">Видео студио</div><div class="page-title">Видеата ти</div><div class="page-desc">Кратки вертикални клипове 9:16 от твоите бутилки, готови за Reels, TikTok и Stories. Виж готово, или направи ново.</div></div>
+
+            <!-- big catalog search -->
+            <div class="searchbig">
+              <span style="font-size:18px;color:var(--gold)">⌕</span>
+              <input placeholder="Търси в целия каталог, име, код или бранд… (Glenfiddich, COG-0011, Aperol)">
+              <span class="badge b-quiet tnum">3 059 бутилки</span>
+              <span class="btn btn-primary btn-sm">Намери и генерирай →</span>
+            </div>
+
+            <div class="row between">
+              <div class="row g8"><span class="kicker">Готови видеа</span><span class="badge b-green tnum">9</span></div>
+              <div class="row g6"><span class="pill"><span class="dot dot-green"></span>Готови</span><span class="pill faint">Генерира се</span><span class="pill faint">Всички</span></div>
+            </div>
+
+            <!-- gallery of finished 9:16 -->
+            <div class="gallery">
+              <div class="gcard">
+                <div class="vid"><span class="tag"><span class="badge b-green">готово</span></span><span class="dur">0:24</span><span class="bottle">🥃</span><span class="play">▶</span><div class="cap"><div class="t">Glenfiddich 12 години</div><div class="p">41,90 €</div></div></div>
+                <div class="row between mt8 g6"><span class="btn btn-primary btn-sm grow">▶ Виж</span><span class="btn btn-secondary btn-sm" title="Публикувай в Социални">✦</span><span class="btn btn-secondary btn-sm" title="Свали">↓</span></div>
+              </div>
+              <div class="gcard">
+                <div class="vid"><span class="tag"><span class="badge b-green">готово</span></span><span class="dur">0:21</span><span class="bottle">🥃</span><span class="play">▶</span><div class="cap"><div class="t">Hennessy VS 0.7</div><div class="p">39,90 €</div></div></div>
+                <div class="row between mt8 g6"><span class="btn btn-primary btn-sm grow">▶ Виж</span><span class="btn btn-secondary btn-sm" title="Публикувай в Социални">✦</span><span class="btn btn-secondary btn-sm" title="Свали">↓</span></div>
+              </div>
+              <div class="gcard">
+                <div class="vid gen"><span class="tag"><span class="badge b-amber">генерира се</span></span><span class="bottle">🍾</span><div class="cap"><div class="prog" style="margin-bottom:7px"><i style="width:62%"></i></div><div class="t">Beluga Noble 0.7</div><div class="p" style="color:#cbbda9">кадри 4 от 6 · ~2 мин</div></div></div>
+                <div class="row between mt8 g6"><span class="btn btn-secondary btn-sm grow">Работи на заден план ⟳</span></div>
+              </div>
+              <div class="gcard">
+                <div class="vid"><span class="tag"><span class="badge b-green">готово</span></span><span class="dur">0:27</span><span class="bottle">🍸</span><span class="play">▶</span><div class="cap"><div class="t">Bombay Sapphire 1л</div><div class="p">28,50 €</div></div></div>
+                <div class="row between mt8 g6"><span class="btn btn-primary btn-sm grow">▶ Виж</span><span class="btn btn-secondary btn-sm" title="Публикувай в Социални">✦</span><span class="btn btn-secondary btn-sm" title="Свали">↓</span></div>
+              </div>
+              <div class="gcard">
+                <div class="vid"><span class="tag"><span class="badge b-green">готово</span></span><span class="dur">0:23</span><span class="bottle">🥃</span><span class="play">▶</span><div class="cap"><div class="t">Johnnie Walker Black</div><div class="p">33,40 €</div></div></div>
+                <div class="row between mt8 g6"><span class="btn btn-primary btn-sm grow">▶ Виж</span><span class="btn btn-secondary btn-sm" title="Публикувай в Социални">✦</span><span class="btn btn-secondary btn-sm" title="Свали">↓</span></div>
+              </div>
+              <div class="gcard">
+                <div class="vid"><span class="tag"><span class="badge b-green">готово</span></span><span class="dur">0:19</span><span class="bottle">🍊</span><span class="play">▶</span><div class="cap"><div class="t">Aperol 1л</div><div class="p">15,90 €</div></div></div>
+                <div class="row between mt8 g6"><span class="btn btn-primary btn-sm grow">▶ Виж</span><span class="btn btn-secondary btn-sm" title="Публикувай в Социални">✦</span><span class="btn btn-secondary btn-sm" title="Свали">↓</span></div>
+              </div>
+              <div class="gcard">
+                <div class="vid"><span class="tag"><span class="badge b-quiet">прекъснато</span></span><span class="bottle" style="opacity:.3">⚠</span><div class="cap"><div class="t">Jägermeister 1л</div><div class="p" style="color:#cbbda9">спряно по средата</div></div></div>
+                <div class="row between mt8 g6"><span class="btn btn-secondary btn-sm grow">↻ Опитай пак</span><span class="btn btn-ghost btn-sm" title="Изтрий">🗑</span></div>
+              </div>
+              <div class="gcard">
+                <div class="vid"><span class="tag"><span class="badge b-green">готово</span></span><span class="dur">0:25</span><span class="bottle">🥃</span><span class="play">▶</span><div class="cap"><div class="t">Jameson 0.7</div><div class="p">23,90 €</div></div></div>
+                <div class="row between mt8 g6"><span class="btn btn-primary btn-sm grow">▶ Виж</span><span class="btn btn-secondary btn-sm" title="Публикувай в Социални">✦</span><span class="btn btn-secondary btn-sm" title="Свали">↓</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== DIRECTION 02 · РАЗДЕЛ ===================== -->
+  <section class="dir">
+    <div class="dir-head">
+      <div class="dir-label"><span class="n">02</span> Раздел · библиотека и работна маса</div>
+      <div class="dir-why">Master-detail на две части. Вляво е библиотеката с всичко генерирано, вдясно е голям плеър за избраното видео плюс отделен панел „Генерирай ново“. Гледането и правенето на ново живеят в различни зони на екрана, така че платената задача никога не се пуска вместо безплатния преглед. Спокойно, като отваряш папка с готови клипове.</div>
+    </div>
+    <div class="spec">
+      <div><b>Структура</b>master-detail: списък-библиотека вляво (с търсене отгоре) | голям плеър + панел „Генерирай ново“ вдясно</div>
+      <div><b>Фокус</b>едно избрано видео на голям екран · преглед, сваляне, публикуване</div>
+      <div><b>Цена/време</b>плеърът (безплатно) и панелът „Генерирай“ (платено) са физически разделени</div>
+      <div><b>Моб.</b>списъкът се сгъва над плеъра · избор отваря детайла на цял екран</div>
+    </div>
+    <div class="frame">
+      <div class="shell">
+        <aside class="rail">
+          <div class="brand"><div class="brand-mark">D</div><div><div class="brand-name">DrinkBring</div><div class="brand-sub">CONTROL</div></div></div>
+          <div class="mode-switch"><div class="row between mb8"><span class="kicker">Режим</span><span class="tg"><i></i></span></div><div class="row g8"><span class="dot dot-amber"></span><span class="w600 f14" style="color:#6a4e16">Тренировка</span></div></div>
+          <nav class="grow">
+            <div class="nav-sec"><div class="kicker">Операции</div>
+              <div class="nav-item"><span class="nav-ico">◎</span>Пулс</div>
+              <div class="nav-item"><span class="nav-ico">▦</span>Каталог<span class="nav-badge">51</span></div>
+              <div class="nav-item"><span class="nav-ico">⇄</span>Конкуренти<span class="nav-badge dot">274</span></div></div>
+            <div class="nav-sec"><div class="kicker">Растеж</div>
+              <div class="nav-item"><span class="nav-ico">✦</span>Социални</div>
+              <div class="nav-item"><span class="nav-ico">✎</span>Блог<span class="nav-badge">1</span></div>
+              <div class="nav-item active"><span class="nav-ico">▶</span>Видео студио</div></div>
+            <div class="nav-sec"><div class="kicker">Инструменти</div>
+              <div class="nav-item"><span class="nav-ico">▤</span>Дайджест</div>
+              <div class="nav-item"><span class="nav-ico">◷</span>Дневник</div>
+              <div class="nav-item"><span class="nav-ico">⚙</span>Настройки</div></div>
+          </nav>
+          <div class="acct"><div class="avatar">М</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">Мая</div><div class="f11 faint">собственик</div></div><span class="faint" style="cursor:pointer">⎋</span></div>
+        </aside>
+        <div class="main">
+          <div class="topbar"><div class="search"><span>⌕</span> Търси продукт, цена…</div><div class="grow"></div><span class="pill"><span class="dot dot-amber"></span>Тренировка</span><span style="font-size:18px">⌁</span></div>
+          <div class="content">
+            <div class="page-head"><div class="eyebrow">Видео студио</div><div class="page-title">Студио за видеа</div><div class="page-desc">Избери готово видео отляво, за да го гледаш, или направи ново отдясно.</div></div>
+
+            <div class="split" style="min-height:520px">
+              <!-- library list -->
+              <div class="split-list" style="width:282px;display:flex;flex-direction:column">
+                <div style="padding:13px 14px;border-bottom:1px solid var(--line)">
+                  <div class="search" style="max-width:none;width:100%"><span>⌕</span> Търси видео или бутилка…</div>
+                </div>
+                <div class="row between" style="padding:9px 14px;border-bottom:1px solid var(--line-2)"><span class="kicker">Библиотека</span><span class="badge b-quiet tnum">9 видеа</span></div>
+                <div class="grow" style="overflow:auto">
+                  <div class="list-row sel"><div class="row g10"><div class="pthumb">🥃</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">Glenfiddich 12 години</div><div class="row g6 mt2"><span class="badge b-green">готово</span><span class="f11 faint mono">0:24 · 6 кадъра</span></div></div></div></div>
+                  <div class="list-row"><div class="row g10"><div class="pthumb">🍾</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">Beluga Noble 0.7</div><div class="row g6 mt2"><span class="badge b-amber">генерира се</span><span class="f11 faint mono">кадри 4/6</span></div></div></div></div>
+                  <div class="list-row"><div class="row g10"><div class="pthumb">🥃</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">Hennessy VS 0.7</div><div class="row g6 mt2"><span class="badge b-green">готово</span><span class="f11 faint mono">0:21 · 6 кадъра</span></div></div></div></div>
+                  <div class="list-row"><div class="row g10"><div class="pthumb">🍸</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">Bombay Sapphire 1л</div><div class="row g6 mt2"><span class="badge b-green">готово</span><span class="f11 faint mono">0:27 · 6 кадъра</span></div></div></div></div>
+                  <div class="list-row"><div class="row g10"><div class="pthumb">🥃</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">Johnnie Walker Black</div><div class="row g6 mt2"><span class="badge b-green">готово</span><span class="f11 faint mono">0:23 · 6 кадъра</span></div></div></div></div>
+                  <div class="list-row"><div class="row g10"><div class="pthumb">🍊</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">Aperol 1л</div><div class="row g6 mt2"><span class="badge b-green">готово</span><span class="f11 faint mono">0:19 · 5 кадъра</span></div></div></div></div>
+                  <div class="list-row"><div class="row g10"><div class="pthumb" style="opacity:.5">⚠</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">Jägermeister 1л</div><div class="row g6 mt2"><span class="badge b-quiet">прекъснато</span><span class="f11 faint mono">спряно</span></div></div></div></div>
+                </div>
+              </div>
+              <!-- detail: big player + generate panel -->
+              <div class="split-detail" style="display:flex;gap:0">
+                <div class="grow" style="padding:22px 24px;border-right:1px solid var(--line);display:flex;flex-direction:column">
+                  <div class="row between mb16"><div><div class="eyebrow">Избрано видео</div><div class="card-title serif mt4" style="font-size:20px">Glenfiddich 12 години</div><div class="f12 faint mt2">WHIS-0421 · 41,90 € · готово 20 юни, 08:40</div></div><span class="badge b-green">готово ✓</span></div>
+                  <div class="row g20 grow" style="align-items:flex-start">
+                    <div class="vid" style="width:218px"><span class="dur">0:24</span><span class="bottle" style="font-size:46px">🥃</span><span class="play" style="width:46px;height:46px;font-size:18px">▶</span><div class="cap"><div class="t" style="font-size:14px">Glenfiddich 12 · един от най-обичаните</div><div class="p">41,90 €</div></div></div>
+                    <div class="grow col g10">
+                      <span class="btn btn-primary btn-lg full">▶ Виж видеото</span>
+                      <span class="btn btn-secondary full"><span style="color:var(--gold)">✦</span> Публикувай в Социални</span>
+                      <span class="btn btn-secondary full">↓ Свали mp4</span>
+                      <div class="hr mt8 mb8"></div>
+                      <div class="row between"><span class="f12 faint">Кадри</span><span class="f13 w600" style="color:var(--ink)">6</span></div>
+                      <div class="row between"><span class="f12 faint">Глас + музика</span><span class="f13 w600" style="color:var(--ink)">български</span></div>
+                      <div class="row between"><span class="f12 faint">Субтитри</span><span class="f13 w600" style="color:var(--ink)">вградени</span></div>
+                      <span class="btn btn-ghost btn-sm" style="justify-content:flex-start;padding-left:0">↻ Генерирай отново (платено)</span>
+                    </div>
+                  </div>
+                </div>
+                <!-- generate-new panel -->
+                <div style="width:268px;flex:none;background:var(--card-3);padding:20px 20px">
+                  <div class="row g8 mb4"><div class="ico-chip chip-ox">✶</div><div class="card-title f16">Генерирай ново</div></div>
+                  <div class="f12 faint mb16">Избери бутилка и направи нов клип. Отнема няколко минути и работи на заден план, можеш да затвориш екрана.</div>
+                  <div class="search" style="max-width:none;width:100%;margin-bottom:12px"><span>⌕</span> Намери бутилка…</div>
+                  <div class="card flush" style="border:1px solid var(--line);border-radius:10px;background:var(--card-2);padding:12px;margin-bottom:8px">
+                    <div class="row g10"><div class="pthumb">🥃</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">Grey Goose 0.7</div><div class="f11 faint mono">VOD-0203 · 46,00 €</div></div></div>
+                    <span class="btn btn-primary full mt12">✶ Генерирай видео</span>
+                    <div class="f11 faint mt8 center" style="text-align:center">~ 3 минути · 1 кредит</div>
+                  </div>
+                  <div class="banner" style="padding:9px 11px;margin-top:12px"><span class="dot dot-amber"></span><div class="banner-txt f11">В Тренировка нищо не се публикува в магазина без твое одобрение.</div></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== DIRECTION 03 · КОНВЕЙЕР ===================== -->
+  <section class="dir">
+    <div class="dir-head">
+      <div class="dir-label"><span class="n">03</span> Конвейер · какво се прави сега</div>
+      <div class="dir-why">За дни, в които наливаш много видеа наведнъж. Горе е лента „В момента се прави“ с прогрес по стъпки за всяка активна задача, ясно че работят на заден план и затварянето не ги спира. Отдолу е готовата библиотека. Разказва истината за дълга, скъпа задача: ето докъде е стигнала, ето кога ще е готова.</div>
+    </div>
+    <div class="spec">
+      <div><b>Структура</b>лента активни задачи с прогрес по стъпки → решетка с готовата библиотека (и нейното търсене) отдолу</div>
+      <div><b>Фокус</b>видимост на текущите генерирания · напредък, ред, оставащо време</div>
+      <div><b>Цена/време</b>всяка задача показва стъпка, кадри и оставащо време · „работи на заден план“</div>
+      <div><b>Моб.</b>активните задачи стават карти една под друга · библиотеката пада на 1 колона</div>
+    </div>
+    <div class="frame">
+      <div class="shell">
+        <aside class="rail">
+          <div class="brand"><div class="brand-mark">D</div><div><div class="brand-name">DrinkBring</div><div class="brand-sub">CONTROL</div></div></div>
+          <div class="mode-switch"><div class="row between mb8"><span class="kicker">Режим</span><span class="tg"><i></i></span></div><div class="row g8"><span class="dot dot-amber"></span><span class="w600 f14" style="color:#6a4e16">Тренировка</span></div></div>
+          <nav class="grow">
+            <div class="nav-sec"><div class="kicker">Операции</div>
+              <div class="nav-item"><span class="nav-ico">◎</span>Пулс</div>
+              <div class="nav-item"><span class="nav-ico">▦</span>Каталог<span class="nav-badge">51</span></div>
+              <div class="nav-item"><span class="nav-ico">⇄</span>Конкуренти<span class="nav-badge dot">274</span></div></div>
+            <div class="nav-sec"><div class="kicker">Растеж</div>
+              <div class="nav-item"><span class="nav-ico">✦</span>Социални</div>
+              <div class="nav-item"><span class="nav-ico">✎</span>Блог<span class="nav-badge">1</span></div>
+              <div class="nav-item active"><span class="nav-ico">▶</span>Видео студио</div></div>
+            <div class="nav-sec"><div class="kicker">Инструменти</div>
+              <div class="nav-item"><span class="nav-ico">▤</span>Дайджест</div>
+              <div class="nav-item"><span class="nav-ico">◷</span>Дневник</div>
+              <div class="nav-item"><span class="nav-ico">⚙</span>Настройки</div></div>
+          </nav>
+          <div class="acct"><div class="avatar">М</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">Мая</div><div class="f11 faint">собственик</div></div><span class="faint" style="cursor:pointer">⎋</span></div>
+        </aside>
+        <div class="main">
+          <div class="topbar"><div class="search"><span>⌕</span> Търси продукт, цена…</div><div class="grow"></div><span class="pill"><span class="dot dot-amber"></span>Тренировка</span><span style="font-size:18px">⌁</span></div>
+          <div class="content">
+            <div class="row between"><div class="page-head"><div class="eyebrow">Видео студио</div><div class="page-title">Видео конвейер</div><div class="page-desc">Какво се прави в момента и какво вече е готово.</div></div><span class="btn btn-primary">✶ Генерирай ново видео</span></div>
+
+            <!-- ACTIVE JOBS STRIP -->
+            <div class="card raised">
+              <div class="card-head"><div><div class="card-title">В момента се прави</div><div class="card-desc">Тези задачи работят на заден план. Можеш спокойно да затвориш екрана, няма да ги спреш.</div></div><span class="badge b-amber tnum">2 активни</span></div>
+              <div class="card-body row g16" style="padding-top:10px;align-items:stretch">
+                <!-- job A -->
+                <div class="card flush grow" style="border:1px solid var(--line);border-radius:12px;background:var(--card-2);padding:14px 16px">
+                  <div class="row between mb12"><div class="row g10"><div class="pthumb">🍾</div><div><div class="w600 f14" style="color:var(--ink)">Beluga Noble 0.7</div><div class="f11 faint mono">VOD-0119 · започнато 09:12</div></div></div><span class="badge b-amber">генерира се</span></div>
+                  <div class="ladder">
+                    <div class="stp done"><span class="ico">✓</span>Изграждане на сценарий</div>
+                    <div class="stp done"><span class="ico">✓</span>Генериране на кадри <span class="faint mono f11" style="margin-left:auto">4 / 6</span></div>
+                    <div class="stp now"><span class="ico">⟳</span>Запис на гласа <span class="faint mono f11" style="margin-left:auto">2 / 6</span></div>
+                    <div class="stp wait"><span class="ico"></span>Музика и монтаж</div>
+                    <div class="stp wait"><span class="ico"></span>Финална обработка</div>
+                  </div>
+                  <div class="prog mt12"><i style="width:55%"></i></div>
+                  <div class="row between mt8"><span class="f11 faint">остават ~2 минути</span><span class="btn btn-ghost btn-sm" style="padding:2px 0">Спри</span></div>
+                </div>
+                <!-- job B -->
+                <div class="card flush grow" style="border:1px solid var(--line);border-radius:12px;background:var(--card-2);padding:14px 16px">
+                  <div class="row between mb12"><div class="row g10"><div class="pthumb">🍸</div><div><div class="w600 f14" style="color:var(--ink)">Campari 1л</div><div class="f11 faint mono">в опашка · след текущата</div></div></div><span class="badge b-amber" style="background:var(--paper-3);color:var(--muted);border-color:var(--line)">в опашка</span></div>
+                  <div class="ladder">
+                    <div class="stp now"><span class="ico">⟳</span>Изграждане на сценарий</div>
+                    <div class="stp wait"><span class="ico"></span>Генериране на кадри</div>
+                    <div class="stp wait"><span class="ico"></span>Запис на гласа</div>
+                    <div class="stp wait"><span class="ico"></span>Музика и монтаж</div>
+                    <div class="stp wait"><span class="ico"></span>Финална обработка</div>
+                  </div>
+                  <div class="prog mt12"><i style="width:8%"></i></div>
+                  <div class="row between mt8"><span class="f11 faint">чака реда си</span><span class="btn btn-ghost btn-sm" style="padding:2px 0">Премахни</span></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- FINISHED LIBRARY -->
+            <div class="card">
+              <div class="card-head"><div><div class="card-title serif">Готова библиотека</div><div class="card-desc">Последно генерирани клипове, готови за гледане и публикуване.</div></div><div class="row g8"><div class="search" style="max-width:200px"><span>⌕</span> Търси…</div><span class="badge b-green tnum">9 готови</span></div></div>
+              <div class="card-body">
+                <div class="gallery" style="grid-template-columns:repeat(5,1fr)">
+                  <div class="vid" style="border-radius:11px"><span class="dur">0:24</span><span class="bottle">🥃</span><span class="play" style="width:32px;height:32px;font-size:13px">▶</span><div class="cap"><div class="t" style="font-size:11.5px">Glenfiddich 12</div></div></div>
+                  <div class="vid" style="border-radius:11px"><span class="dur">0:21</span><span class="bottle">🥃</span><span class="play" style="width:32px;height:32px;font-size:13px">▶</span><div class="cap"><div class="t" style="font-size:11.5px">Hennessy VS</div></div></div>
+                  <div class="vid" style="border-radius:11px"><span class="dur">0:27</span><span class="bottle">🍸</span><span class="play" style="width:32px;height:32px;font-size:13px">▶</span><div class="cap"><div class="t" style="font-size:11.5px">Bombay Sapphire</div></div></div>
+                  <div class="vid" style="border-radius:11px"><span class="dur">0:23</span><span class="bottle">🥃</span><span class="play" style="width:32px;height:32px;font-size:13px">▶</span><div class="cap"><div class="t" style="font-size:11.5px">J.W. Black</div></div></div>
+                  <div class="vid" style="border-radius:11px"><span class="dur">0:19</span><span class="bottle">🍊</span><span class="play" style="width:32px;height:32px;font-size:13px">▶</span><div class="cap"><div class="t" style="font-size:11.5px">Aperol 1л</div></div></div>
+                </div>
+                <div class="row between mt16"><span class="f12 faint">Показани 5 от 9 · подредени по дата</span><span class="btn btn-secondary btn-sm">Виж всички готови →</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== DIRECTION 04 · ТЪРСЕНЕ-НАПРЕД ===================== -->
+  <section class="dir">
+    <div class="dir-head">
+      <div class="dir-label"><span class="n">04</span> Търсене напред · първо избери бутилка</div>
+      <div class="dir-why">Обръща задачата: започваш от търсене в целия каталог, избираш бутилка, виждаш я голяма вдясно с ясно действие, после долу е галерията с готовите. Лекува точно находката от одита, че студиото показваше само 9 твърдо вписани японски уискита. Тук пътят е „намери от 3 059, после реши: виж или генерирай“.</div>
+    </div>
+    <div class="spec">
+      <div><b>Структура</b>търсене-герой → резултати вляво | избрана бутилка + действие вдясно → галерия готови отдолу</div>
+      <div><b>Фокус</b>намирането на правилния продукт първо (целият каталог 3 059, име, код, бранд) · после едно ясно действие</div>
+      <div><b>Цена/време</b>избраната бутилка показва дали вече има видео (виж) или още няма (генерирай)</div>
+      <div><b>Моб.</b>търсене и резултати горе · избор отваря детайл-карта · галерия най-долу</div>
+    </div>
+    <div class="frame">
+      <div class="shell">
+        <aside class="rail">
+          <div class="brand"><div class="brand-mark">D</div><div><div class="brand-name">DrinkBring</div><div class="brand-sub">CONTROL</div></div></div>
+          <div class="mode-switch"><div class="row between mb8"><span class="kicker">Режим</span><span class="tg"><i></i></span></div><div class="row g8"><span class="dot dot-amber"></span><span class="w600 f14" style="color:#6a4e16">Тренировка</span></div></div>
+          <nav class="grow">
+            <div class="nav-sec"><div class="kicker">Операции</div>
+              <div class="nav-item"><span class="nav-ico">◎</span>Пулс</div>
+              <div class="nav-item"><span class="nav-ico">▦</span>Каталог<span class="nav-badge">51</span></div>
+              <div class="nav-item"><span class="nav-ico">⇄</span>Конкуренти<span class="nav-badge dot">274</span></div></div>
+            <div class="nav-sec"><div class="kicker">Растеж</div>
+              <div class="nav-item"><span class="nav-ico">✦</span>Социални</div>
+              <div class="nav-item"><span class="nav-ico">✎</span>Блог<span class="nav-badge">1</span></div>
+              <div class="nav-item active"><span class="nav-ico">▶</span>Видео студио</div></div>
+            <div class="nav-sec"><div class="kicker">Инструменти</div>
+              <div class="nav-item"><span class="nav-ico">▤</span>Дайджест</div>
+              <div class="nav-item"><span class="nav-ico">◷</span>Дневник</div>
+              <div class="nav-item"><span class="nav-ico">⚙</span>Настройки</div></div>
+          </nav>
+          <div class="acct"><div class="avatar">М</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">Мая</div><div class="f11 faint">собственик</div></div><span class="faint" style="cursor:pointer">⎋</span></div>
+        </aside>
+        <div class="main">
+          <div class="topbar"><div class="search"><span>⌕</span> Търси продукт, цена…</div><div class="grow"></div><span class="pill"><span class="dot dot-amber"></span>Тренировка</span><span style="font-size:18px">⌁</span></div>
+          <div class="content">
+            <div class="page-head"><div class="eyebrow">Видео студио</div><div class="page-title">Коя бутилка ще снимаме?</div><div class="page-desc">Намери продукт от целия каталог, после реши: виж готовото видео или направи ново.</div></div>
+
+            <!-- big search hero -->
+            <div class="searchbig">
+              <span style="font-size:18px;color:var(--gold)">⌕</span>
+              <input value="apero" placeholder="Търси в целия каталог, име, код или бранд…">
+              <span class="badge b-quiet tnum">7 намерени</span>
+            </div>
+
+            <div class="row stretch g20" style="align-items:stretch">
+              <!-- results list -->
+              <div style="flex:1;min-width:0">
+                <div class="card full" style="height:100%">
+                  <div class="card-head"><div class="card-title f16">Резултати за „apero“</div><span class="kicker">от 3 059</span></div>
+                  <div class="card-body" style="padding:6px 0 6px">
+                    <div class="prow sel"><div class="pthumb">🍊</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">Aperol 1л</div><div class="f11 faint mono">APER-0044 · ликьор</div></div><div class="col end g4"><span class="f13 w600 mono" style="color:var(--gold)">15,90 €</span><span class="badge b-green">видео ✓</span></div></div>
+                    <div class="prow"><div class="pthumb">🍊</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">Aperol Spritz готов 0.75</div><div class="f11 faint mono">APER-0102 · аперитив</div></div><div class="col end g4"><span class="f13 w600 mono" style="color:var(--gold)">9,40 €</span><span class="badge b-quiet">няма</span></div></div>
+                    <div class="prow"><div class="pthumb">🍸</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">Campari Aperitivo 1л</div><div class="f11 faint mono">CAMP-0011 · ликьор</div></div><div class="col end g4"><span class="f13 w600 mono" style="color:var(--gold)">17,50 €</span><span class="badge b-amber">прави се</span></div></div>
+                    <div class="prow"><div class="pthumb">🍷</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">Lillet Aperitif 0.75</div><div class="f11 faint mono">LILL-0007 · аперитив</div></div><div class="col end g4"><span class="f13 w600 mono" style="color:var(--gold)">19,90 €</span><span class="badge b-quiet">няма</span></div></div>
+                    <div class="prow"><div class="pthumb">🍸</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">Select Aperitivo 1л</div><div class="f11 faint mono">SEL-0033 · ликьор</div></div><div class="col end g4"><span class="f13 w600 mono" style="color:var(--gold)">16,20 €</span><span class="badge b-quiet">няма</span></div></div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- selected product + action -->
+              <div style="flex:1.05;min-width:0">
+                <div class="card raised full" style="height:100%">
+                  <div class="card-body" style="padding:22px 24px">
+                    <div class="row g20" style="align-items:flex-start">
+                      <div class="vid" style="width:172px"><span class="tag"><span class="badge b-green">видео готово</span></span><span class="dur">0:19</span><span class="bottle" style="font-size:40px">🍊</span><span class="play">▶</span><div class="cap"><div class="t">Aperol · вкусът на лятото</div><div class="p">15,90 €</div></div></div>
+                      <div class="grow col g6">
+                        <div class="eyebrow">Избрана бутилка</div>
+                        <div class="card-title serif" style="font-size:21px">Aperol 1л</div>
+                        <div class="f12 faint mono">APER-0044 · ликьор · 15,90 €</div>
+                        <p class="f12 muted mt8" style="line-height:1.55;margin:8px 0 0">Ярък италиански аперитив с горчиво-сладък вкус. За това вече има готово видео, можеш да го гледаш безплатно или да направиш нова версия.</p>
+                      </div>
+                    </div>
+
+                    <div class="brass-rule mt20 mb16"></div>
+
+                    <div class="row g10">
+                      <span class="btn btn-primary btn-lg grow">▶ Виж видеото</span>
+                      <span class="btn btn-secondary btn-lg grow"><span style="color:var(--gold)">✦</span> Публикувай в Социални</span>
+                    </div>
+                    <div class="row between mt12 g10">
+                      <span class="btn btn-secondary grow">↻ Генерирай ново <span class="f11 faint" style="margin-left:6px">~3 мин · платено</span></span>
+                      <span class="btn btn-secondary none">↓ Свали</span>
+                    </div>
+                    <div class="banner mt16" style="padding:9px 12px"><span class="dot dot-amber"></span><div class="banner-txt f12">„Виж“ е безплатно и веднага. „Генерирай ново“ струва и трае няколко минути, ще те попитаме преди да започне.</div></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- finished gallery strip -->
+            <div class="card">
+              <div class="card-head"><div class="card-title">Последни готови видеа</div><span class="btn btn-ghost btn-sm">Цялата библиотека →</span></div>
+              <div class="card-body">
+                <div class="gallery" style="grid-template-columns:repeat(6,1fr);gap:12px">
+                  <div class="vid" style="border-radius:10px"><span class="dur">0:24</span><span class="bottle">🥃</span><span class="play" style="width:28px;height:28px;font-size:12px">▶</span><div class="cap"><div class="t" style="font-size:11px">Glenfiddich 12</div></div></div>
+                  <div class="vid" style="border-radius:10px"><span class="dur">0:21</span><span class="bottle">🥃</span><span class="play" style="width:28px;height:28px;font-size:12px">▶</span><div class="cap"><div class="t" style="font-size:11px">Hennessy VS</div></div></div>
+                  <div class="vid" style="border-radius:10px"><span class="dur">0:27</span><span class="bottle">🍸</span><span class="play" style="width:28px;height:28px;font-size:12px">▶</span><div class="cap"><div class="t" style="font-size:11px">Bombay 1л</div></div></div>
+                  <div class="vid" style="border-radius:10px"><span class="dur">0:23</span><span class="bottle">🥃</span><span class="play" style="width:28px;height:28px;font-size:12px">▶</span><div class="cap"><div class="t" style="font-size:11px">J.W. Black</div></div></div>
+                  <div class="vid" style="border-radius:10px"><span class="dur">0:19</span><span class="bottle">🍊</span><span class="play" style="width:28px;height:28px;font-size:12px">▶</span><div class="cap"><div class="t" style="font-size:11px">Aperol 1л</div></div></div>
+                  <div class="vid" style="border-radius:10px"><span class="dur">0:25</span><span class="bottle">🥃</span><span class="play" style="width:28px;height:28px;font-size:12px">▶</span><div class="cap"><div class="t" style="font-size:11px">Jameson 0.7</div></div></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== RECOMMENDATION ===================== -->
+  <div class="rec">
+    <h3>Препоръка</h3>
+    <p><b>04 · Търсене напред</b> е най-доброто за този екран, защото лекува главната находка от одита право в корена: студиото вече не е витрина от 9 твърдо вписани бутилки, а врата към целия каталог от 3 059. Пътят е естествен (намери, после реши) и на избраната бутилка винаги ясно се вижда дали „Виж“ е безплатно или предстои платено „Генерирай ново“, така че скъпа задача не тръгва по случайност. Това е безопасният подразбиращ се избор.</p>
+    <p><b>01 · Галерия</b> печели, ако повечето дни просто преглеждаш готовото и публикуваш, голямото търсене пак е там, когато потрябва. <b>02 · Раздел</b> е най-удобен за дълги сесии с един голям плеър и чиста граница между гледане и правене на ново. <b>03 · Конвейер</b> е за деня, в който наливаш десет видеа наведнъж и искаш да виждаш докъде е стигнала всяка задача и че спокойно можеш да затвориш екрана.</p>
+    <p style="color:#9a8a73;margin-top:14px">Можем да смесваме: напр. търсенето-герой на 04 горе плюс конвейерната лента на 03 за активните задачи и галерията на 01 отдолу. Кажи кои части ти допадат и ще ги слея.</p>
+  </div>
+
+</div>
+</body>
+</html>

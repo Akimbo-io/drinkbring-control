@@ -20,13 +20,19 @@ import { MembersManager } from "@/components/settings/members-manager";
 
 const statusMeta: Record<
   IntegrationStatus,
-  { tone: "success" | "warning" | "danger" | "neutral"; label: string }
+  {
+    tone: "success" | "warning" | "danger" | "neutral";
+    label: string;
+    /** Health dot fill · colour is never the only signal (icon + badge too). */
+    dot: string;
+    healthy: boolean;
+  }
 > = {
-  connected:   { tone: "success", label: "Свързан" },
-  key_present: { tone: "neutral", label: "Ключ наличен" },
-  configured:  { tone: "warning", label: "Чака свързване" },
-  missing:     { tone: "neutral", label: "Липсва ключ" },
-  error:       { tone: "danger",  label: "Грешка" },
+  connected:   { tone: "success", label: "Свързан",        dot: "bg-success", healthy: true },
+  key_present: { tone: "neutral", label: "Ключ наличен",   dot: "bg-success", healthy: true },
+  configured:  { tone: "warning", label: "Чака свързване", dot: "bg-warning", healthy: false },
+  missing:     { tone: "neutral", label: "Липсва ключ",    dot: "bg-cream-faint", healthy: false },
+  error:       { tone: "danger",  label: "Грешка",         dot: "bg-danger", healthy: false },
 };
 
 const integrations: {
@@ -45,9 +51,16 @@ const integrations: {
       "Каталогът и наличностите идват оттук. AI-описанията се публикуват обратно само след твое одобрение.",
   },
   {
+    key: "supabase",
+    name: "Supabase",
+    meta: "вътрешна база данни",
+    icon: "database",
+    description: "Тук се пазят продуктите, цените и настройките на таблото.",
+  },
+  {
     key: "anthropic",
     name: "Anthropic",
-    meta: "Claude — описания, текстове, преводи",
+    meta: "Claude · описания, текстове, преводи",
     icon: "sparkles",
     description: "Експертен тон на български за каталога.",
   },
@@ -66,13 +79,6 @@ const integrations: {
     description:
       "Публикуване във всички канали през един общ ключ. Каналите се свързват в publish.buffer.com.",
   },
-  {
-    key: "supabase",
-    name: "Supabase",
-    meta: "вътрешна база данни",
-    icon: "database",
-    description: "Тук се пазят продуктите, цените и настройките на таблото.",
-  },
 ];
 
 export default async function SettingsPage() {
@@ -82,92 +88,175 @@ export default async function SettingsPage() {
     getMembers(),
   ]);
   const isOwner = profile?.role === "owner" && profile.active;
+
+  // ── Real health roll-up from the live integration checks ─────────────────
+  const checks = integrations.map((i) => {
+    const check = statuses.get(i.key);
+    const status: IntegrationStatus = check?.status ?? "missing";
+    return { i, check, status, meta: statusMeta[status] };
+  });
+  const total = checks.length;
+  const healthy = checks.filter((c) => c.meta.healthy).length;
+  const attention = total - healthy;
+  const allHealthy = attention === 0;
+
   return (
     <>
-      <div>
-        <PageHeader
-          eyebrow="Настройки"
-          title="Връзки и достъп"
-          description="Тук виждаш състоянието на връзките на таблото — магазин, AI и социални канали. Ключовете се пазят само на сървъра."
-        />
-        <p className="text-xs text-cream-faint mt-3">
-          Статусите се проверяват при всяко отваряне на страницата.
-        </p>
+      <PageHeader
+        eyebrow="Настройки"
+        title="Състояние и настройки"
+        description="Състоянието на връзките на таблото (магазин, AI и социални канали) и кой има достъп. Ключовете се пазят само на сървъра."
+      />
+
+      {/* ===================== HEALTH PANEL (first) ===================== */}
+      <Card
+        className="overflow-hidden"
+        aria-labelledby="health-h"
+      >
+        <CardHeader className="border-b border-line">
+          <div className="flex items-center gap-3.5">
+            <span
+              className={
+                allHealthy
+                  ? "rounded-lg border border-success/30 bg-success/10 p-2.5 text-success"
+                  : "rounded-lg border border-warning/30 bg-warning/10 p-2.5 text-warning"
+              }
+            >
+              <Icons.gauge className="size-5" />
+            </span>
+            <div>
+              <CardTitle id="health-h" className="text-base">
+                Състояние на системата
+              </CardTitle>
+              <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs">
+                <span className="inline-flex items-center gap-1.5 font-medium text-success">
+                  <Icons.check className="size-3.5" aria-hidden />
+                  <span className="tabular-nums">
+                    {healthy} от {total} връзки наред
+                  </span>
+                </span>
+                {attention > 0 ? (
+                  <>
+                    <span className="text-line-strong" aria-hidden>
+                      ·
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 font-medium text-warning">
+                      <Icons.info className="size-3.5" aria-hidden />
+                      <span className="tabular-nums">
+                        {attention === 1
+                          ? "1 изисква внимание"
+                          : `${attention} изискват внимание`}
+                      </span>
+                    </span>
+                  </>
+                ) : null}
+              </div>
+            </div>
+            <span className="ml-auto hidden text-[11px] text-cream-faint sm:block">
+              Проверено при отварянето на страницата
+            </span>
+          </div>
+        </CardHeader>
+        <CardContent className="p-0">
+          <ul className="grid grid-cols-1 divide-y divide-line md:grid-cols-2 md:divide-x">
+            {checks.map(({ i, check, status, meta }) => {
+              const Icon = Icons[i.icon];
+              return (
+                <li
+                  key={i.key}
+                  className="flex items-start gap-3 px-4 py-4 sm:px-5"
+                >
+                  <span
+                    aria-hidden
+                    className={`mt-2 size-2 shrink-0 rounded-full ${meta.dot}`}
+                  />
+                  <span className="mt-0.5 shrink-0 rounded-md border border-brass/30 bg-brass/10 p-2 text-brass">
+                    <Icon className="size-4" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-medium text-cream">
+                      {i.name}
+                      <span className="ml-2 text-[11px] font-normal text-cream-faint">
+                        {i.meta}
+                      </span>
+                    </span>
+                    <span className="mt-0.5 block text-[11px] leading-relaxed text-cream-faint">
+                      {check?.detail ?? "няма проверка за тази връзка"}
+                    </span>
+                    {check?.techDetail ? (
+                      <details className="mt-1">
+                        <summary className="cursor-pointer text-[11px] text-cream-faint/70 hover:text-cream-faint">
+                          технически детайли
+                        </summary>
+                        <p className="mt-1 break-all text-[11px] font-mono text-cream-faint/80">
+                          {check.techDetail}
+                        </p>
+                      </details>
+                    ) : null}
+                    {i.key === "cloudcart" && status === "connected" ? (
+                      <span className="mt-2.5 flex">
+                        <ResyncButton />
+                      </span>
+                    ) : null}
+                    {status === "configured" ||
+                    status === "missing" ||
+                    status === "error" ? (
+                      <span className="mt-2 flex flex-wrap items-center gap-2">
+                        <Button asChild size="sm" variant="secondary">
+                          <a href={requestHref(i.name)}>
+                            <Icons.mail /> Поискай свързване
+                          </a>
+                        </Button>
+                        <span className="text-[11px] text-cream-faint">
+                          {status === "missing"
+                            ? "Ключът се добавя от техническия екип."
+                            : "Свързването се прави от техническия екип."}
+                        </span>
+                      </span>
+                    ) : null}
+                  </span>
+                  <Badge tone={meta.tone} className="ml-auto shrink-0 self-start">
+                    {meta.tone === "success" ? (
+                      <Icons.check className="size-3" aria-hidden />
+                    ) : meta.tone === "warning" || meta.tone === "danger" ? (
+                      <Icons.info className="size-3" aria-hidden />
+                    ) : null}
+                    {meta.label}
+                  </Badge>
+                </li>
+              );
+            })}
+          </ul>
+        </CardContent>
+      </Card>
+
+      {/* ===================== QUIET SETTINGS ===================== */}
+      <div className="mt-2 flex items-baseline gap-2.5 px-0.5">
+        <h2 className="display text-lg font-medium text-cream">Достъп</h2>
+        <span className="text-xs text-cream-faint">кой работи по таблото</span>
       </div>
 
-      <section className="grid grid-cols-1 md:grid-cols-2 gap-5">
-        <Card>
-          <CardHeader>
-            <div>
-              <CardTitle>Магазин и каталог</CardTitle>
-              <CardDescription>Основен източник на каталога</CardDescription>
-            </div>
-            <Icons.bag className="text-brass size-5" />
-          </CardHeader>
-          <CardContent className="space-y-2">
-            {integrations
-              .filter((i) =>
-                ["cloudcart", "supabase"].includes(i.key),
-              )
-              .map((i) => (
-                <IntegrationRow key={i.key} i={i} check={statuses.get(i.key)} />
-              ))}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <div>
-              <CardTitle>AI и автоматизация</CardTitle>
-              <CardDescription>Описания, преводи, отговори</CardDescription>
-            </div>
-            <Icons.sparkles className="text-brass size-5" />
-          </CardHeader>
-          <CardContent className="space-y-2">
-            {integrations
-              .filter((i) => ["anthropic", "openai"].includes(i.key))
-              .map((i) => (
-                <IntegrationRow key={i.key} i={i} check={statuses.get(i.key)} />
-              ))}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <div>
-              <CardTitle>Социални канали</CardTitle>
-              <CardDescription>Публикуване и статистики</CardDescription>
-            </div>
-            <Icons.share className="text-brass size-5" />
-          </CardHeader>
-          <CardContent className="space-y-2">
-            {integrations
-              .filter((i) => i.key === "buffer")
-              .map((i) => (
-                <IntegrationRow key={i.key} i={i} check={statuses.get(i.key)} />
-              ))}
-          </CardContent>
-        </Card>
-      </section>
-
-      <Card>
+      {/* ── Екип ─────────────────────────────────────────────────────────── */}
+      <Card aria-labelledby="team-h">
         <CardHeader>
           <div>
-            <CardTitle>Екип</CardTitle>
+            <CardTitle id="team-h">Екип</CardTitle>
             <CardDescription>
               {isOwner
-                ? "Добавяй членове, задавай роли и спирай достъп"
-                : "Кой има достъп до таблото"}
+                ? "Добавяй членове, задавай роли и спирай достъп."
+                : "Кой има достъп до таблото."}
             </CardDescription>
           </div>
-          <Icons.users className="text-brass size-5" />
+          <Icons.users className="size-5 text-brass" />
         </CardHeader>
         <CardContent>
           {profile == null ? (
             <div className="rounded-md border border-dashed border-line bg-surface/40 p-6 text-center">
-              <Icons.users className="size-6 text-cream-faint mx-auto mb-2" />
-              <div className="text-sm text-cream">Екипният достъп още не е активиран</div>
-              <p className="text-xs text-cream-faint mt-1 max-w-xs mx-auto">
+              <Icons.users className="mx-auto mb-2 size-6 text-cream-faint" />
+              <div className="text-sm text-cream">
+                Екипният достъп още не е активиран
+              </div>
+              <p className="mx-auto mt-1 max-w-xs text-xs text-cream-faint">
                 След прилагане на миграция db/033 тук се появяват членовете и
                 техните роли.
               </p>
@@ -183,7 +272,7 @@ export default async function SettingsPage() {
   );
 }
 
-/** Read-only team list for workers — they see who's on the team, not controls. */
+/** Read-only team list for workers (they see who's on the team, not controls). */
 function TeamRoster({
   members,
   currentUserId,
@@ -199,17 +288,22 @@ function TeamRoster({
   return (
     <ul className="divide-y divide-line/60">
       {members.map((m) => (
-        <li key={m.userId} className="flex items-center justify-between gap-3 py-2.5">
+        <li
+          key={m.userId}
+          className="flex items-center justify-between gap-3 py-2.5"
+        >
           <div className="min-w-0">
-            <div className="text-sm text-cream truncate">
-              {m.displayName ?? m.email ?? "—"}
+            <div className="truncate text-sm text-cream">
+              {m.displayName ?? m.email ?? "няма име"}
               {m.userId === currentUserId ? (
                 <span className="ml-1.5 text-[11px] text-cream-faint">(ти)</span>
               ) : null}
             </div>
-            <div className="text-[11px] text-cream-faint mono-num truncate">{m.email ?? "—"}</div>
+            <div className="truncate font-mono text-[11px] text-cream-faint">
+              {m.email ?? "без имейл"}
+            </div>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex shrink-0 items-center gap-2">
             <Badge tone={m.role === "owner" ? "info" : "neutral"}>
               {m.role === "owner" ? "собственик" : "работник"}
             </Badge>
@@ -221,90 +315,9 @@ function TeamRoster({
   );
 }
 
-/** mailto до техническия екип — единственото реално действие при прекъсната връзка. */
+/** mailto до техническия екип (единственото реално действие при прекъсната връзка). */
 function requestHref(name: string): string {
   const subject = encodeURIComponent(`DrinkBring: свързване на ${name}`);
   const body = encodeURIComponent(`Моля, свържете ${name} за таблото.`);
   return `mailto:?subject=${subject}&body=${body}`;
-}
-
-function IntegrationRow({
-  i,
-  check,
-}: {
-  i: {
-    key: string;
-    name: string;
-    meta: string;
-    icon: keyof typeof Icons;
-    description: string;
-  };
-  check:
-    | {
-        status: IntegrationStatus;
-        detail: string;
-        techDetail?: string;
-      }
-    | undefined;
-}) {
-  const Icon = Icons[i.icon];
-  const actualStatus: IntegrationStatus = check?.status ?? "missing";
-  const meta = statusMeta[actualStatus];
-  const needsHelp =
-    actualStatus === "configured" ||
-    actualStatus === "missing" ||
-    actualStatus === "error";
-  return (
-    <div className="rounded-md border border-line bg-surface/40 p-3 hover:bg-surface-2/60 transition-colors">
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="rounded-md bg-brass/10 border border-brass/30 p-2">
-            <Icon className="size-4 text-brass" />
-          </div>
-          <div className="min-w-0">
-            <div className="text-sm text-cream">{i.name}</div>
-            <div className="text-[11px] text-cream-faint">{i.meta}</div>
-          </div>
-        </div>
-        <Badge tone={meta.tone} className="shrink-0">{meta.label}</Badge>
-      </div>
-      <p className="text-xs text-cream-faint mt-2 leading-relaxed">
-        {i.description}
-      </p>
-      {check?.detail ? (
-        <p className="text-[11px] text-cream-faint/80 mt-1 mono-num">
-          {check.detail}
-        </p>
-      ) : null}
-      {check?.techDetail ? (
-        <details className="mt-1">
-          <summary className="cursor-pointer text-[11px] text-cream-faint/70 hover:text-cream-faint">
-            технически детайли
-          </summary>
-          <p className="text-[11px] text-cream-faint/80 mt-1 mono-num break-all">
-            {check.techDetail}
-          </p>
-        </details>
-      ) : null}
-      {i.key === "cloudcart" && actualStatus === "connected" ? (
-        <div className="mt-2 flex justify-end">
-          <ResyncButton />
-        </div>
-      ) : null}
-      {needsHelp ? (
-        <div className="mt-2 flex items-center justify-between gap-2">
-          <span className="text-[11px] text-cream-faint">
-            {actualStatus === "missing"
-              ? "Ключът се добавя от техническия екип."
-              : "Свързването се прави от техническия екип."}
-          </span>
-          <Button asChild size="sm" variant="secondary">
-            <a href={requestHref(i.name)}>
-              <Icons.mail /> Поискай свързване
-            </a>
-          </Button>
-        </div>
-      ) : null}
-    </div>
-  );
 }

@@ -447,7 +447,7 @@ function PublishConfirmModal({
             )
           ) : (
             <div className="rounded-md border border-dashed border-line bg-surface/40 p-3 text-xs text-cream-faint">
-              Без визуал — постът ще излезе само с текст.
+              Без визуал, постът ще излезе само с текст.
             </div>
           )}
 
@@ -456,7 +456,7 @@ function PublishConfirmModal({
               Пълен текст
             </span>
             <div className="rounded-md border border-line bg-surface/40 p-3 max-h-48 overflow-y-auto text-xs text-cream-muted leading-relaxed whitespace-pre-wrap break-words">
-              {fullText || "—"}
+              {fullText || "·"}
             </div>
           </div>
         </div>

@@ -1,21 +1,27 @@
 import type { Metadata } from "next";
-import { Inter, Geist_Mono, Lora } from "next/font/google";
+import { Manrope, IBM_Plex_Mono, Alegreya } from "next/font/google";
 import { Toaster } from "sonner";
 import "./globals.css";
 
-const inter = Inter({
-  variable: "--font-inter",
+// House typography. All three carry real BASIC-Cyrillic coverage (U+0410..), verified
+// by on-page render test. Manrope = body/UI, Alegreya = serif display, IBM Plex Mono =
+// labels/numbers. (Hanken Grotesk was rejected: it only ships cyrillic-ext, so basic
+// Bulgarian silently fell back.)
+const manrope = Manrope({
+  variable: "--font-manrope",
   subsets: ["latin", "cyrillic"],
 });
 
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
+const plexMono = IBM_Plex_Mono({
+  variable: "--font-plex-mono",
+  subsets: ["latin", "cyrillic"],
+  weight: ["400", "500", "600"],
 });
 
-const lora = Lora({
-  variable: "--font-lora",
+const alegreya = Alegreya({
+  variable: "--font-alegreya",
   subsets: ["latin", "cyrillic"],
+  style: ["normal", "italic"],
 });
 
 export const metadata: Metadata = {
@@ -32,7 +38,7 @@ export default function RootLayout({
   return (
     <html
       lang="bg"
-      className={`${inter.variable} ${geistMono.variable} ${lora.variable} h-full antialiased`}
+      className={`${manrope.variable} ${plexMono.variable} ${alegreya.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col bg-ink text-cream">
         {children}

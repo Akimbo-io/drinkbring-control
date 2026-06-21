@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Конкуренти · DrinkBring Control</title>
+<link rel="stylesheet" href="../kit.css">
+<style>
+  .ic{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;}
+  .ic-sm{width:15px;height:15px;} .ic-xs{width:13px;height:13px;}
+
+  /* page header (reuse for cohesion with Каталог) */
+  .phead{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;flex-wrap:wrap;}
+  .phead h1{font:600 30px var(--serif);color:var(--ink);letter-spacing:-.01em;line-height:1.05;margin-top:6px;}
+  .phead .sub{font:400 13.5px/1.5 var(--sans);color:var(--muted);margin-top:6px;}
+  .phead .sub b{color:var(--ink-2);font-weight:600;}
+
+  /* >>>>>> ADD YOUR PAGE-SPECIFIC CSS BELOW THIS LINE <<<<<< */
+
+  /* freshness ribbon (лента свежест) · replaces the four stat cards */
+  .ribbon{display:flex;align-items:center;gap:20px;flex-wrap:wrap;background:var(--card-2);
+    border:1px solid var(--line);border-left:3px solid var(--gold-2);border-radius:12px;
+    padding:13px 20px;box-shadow:var(--shadow);}
+  .ribbon .fresh{display:flex;align-items:center;gap:9px;font:500 13px var(--sans);color:var(--ink-2);}
+  .ribbon .fresh b{color:var(--ink);font-weight:600;}
+  .ribbon .strip{display:flex;align-items:center;gap:0;margin-left:auto;flex-wrap:wrap;}
+  .ribbon .num{display:flex;flex-direction:column;gap:3px;padding:0 18px;}
+  .ribbon .num + .num{border-left:1px solid var(--line);}
+  .ribbon .num .k{font:600 9.5px var(--mono);letter-spacing:.13em;text-transform:uppercase;color:var(--faint);}
+  .ribbon .num .v{font:600 17px var(--sans);color:var(--ink);font-variant-numeric:tabular-nums;line-height:1;}
+  .ribbon .num.ox .v{color:var(--oxblood);}
+
+  /* toolbar (segmented control like Каталог) */
+  .toolbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;}
+  .seg{display:inline-flex;background:var(--paper-2);border:1px solid var(--line);border-radius:10px;padding:3px;gap:2px;}
+  .seg button{display:inline-flex;align-items:center;gap:7px;border:none;background:none;cursor:pointer;
+    font:500 13px var(--sans);color:var(--muted);padding:7px 13px;border-radius:7px;transition:background .15s,color .15s;}
+  .seg button:hover{color:var(--ink);}
+  .seg button.on{background:var(--card-2);color:var(--ink);font-weight:600;box-shadow:0 1px 2px rgba(70,45,20,.1);}
+  .seg .cnt{font:600 11px var(--mono);color:var(--faint);background:var(--paper-3);border-radius:20px;padding:1px 7px;}
+  .seg button.on .cnt{background:var(--oxblood-soft);color:var(--oxblood);}
+  .tb-search{display:flex;align-items:center;gap:8px;background:var(--card-2);border:1px solid var(--line);border-radius:9px;
+    padding:8px 12px;color:var(--faint);font:400 13px var(--sans);min-width:210px;}
+  .tb-btn{display:inline-flex;align-items:center;gap:7px;background:var(--card-2);border:1px solid var(--line-strong);
+    border-radius:9px;padding:8px 13px;font:500 13px var(--sans);color:var(--ink-2);cursor:pointer;transition:border-color .15s;}
+  .tb-btn:hover{border-color:var(--faint);}
+
+  /* table */
+  .tcard{background:var(--card);border:1px solid var(--line);border-radius:var(--r);overflow:hidden;box-shadow:var(--shadow);}
+  .dt{width:100%;border-collapse:collapse;font-size:13.5px;}
+  .dt thead th{position:sticky;top:0;background:var(--card-3);text-align:left;font:600 10.5px var(--sans);
+    letter-spacing:.1em;text-transform:uppercase;color:var(--faint);padding:12px 14px;border-bottom:1px solid var(--line);white-space:nowrap;}
+  .dt th.sortable{cursor:pointer;user-select:none;}
+  .dt th.sortable:hover{color:var(--ink-2);}
+  .dt th .sortwrap{display:inline-flex;align-items:center;gap:5px;}
+  .dt th.sorted{color:var(--ink);}
+  .dt th.r,.dt td.r{text-align:right;}
+  .dt tbody td{padding:11px 14px;border-bottom:1px solid var(--line-2);color:var(--ink-2);vertical-align:middle;}
+  .dt tbody tr{transition:background .12s;}
+  .dt tbody tr:hover{background:var(--card-2);}
+  .dt tbody tr:last-child td{border-bottom:none;}
+  .dt tbody tr.applied{background:var(--green-soft);}
+  .dt tbody tr.applied:hover{background:#dbe7da;}
+  .sku{font:500 11px var(--mono);color:var(--faint);}
+
+  /* product cell */
+  .prod{display:flex;align-items:center;gap:11px;}
+  .thumb{width:34px;height:34px;border-radius:8px;flex:none;display:flex;align-items:center;justify-content:center;
+    font:600 12px var(--sans);color:#fff;letter-spacing:.02em;}
+  .prod .nm{font:600 13.5px var(--sans);color:var(--ink);}
+  .prod .meta{font:400 11px var(--sans);color:var(--faint);margin-top:1px;}
+
+  /* price + diff cells */
+  .price-our{font-variant-numeric:tabular-nums;font-weight:600;color:var(--ink);}
+  .price-lo{font-variant-numeric:tabular-nums;color:var(--ink-2);}
+  .mkt{font:400 12px var(--mono);color:var(--faint);font-variant-numeric:tabular-nums;}
+  .store{font:500 12.5px var(--sans);color:var(--muted);white-space:nowrap;}
+  .diff{display:inline-flex;align-items:center;gap:4px;font:600 12.5px var(--sans);
+    font-variant-numeric:tabular-nums;border-radius:7px;padding:3px 8px;white-space:nowrap;}
+  .diff.higher{color:var(--oxblood);background:var(--oxblood-soft);}
+  .diff.lower{color:var(--green);background:var(--green-soft);}
+  .diff.even{color:var(--muted);background:var(--paper-3);font-weight:500;}
+
+  /* sparkline trend */
+  .spark{display:inline-flex;align-items:flex-end;gap:2px;height:22px;}
+  .spark > i{width:4px;border-radius:1px;background:var(--line-strong);}
+  .spark > i.up{background:var(--oxblood);}
+  .spark > i.dn{background:var(--green);}
+
+  /* applied inline note */
+  .applied-note{display:inline-flex;align-items:center;gap:6px;font:500 12px var(--sans);color:var(--green);margin-top:3px;}
+
+  .rowbtn{display:inline-flex;align-items:center;gap:6px;background:var(--card-2);border:1px solid var(--line-strong);
+    border-radius:7px;padding:5px 11px;font:600 12px var(--sans);color:var(--ink-2);cursor:pointer;transition:border-color .15s,background .15s;}
+  .rowbtn:hover{border-color:var(--faint);background:var(--card-3);}
+  .rowbtn.apply{background:var(--oxblood);border-color:var(--oxblood);color:#fbf2ea;}
+  .rowbtn.apply:hover{background:var(--oxblood-2);}
+
+  /* pager */
+  .pager{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:4px 2px;flex-wrap:wrap;}
+  .pager .info{font:400 12.5px var(--sans);color:var(--faint);}
+  .pager .info b{color:var(--ink-2);font-weight:600;}
+  .pages{display:flex;align-items:center;gap:4px;}
+  .pages a{min-width:32px;height:32px;display:inline-flex;align-items:center;justify-content:center;border-radius:8px;
+    font:600 12.5px var(--sans);color:var(--muted);text-decoration:none;border:1px solid transparent;cursor:pointer;}
+  .pages a:hover{background:var(--card-2);border-color:var(--line);}
+  .pages a.on{background:var(--card-2);color:var(--ink);border-color:var(--line-strong);}
+  .pages .dots{color:var(--faint);padding:0 2px;}
+
+  /* quarantine strip */
+  .quar{border:1px solid #e6cf94;background:var(--amber-soft);border-radius:var(--r);overflow:hidden;}
+  .quar-head{display:flex;align-items:center;gap:11px;padding:14px 18px;border-bottom:1px solid #e6cf94;}
+  .quar-head .t{font:600 15px var(--serif);color:#6a4e16;}
+  .quar-head .d{font:400 12.5px var(--sans);color:#7a5c20;margin-top:1px;}
+  .qline{display:flex;align-items:center;gap:14px;padding:13px 18px;flex-wrap:wrap;}
+  .qline + .qline{border-top:1px solid #ecdcb0;}
+  .qline .qprod{font:600 13px var(--sans);color:var(--ink);min-width:200px;}
+  .qline .qprod .sku{margin-top:1px;}
+  .qline .qprice{font:600 13.5px var(--mono);color:var(--oxblood);font-variant-numeric:tabular-nums;white-space:nowrap;}
+  .qline .qreason{font:400 12.5px/1.45 var(--sans);color:#6a4e16;flex:1;min-width:220px;}
+  .qline .qacts{display:flex;gap:8px;margin-left:auto;}
+
+  .btn:focus-visible,.ck:focus-visible,.rowbtn:focus-visible,a:focus-visible,button:focus-visible{outline:2px solid var(--oxblood);outline-offset:2px;}
+  @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-gauge" viewBox="0 0 24 24"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></symbol>
+  <symbol id="i-trend" viewBox="0 0 24 24"><path d="M16 17h6v-6"/><path d="m22 17-8.5-8.5-5 5L2 7"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M9.94 14.06 12 21l2.06-6.94L21 12l-6.94-2.06L12 3 9.94 9.94 3 12z"/></symbol>
+  <symbol id="i-pen" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><polygon points="6 3 20 12 6 21 6 3"/></symbol>
+  <symbol id="i-news" viewBox="0 0 24 24"><path d="M4 22a2 2 0 0 1-2-2V11a2 2 0 0 1 2-2h2"/><path d="M18 2H8a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V6Z"/><path d="M16 14h-6"/><path d="M16 18h-6"/><path d="M10 6h6v4h-6Z"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-cog" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></symbol>
+  <symbol id="i-sort" viewBox="0 0 24 24"><path d="m8 9 4-4 4 4"/><path d="m16 15-4 4-4-4"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></symbol>
+  <symbol id="i-wand" viewBox="0 0 24 24"><path d="m3 21 9-9"/><path d="M15 4V2M15 16v-2M8 9h2M20 9h2M17.8 11.8 19 13M15 9h0M17.8 6.2 19 5M3 21l9-9M12.2 6.2 11 5"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.29 1.51 4.04 3 5.5l7 7Z"/></symbol>
+  <symbol id="i-bubble" viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5Z"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/></symbol>
+  <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></symbol>
+  <symbol id="i-bottle" viewBox="0 0 24 24"><path d="M10 2h4v3l1 2v14a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1V7l1-2Z"/><path d="M9 11h6"/></symbol>
+  <symbol id="i-plug" viewBox="0 0 24 24"><path d="M12 22v-5M9 8V2M15 8V2M5 8h14v3a7 7 0 0 1-14 0Z"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h0"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13A4 4 0 0 1 16 11"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-film" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="18" rx="2"/><path d="M7 3v18M17 3v18M2 9h5M2 15h5M17 9h5M17 15h5"/></symbol>
+</svg>
+
+<div class="shell">
+  <aside class="rail">
+    <div class="brand"><div class="brand-mark">D</div><div><div class="brand-name">DrinkBring</div><div class="brand-sub">CONTROL</div></div></div>
+    <button class="mode-switch" aria-label="Режим: тренировка">
+      <div class="row between mb8"><span class="kicker">Режим</span><span class="tg"><i></i></span></div>
+      <div class="row g8"><span class="dot dot-amber"></span><span class="w600 f14" style="color:#6a4e16">Тренировка</span></div>
+    </button>
+    <nav class="grow" aria-label="Основна навигация">
+      <div class="nav-sec"><div class="kicker">Операции</div>
+        <a class="nav-item"><svg class="ic"><use href="#i-gauge"/></svg>Пулс</a>
+        <a class="nav-item"><svg class="ic"><use href="#i-grid"/></svg>Каталог<span class="nav-badge">63</span></a>
+        <a class="nav-item active" aria-current="page"><svg class="ic"><use href="#i-trend"/></svg>Конкуренти<span class="nav-badge dot">274</span></a></div>
+      <div class="nav-sec"><div class="kicker">Растеж</div>
+        <a class="nav-item"><svg class="ic"><use href="#i-spark"/></svg>Социални</a>
+        <a class="nav-item"><svg class="ic"><use href="#i-pen"/></svg>Блог<span class="nav-badge">1</span></a>
+        <a class="nav-item"><svg class="ic"><use href="#i-play"/></svg>Видео студио</a></div>
+      <div class="nav-sec"><div class="kicker">Инструменти</div>
+        <a class="nav-item"><svg class="ic"><use href="#i-news"/></svg>Дайджест</a>
+        <a class="nav-item"><svg class="ic"><use href="#i-clock"/></svg>Дневник</a>
+        <a class="nav-item"><svg class="ic"><use href="#i-cog"/></svg>Настройки</a></div>
+    </nav>
+    <div class="acct"><div class="avatar">М</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">Мая</div><div class="f11 faint">собственик</div></div>
+      <button class="icobtn" aria-label="Изход" style="background:none;border:none;cursor:pointer;color:var(--faint);padding:6px"><svg class="ic ic-sm"><use href="#i-logout"/></svg></button></div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div class="search"><svg class="ic ic-sm"><use href="#i-search"/></svg> Търси конкурент или продукт…</div>
+      <div class="grow"></div>
+      <span class="pill"><span class="dot dot-amber"></span>Тренировка</span>
+    </header>
+
+    <div class="content">
+      <!-- header -->
+      <div class="phead">
+        <div>
+          <div class="eyebrow">Конкуренти</div>
+          <h1>Ценови монитор</h1>
+          <p class="sub"><b>2 140</b> продукта се следят · <b>12 магазина</b> · последна проверка днес 06:30</p>
+        </div>
+        <div class="row g10">
+          <button class="btn btn-secondary"><svg class="ic ic-sm"><use href="#i-download"/></svg> Изнеси CSV</button>
+          <button class="btn btn-primary"><svg class="ic ic-sm"><use href="#i-check"/></svg> Приложи препоръките (274)</button>
+        </div>
+      </div>
+
+      <!-- freshness ribbon (replaces stat cards) -->
+      <div class="ribbon">
+        <div class="fresh">
+          <span class="dot dot-green"></span>
+          <span><b>Актуално</b> · проверено днес 06:30 · следваща проверка 18:30 · 12 магазина</span>
+        </div>
+        <div class="strip">
+          <div class="num ox"><span class="k">Под нас</span><span class="v">274</span></div>
+          <div class="num"><span class="k">Наравно</span><span class="v">1 612</span></div>
+          <div class="num"><span class="k">Над нас</span><span class="v">254</span></div>
+          <div class="num"><span class="k">Средна разлика</span><span class="v">+1,80 €</span></div>
+        </div>
+      </div>
+
+      <!-- toolbar -->
+      <div class="toolbar">
+        <div class="seg" role="tablist" aria-label="Етап">
+          <button role="tab"><span>Всички</span><span class="cnt">2 140</span></button>
+          <button role="tab" class="on" aria-selected="true"><span>Под нас</span><span class="cnt">274</span></button>
+          <button role="tab"><span>Наравно</span><span class="cnt">1 612</span></button>
+          <button role="tab"><span>Над нас</span><span class="cnt">254</span></button>
+          <button role="tab"><span>За проверка</span><span class="cnt">18</span></button>
+        </div>
+        <div class="grow"></div>
+        <div class="tb-search"><svg class="ic ic-sm"><use href="#i-search"/></svg> Филтрирай в етапа…</div>
+        <button class="tb-btn"><svg class="ic ic-sm"><use href="#i-sort"/></svg> Подреди</button>
+      </div>
+
+      <!-- table -->
+      <div class="tcard">
+        <table class="dt">
+          <thead>
+            <tr>
+              <th class="sortable sorted"><span class="sortwrap">Продукт <svg class="ic ic-xs"><use href="#i-down"/></svg></span></th>
+              <th class="sortable r"><span class="sortwrap">Нашата цена <svg class="ic ic-xs" style="opacity:.4"><use href="#i-sort"/></svg></span></th>
+              <th class="sortable r"><span class="sortwrap">Най-ниска у конкурент <svg class="ic ic-xs" style="opacity:.4"><use href="#i-sort"/></svg></span></th>
+              <th>Магазин</th>
+              <th class="r">Пазар ср·макс</th>
+              <th class="sortable r"><span class="sortwrap">Разлика <svg class="ic ic-xs" style="opacity:.4"><use href="#i-sort"/></svg></span></th>
+              <th>Тренд 7 дни</th>
+              <th>Позиция</th>
+              <th class="r">Действие</th>
+            </tr>
+          </thead>
+          <tbody>
+            <!-- Glenfiddich: we higher (41,90 vs 39,50) -->
+            <tr>
+              <td><div class="prod"><div class="thumb" style="background:#7a3b3b">GL</div><div><div class="nm">Glenfiddich 12 г. · 0.7л</div><div class="meta sku">WHIS-0421</div></div></div></td>
+              <td class="r"><span class="price-our">41,90 €</span></td>
+              <td class="r"><span class="price-lo">39,50 €</span></td>
+              <td><span class="store">eDrinks</span></td>
+              <td class="r"><span class="mkt">42,80 · 45,90</span></td>
+              <td class="r"><span class="diff higher"><svg class="ic ic-xs"><use href="#i-up"/></svg>+2,40 €</span></td>
+              <td><span class="spark" aria-label="Тренд: леко нагоре"><i style="height:9px"></i><i style="height:11px"></i><i style="height:10px"></i><i style="height:13px"></i><i style="height:12px"></i><i style="height:15px"></i><i class="up" style="height:18px"></i></span></td>
+              <td><span class="badge b-quiet tnum">5-ти от 9</span></td>
+              <td class="r"><button class="rowbtn apply"><svg class="ic ic-xs" style="stroke:#fbf2ea"><use href="#i-check"/></svg> Приложи</button></td>
+            </tr>
+
+            <!-- Bombay Sapphire: we higher (28,50 vs 26,90) -->
+            <tr>
+              <td><div class="prod"><div class="thumb" style="background:#3b5b7a">BO</div><div><div class="nm">Bombay Sapphire · 1л</div><div class="meta sku">GIN-0118</div></div></div></td>
+              <td class="r"><span class="price-our">28,50 €</span></td>
+              <td class="r"><span class="price-lo">26,90 €</span></td>
+              <td><span class="store">Винарна.бг</span></td>
+              <td class="r"><span class="mkt">28,10 · 30,40</span></td>
+              <td class="r"><span class="diff higher"><svg class="ic ic-xs"><use href="#i-up"/></svg>+1,60 €</span></td>
+              <td><span class="spark" aria-label="Тренд: нагоре"><i style="height:8px"></i><i style="height:10px"></i><i style="height:9px"></i><i style="height:11px"></i><i style="height:14px"></i><i style="height:13px"></i><i class="up" style="height:17px"></i></span></td>
+              <td><span class="badge b-quiet tnum">4-ти от 8</span></td>
+              <td class="r"><button class="rowbtn apply"><svg class="ic ic-xs" style="stroke:#fbf2ea"><use href="#i-check"/></svg> Приложи</button></td>
+            </tr>
+
+            <!-- Johnnie Walker Black: even (33,90 vs 33,90) -->
+            <tr>
+              <td><div class="prod"><div class="thumb" style="background:#5a4a2a">JW</div><div><div class="nm">Johnnie Walker Black · 0.7л</div><div class="meta sku">WHIS-0203</div></div></div></td>
+              <td class="r"><span class="price-our">33,90 €</span></td>
+              <td class="r"><span class="price-lo">33,90 €</span></td>
+              <td><span class="store">Bacchus</span></td>
+              <td class="r"><span class="mkt">34,50 · 36,90</span></td>
+              <td class="r"><span class="diff even">наравно</span></td>
+              <td><span class="spark" aria-label="Тренд: стабилен"><i style="height:11px"></i><i style="height:10px"></i><i style="height:12px"></i><i style="height:11px"></i><i style="height:11px"></i><i style="height:12px"></i><i style="height:11px"></i></span></td>
+              <td><span class="badge b-quiet tnum">1-ви от 10</span></td>
+              <td class="r"><button class="rowbtn">Прегледай</button></td>
+            </tr>
+
+            <!-- Grey Goose: we higher (46,00 vs 43,20) -->
+            <tr>
+              <td><div class="prod"><div class="thumb" style="background:#6a6a6a">GG</div><div><div class="nm">Grey Goose · 0.7л</div><div class="meta sku">VOD-0090</div></div></div></td>
+              <td class="r"><span class="price-our">46,00 €</span></td>
+              <td class="r"><span class="price-lo">43,20 €</span></td>
+              <td><span class="store">WineStore</span></td>
+              <td class="r"><span class="mkt">45,10 · 48,90</span></td>
+              <td class="r"><span class="diff higher"><svg class="ic ic-xs"><use href="#i-up"/></svg>+2,80 €</span></td>
+              <td><span class="spark" aria-label="Тренд: нагоре"><i style="height:10px"></i><i style="height:9px"></i><i style="height:12px"></i><i style="height:11px"></i><i style="height:14px"></i><i style="height:16px"></i><i class="up" style="height:18px"></i></span></td>
+              <td><span class="badge b-quiet tnum">6-ти от 9</span></td>
+              <td class="r"><button class="rowbtn apply"><svg class="ic ic-xs" style="stroke:#fbf2ea"><use href="#i-check"/></svg> Приложи</button></td>
+            </tr>
+
+            <!-- Hennessy V.S: we cheaper (39,90 vs 41,10) -->
+            <tr>
+              <td><div class="prod"><div class="thumb" style="background:#7a5a2a">HE</div><div><div class="nm">Hennessy V.S · 0.7л</div><div class="meta sku">COG-0011</div></div></div></td>
+              <td class="r"><span class="price-our">39,90 €</span></td>
+              <td class="r"><span class="price-lo">41,10 €</span></td>
+              <td><span class="store">Кантина</span></td>
+              <td class="r"><span class="mkt">42,60 · 44,90</span></td>
+              <td class="r"><span class="diff lower"><svg class="ic ic-xs"><use href="#i-down"/></svg>−1,20 €</span></td>
+              <td><span class="spark" aria-label="Тренд: надолу"><i style="height:16px"></i><i style="height:15px"></i><i style="height:13px"></i><i style="height:14px"></i><i style="height:11px"></i><i style="height:10px"></i><i class="dn" style="height:8px"></i></span></td>
+              <td><span class="badge b-green tnum">1-ви от 7</span></td>
+              <td class="r"><button class="rowbtn">Прегледай</button></td>
+            </tr>
+
+            <!-- Aperol: we higher (17,40 vs 16,80) -->
+            <tr>
+              <td><div class="prod"><div class="thumb" style="background:#8a3b2a">AP</div><div><div class="nm">Aperol · 1л</div><div class="meta sku">APE-0044</div></div></div></td>
+              <td class="r"><span class="price-our">17,40 €</span></td>
+              <td class="r"><span class="price-lo">16,80 €</span></td>
+              <td><span class="store">Метро</span></td>
+              <td class="r"><span class="mkt">17,90 · 19,50</span></td>
+              <td class="r"><span class="diff higher"><svg class="ic ic-xs"><use href="#i-up"/></svg>+0,60 €</span></td>
+              <td><span class="spark" aria-label="Тренд: стабилен"><i style="height:10px"></i><i style="height:11px"></i><i style="height:10px"></i><i style="height:12px"></i><i style="height:11px"></i><i style="height:12px"></i><i class="up" style="height:13px"></i></span></td>
+              <td><span class="badge b-quiet tnum">3-ти от 8</span></td>
+              <td class="r"><button class="rowbtn apply"><svg class="ic ic-xs" style="stroke:#fbf2ea"><use href="#i-check"/></svg> Приложи</button></td>
+            </tr>
+
+            <!-- Jägermeister: even (19,90 vs 19,90) -->
+            <tr>
+              <td><div class="prod"><div class="thumb" style="background:#2a5a3b">JA</div><div><div class="nm">Jägermeister · 0.7л</div><div class="meta sku">LIQ-0072</div></div></div></td>
+              <td class="r"><span class="price-our">19,90 €</span></td>
+              <td class="r"><span class="price-lo">19,90 €</span></td>
+              <td><span class="store">eDrinks</span></td>
+              <td class="r"><span class="mkt">20,40 · 22,10</span></td>
+              <td class="r"><span class="diff even">наравно</span></td>
+              <td><span class="spark" aria-label="Тренд: стабилен"><i style="height:11px"></i><i style="height:11px"></i><i style="height:12px"></i><i style="height:10px"></i><i style="height:11px"></i><i style="height:11px"></i><i style="height:12px"></i></span></td>
+              <td><span class="badge b-quiet tnum">2-ри от 9</span></td>
+              <td class="r"><button class="rowbtn">Прегледай</button></td>
+            </tr>
+
+            <!-- Macallan: applied state (was 74,90, reduced to 39,90 demo? keep plausible: reduced to 72,90) -->
+            <tr class="applied">
+              <td><div class="prod"><div class="thumb" style="background:#5a2a3b">MA</div><div>
+                <div class="nm">Macallan 12 Double Cask · 0.7л</div>
+                <span class="applied-note"><svg class="ic ic-xs"><use href="#i-check"/></svg> Приложена · цената е намалена на 72,90 € преди 2 ч</span>
+              </div></div></td>
+              <td class="r"><span class="price-our">72,90 €</span></td>
+              <td class="r"><span class="price-lo">71,00 €</span></td>
+              <td><span class="store">WineStore</span></td>
+              <td class="r"><span class="mkt">73,40 · 78,90</span></td>
+              <td class="r"><span class="diff higher"><svg class="ic ic-xs"><use href="#i-up"/></svg>+1,90 €</span></td>
+              <td><span class="spark" aria-label="Тренд: надолу след корекция"><i style="height:17px"></i><i style="height:16px"></i><i style="height:15px"></i><i style="height:14px"></i><i style="height:13px"></i><i style="height:11px"></i><i class="dn" style="height:9px"></i></span></td>
+              <td><span class="badge b-green tnum">2-ри от 6</span></td>
+              <td class="r"><span class="badge b-green"><svg class="ic ic-xs"><use href="#i-check"/></svg> приложена</span></td>
+            </tr>
+
+            <!-- Tanqueray: even (24,50 vs 24,50) -->
+            <tr>
+              <td><div class="prod"><div class="thumb" style="background:#3b6a5a">TA</div><div><div class="nm">Tanqueray London Dry · 0.7л</div><div class="meta sku">GIN-0205</div></div></div></td>
+              <td class="r"><span class="price-our">24,50 €</span></td>
+              <td class="r"><span class="price-lo">24,50 €</span></td>
+              <td><span class="store">Винарна.бг</span></td>
+              <td class="r"><span class="mkt">25,10 · 27,40</span></td>
+              <td class="r"><span class="diff even">наравно</span></td>
+              <td><span class="spark" aria-label="Тренд: стабилен"><i style="height:11px"></i><i style="height:12px"></i><i style="height:11px"></i><i style="height:11px"></i><i style="height:12px"></i><i style="height:11px"></i><i style="height:11px"></i></span></td>
+              <td><span class="badge b-quiet tnum">1-ви от 8</span></td>
+              <td class="r"><button class="rowbtn">Прегледай</button></td>
+            </tr>
+
+            <!-- Chivas Regal 12: we higher (29,90 vs 27,40) -->
+            <tr>
+              <td><div class="prod"><div class="thumb" style="background:#6a4a5a">CH</div><div><div class="nm">Chivas Regal 12 · 0.7л</div><div class="meta sku">WHIS-0166</div></div></div></td>
+              <td class="r"><span class="price-our">29,90 €</span></td>
+              <td class="r"><span class="price-lo">27,40 €</span></td>
+              <td><span class="store">Кантина</span></td>
+              <td class="r"><span class="mkt">29,10 · 31,90</span></td>
+              <td class="r"><span class="diff higher"><svg class="ic ic-xs"><use href="#i-up"/></svg>+2,50 €</span></td>
+              <td><span class="spark" aria-label="Тренд: нагоре"><i style="height:9px"></i><i style="height:10px"></i><i style="height:12px"></i><i style="height:11px"></i><i style="height:13px"></i><i style="height:15px"></i><i class="up" style="height:17px"></i></span></td>
+              <td><span class="badge b-quiet tnum">7-ми от 10</span></td>
+              <td class="r"><button class="rowbtn apply"><svg class="ic ic-xs" style="stroke:#fbf2ea"><use href="#i-check"/></svg> Приложи</button></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- pager -->
+      <div class="pager">
+        <div class="info">Показваме <b>1–50</b> от <b>2 140</b> следени · <b>274</b> под нашата цена</div>
+        <div class="pages">
+          <a aria-label="Назад"><svg class="ic ic-sm" style="transform:rotate(180deg)"><use href="#i-chev"/></svg></a>
+          <a class="on">1</a><a>2</a><a>3</a>
+          <span class="dots">…</span>
+          <a>43</a>
+          <a aria-label="Напред"><svg class="ic ic-sm"><use href="#i-chev"/></svg></a>
+        </div>
+      </div>
+
+      <!-- quarantine strip -->
+      <div class="quar">
+        <div class="quar-head">
+          <span class="ico-chip chip-amber"><svg class="ic ic-sm"><use href="#i-alert"/></svg></span>
+          <div>
+            <div class="t">За проверка · 18 цени за проверка</div>
+            <div class="d">Вероятни грешки в данните · не се прилагат автоматично, докато не ги потвърдиш ти.</div>
+          </div>
+        </div>
+
+        <div class="qline">
+          <div class="qprod">Macallan 18 Sherry Oak<div class="sku">WHIS-0533</div></div>
+          <div class="qprice">61,00 €</div>
+          <div class="qreason">3× под пазара (средно 184,50 €) · вероятно друг обем, мостра 50мл, а не 0.7л.</div>
+          <div class="qacts">
+            <button class="btn btn-ghost btn-sm"><svg class="ic ic-xs"><use href="#i-check"/></svg> Потвърди</button>
+            <button class="btn btn-ghost btn-sm"><svg class="ic ic-xs"><use href="#i-x"/></svg> Пренебрегни</button>
+          </div>
+        </div>
+
+        <div class="qline">
+          <div class="qprod">Dom Pérignon Vintage<div class="sku">CHAMP-0007</div></div>
+          <div class="qprice">142,00 €</div>
+          <div class="qreason">Магазинът (Bacchus) е изчерпан · старо предложение от преди 9 дни, цената вероятно вече не е валидна.</div>
+          <div class="qacts">
+            <button class="btn btn-ghost btn-sm"><svg class="ic ic-xs"><use href="#i-check"/></svg> Потвърди</button>
+            <button class="btn btn-ghost btn-sm"><svg class="ic ic-xs"><use href="#i-x"/></svg> Пренебрегни</button>
+          </div>
+        </div>
+
+        <div class="qline">
+          <div class="qprod">Hendrick's Gin<div class="sku">GIN-0312</div></div>
+          <div class="qprice">8,90 €</div>
+          <div class="qreason">Цена под себестойност · вероятно липсваща цифра при извличането (очаквано около 38,90 €).</div>
+          <div class="qacts">
+            <button class="btn btn-ghost btn-sm"><svg class="ic ic-xs"><use href="#i-check"/></svg> Потвърди</button>
+            <button class="btn btn-ghost btn-sm"><svg class="ic ic-xs"><use href="#i-x"/></svg> Пренебрегни</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+</body>
+</html>

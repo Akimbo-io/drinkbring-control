@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Видео студио · DrinkBring Control</title>
+<link rel="stylesheet" href="../kit.css">
+<style>
+  .ic{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;}
+  .ic-sm{width:15px;height:15px;} .ic-xs{width:13px;height:13px;}
+
+  /* page header (reuse for cohesion with Каталог) */
+  .phead{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;flex-wrap:wrap;}
+  .phead h1{font:600 30px var(--serif);color:var(--ink);letter-spacing:-.01em;line-height:1.05;margin-top:6px;}
+  .phead .sub{font:400 13.5px/1.5 var(--sans);color:var(--muted);margin-top:6px;}
+  .phead .sub b{color:var(--ink-2);font-weight:600;}
+
+  /* >>>>>> ADD YOUR PAGE-SPECIFIC CSS BELOW THIS LINE <<<<<< */
+
+  /* step shell */
+  .step{display:flex;flex-direction:column;gap:14px;}
+  .step-head{display:flex;align-items:center;gap:13px;}
+  .step-mark{width:30px;height:30px;border-radius:9px;flex:none;display:flex;align-items:center;justify-content:center;
+    font:600 15px var(--serif);background:var(--oxblood-soft);color:var(--oxblood);border:1px solid #e8c2bd;}
+  .step-mark.done{background:var(--green-soft);color:var(--green);border-color:#bcd3bd;}
+  .step h2{font:600 21px var(--serif);color:var(--ink);letter-spacing:-.01em;line-height:1.1;}
+  .step-head .hint{font:400 12.5px var(--sans);color:var(--faint);margin-left:auto;}
+  .step-rail{position:relative;padding-left:44px;}
+  .step-rail::before{content:"";position:absolute;left:14px;top:34px;bottom:-26px;width:2px;background:var(--line);}
+  .step-rail.last::before{display:none;}
+  .step-rail > .step-head{margin-left:-44px;}
+
+  /* big search */
+  .bigsearch{display:flex;align-items:center;gap:11px;background:var(--card-2);border:1px solid var(--line-strong);
+    border-radius:12px;padding:13px 16px;box-shadow:var(--shadow);}
+  .bigsearch input{flex:1;border:none;background:none;outline:none;font:400 15px var(--sans);color:var(--ink);}
+  .bigsearch input::placeholder{color:var(--faint);}
+  .bigsearch .kbd{font:500 11px var(--mono);color:var(--faint);background:var(--paper-3);border:1px solid var(--line);
+    border-radius:6px;padding:3px 7px;}
+
+  /* product result grid */
+  .pgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;}
+  @media (max-width:1080px){.pgrid{grid-template-columns:repeat(2,1fr);}}
+  .pcard{position:relative;display:flex;flex-direction:column;gap:11px;background:var(--card);border:1px solid var(--line);
+    border-radius:var(--r);padding:14px;box-shadow:var(--shadow);transition:border-color .15s;}
+  .pcard:hover{border-color:var(--line-strong);}
+  .pcard.sel{border-color:var(--oxblood);box-shadow:0 0 0 2px var(--oxblood-soft),var(--shadow);background:var(--card-3);}
+  .pcard-top{display:flex;align-items:center;gap:12px;}
+  .pthumb{width:46px;height:46px;border-radius:10px;flex:none;display:flex;align-items:center;justify-content:center;
+    font:600 16px var(--serif);color:#fff;letter-spacing:.02em;box-shadow:inset 0 1px 0 rgba(255,255,255,.18);}
+  .pcard .nm{font:600 14px var(--sans);color:var(--ink);line-height:1.25;}
+  .pcard .cat{font:400 11.5px var(--sans);color:var(--faint);margin-top:2px;}
+  .pcard-bot{display:flex;align-items:center;justify-content:space-between;gap:8px;
+    border-top:1px solid var(--line-2);padding-top:11px;margin-top:1px;}
+  .pcard .price{font:600 14.5px var(--sans);color:var(--ink);}
+  .pickbtn{display:inline-flex;align-items:center;gap:6px;background:var(--card-2);border:1px solid var(--line-strong);
+    border-radius:8px;padding:6px 12px;font:600 12.5px var(--sans);color:var(--ink-2);cursor:pointer;transition:border-color .15s,background .15s;}
+  .pickbtn:hover{border-color:var(--faint);background:var(--card-3);}
+  .pickbtn.is-sel{background:var(--oxblood);border-color:var(--oxblood);color:#fbf2ea;}
+  .pcard-flag{position:absolute;top:-8px;right:12px;display:inline-flex;align-items:center;gap:5px;
+    background:var(--oxblood);color:#fbf2ea;border-radius:20px;padding:3px 10px;font:600 11px var(--sans);
+    box-shadow:0 2px 6px rgba(80,20,20,.3);}
+
+  /* style template row */
+  .srow{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;}
+  @media (max-width:1080px){.srow{grid-template-columns:repeat(2,1fr);}}
+  .scard{display:flex;flex-direction:column;gap:0;background:var(--card);border:1px solid var(--line);
+    border-radius:var(--r);overflow:hidden;box-shadow:var(--shadow);cursor:pointer;transition:border-color .15s;}
+  .scard:hover{border-color:var(--line-strong);}
+  .scard.sel{border-color:var(--oxblood);box-shadow:0 0 0 2px var(--oxblood-soft),var(--shadow);}
+  .stile{aspect-ratio:9/16;max-height:148px;position:relative;display:flex;align-items:flex-end;padding:10px;}
+  .stile .pin{position:absolute;top:8px;right:8px;width:22px;height:22px;border-radius:50%;background:rgba(0,0,0,.34);
+    display:flex;align-items:center;justify-content:center;color:#fff;border:1px solid rgba(255,255,255,.35);}
+  .scard.sel .stile .pin{background:var(--oxblood);border-color:#fff;}
+  .stile .tlabel{font:600 11px var(--serif);color:#fff;letter-spacing:.02em;text-shadow:0 1px 4px rgba(0,0,0,.5);}
+  .sbody{padding:11px 13px 13px;}
+  .sbody .sn{font:600 13.5px var(--sans);color:var(--ink);}
+  .sbody .sd{font:400 11.5px/1.4 var(--sans);color:var(--faint);margin-top:3px;}
+  .st-drops{background:radial-gradient(120% 80% at 30% 20%,#6c4a4a,#241814);}
+  .st-min{background:linear-gradient(165deg,#3a352e,#191512);}
+  .st-lux{background:linear-gradient(160deg,#3a2f1c,#1a130a);}
+  .st-cocktail{background:radial-gradient(120% 90% at 70% 30%,#5a3a2a,#1c1410);}
+
+  /* render layout */
+  .rgrid{display:grid;grid-template-columns:auto 1fr;gap:24px;align-items:start;}
+  @media (max-width:860px){.rgrid{grid-template-columns:1fr;}}
+
+  /* preview 9:16 frame */
+  .vframe{width:236px;border-radius:20px;border:6px solid #2a221c;overflow:hidden;flex:none;
+    box-shadow:0 20px 44px -20px rgba(70,45,20,.55);}
+  .vscr{aspect-ratio:9/16;background:radial-gradient(120% 80% at 30% 22%,#6c4a4a,#241814);position:relative;
+    display:flex;flex-direction:column;justify-content:flex-end;}
+  .vscr .vplay{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:54px;height:54px;border-radius:50%;
+    background:rgba(247,242,234,.92);display:flex;align-items:center;justify-content:center;
+    box-shadow:0 6px 18px rgba(0,0,0,.4);}
+  .vscr .vplay .ic{stroke:var(--oxblood);fill:var(--oxblood);width:22px;height:22px;margin-left:2px;}
+  .vscr .vtop{position:absolute;top:11px;left:12px;right:12px;display:flex;align-items:center;justify-content:space-between;}
+  .vscr .vchip{font:600 9.5px var(--mono);letter-spacing:.08em;color:#f3e6d4;background:rgba(0,0,0,.34);
+    border:1px solid rgba(255,255,255,.22);border-radius:20px;padding:2px 8px;}
+  .vscr .vcap{padding:14px 14px 18px;background:linear-gradient(transparent,rgba(0,0,0,.55));}
+  .vscr .veyebrow{font:600 9px var(--sans);letter-spacing:.2em;text-transform:uppercase;color:#e8c79a;}
+  .vscr .vname{font:600 19px/1.15 var(--serif);color:#fbf2ea;margin-top:4px;text-shadow:0 1px 6px rgba(0,0,0,.5);}
+  .vscr .vprice{font:600 12px var(--sans);color:#f0e3d2;margin-top:5px;font-variant-numeric:tabular-nums;}
+
+  /* settings stack */
+  .sset{display:flex;flex-direction:column;gap:0;}
+  .srowi{display:flex;align-items:center;gap:12px;padding:13px 0;border-bottom:1px solid var(--line-2);}
+  .srowi:first-child{padding-top:0;}
+  .srowi .slab{font:600 13px var(--sans);color:var(--ink);}
+  .srowi .ssub{font:400 11.5px var(--sans);color:var(--faint);margin-top:2px;}
+  .srowi .sctl{margin-left:auto;}
+  .dur{display:inline-flex;background:var(--paper-2);border:1px solid var(--line);border-radius:9px;padding:3px;gap:2px;}
+  .dur button{border:none;background:none;cursor:pointer;font:600 12.5px var(--sans);color:var(--muted);
+    padding:6px 13px;border-radius:6px;}
+  .dur button.on{background:var(--card-2);color:var(--ink);box-shadow:0 1px 2px rgba(70,45,20,.1);}
+  .dur button .tnum{font-variant-numeric:tabular-nums;}
+  .tog{width:42px;height:24px;border-radius:20px;background:#cdb98a;position:relative;border:none;cursor:pointer;flex:none;}
+  .tog.on{background:var(--green);}
+  .tog i{position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fffdf8;
+    box-shadow:0 1px 2px rgba(0,0,0,.25);transition:left .15s;}
+  .tog.on i{left:21px;}
+
+  .rsummary{display:flex;align-items:flex-start;gap:10px;background:var(--paper-2);border:1px solid var(--line);
+    border-radius:11px;padding:12px 14px;margin-top:16px;}
+  .rsummary .ic{color:var(--gold);margin-top:1px;}
+  .rsummary .txt{font:400 12.5px/1.5 var(--sans);color:var(--ink-2);}
+  .rsummary .txt b{font-weight:600;color:var(--ink);}
+  .rnote{font:400 12px/1.5 var(--sans);color:var(--faint);margin-top:11px;display:flex;align-items:flex-start;gap:7px;}
+  .rnote .ic{color:var(--amber);margin-top:1px;}
+
+  /* recent renders strip */
+  .recents{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;}
+  @media (max-width:780px){.recents{grid-template-columns:1fr;}}
+  .rec-item{display:flex;align-items:center;gap:12px;background:var(--card-2);border:1px solid var(--line);
+    border-radius:11px;padding:10px 12px;}
+  .rec-thumb{width:34px;height:54px;border-radius:7px;flex:none;position:relative;overflow:hidden;
+    display:flex;align-items:center;justify-content:center;}
+  .rec-thumb .ic{color:rgba(255,255,255,.85);width:16px;height:16px;}
+  .rec-meta .rn{font:600 12.5px var(--sans);color:var(--ink);line-height:1.2;}
+  .rec-meta .rt{font:500 10.5px var(--mono);color:var(--faint);margin-top:3px;}
+
+  .btn:focus-visible,.ck:focus-visible,.rowbtn:focus-visible,a:focus-visible,button:focus-visible{outline:2px solid var(--oxblood);outline-offset:2px;}
+  @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-gauge" viewBox="0 0 24 24"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></symbol>
+  <symbol id="i-trend" viewBox="0 0 24 24"><path d="M16 17h6v-6"/><path d="m22 17-8.5-8.5-5 5L2 7"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M9.94 14.06 12 21l2.06-6.94L21 12l-6.94-2.06L12 3 9.94 9.94 3 12z"/></symbol>
+  <symbol id="i-pen" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><polygon points="6 3 20 12 6 21 6 3"/></symbol>
+  <symbol id="i-news" viewBox="0 0 24 24"><path d="M4 22a2 2 0 0 1-2-2V11a2 2 0 0 1 2-2h2"/><path d="M18 2H8a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V6Z"/><path d="M16 14h-6"/><path d="M16 18h-6"/><path d="M10 6h6v4h-6Z"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-cog" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></symbol>
+  <symbol id="i-sort" viewBox="0 0 24 24"><path d="m8 9 4-4 4 4"/><path d="m16 15-4 4-4-4"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></symbol>
+  <symbol id="i-wand" viewBox="0 0 24 24"><path d="m3 21 9-9"/><path d="M15 4V2M15 16v-2M8 9h2M20 9h2M17.8 11.8 19 13M15 9h0M17.8 6.2 19 5M3 21l9-9M12.2 6.2 11 5"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.29 1.51 4.04 3 5.5l7 7Z"/></symbol>
+  <symbol id="i-bubble" viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5Z"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/></symbol>
+  <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></symbol>
+  <symbol id="i-bottle" viewBox="0 0 24 24"><path d="M10 2h4v3l1 2v14a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1V7l1-2Z"/><path d="M9 11h6"/></symbol>
+  <symbol id="i-plug" viewBox="0 0 24 24"><path d="M12 22v-5M9 8V2M15 8V2M5 8h14v3a7 7 0 0 1-14 0Z"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h0"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13A4 4 0 0 1 16 11"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-film" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="18" rx="2"/><path d="M7 3v18M17 3v18M2 9h5M2 15h5M17 9h5M17 15h5"/></symbol>
+  <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></symbol>
+  <symbol id="i-stamp" viewBox="0 0 24 24"><path d="M5 22h14"/><path d="M19.27 13.73A2.5 2.5 0 0 0 17.5 13h-11A2.5 2.5 0 0 0 4 15.5V18h16v-2.5c0-.66-.26-1.3-.73-1.77Z"/><path d="M14 13V8.5a3 3 0 1 0-4 0V13"/></symbol>
+</svg>
+
+<div class="shell">
+  <aside class="rail">
+    <div class="brand"><div class="brand-mark">D</div><div><div class="brand-name">DrinkBring</div><div class="brand-sub">CONTROL</div></div></div>
+    <button class="mode-switch" aria-label="Режим: тренировка">
+      <div class="row between mb8"><span class="kicker">Режим</span><span class="tg"><i></i></span></div>
+      <div class="row g8"><span class="dot dot-amber"></span><span class="w600 f14" style="color:#6a4e16">Тренировка</span></div>
+    </button>
+    <nav class="grow" aria-label="Основна навигация">
+      <div class="nav-sec"><div class="kicker">Операции</div>
+        <a class="nav-item"><svg class="ic"><use href="#i-gauge"/></svg>Пулс</a>
+        <a class="nav-item"><svg class="ic"><use href="#i-grid"/></svg>Каталог<span class="nav-badge">63</span></a>
+        <a class="nav-item"><svg class="ic"><use href="#i-trend"/></svg>Конкуренти<span class="nav-badge dot">274</span></a></div>
+      <div class="nav-sec"><div class="kicker">Растеж</div>
+        <a class="nav-item"><svg class="ic"><use href="#i-spark"/></svg>Социални</a>
+        <a class="nav-item"><svg class="ic"><use href="#i-pen"/></svg>Блог<span class="nav-badge">1</span></a>
+        <a class="nav-item active" aria-current="page"><svg class="ic"><use href="#i-play"/></svg>Видео студио</a></div>
+      <div class="nav-sec"><div class="kicker">Инструменти</div>
+        <a class="nav-item"><svg class="ic"><use href="#i-news"/></svg>Дайджест</a>
+        <a class="nav-item"><svg class="ic"><use href="#i-clock"/></svg>Дневник</a>
+        <a class="nav-item"><svg class="ic"><use href="#i-cog"/></svg>Настройки</a></div>
+    </nav>
+    <div class="acct"><div class="avatar">М</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">Мая</div><div class="f11 faint">собственик</div></div>
+      <button class="icobtn" aria-label="Изход" style="background:none;border:none;cursor:pointer;color:var(--faint);padding:6px"><svg class="ic ic-sm"><use href="#i-logout"/></svg></button></div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div class="search"><svg class="ic ic-sm"><use href="#i-search"/></svg> Търси бутилка за видео…</div>
+      <div class="grow"></div>
+      <span class="pill"><span class="dot dot-amber"></span>Тренировка</span>
+    </header>
+
+    <div class="content">
+      <!-- page header -->
+      <div class="phead">
+        <div>
+          <div class="eyebrow">Видео студио</div>
+          <h1>Създай видео</h1>
+          <p class="sub">Първо избери бутилка, после стил. Готово видео за Reels и TikTok, <b>9:16</b>.</p>
+        </div>
+        <div class="row g10">
+          <button class="btn btn-secondary"><svg class="ic ic-sm"><use href="#i-film"/></svg> Моите видеа (12)</button>
+        </div>
+      </div>
+
+      <!-- STEP 1 -->
+      <section class="step step-rail" aria-labelledby="s1">
+        <div class="step-head">
+          <span class="step-mark done"><svg class="ic ic-sm"><use href="#i-check"/></svg></span>
+          <h2 id="s1">Избери бутилка</h2>
+          <span class="hint">Glenfiddich 12 е избрана</span>
+        </div>
+
+        <div class="bigsearch">
+          <svg class="ic"><use href="#i-search"/></svg>
+          <label for="q" class="faint" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Търси сред 3 059 продукта</label>
+          <input id="q" type="text" placeholder="Търси сред 3 059 продукта…" value="Glenfiddich">
+          <span class="kbd">↵</span>
+        </div>
+
+        <div class="pgrid">
+          <!-- selected -->
+          <div class="pcard sel">
+            <span class="pcard-flag"><svg class="ic ic-xs"><use href="#i-check"/></svg> Избрана</span>
+            <div class="pcard-top">
+              <div class="pthumb" style="background:#7a3b3b">GL</div>
+              <div><div class="nm">Glenfiddich 12 г. · 0.7л</div><div class="cat">Уиски · Single Malt</div></div>
+            </div>
+            <div class="pcard-bot">
+              <span class="price tnum">41,90 €</span>
+              <button class="pickbtn is-sel" aria-pressed="true"><svg class="ic ic-xs"><use href="#i-check"/></svg> Избрана</button>
+            </div>
+          </div>
+
+          <div class="pcard">
+            <div class="pcard-top">
+              <div class="pthumb" style="background:#5a2a3b">MA</div>
+              <div><div class="nm">Macallan 12 Double Cask · 0.7л</div><div class="cat">Уиски · Single Malt</div></div>
+            </div>
+            <div class="pcard-bot">
+              <span class="price tnum">74,90 €</span>
+              <button class="pickbtn" aria-pressed="false">Избери</button>
+            </div>
+          </div>
+
+          <div class="pcard">
+            <div class="pcard-top">
+              <div class="pthumb" style="background:#7a5a2a">HE</div>
+              <div><div class="nm">Hennessy V.S · 0.7л</div><div class="cat">Коняк</div></div>
+            </div>
+            <div class="pcard-bot">
+              <span class="price tnum">39,90 €</span>
+              <button class="pickbtn" aria-pressed="false">Избери</button>
+            </div>
+          </div>
+
+          <div class="pcard">
+            <div class="pcard-top">
+              <div class="pthumb" style="background:#6a6a6a">GG</div>
+              <div><div class="nm">Grey Goose · 0.7л</div><div class="cat">Водка</div></div>
+            </div>
+            <div class="pcard-bot">
+              <span class="price tnum">46,00 €</span>
+              <button class="pickbtn" aria-pressed="false">Избери</button>
+            </div>
+          </div>
+
+          <div class="pcard">
+            <div class="pcard-top">
+              <div class="pthumb" style="background:#3b6a5a">TA</div>
+              <div><div class="nm">Tanqueray London Dry · 0.7л</div><div class="cat">Джин · London Dry</div></div>
+            </div>
+            <div class="pcard-bot">
+              <span class="price tnum">24,50 €</span>
+              <button class="pickbtn" aria-pressed="false">Избери</button>
+            </div>
+          </div>
+
+          <div class="pcard">
+            <div class="pcard-top">
+              <div class="pthumb" style="background:#8a3b2a">AP</div>
+              <div><div class="nm">Aperol · 1л</div><div class="cat">Аперитив</div></div>
+            </div>
+            <div class="pcard-bot">
+              <span class="price tnum">17,40 €</span>
+              <button class="pickbtn" aria-pressed="false">Избери</button>
+            </div>
+          </div>
+        </div>
+        <p class="f12 faint" style="margin:2px 0 0">Показваме 6 от 14 резултата за „Glenfiddich“ · сред 3 059 продукта</p>
+      </section>
+
+      <!-- STEP 2 -->
+      <section class="step step-rail" aria-labelledby="s2">
+        <div class="step-head">
+          <span class="step-mark">2</span>
+          <h2 id="s2">Избери стил</h2>
+          <span class="hint">Капки и лед е избран</span>
+        </div>
+
+        <div class="srow">
+          <div class="scard sel">
+            <div class="stile st-drops">
+              <span class="pin"><svg class="ic ic-xs"><use href="#i-check"/></svg></span>
+              <span class="tlabel">Капки и лед</span>
+            </div>
+            <div class="sbody"><div class="sn">Капки и лед</div><div class="sd">Запотена бутилка, бавно падащи капки и кубчета лед.</div></div>
+          </div>
+
+          <div class="scard">
+            <div class="stile st-min"><span class="tlabel">Минимал</span></div>
+            <div class="sbody"><div class="sn">Минимал</div><div class="sd">Чист фон, фокус само върху бутилката и цената.</div></div>
+          </div>
+
+          <div class="scard">
+            <div class="stile st-lux"><span class="tlabel">Луксозен фон</span></div>
+            <div class="sbody"><div class="sn">Луксозен фон</div><div class="sd">Топло осветление, златни акценти, премиум усещане.</div></div>
+          </div>
+
+          <div class="scard">
+            <div class="stile st-cocktail"><span class="tlabel">Коктейл рецепта</span></div>
+            <div class="sbody"><div class="sn">Коктейл рецепта</div><div class="sd">Кратки стъпки за коктейл с продукта, текст на екрана.</div></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- STEP 3 -->
+      <section class="step step-rail last" aria-labelledby="s3">
+        <div class="step-head">
+          <span class="step-mark">3</span>
+          <h2 id="s3">Преглед и рендиране</h2>
+        </div>
+
+        <div class="card raised card-pad">
+          <div class="rgrid">
+            <!-- preview -->
+            <div class="vframe">
+              <div class="vscr">
+                <div class="vtop">
+                  <span class="vchip">9:16 · 15с</span>
+                  <span class="vchip">Капки и лед</span>
+                </div>
+                <button class="vplay" aria-label="Пусни преглед"><svg class="ic"><use href="#i-play"/></svg></button>
+                <div class="vcap">
+                  <div class="veyebrow">DrinkBring · Уиски</div>
+                  <div class="vname">Glenfiddich 12 г.</div>
+                  <div class="vprice">41,90 € · 0.7л</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- settings + cta -->
+            <div>
+              <div class="sset">
+                <div class="srowi">
+                  <div><div class="slab">Продължителност</div><div class="ssub">По-кратко се рендира по-бързо.</div></div>
+                  <div class="sctl">
+                    <div class="dur" role="group" aria-label="Продължителност">
+                      <button class="on" aria-pressed="true"><span class="tnum">15</span>с</button>
+                      <button aria-pressed="false"><span class="tnum">30</span>с</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="srowi">
+                  <div class="row g10"><svg class="ic ic-sm faint"><use href="#i-music"/></svg>
+                    <div><div class="slab">Музика</div><div class="ssub">Лек фонов трак без авторски права.</div></div></div>
+                  <div class="sctl"><button class="tog" role="switch" aria-checked="false" aria-label="Музика изключена"><i></i></button></div>
+                </div>
+
+                <div class="srowi">
+                  <div class="row g10"><svg class="ic ic-sm faint"><use href="#i-stamp"/></svg>
+                    <div><div class="slab">Воден знак</div><div class="ssub">Логото DrinkBring долу вдясно.</div></div></div>
+                  <div class="sctl"><button class="tog on" role="switch" aria-checked="true" aria-label="Воден знак включен"><i></i></button></div>
+                </div>
+              </div>
+
+              <div class="rsummary">
+                <svg class="ic ic-sm"><use href="#i-wand"/></svg>
+                <div class="txt"><b>Glenfiddich 12</b> · стил Капки и лед · ~40 сек за рендиране</div>
+              </div>
+
+              <div class="row g12 mt16 wrap">
+                <button class="btn btn-primary btn-lg"><svg class="ic ic-sm"><use href="#i-wand"/></svg> Рендирай видеото</button>
+                <button class="btn btn-ghost"><svg class="ic ic-sm"><use href="#i-eye"/></svg> Преглед</button>
+              </div>
+              <p class="rnote">
+                <svg class="ic ic-sm"><use href="#i-alert"/></svg>
+                В режим Тренировка видеата се рендират в чернови · нищо не се публикува автоматично.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <!-- recent renders strip -->
+        <div class="card card-pad" style="margin-top:4px">
+          <div class="row between mb12">
+            <div class="row g8"><svg class="ic ic-sm faint"><use href="#i-film"/></svg><span class="w600 f14" style="color:var(--ink)">Последни рендирания</span></div>
+            <span class="f12 faint">обновено днес 06:30</span>
+          </div>
+          <div class="recents">
+            <div class="rec-item">
+              <div class="rec-thumb" style="background:radial-gradient(120% 80% at 30% 20%,#6c4a4a,#241814)"><svg class="ic"><use href="#i-play"/></svg></div>
+              <div class="rec-meta grow">
+                <div class="rn">Macallan 12 · Луксозен фон</div>
+                <div class="rt">15с · днес 06:24</div>
+                <span class="badge b-green mt6" style="margin-top:6px"><svg class="ic ic-xs"><use href="#i-check"/></svg> готово</span>
+              </div>
+            </div>
+            <div class="rec-item">
+              <div class="rec-thumb" style="background:linear-gradient(160deg,#3a2f1c,#1a130a)"><svg class="ic"><use href="#i-clock"/></svg></div>
+              <div class="rec-meta grow">
+                <div class="rn">Hennessy V.S · Минимал</div>
+                <div class="rt">30с · днес 06:28</div>
+                <span class="badge b-amber" style="margin-top:6px"><span class="dot dot-amber" style="width:6px;height:6px;box-shadow:none"></span> в процес</span>
+              </div>
+            </div>
+            <div class="rec-item">
+              <div class="rec-thumb" style="background:radial-gradient(120% 90% at 70% 30%,#5a3a2a,#1c1410)"><svg class="ic"><use href="#i-play"/></svg></div>
+              <div class="rec-meta grow">
+                <div class="rn">Aperol · Коктейл рецепта</div>
+                <div class="rt">15с · вчера 18:10</div>
+                <span class="badge b-green" style="margin-top:6px"><svg class="ic ic-xs"><use href="#i-check"/></svg> готово</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+</body>
+</html>

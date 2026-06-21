@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Каталог · DrinkBring Control</title>
+<link rel="stylesheet" href="../kit.css">
+<style>
+  .ic{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;}
+  .ic-sm{width:15px;height:15px;} .ic-xs{width:13px;height:13px;}
+
+  /* page header */
+  .phead{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;flex-wrap:wrap;}
+  .phead h1{font:600 30px var(--serif);color:var(--ink);letter-spacing:-.01em;line-height:1.05;margin-top:6px;}
+  .phead .sub{font:400 13.5px/1.5 var(--sans);color:var(--muted);margin-top:6px;}
+  .phead .sub b{color:var(--ink-2);font-weight:600;}
+
+  /* toolbar */
+  .toolbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;}
+  .seg{display:inline-flex;background:var(--paper-2);border:1px solid var(--line);border-radius:10px;padding:3px;gap:2px;}
+  .seg button{display:inline-flex;align-items:center;gap:7px;border:none;background:none;cursor:pointer;
+    font:500 13px var(--sans);color:var(--muted);padding:7px 13px;border-radius:7px;transition:background .15s,color .15s;}
+  .seg button:hover{color:var(--ink);}
+  .seg button.on{background:var(--card-2);color:var(--ink);font-weight:600;box-shadow:0 1px 2px rgba(70,45,20,.1);}
+  .seg .cnt{font:600 11px var(--mono);color:var(--faint);background:var(--paper-3);border-radius:20px;padding:1px 7px;}
+  .seg button.on .cnt{background:var(--oxblood-soft);color:var(--oxblood);}
+  .tb-search{display:flex;align-items:center;gap:8px;background:var(--card-2);border:1px solid var(--line);border-radius:9px;
+    padding:8px 12px;color:var(--faint);font:400 13px var(--sans);min-width:230px;}
+  .tb-btn{display:inline-flex;align-items:center;gap:7px;background:var(--card-2);border:1px solid var(--line-strong);
+    border-radius:9px;padding:8px 13px;font:500 13px var(--sans);color:var(--ink-2);cursor:pointer;transition:border-color .15s;}
+  .tb-btn:hover{border-color:var(--faint);}
+
+  /* table */
+  .tcard{background:var(--card);border:1px solid var(--line);border-radius:var(--r);overflow:hidden;box-shadow:var(--shadow);}
+  .dt{width:100%;border-collapse:collapse;font-size:13.5px;}
+  .dt thead th{position:sticky;top:0;background:var(--card-3);text-align:left;font:600 10.5px var(--sans);
+    letter-spacing:.1em;text-transform:uppercase;color:var(--faint);padding:12px 14px;border-bottom:1px solid var(--line);white-space:nowrap;}
+  .dt th.sortable{cursor:pointer;user-select:none;}
+  .dt th.sortable:hover{color:var(--ink-2);}
+  .dt th .sortwrap{display:inline-flex;align-items:center;gap:5px;}
+  .dt th.sorted{color:var(--ink);}
+  .dt tbody td{padding:11px 14px;border-bottom:1px solid var(--line-2);color:var(--ink-2);vertical-align:middle;}
+  .dt tbody tr{transition:background .12s;}
+  .dt tbody tr:hover{background:var(--card-2);}
+  .dt tbody tr.sel{background:var(--oxblood-soft);}
+  .dt tbody tr.sel:hover{background:#efd9d3;}
+  .dt tbody tr:last-child td{border-bottom:none;}
+  .tnum{font-variant-numeric:tabular-nums;}
+  .sku{font:500 11px var(--mono);color:var(--faint);}
+
+  /* custom checkbox */
+  .ck{width:17px;height:17px;border:1.5px solid var(--line-strong);border-radius:5px;background:var(--card-2);
+    display:inline-flex;align-items:center;justify-content:center;cursor:pointer;flex:none;transition:border-color .12s,background .12s;}
+  .ck:hover{border-color:var(--faint);}
+  .ck.on{background:var(--oxblood);border-color:var(--oxblood);color:#f7ece0;}
+  .ck.on .ic{stroke-width:2.6;}
+  .ck.ind{background:var(--oxblood);border-color:var(--oxblood);}
+  .ck.ind::after{content:"";width:8px;height:2px;background:#f7ece0;border-radius:2px;}
+
+  /* product cell */
+  .prod{display:flex;align-items:center;gap:11px;}
+  .thumb{width:34px;height:34px;border-radius:8px;flex:none;display:flex;align-items:center;justify-content:center;
+    font:600 12px var(--sans);color:#fff;letter-spacing:.02em;}
+  .prod .nm{font:600 13.5px var(--sans);color:var(--ink);}
+  .prod .meta{font:400 11px var(--sans);color:var(--faint);margin-top:1px;}
+
+  .rowbtn{display:inline-flex;align-items:center;gap:6px;background:var(--card-2);border:1px solid var(--line-strong);
+    border-radius:7px;padding:5px 11px;font:600 12px var(--sans);color:var(--ink-2);cursor:pointer;transition:border-color .15s,background .15s;}
+  .rowbtn:hover{border-color:var(--faint);background:var(--card-3);}
+
+  /* selection bar */
+  .selbar{display:flex;align-items:center;gap:14px;background:#2a1c18;color:#f0e3d2;border-radius:12px;
+    padding:11px 18px;box-shadow:var(--shadow-lg);}
+  .selbar .n{font:600 14px var(--sans);} .selbar .n b{color:#e8b98c;}
+  .selbar .alllink{font:600 12.5px var(--sans);color:#e8b98c;cursor:pointer;text-decoration:underline;text-underline-offset:2px;}
+  .selbar .sp{flex:1;}
+  .selbar .sb{display:inline-flex;align-items:center;gap:7px;border-radius:8px;padding:8px 14px;font:600 13px var(--sans);cursor:pointer;border:1px solid transparent;}
+  .selbar .sb.prim{background:#caa24b;color:#23170f;}
+  .selbar .sb.ghost{background:rgba(255,255,255,.07);color:#e7d8c4;border-color:rgba(255,255,255,.16);}
+  .selbar .x{color:#b6a68f;cursor:pointer;display:flex;padding:4px;}
+
+  /* pager */
+  .pager{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:4px 2px;flex-wrap:wrap;}
+  .pager .info{font:400 12.5px var(--sans);color:var(--faint);}
+  .pager .info b{color:var(--ink-2);font-weight:600;}
+  .pages{display:flex;align-items:center;gap:4px;}
+  .pages a{min-width:32px;height:32px;display:inline-flex;align-items:center;justify-content:center;border-radius:8px;
+    font:600 12.5px var(--sans);color:var(--muted);text-decoration:none;border:1px solid transparent;cursor:pointer;}
+  .pages a:hover{background:var(--card-2);border-color:var(--line);}
+  .pages a.on{background:var(--card-2);color:var(--ink);border-color:var(--line-strong);}
+  .pages .dots{color:var(--faint);padding:0 2px;}
+
+  .btn:focus-visible,.ck:focus-visible,.rowbtn:focus-visible{outline:2px solid var(--oxblood);outline-offset:2px;}
+  @media (prefers-reduced-motion:reduce){*{transition:none!important;}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-gauge" viewBox="0 0 24 24"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></symbol>
+  <symbol id="i-trend" viewBox="0 0 24 24"><path d="M16 17h6v-6"/><path d="m22 17-8.5-8.5-5 5L2 7"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M9.94 14.06 12 21l2.06-6.94L21 12l-6.94-2.06L12 3 9.94 9.94 3 12z"/></symbol>
+  <symbol id="i-pen" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><polygon points="6 3 20 12 6 21 6 3"/></symbol>
+  <symbol id="i-news" viewBox="0 0 24 24"><path d="M4 22a2 2 0 0 1-2-2V11a2 2 0 0 1 2-2h2"/><path d="M18 2H8a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V6Z"/><path d="M16 14h-6"/><path d="M16 18h-6"/><path d="M10 6h6v4h-6Z"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-cog" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></symbol>
+  <symbol id="i-sort" viewBox="0 0 24 24"><path d="m8 9 4-4 4 4"/><path d="m16 15-4 4-4-4"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-wand" viewBox="0 0 24 24"><path d="m3 21 9-9"/><path d="M15 4V2M15 16v-2M8 9h2M20 9h2M17.8 11.8 19 13M15 9h0M17.8 6.2 19 5M3 21l9-9M12.2 6.2 11 5"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+</svg>
+
+<div class="shell">
+  <aside class="rail">
+    <div class="brand"><div class="brand-mark">D</div><div><div class="brand-name">DrinkBring</div><div class="brand-sub">CONTROL</div></div></div>
+    <button class="mode-switch" aria-label="Режим: тренировка">
+      <div class="row between mb8"><span class="kicker">Режим</span><span class="tg"><i></i></span></div>
+      <div class="row g8"><span class="dot dot-amber"></span><span class="w600 f14" style="color:#6a4e16">Тренировка</span></div>
+    </button>
+    <nav class="grow" aria-label="Основна навигация">
+      <div class="nav-sec"><div class="kicker">Операции</div>
+        <a class="nav-item"><svg class="ic"><use href="#i-gauge"/></svg>Пулс</a>
+        <a class="nav-item active" aria-current="page"><svg class="ic"><use href="#i-grid"/></svg>Каталог<span class="nav-badge">63</span></a>
+        <a class="nav-item"><svg class="ic"><use href="#i-trend"/></svg>Конкуренти<span class="nav-badge dot">274</span></a></div>
+      <div class="nav-sec"><div class="kicker">Растеж</div>
+        <a class="nav-item"><svg class="ic"><use href="#i-spark"/></svg>Социални</a>
+        <a class="nav-item"><svg class="ic"><use href="#i-pen"/></svg>Блог<span class="nav-badge">1</span></a>
+        <a class="nav-item"><svg class="ic"><use href="#i-play"/></svg>Видео студио</a></div>
+      <div class="nav-sec"><div class="kicker">Инструменти</div>
+        <a class="nav-item"><svg class="ic"><use href="#i-news"/></svg>Дайджест</a>
+        <a class="nav-item"><svg class="ic"><use href="#i-clock"/></svg>Дневник</a>
+        <a class="nav-item"><svg class="ic"><use href="#i-cog"/></svg>Настройки</a></div>
+    </nav>
+    <div class="acct"><div class="avatar">М</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">Мая</div><div class="f11 faint">собственик</div></div>
+      <button class="icobtn" aria-label="Изход" style="background:none;border:none;cursor:pointer;color:var(--faint);padding:6px"><svg class="ic ic-sm"><use href="#i-logout"/></svg></button></div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div class="search"><svg class="ic ic-sm"><use href="#i-search"/></svg> Търси сред 3 059 продукта…</div>
+      <div class="grow"></div>
+      <span class="pill"><span class="dot dot-amber"></span>Тренировка</span>
+    </header>
+
+    <div class="content">
+      <!-- header -->
+      <div class="phead">
+        <div>
+          <div class="eyebrow">Каталог</div>
+          <h1>Продукти</h1>
+          <p class="sub"><b>3 059</b> продукта · синхронизирани с CloudCart · обновено днес 06:12</p>
+        </div>
+        <div class="row g10">
+          <button class="btn btn-secondary"><svg class="ic ic-sm"><use href="#i-upload"/></svg> Внеси ценови лист</button>
+          <button class="btn btn-primary"><svg class="ic ic-sm"><use href="#i-wand"/></svg> Обработи всички (3 009)</button>
+        </div>
+      </div>
+
+      <!-- toolbar -->
+      <div class="toolbar">
+        <div class="seg" role="tablist" aria-label="Етап">
+          <button role="tab"><span>Всички</span><span class="cnt">3 059</span></button>
+          <button role="tab"><span>Чака описание</span><span class="cnt">63</span></button>
+          <button role="tab" class="on" aria-selected="true"><span>За одобрение</span><span class="cnt">51</span></button>
+          <button role="tab"><span>За качване</span><span class="cnt">9</span></button>
+        </div>
+        <div class="grow"></div>
+        <div class="tb-search"><svg class="ic ic-sm"><use href="#i-search"/></svg> Филтрирай в етапа…</div>
+        <button class="tb-btn"><svg class="ic ic-sm"><use href="#i-sort"/></svg> Подреди</button>
+      </div>
+
+      <!-- selection bar (active state) -->
+      <div class="selbar">
+        <span class="n"><b>50</b> избрани на тази страница</span>
+        <span class="alllink">Избери всички 51 за одобрение</span>
+        <span class="sp"></span>
+        <button class="sb prim"><svg class="ic ic-sm" style="stroke:#23170f"><use href="#i-check"/></svg> Одобри избраните</button>
+        <button class="sb ghost">Отхвърли</button>
+        <span class="x" aria-label="Отмени избора"><svg class="ic ic-sm"><use href="#i-x"/></svg></span>
+      </div>
+
+      <!-- table -->
+      <div class="tcard">
+        <table class="dt">
+          <thead>
+            <tr>
+              <th style="width:44px"><span class="ck ind" role="checkbox" aria-checked="mixed" aria-label="Избери всички"></span></th>
+              <th class="sortable sorted"><span class="sortwrap">Продукт <svg class="ic ic-xs"><use href="#i-down"/></svg></span></th>
+              <th>Категория</th>
+              <th class="sortable" style="text-align:right">Цена</th>
+              <th>AI описание</th>
+              <th class="sortable">Обновено</th>
+              <th style="text-align:right">Действие</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr class="sel"><td><span class="ck on"><svg class="ic ic-xs"><use href="#i-check"/></svg></span></td>
+              <td><div class="prod"><div class="thumb" style="background:#7a3b3b">GL</div><div><div class="nm">Glenfiddich 12 г. · 0.7л</div><div class="meta sku">WHIS-0421</div></div></div></td>
+              <td class="faint">Уиски · Single Malt</td><td class="right tnum w600" style="color:var(--ink)">41,90 €</td>
+              <td><span class="badge b-amber">за одобрение</span></td><td class="faint tnum">днес 08:40</td>
+              <td class="right"><button class="rowbtn">Прегледай</button></td></tr>
+
+            <tr class="sel"><td><span class="ck on"><svg class="ic ic-xs"><use href="#i-check"/></svg></span></td>
+              <td><div class="prod"><div class="thumb" style="background:#3b5b7a">BO</div><div><div class="nm">Bombay Sapphire · 1л</div><div class="meta sku">GIN-0118</div></div></div></td>
+              <td class="faint">Джин · London Dry</td><td class="right tnum w600" style="color:var(--ink)">28,50 €</td>
+              <td><span class="badge b-amber">за одобрение</span></td><td class="faint tnum">днес 08:40</td>
+              <td class="right"><button class="rowbtn">Прегледай</button></td></tr>
+
+            <tr class="sel"><td><span class="ck on"><svg class="ic ic-xs"><use href="#i-check"/></svg></span></td>
+              <td><div class="prod"><div class="thumb" style="background:#5a4a2a">JW</div><div><div class="nm">Johnnie Walker Black · 0.7л</div><div class="meta sku">WHIS-0203</div></div></div></td>
+              <td class="faint">Уиски · Blended</td><td class="right tnum w600" style="color:var(--ink)">33,90 €</td>
+              <td><span class="badge b-amber">за одобрение</span></td><td class="faint tnum">днес 08:40</td>
+              <td class="right"><button class="rowbtn">Прегледай</button></td></tr>
+
+            <tr class="sel"><td><span class="ck on"><svg class="ic ic-xs"><use href="#i-check"/></svg></span></td>
+              <td><div class="prod"><div class="thumb" style="background:#6a6a6a">GG</div><div><div class="nm">Grey Goose · 0.7л</div><div class="meta sku">VOD-0090</div></div></div></td>
+              <td class="faint">Водка</td><td class="right tnum w600" style="color:var(--ink)">46,00 €</td>
+              <td><span class="badge b-amber">за одобрение</span></td><td class="faint tnum">днес 08:39</td>
+              <td class="right"><button class="rowbtn">Прегледай</button></td></tr>
+
+            <tr class="sel"><td><span class="ck on"><svg class="ic ic-xs"><use href="#i-check"/></svg></span></td>
+              <td><div class="prod"><div class="thumb" style="background:#7a5a2a">HE</div><div><div class="nm">Hennessy V.S · 0.7л</div><div class="meta sku">COG-0011</div></div></div></td>
+              <td class="faint">Коняк</td><td class="right tnum w600" style="color:var(--ink)">39,90 €</td>
+              <td><span class="badge b-amber">за одобрение</span></td><td class="faint tnum">днес 08:39</td>
+              <td class="right"><button class="rowbtn">Прегледай</button></td></tr>
+
+            <tr class="sel"><td><span class="ck on"><svg class="ic ic-xs"><use href="#i-check"/></svg></span></td>
+              <td><div class="prod"><div class="thumb" style="background:#8a3b2a">AP</div><div><div class="nm">Aperol · 1л</div><div class="meta sku">APE-0044</div></div></div></td>
+              <td class="faint">Аперитив</td><td class="right tnum w600" style="color:var(--ink)">17,40 €</td>
+              <td><span class="badge b-amber">за одобрение</span></td><td class="faint tnum">днес 08:39</td>
+              <td class="right"><button class="rowbtn">Прегледай</button></td></tr>
+
+            <tr class="sel"><td><span class="ck on"><svg class="ic ic-xs"><use href="#i-check"/></svg></span></td>
+              <td><div class="prod"><div class="thumb" style="background:#2a5a3b">JA</div><div><div class="nm">Jägermeister · 0.7л</div><div class="meta sku">LIQ-0072</div></div></div></td>
+              <td class="faint">Ликьор · Билков</td><td class="right tnum w600" style="color:var(--ink)">19,90 €</td>
+              <td><span class="badge b-amber">за одобрение</span></td><td class="faint tnum">днес 08:38</td>
+              <td class="right"><button class="rowbtn">Прегледай</button></td></tr>
+
+            <tr class="sel"><td><span class="ck on"><svg class="ic ic-xs"><use href="#i-check"/></svg></span></td>
+              <td><div class="prod"><div class="thumb" style="background:#5a2a3b">MA</div><div><div class="nm">Macallan 12 Double Cask · 0.7л</div><div class="meta sku">WHIS-0510</div></div></div></td>
+              <td class="faint">Уиски · Single Malt</td><td class="right tnum w600" style="color:var(--ink)">74,90 €</td>
+              <td><span class="badge b-amber">за одобрение</span></td><td class="faint tnum">днес 08:38</td>
+              <td class="right"><button class="rowbtn">Прегледай</button></td></tr>
+
+            <tr class="sel"><td><span class="ck on"><svg class="ic ic-xs"><use href="#i-check"/></svg></span></td>
+              <td><div class="prod"><div class="thumb" style="background:#3b6a5a">TA</div><div><div class="nm">Tanqueray London Dry · 0.7л</div><div class="meta sku">GIN-0205</div></div></div></td>
+              <td class="faint">Джин · London Dry</td><td class="right tnum w600" style="color:var(--ink)">24,50 €</td>
+              <td><span class="badge b-amber">за одобрение</span></td><td class="faint tnum">днес 08:37</td>
+              <td class="right"><button class="rowbtn">Прегледай</button></td></tr>
+
+            <tr class="sel"><td><span class="ck on"><svg class="ic ic-xs"><use href="#i-check"/></svg></span></td>
+              <td><div class="prod"><div class="thumb" style="background:#6a4a5a">CH</div><div><div class="nm">Chivas Regal 12 · 0.7л</div><div class="meta sku">WHIS-0166</div></div></div></td>
+              <td class="faint">Уиски · Blended</td><td class="right tnum w600" style="color:var(--ink)">29,90 €</td>
+              <td><span class="badge b-amber">за одобрение</span></td><td class="faint tnum">днес 08:37</td>
+              <td class="right"><button class="rowbtn">Прегледай</button></td></tr>
+
+            <tr><td><span class="ck"></span></td>
+              <td><div class="prod"><div class="thumb" style="background:#7a6a3b">CA</div><div><div class="nm">Campari · 1л</div><div class="meta sku">APE-0051</div></div></div></td>
+              <td class="faint">Аперитив</td><td class="right tnum w600" style="color:var(--ink)">21,90 €</td>
+              <td><span class="badge b-green"><svg class="ic ic-xs"><use href="#i-check"/></svg> одобрено</span></td><td class="faint tnum">вчера 17:20</td>
+              <td class="right"><button class="rowbtn">Прегледай</button></td></tr>
+
+            <tr><td><span class="ck"></span></td>
+              <td><div class="prod"><div class="thumb" style="background:#3b4a6a">AB</div><div><div class="nm">Absolut Vodka · 1л</div><div class="meta sku">VOD-0033</div></div></div></td>
+              <td class="faint">Водка</td><td class="right tnum w600" style="color:var(--ink)">18,50 €</td>
+              <td><span class="badge b-quiet">качено в магазина</span></td><td class="faint tnum">вчера 17:18</td>
+              <td class="right"><button class="rowbtn">Прегледай</button></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- pager -->
+      <div class="pager">
+        <div class="info">Показваме <b>1–50</b> от <b>51</b> за одобрение · общо <b>3 059</b> в каталога</div>
+        <div class="pages">
+          <a aria-label="Назад"><svg class="ic ic-sm" style="transform:rotate(180deg)"><use href="#i-chev"/></svg></a>
+          <a class="on">1</a><a>2</a>
+          <a aria-label="Напред"><svg class="ic ic-sm"><use href="#i-chev"/></svg></a>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+</body>
+</html>

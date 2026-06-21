@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Пулс, четири направления · DrinkBring Control</title>
+<link rel="stylesheet" href="kit.css">
+<style>
+  /* page-local helpers for the rail toggle */
+  .tg{width:30px;height:17px;border-radius:20px;background:#cdb98a;position:relative;flex:none;}
+  .tg.live{background:#9cc09f;}
+  .tg i{position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:#fffdf8;box-shadow:0 1px 2px rgba(0,0,0,.25);}
+  .tg.live i{left:15px;}
+</style>
+</head>
+<body>
+<div class="canvas">
+
+  <!-- ===================== SHOWCASE HEAD ===================== -->
+  <header class="sc-head">
+    <div class="eyebrow">DrinkBring Control · проучване на оформление</div>
+    <h1>Пулс, четири направления</h1>
+    <p>Същият екран, същите реални данни, четири структурно различни оформления за един и същ въпрос: <em>какво заслужава вниманието ти тази сутрин и какво чака одобрение.</em> Превърти надолу, за да ги сравниш. Препоръката е в края. Цветовете са едни и същи навсякъде, тук сравняваме <em>подредбата</em>, не марката.</p>
+  </header>
+
+  <!-- ===================== DIRECTION 01, ОПАШКА ===================== -->
+  <section class="dir">
+    <div class="dir-head">
+      <div class="dir-label"><span class="n">01</span> Опашка · един фокус</div>
+      <div class="dir-why">Една приоритетна колона. „За одобрение днес“ е героят на екрана, голяма работна опашка, която сама изплува най-горе. Числата са смъкнати до тънка лента. Най-малко мисловно натоварване, за Фрина екранът е просто списък със задачи.</div>
+    </div>
+    <div class="spec">
+      <div><b>Структура</b>лента-режим → шапка → ГОЛЯМА опашка „за одобрение“ → тънка лента числа → асистент</div>
+      <div><b>Фокус</b>действието. Какво да одобря сега, едно по едно, по приоритет</div>
+      <div><b>Числа</b>демотирани: 4 числа в една инструментна лента, не 4 карти</div>
+      <div><b>Моб.</b>идеално, една колона става вертикален списък без прекрояване</div>
+    </div>
+    <div class="frame">
+      <div class="shell">
+        <!-- RAIL -->
+        <aside class="rail">
+          <div class="brand"><div class="brand-mark">D</div><div><div class="brand-name">DrinkBring</div><div class="brand-sub">CONTROL</div></div></div>
+          <div class="mode-switch"><div class="row between mb8"><span class="kicker">Режим</span><span class="tg"><i></i></span></div><div class="row g8"><span class="dot dot-amber"></span><span class="w600 f14" style="color:#6a4e16">Тренировка</span></div></div>
+          <nav class="grow">
+            <div class="nav-sec"><div class="kicker">Операции</div>
+              <div class="nav-item active"><span class="nav-ico">◎</span>Пулс</div>
+              <div class="nav-item"><span class="nav-ico">▦</span>Каталог<span class="nav-badge">51</span></div>
+              <div class="nav-item"><span class="nav-ico">⇄</span>Конкуренти<span class="nav-badge dot">274</span></div></div>
+            <div class="nav-sec"><div class="kicker">Растеж</div>
+              <div class="nav-item"><span class="nav-ico">✦</span>Социални</div>
+              <div class="nav-item"><span class="nav-ico">✎</span>Блог<span class="nav-badge">1</span></div>
+              <div class="nav-item"><span class="nav-ico">▶</span>Видео студио</div></div>
+            <div class="nav-sec"><div class="kicker">Инструменти</div>
+              <div class="nav-item"><span class="nav-ico">▤</span>Дайджест</div>
+              <div class="nav-item"><span class="nav-ico">◷</span>Дневник</div>
+              <div class="nav-item"><span class="nav-ico">⚙</span>Настройки</div></div>
+          </nav>
+          <div class="acct"><div class="avatar">М</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">Мая</div><div class="f11 faint">собственик</div></div><span class="faint" style="cursor:pointer">⎋</span></div>
+        </aside>
+        <!-- MAIN -->
+        <div class="main">
+          <div class="topbar"><div class="search"><span>⌕</span> Търси продукт, цена…</div><div class="grow"></div><span class="pill"><span class="dot dot-amber"></span>Тренировка</span><span style="font-size:18px">⌁</span></div>
+          <div class="content">
+            <div class="page-head"><div class="eyebrow">Пулс</div><div class="page-title">Здравей, Мая</div><div class="page-desc">Това чака твоя преглед тази сутрин. Започни отгоре.</div></div>
+            <div class="banner"><span class="dot dot-amber"></span><div class="banner-txt"><b>Тренировъчен режим</b>, пробвай спокойно, магазинът не се променя. Включва се от Настройки.</div><div class="grow"></div><span class="btn btn-secondary btn-sm">Включи на живо</span></div>
+
+            <div class="card raised">
+              <div class="card-head"><div><div class="card-title serif">За одобрение днес</div><div class="card-desc">329 неща чакат твоя преглед. Подредени по спешност.</div></div><span class="badge b-ox tnum">329 общо</span></div>
+              <div class="card-body">
+                <div class="qrow"><div class="qrow-ico chip-ox">⇄</div><div class="grow"><div class="w600 f14" style="color:var(--ink)">Ценови предложения</div><div class="f12 faint">274 продукта под цената на конкурент · най-голяма разлика −31%</div></div><span class="badge b-ox tnum">274</span><span class="btn btn-primary btn-sm">Прегледай →</span></div>
+                <div class="qrow"><div class="qrow-ico chip-amber">▦</div><div class="grow"><div class="w600 f14" style="color:var(--ink)">AI описания на продукти</div><div class="f12 faint">51 чернови, неизпратени към CloudCart · одобри едно по едно</div></div><span class="badge b-amber tnum">51</span><span class="btn btn-secondary btn-sm">Прегледай →</span></div>
+                <div class="qrow"><div class="qrow-ico chip-gold">✦</div><div class="grow"><div class="w600 f14" style="color:var(--ink)">Социални публикации</div><div class="f12 faint">3 поста, насрочени за преглед преди публикуване</div></div><span class="badge b-gold tnum">3</span><span class="btn btn-secondary btn-sm">Прегледай →</span></div>
+                <div class="qrow"><div class="qrow-ico chip-gold">✎</div><div class="grow"><div class="w600 f14" style="color:var(--ink)">Блог статии</div><div class="f12 faint">1 SEO чернова, готова за публикуване</div></div><span class="badge b-gold tnum">1</span><span class="btn btn-secondary btn-sm">Прегледай →</span></div>
+                <div class="qrow" style="opacity:.7"><div class="qrow-ico chip-green">▶</div><div class="grow"><div class="w600 f14" style="color:var(--ink)">Видео студио</div><div class="f12 faint">няма нищо за преглед в момента</div></div><span class="badge b-green">готово ✓</span></div>
+              </div>
+            </div>
+
+            <!-- thin instrument strip instead of 4 big cards -->
+            <div class="card flush" style="border-radius:11px"><div class="row" style="padding:2px 0">
+              <div class="grow col g4" style="padding:14px 20px;border-right:1px solid var(--line-2)"><span class="kicker">Активни продукти</span><span class="display f20 tnum">3 059</span><span class="f11 faint">на живо · обновено 06:12</span></div>
+              <div class="grow col g4" style="padding:14px 20px;border-right:1px solid var(--line-2)"><span class="kicker">Чакат качване</span><span class="display f20 tnum">51</span><span class="f11 faint">AI описания</span></div>
+              <div class="grow col g4" style="padding:14px 20px;border-right:1px solid var(--line-2)"><span class="kicker">Под цената ни</span><span class="display f20 tnum ox">274</span><span class="f11 faint">от 2 140 наблюдавани</span></div>
+              <div class="grow col g4" style="padding:14px 20px"><span class="kicker">Запитвания за износ</span><span class="display f20 tnum">4</span><span class="f11 faint">в активен разговор</span></div>
+            </div></div>
+
+            <div class="card"><div class="card-head"><div class="card-title">Последно от асистента</div><span class="btn btn-ghost btn-sm">Дневник →</span></div><div class="card-body col g10">
+              <div class="row g10 f13"><span class="dot dot-green"></span><span class="grow">Асистент генерира 1 240 описания · Каталог</span><span class="f11 mono faint">08:40</span></div>
+              <div class="row g10 f13"><span class="dot dot-ox"></span><span class="grow">Мая одобри и публикува · цена на Glenfiddich 12</span><span class="f11 mono faint">08:12</span></div>
+              <div class="row g10 f13"><span class="dot dot-amber"></span><span class="grow">Ивелин отказа предложение · Jameson 0.7</span><span class="f11 mono faint">вчера 17:55</span></div>
+            </div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== DIRECTION 02, БРИФ ===================== -->
+  <section class="dir">
+    <div class="dir-head">
+      <div class="dir-label"><span class="n">02</span> Бриф · редакционно табло</div>
+      <div class="dir-why">Утринен бриф като добре подреден винен каталог. Серифен поздрав и едно изречение „днес“, после балансирана решетка: вляво ценовата маса (центърът на парите), вдясно опашката за одобрение и календарът. Четирите еднакви KPI карти изчезват, заменени от един интегриран панел „Състояние“ със спарклайн.</div>
+    </div>
+    <div class="spec">
+      <div><b>Структура</b>шапка-бриф → решетка 2:1 (маса цени | одобрение+календар) → интегриран панел „Състояние“</div>
+      <div><b>Фокус</b>баланс: пари + съдържание в един поглед, спокоен и премиум</div>
+      <div><b>Числа</b>1 обединен панел със спарклайн вместо 4 еднакви карти</div>
+      <div><b>Моб.</b>колоните се подреждат вертикално: маса → одобрение → календар → състояние</div>
+    </div>
+    <div class="frame">
+      <div class="shell">
+        <aside class="rail">
+          <div class="brand"><div class="brand-mark">D</div><div><div class="brand-name">DrinkBring</div><div class="brand-sub">CONTROL</div></div></div>
+          <div class="mode-switch"><div class="row between mb8"><span class="kicker">Режим</span><span class="tg"><i></i></span></div><div class="row g8"><span class="dot dot-amber"></span><span class="w600 f14" style="color:#6a4e16">Тренировка</span></div></div>
+          <nav class="grow">
+            <div class="nav-sec"><div class="kicker">Операции</div>
+              <div class="nav-item active"><span class="nav-ico">◎</span>Пулс</div>
+              <div class="nav-item"><span class="nav-ico">▦</span>Каталог<span class="nav-badge">51</span></div>
+              <div class="nav-item"><span class="nav-ico">⇄</span>Конкуренти<span class="nav-badge dot">274</span></div></div>
+            <div class="nav-sec"><div class="kicker">Растеж</div>
+              <div class="nav-item"><span class="nav-ico">✦</span>Социални</div>
+              <div class="nav-item"><span class="nav-ico">✎</span>Блог<span class="nav-badge">1</span></div>
+              <div class="nav-item"><span class="nav-ico">▶</span>Видео студио</div></div>
+            <div class="nav-sec"><div class="kicker">Инструменти</div>
+              <div class="nav-item"><span class="nav-ico">▤</span>Дайджест</div>
+              <div class="nav-item"><span class="nav-ico">◷</span>Дневник</div>
+              <div class="nav-item"><span class="nav-ico">⚙</span>Настройки</div></div>
+          </nav>
+          <div class="acct"><div class="avatar">М</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">Мая</div><div class="f11 faint">собственик</div></div><span class="faint" style="cursor:pointer">⎋</span></div>
+        </aside>
+        <div class="main">
+          <div class="topbar"><div class="search"><span>⌕</span> Търси продукт, цена…</div><div class="grow"></div><span class="pill"><span class="dot dot-amber"></span>Тренировка</span><span style="font-size:18px">⌁</span></div>
+          <div class="content">
+            <div class="page-head"><div class="eyebrow">Пулс · вторник, 20 юни</div><div class="page-title">Здравей, Мая</div><div class="page-desc">Тихо утро. Цените изпреварват двама конкуренти, а каталогът е почти изцяло описан. Едно нещо заслужава очите ти преди обяд, виж вдясно.</div></div>
+
+            <div class="row stretch g20" style="align-items:stretch">
+              <!-- left: price table centerpiece -->
+              <div class="grow" style="flex:2">
+                <div class="card full" style="height:100%">
+                  <div class="card-head"><div><div class="card-title serif">Конкурентна цена днес</div><div class="card-desc">Петте най-големи разлики спрямо конкурентите. Корекциите се одобряват в Конкуренти.</div><div class="f11 faint mt4">Последна проверка: 20 юни, 06:30 · 12 магазина</div></div><span class="btn btn-ghost btn-sm">Виж всички ↗</span></div>
+                  <div class="card-body" style="padding-top:6px">
+                    <table class="tbl"><thead><tr><th>Продукт</th><th>Нашата</th><th>Най-ниска у конкурент</th><th>Разлика</th><th class="right">Действие</th></tr></thead><tbody>
+                      <tr><td><div class="w600" style="color:var(--ink)">Glenfiddich 12 г.</div><div class="sub">WHIS-0421</div></td><td class="tnum nowrap">41,90 €</td><td><div class="tnum nowrap">35,40 €</div><div class="sub">Vinprom.bg</div></td><td><span class="badge b-danger tnum">−6,50</span></td><td class="right"><span class="btn btn-secondary btn-sm">Прегледай</span></td></tr>
+                      <tr><td><div class="w600" style="color:var(--ink)">Bombay Sapphire 1л</div><div class="sub">GIN-0118</div></td><td class="tnum nowrap">28,50 €</td><td><div class="tnum nowrap">24,10 €</div><div class="sub">eDrinks.bg</div></td><td><span class="badge b-danger tnum">−4,40</span></td><td class="right"><span class="btn btn-secondary btn-sm">Прегледай</span></td></tr>
+                      <tr><td><div class="w600" style="color:var(--ink)">Grey Goose 0.7</div><div class="sub">VOD-0203</div></td><td class="tnum nowrap">46,00 €</td><td><div class="tnum nowrap">42,30 €</div><div class="sub">Bottega.bg</div></td><td><span class="badge b-danger tnum">−3,70</span></td><td class="right"><span class="btn btn-secondary btn-sm">Прегледай</span></td></tr>
+                      <tr><td><div class="w600" style="color:var(--ink)">Jameson 0.7</div><div class="sub">WHIS-0090</div></td><td class="tnum nowrap">23,90 €</td><td><div class="tnum nowrap">21,50 €</div><div class="sub">Vinprom.bg</div></td><td><span class="badge b-danger tnum">−2,40</span></td><td class="right"><span class="btn btn-secondary btn-sm">Прегледай</span></td></tr>
+                      <tr><td><div class="w600" style="color:var(--ink)">Hennessy VS 0.7</div><div class="sub">COG-0011</div></td><td class="tnum nowrap">39,90 €</td><td><div class="tnum nowrap">37,80 €</div><div class="sub">eDrinks.bg</div></td><td><span class="badge b-danger tnum">−2,10</span></td><td class="right"><span class="btn btn-secondary btn-sm">Прегледай</span></td></tr>
+                    </tbody></table>
+                  </div>
+                </div>
+              </div>
+              <!-- right column -->
+              <div class="col g20" style="flex:1;min-width:0">
+                <div class="card raised"><div class="card-head"><div><div class="card-title">За одобрение днес</div><div class="card-desc">Какво чака сутринта ти.</div></div><span style="color:var(--oxblood);font-size:18px">✓</span></div>
+                  <div class="card-body col g8" style="padding-top:8px">
+                    <div class="row between qrow" style="margin:0"><span class="grow"><span class="w600 f13" style="color:var(--ink)">Ценови предложения</span><br><span class="f11 faint">вижте Конкуренти</span></span><span class="badge b-ox tnum">274</span></div>
+                    <div class="row between qrow" style="margin:0"><span class="grow"><span class="w600 f13" style="color:var(--ink)">AI описания</span></span><span class="badge b-amber tnum">51</span></div>
+                    <div class="row between qrow" style="margin:0"><span class="grow"><span class="w600 f13" style="color:var(--ink)">Блог за преглед</span></span><span class="badge b-gold tnum">1</span></div>
+                  </div></div>
+                <div class="card"><div class="card-head"><div><div class="card-title">Календар на съдържанието</div><div class="card-desc">Следващите 7 дни</div></div><span class="btn btn-ghost btn-sm">Виж ↗</span></div>
+                  <div class="card-body col g10" style="padding-top:8px">
+                    <div class="row g10"><div class="ico-chip chip-gold">✦</div><div class="grow"><div class="f11 faint mono">днес 18:00 · INSTAGRAM</div><div class="f13" style="color:var(--ink)">Лятна селекция розе, 3 предложения</div></div><span class="badge b-gold">чернова</span></div>
+                    <div class="row g10"><div class="ico-chip chip-gold">✦</div><div class="grow"><div class="f11 faint mono">утре 12:00 · FACEBOOK</div><div class="f13" style="color:var(--ink)">Уиски за начинаещи, водач</div></div><span class="badge b-green">насрочен</span></div>
+                  </div></div>
+              </div>
+            </div>
+
+            <!-- integrated state panel (replaces the 4 identical cards) -->
+            <div class="card"><div class="row stretch">
+              <div class="col between g12" style="padding:18px 22px;border-right:1px solid var(--line);min-width:220px">
+                <div><div class="card-title">Състояние на магазина</div><div class="f12 faint mt4">обновено днес 06:12 · на живо</div></div>
+                <div class="row g8"><span class="dot dot-green"></span><span class="w600 f14" style="color:var(--green)">Всичко работи нормално</span></div>
+              </div>
+              <div class="grow row stretch">
+                <div class="grow col g4 center" style="padding:18px 20px;border-right:1px solid var(--line-2)"><span class="kicker">Активни</span><span class="display f20 tnum">3 059</span><span class="f11 faint">продукта</span></div>
+                <div class="grow col g4 center" style="padding:18px 20px;border-right:1px solid var(--line-2)"><span class="kicker">Описани</span><span class="display f20 tnum">98%</span><span class="f11 faint">3 008 / 3 059</span></div>
+                <div class="grow col g4 center" style="padding:18px 20px;border-right:1px solid var(--line-2)"><span class="kicker">Под цената</span><span class="display f20 tnum ox">274</span><span class="f11 faint">за преглед</span></div>
+                <div class="col g6 center" style="padding:18px 22px;min-width:150px"><span class="kicker">Продажби, 7 дни</span><div class="bars mt4"><i style="height:14px"></i><i style="height:18px"></i><i style="height:12px" class="a"></i><i style="height:22px" class="a"></i><i style="height:26px" class="a"></i><i style="height:30px" class="b"></i><i style="height:34px" class="b"></i></div></div>
+              </div>
+            </div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== DIRECTION 03, КОМАНДНО ТАБЛО ===================== -->
+  <section class="dir">
+    <div class="dir-head">
+      <div class="dir-label"><span class="n">03</span> Командно табло · числата напред</div>
+      <div class="dir-why">За собственик, който вярва на числата. Метриките са горе и водещи, но НЕ като четири еднакви плаващи карти. Един обединен инструментен панел (като табло на кола): четири числа в обща рамка с контекст и посока на тренда, разделени с тънки линии. После опашката и масата отдолу.</div>
+    </div>
+    <div class="spec">
+      <div><b>Структура</b>шапка → ОБЕДИНЕН инструментен панел (4 числа в обща рамка) → решетка одобрение | маса цени</div>
+      <div><b>Фокус</b>числата и тенденцията: расте ли, пада ли, добре ли е</div>
+      <div><b>Числа</b>водещи, с тренд-стрелки и контекст, но в едно тяло, не 4 карти</div>
+      <div><b>Моб.</b>панелът се накъсва 2×2; решетката пада вертикално</div>
+    </div>
+    <div class="frame">
+      <div class="shell">
+        <aside class="rail">
+          <div class="brand"><div class="brand-mark">D</div><div><div class="brand-name">DrinkBring</div><div class="brand-sub">CONTROL</div></div></div>
+          <div class="mode-switch live"><div class="row between mb8"><span class="kicker">Режим</span><span class="tg live"><i></i></span></div><div class="row g8"><span class="dot dot-green"></span><span class="w600 f14" style="color:#23492f">На живо</span></div></div>
+          <nav class="grow">
+            <div class="nav-sec"><div class="kicker">Операции</div>
+              <div class="nav-item active"><span class="nav-ico">◎</span>Пулс</div>
+              <div class="nav-item"><span class="nav-ico">▦</span>Каталог<span class="nav-badge">51</span></div>
+              <div class="nav-item"><span class="nav-ico">⇄</span>Конкуренти<span class="nav-badge dot">274</span></div></div>
+            <div class="nav-sec"><div class="kicker">Растеж</div>
+              <div class="nav-item"><span class="nav-ico">✦</span>Социални</div>
+              <div class="nav-item"><span class="nav-ico">✎</span>Блог<span class="nav-badge">1</span></div>
+              <div class="nav-item"><span class="nav-ico">▶</span>Видео студио</div></div>
+            <div class="nav-sec"><div class="kicker">Инструменти</div>
+              <div class="nav-item"><span class="nav-ico">▤</span>Дайджест</div>
+              <div class="nav-item"><span class="nav-ico">◷</span>Дневник</div>
+              <div class="nav-item"><span class="nav-ico">⚙</span>Настройки</div></div>
+          </nav>
+          <div class="acct"><div class="avatar">М</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">Мая</div><div class="f11 faint">собственик</div></div><span class="faint" style="cursor:pointer">⎋</span></div>
+        </aside>
+        <div class="main">
+          <div class="topbar"><div class="search"><span>⌕</span> Търси продукт, цена…</div><div class="grow"></div><span class="pill"><span class="dot dot-green"></span>На живо</span><span style="font-size:18px">⌁</span></div>
+          <div class="content">
+            <div class="row between"><div class="page-head"><div class="eyebrow">Пулс</div><div class="page-title">Здравей, Мая</div></div><div class="row g8"><span class="pill">Днес</span><span class="pill">Тази седмица</span></div></div>
+
+            <!-- unified instrument panel -->
+            <div class="card"><div class="row stretch">
+              <div class="grow col g6" style="padding:18px 22px;border-right:1px solid var(--line)">
+                <div class="row between"><span class="kicker">Активни продукти</span><span class="ico-chip chip-gold" style="width:26px;height:26px;font-size:13px">▦</span></div>
+                <span class="display" style="font-size:34px" >3 059</span><div class="row g6 f12"><span class="b-green badge">↑ +18</span><span class="faint">тази седмица</span></div></div>
+              <div class="grow col g6" style="padding:18px 22px;border-right:1px solid var(--line)">
+                <div class="row between"><span class="kicker">Чакат качване</span><span class="ico-chip chip-amber" style="width:26px;height:26px;font-size:13px">▴</span></div>
+                <span class="display" style="font-size:34px">51</span><div class="row g6 f12"><span class="badge b-amber">описания</span><span class="faint">към CloudCart</span></div></div>
+              <div class="grow col g6" style="padding:18px 22px;border-right:1px solid var(--line)">
+                <div class="row between"><span class="kicker">Под цената ни</span><span class="ico-chip chip-ox" style="width:26px;height:26px;font-size:13px">⇄</span></div>
+                <span class="display ox" style="font-size:34px">274</span><div class="row g6 f12"><span class="badge b-danger">↑ +12</span><span class="faint">от 2 140 следени</span></div></div>
+              <div class="grow col g6" style="padding:18px 22px">
+                <div class="row between"><span class="kicker">Запитвания износ</span><span class="ico-chip chip-green" style="width:26px;height:26px;font-size:13px">⌖</span></div>
+                <span class="display" style="font-size:34px">4</span><div class="row g6 f12"><span class="badge b-green">↑ +1</span><span class="faint">в разговор</span></div></div>
+            </div></div>
+
+            <div class="row stretch g20">
+              <div class="col g16" style="flex:1">
+                <div class="card raised"><div class="card-head"><div class="card-title">За одобрение днес</div><span class="badge b-ox tnum">329</span></div><div class="card-body col g8" style="padding-top:8px">
+                  <div class="qrow" style="margin:0;padding:11px 13px"><div class="qrow-ico chip-ox" style="width:32px;height:32px;font-size:15px">⇄</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">Ценови предложения</div><div class="f11 faint">274 под цена</div></div><span class="btn btn-primary btn-sm">→</span></div>
+                  <div class="qrow" style="margin:0;padding:11px 13px"><div class="qrow-ico chip-amber" style="width:32px;height:32px;font-size:15px">▦</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">AI описания</div><div class="f11 faint">51 чакащи</div></div><span class="btn btn-secondary btn-sm">→</span></div>
+                  <div class="qrow" style="margin:0;padding:11px 13px"><div class="qrow-ico chip-gold" style="width:32px;height:32px;font-size:15px">✎</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">Блог статии</div><div class="f11 faint">1 чакаща</div></div><span class="btn btn-secondary btn-sm">→</span></div>
+                </div></div>
+              </div>
+              <div style="flex:1.4">
+                <div class="card full" style="height:100%"><div class="card-head"><div class="card-title">Най-големи ценови разлики</div><span class="btn btn-ghost btn-sm">Конкуренти ↗</span></div><div class="card-body" style="padding-top:6px">
+                  <table class="tbl"><thead><tr><th>Продукт</th><th>Нашата</th><th>Конкурент</th><th class="right">Разлика</th></tr></thead><tbody>
+                    <tr><td class="w600" style="color:var(--ink)">Glenfiddich 12 г.</td><td class="tnum">41,90 €</td><td class="tnum">35,40 €</td><td class="right"><span class="badge b-danger tnum">−15,5%</span></td></tr>
+                    <tr><td class="w600" style="color:var(--ink)">Bombay Sapphire 1л</td><td class="tnum">28,50 €</td><td class="tnum">24,10 €</td><td class="right"><span class="badge b-danger tnum">−15,4%</span></td></tr>
+                    <tr><td class="w600" style="color:var(--ink)">Grey Goose 0.7</td><td class="tnum">46,00 €</td><td class="tnum">42,30 €</td><td class="right"><span class="badge b-danger tnum">−8,0%</span></td></tr>
+                    <tr><td class="w600" style="color:var(--ink)">Jameson 0.7</td><td class="tnum">23,90 €</td><td class="tnum">21,50 €</td><td class="right"><span class="badge b-danger tnum">−10,0%</span></td></tr>
+                  </tbody></table>
+                </div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== DIRECTION 04, ПОТОК ===================== -->
+  <section class="dir">
+    <div class="dir-head">
+      <div class="dir-label"><span class="n">04</span> Поток · хронология на деня</div>
+      <div class="dir-why">Усещаш системата как работи. Гръбнакът е вертикална хронология, която смесва „какво направи асистентът“ с „какво те чака“ в един разказ по време. Здравето и числата са тихи, отдясно. Добро за собственик, който иска да види, че машината работи, без да рови.</div>
+    </div>
+    <div class="spec">
+      <div><b>Структура</b>шапка → решетка: хронология (гръбнак) | тих панел здраве + бързо одобрение</div>
+      <div><b>Фокус</b>разказ във времето: готово ✓ и чакащо ⋯ в един поток</div>
+      <div><b>Числа</b>тихи, в страничен панел, контекст, не герой</div>
+      <div><b>Моб.</b>хронологията остава; страничният панел отива най-горе като лента</div>
+    </div>
+    <div class="frame">
+      <div class="shell">
+        <aside class="rail">
+          <div class="brand"><div class="brand-mark">D</div><div><div class="brand-name">DrinkBring</div><div class="brand-sub">CONTROL</div></div></div>
+          <div class="mode-switch"><div class="row between mb8"><span class="kicker">Режим</span><span class="tg"><i></i></span></div><div class="row g8"><span class="dot dot-amber"></span><span class="w600 f14" style="color:#6a4e16">Тренировка</span></div></div>
+          <nav class="grow">
+            <div class="nav-sec"><div class="kicker">Операции</div>
+              <div class="nav-item active"><span class="nav-ico">◎</span>Пулс</div>
+              <div class="nav-item"><span class="nav-ico">▦</span>Каталог<span class="nav-badge">51</span></div>
+              <div class="nav-item"><span class="nav-ico">⇄</span>Конкуренти<span class="nav-badge dot">274</span></div></div>
+            <div class="nav-sec"><div class="kicker">Растеж</div>
+              <div class="nav-item"><span class="nav-ico">✦</span>Социални</div>
+              <div class="nav-item"><span class="nav-ico">✎</span>Блог<span class="nav-badge">1</span></div>
+              <div class="nav-item"><span class="nav-ico">▶</span>Видео студио</div></div>
+            <div class="nav-sec"><div class="kicker">Инструменти</div>
+              <div class="nav-item"><span class="nav-ico">▤</span>Дайджест</div>
+              <div class="nav-item"><span class="nav-ico">◷</span>Дневник</div>
+              <div class="nav-item"><span class="nav-ico">⚙</span>Настройки</div></div>
+          </nav>
+          <div class="acct"><div class="avatar">М</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">Мая</div><div class="f11 faint">собственик</div></div><span class="faint" style="cursor:pointer">⎋</span></div>
+        </aside>
+        <div class="main">
+          <div class="topbar"><div class="search"><span>⌕</span> Търси продукт, цена…</div><div class="grow"></div><span class="pill"><span class="dot dot-amber"></span>Тренировка</span><span style="font-size:18px">⌁</span></div>
+          <div class="content">
+            <div class="page-head"><div class="eyebrow">Пулс · днес</div><div class="page-title">Здравей, Мая</div><div class="page-desc">Ето какво се случи в магазина, докато спеше, и какво чака решението ти.</div></div>
+            <div class="row stretch g20">
+              <!-- timeline spine -->
+              <div class="grow" style="flex:2">
+                <div class="card"><div class="card-head"><div class="card-title serif">Денят в магазина</div><span class="btn btn-ghost btn-sm">Целият дневник ↗</span></div><div class="card-body">
+                  <div class="tl">
+                    <div class="tl-item ox"><div class="tl-time">сега · чака теб</div><div class="row between mt4"><div class="grow"><div class="w600 f14" style="color:var(--ink)">274 цени под конкурент</div><div class="f12 faint">най-голяма разлика −31% · Glenfiddich 12 срещу Vinprom.bg</div></div><span class="btn btn-primary btn-sm">Прегледай →</span></div></div>
+                    <div class="tl-item amber"><div class="tl-time">08:40 · чака теб</div><div class="row between mt4"><div class="grow"><div class="w600 f14" style="color:var(--ink)">51 нови AI описания</div><div class="f12 faint">асистентът ги написа · готови за одобрение и качване</div></div><span class="btn btn-secondary btn-sm">Прегледай →</span></div></div>
+                    <div class="tl-item green"><div class="tl-time">08:12 · готово ✓</div><div class="mt4"><div class="w600 f14" style="color:var(--ink)">Цена на Glenfiddich 12 публикувана</div><div class="f12 faint">ти одобри · 44,90 € → 41,90 € · на живо в магазина</div></div></div>
+                    <div class="tl-item green"><div class="tl-time">07:30 · готово ✓</div><div class="mt4"><div class="w600 f14" style="color:var(--ink)">Сутрешна проверка на цени</div><div class="f12 faint">12 конкурентни магазина · 2 140 продукта сверени</div></div></div>
+                    <div class="tl-item"><div class="tl-time">вчера 16:30 · готово ✓</div><div class="mt4"><div class="w600 f14" style="color:var(--ink)">Асистентът планира 3 поста</div><div class="f12 faint">Социални · чакат преглед преди публикуване</div></div></div>
+                  </div>
+                </div></div>
+              </div>
+              <!-- quiet side rail -->
+              <div class="col g16" style="flex:1">
+                <div class="card raised card-pad col g12"><div class="card-title">Състояние</div>
+                  <div class="row between"><span class="f13 faint">Активни продукти</span><span class="display f18 tnum">3 059</span></div><div class="hr"></div>
+                  <div class="row between"><span class="f13 faint">Описани</span><span class="display f18 tnum">98%</span></div><div class="hr"></div>
+                  <div class="row between"><span class="f13 faint">Под цената</span><span class="display f18 tnum ox">274</span></div><div class="hr"></div>
+                  <div class="row between"><span class="f13 faint">Износ в разговор</span><span class="display f18 tnum">4</span></div>
+                  <div class="row g8 mt4"><span class="dot dot-green"></span><span class="f12 w500" style="color:var(--green)">всичко работи · 06:12</span></div>
+                </div>
+                <div class="card card-pad col g10"><div class="card-title f14">Бързо одобрение</div>
+                  <div class="row between"><span class="f13" style="color:var(--ink)">Социални</span><span class="badge b-gold tnum">3</span></div>
+                  <div class="row between"><span class="f13" style="color:var(--ink)">Блог</span><span class="badge b-gold tnum">1</span></div>
+                  <span class="btn btn-secondary btn-sm full mt4">Към опашката</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== RECOMMENDATION ===================== -->
+  <div class="rec">
+    <h3>Препоръка</h3>
+    <p><b>02 · Бриф</b> носи най-добре марката „Хартия“, спокоен, премиум, като добре подреден винен каталог, и едновременно решава двете най-големи находки от одита: убива четирите еднакви KPI карти (антипатернът от брифа) и поставя „За одобрение днес“ на видно място. Това е безопасният подразбиращ се избор.</p>
+    <p><b>01 · Опашка</b> е по-силен, ако приоритет №1 е простотата за Фрина, екранът става един списък със задачи. <b>04 · Поток</b> печели доверие („виж, машината работи“), но е по-малко директен за действие. <b>03 · Командно табло</b> е за деня, когато екипът свикне и иска числа и тенденции по-напред.</p>
+    <p style="color:#9a8a73;margin-top:14px">Можем да смесваме: напр. шапката-бриф на 02 + опашката-герой на 01. Кажи кои елементи ти допадат и ще ги слея.</p>
+  </div>
+
+</div>
+</body>
+</html>

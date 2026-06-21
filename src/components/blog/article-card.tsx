@@ -63,12 +63,65 @@ const LABEL_CLS = "text-[11px] uppercase tracking-wider text-cream-faint block m
 // the worker fills each one from a dedicated mini-form (no HTML digging).
 const DANNI_RE = /\[ДАННИ:([^\]]*)\]/g;
 
+/**
+ * Collapsed-header presentation:
+ *  - "row"      — the original compact list row (default, used elsewhere).
+ *  - "featured" — the big editorial cover (lead article on /blog).
+ *  - "grid"     — a 2-up editorial card (remaining articles on /blog).
+ * The EXPANDED body and every action below are identical across variants, so
+ * all working flows (editor, [ДАННИ:] forms, preview, publish gate) are shared.
+ */
+export type ArticleCardVariant = "row" | "featured" | "grid";
+
+/** A striped "заглавно изображение" placeholder shown when a post has no cover
+ *  image yet. Decorative only — the diagonal stripes are pure CSS. */
+function CoverPlaceholder({ className }: { className?: string }) {
+  return (
+    <div
+      className={`flex items-center justify-center border border-line bg-[repeating-linear-gradient(135deg,var(--color-surface-2)_0,var(--color-surface-2)_10px,transparent_10px,transparent_20px)] ${className ?? ""}`}
+      aria-hidden
+    >
+      <span className="text-[10px] uppercase tracking-wider text-cream-faint">
+        заглавно изображение
+      </span>
+    </div>
+  );
+}
+
+/** The shared meta line: word count · type · cluster · keyword · date. */
+function ArticleMeta({ post }: { post: BlogPostRow }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-[11px] text-cream-faint">
+      <span className="mono-num tabular-nums">{post.word_count} думи</span>
+      <span>·</span>
+      <span>{postTypeLabel(post.post_type)}</span>
+      {post.cluster ? (
+        <>
+          <span>·</span>
+          <span>клъстър {post.cluster}</span>
+        </>
+      ) : null}
+      <span>·</span>
+      <span>„{post.keyword}“</span>
+      <span>·</span>
+      <span className="tabular-nums">
+        {new Date(post.created_at).toLocaleDateString("bg-BG", {
+          day: "numeric",
+          month: "short",
+        })}
+      </span>
+    </div>
+  );
+}
+
 export function ArticleCard({
   post,
   publishLive,
+  variant = "row",
 }: {
   post: BlogPostRow;
   publishLive: boolean;
+  variant?: ArticleCardVariant;
 }) {
   const router = useRouter();
   const [open, setOpen] = React.useState(false);
@@ -251,47 +304,117 @@ export function ArticleCard({
     }
   };
 
+  // The badge cluster shared by every variant's collapsed header.
+  const headerBadges = (
+    <>
+      <Badge tone={status.tone}>{status.label}</Badge>
+      {warnings.length > 0 && post.status !== "published" ? (
+        <Badge tone="warning">{warnings.length} предупр.</Badge>
+      ) : null}
+      {post.cover_image_url ? <Badge tone="info">визуал</Badge> : null}
+    </>
+  );
+
   return (
     <div className="rounded-md border border-line bg-surface-2/40">
-      <button
-        onClick={() => setOpen((o) => !o)}
-        aria-expanded={open}
-        className="w-full flex items-start justify-between gap-3 p-4 text-left cursor-pointer"
-      >
-        <div className="min-w-0">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-sm text-cream font-medium leading-snug">{post.title}</span>
-            <Badge tone={status.tone}>{status.label}</Badge>
-            {warnings.length > 0 && post.status !== "published" ? (
-              <Badge tone="warning">{warnings.length} предупр.</Badge>
-            ) : null}
-            {post.cover_image_url ? <Badge tone="brass">визуал</Badge> : null}
+      {variant === "featured" ? (
+        /* Editorial lead "cover": eyebrow, big serif title, badges, lead
+           paragraph, meta line, then the two CTAs. "Прегледай и редактирай"
+           expands the SAME accordion body below; "Заглавно изображение" runs
+           the real image-gen action. */
+        <div className="p-5">
+          {!post.cover_image_url ? (
+            <CoverPlaceholder className="mb-4 h-28 w-full rounded-md sm:h-32" />
+          ) : null}
+          {post.status === "in_review" ? (
+            <p className="mb-2 text-[11px] uppercase tracking-[0.16em] text-brass">
+              Чака твоя преглед
+            </p>
+          ) : null}
+          <button
+            onClick={() => setOpen((o) => !o)}
+            aria-expanded={open}
+            className="block w-full cursor-pointer text-left"
+          >
+            <h3 className="display text-2xl font-medium leading-tight text-cream">
+              {post.title}
+            </h3>
+          </button>
+          <div className="mt-2.5 flex flex-wrap items-center gap-2">
+            {headerBadges}
           </div>
-          <div className="flex items-center gap-2 mt-1.5 text-[11px] text-cream-faint flex-wrap">
-            <span className="mono-num">{post.word_count} думи</span>
-            <span>·</span>
-            <span>{postTypeLabel(post.post_type)}</span>
-            {post.cluster ? (
-              <>
-                <span>·</span>
-                <span>{post.cluster}</span>
-              </>
+          {post.meta_description ? (
+            <p className="mt-3 text-sm leading-relaxed text-cream-muted">
+              {post.meta_description}
+            </p>
+          ) : null}
+          <div className="mt-3">
+            <ArticleMeta post={post} />
+          </div>
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <Button size="sm" onClick={() => setOpen((o) => !o)}>
+              <Icons.pen /> Прегледай и редактирай
+            </Button>
+            {post.status !== "published" && !post.cover_image_url ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={generateHero}
+                disabled={!!busy}
+              >
+                {busy === "hero" ? (
+                  <Icons.loader className="animate-spin" />
+                ) : (
+                  <Icons.image />
+                )}
+                Заглавно изображение
+              </Button>
             ) : null}
-            <span>·</span>
-            <span>„{post.keyword}“</span>
-            <span>·</span>
-            <span>
-              {new Date(post.created_at).toLocaleDateString("bg-BG", {
-                day: "numeric",
-                month: "short",
-              })}
-            </span>
           </div>
         </div>
-        <Icons.chevronDown
-          className={`size-4 text-cream-faint shrink-0 mt-1 transition-transform ${open ? "rotate-180" : ""}`}
-        />
-      </button>
+      ) : variant === "grid" ? (
+        /* Compact editorial card for the 2-up grid. */
+        <button
+          onClick={() => setOpen((o) => !o)}
+          aria-expanded={open}
+          className="block w-full cursor-pointer p-4 text-left"
+        >
+          {!post.cover_image_url && post.status !== "published" ? (
+            <CoverPlaceholder className="mb-3 h-20 w-full rounded-md" />
+          ) : null}
+          <div className="mb-2 flex flex-wrap items-center gap-2">
+            {headerBadges}
+          </div>
+          <h3 className="display text-base font-medium leading-snug text-cream">
+            {post.title}
+          </h3>
+          <div className="mt-2">
+            <ArticleMeta post={post} />
+          </div>
+        </button>
+      ) : (
+        /* Default compact list row (unchanged behaviour). */
+        <button
+          onClick={() => setOpen((o) => !o)}
+          aria-expanded={open}
+          className="w-full flex items-start justify-between gap-3 p-4 text-left cursor-pointer"
+        >
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-sm text-cream font-medium leading-snug">
+                {post.title}
+              </span>
+              {headerBadges}
+            </div>
+            <div className="mt-1.5">
+              <ArticleMeta post={post} />
+            </div>
+          </div>
+          <Icons.chevronDown
+            className={`size-4 text-cream-faint shrink-0 mt-1 transition-transform ${open ? "rotate-180" : ""}`}
+          />
+        </button>
+      )}
 
       {open ? (
         <div className="border-t border-line p-4 space-y-4">

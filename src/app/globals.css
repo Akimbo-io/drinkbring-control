@@ -4,16 +4,16 @@
    DrinkBring Control , "Хартия" (Paper)
    Warm editorial light theme: warm paper background, near-white cards,
    deep warm ink text, ink-red / oxblood accent, gold premium touches,
-   crimson danger and forest green for state. Lora serif for display.
+   crimson danger and forest green for state. Alegreya serif for display.
    All Tailwind utilities (bg-ink, text-cream, bg-brass, ...) generated below.
    Token NAMES are stable , components reference them; only values change.
 --------------------------------------------------------------------------- */
 
 @theme inline {
   /* fonts */
-  --font-sans: var(--font-inter);
-  --font-mono: var(--font-geist-mono);
-  --font-display: var(--font-lora);
+  --font-sans: var(--font-manrope);
+  --font-mono: var(--font-plex-mono);
+  --font-display: var(--font-alegreya);
 
   /* paper + surface scale (warm light) */
   --color-ink:        oklch(0.965 0.01 85);   /* page background, warm paper */

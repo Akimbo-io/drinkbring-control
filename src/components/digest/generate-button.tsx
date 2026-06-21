@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Icons } from "@/components/ui/icons";
 
 /**
- * "Генерирай сега" — fires the same pipeline the morning cron runs.
+ * "Генерирай сега" fires the same pipeline the morning cron runs.
  * Takes ~20-40s (7 feeds + one Claude call); today's digest is replaced.
  */
 export function GenerateDigestButton() {
@@ -22,7 +22,7 @@ export function GenerateDigestButton() {
       const res = await fetch("/api/digest/generate", { method: "POST" });
       const json = (await res.json()) as { ok?: boolean; error?: string };
       if (!res.ok || !json.ok) {
-        // json.error is a raw English dev string — never show it to the user.
+        // json.error is a raw English dev string; never show it to the user.
         setError("Генерирането не успя. Опитай пак след малко.");
         return;
       }

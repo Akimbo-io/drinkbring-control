@@ -304,7 +304,7 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
               <Th className="min-w-[16rem]">Наименование</Th>
               <Th className="w-28 hidden sm:table-cell">Код</Th>
               <Th className="w-56 hidden md:table-cell">Категория</Th>
-              <Th className="w-28 text-right">Цена</Th>
+              <Th className="w-28 text-right">Цена (€)</Th>
               <Th className="w-32 text-center">Статус</Th>
               <Th className="w-40 text-right">Действие</Th>
             </Tr>
@@ -349,19 +349,28 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
                       </div>
                     </Td>
 
-                    {/* Price */}
+                    {/* Price — always EUR. Editable rows get a € suffix so the
+                        unit reads the same as the created rows' eur() output. */}
                     <Td className="text-right">
                       {done ? (
                         <span className="block px-2 py-1.5 text-[13px] mono-num text-cream">{eur(row.price)}</span>
                       ) : (
-                        <CellInput
-                          type="number"
-                          align="right"
-                          placeholder="—"
-                          disabled={!editable}
-                          value={row.price == null ? "" : String(row.price)}
-                          onChange={(v) => patchRow(row.id, { price: v === "" ? null : Number(v) })}
-                        />
+                        <div className="relative">
+                          <CellInput
+                            type="number"
+                            align="right"
+                            placeholder="—"
+                            disabled={!editable}
+                            value={row.price == null ? "" : String(row.price)}
+                            onChange={(v) => patchRow(row.id, { price: v === "" ? null : Number(v) })}
+                            className="pr-6 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                          />
+                          {row.price != null ? (
+                            <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[13px] text-cream-faint">
+                              €
+                            </span>
+                          ) : null}
+                        </div>
                       )}
                     </Td>
 

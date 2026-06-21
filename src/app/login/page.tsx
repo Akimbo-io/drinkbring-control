@@ -1,71 +1,106 @@
 import { LoginForm } from "./login-form";
-import { BrandMark } from "@/components/layout/brand-mark";
 
-const CHANNELS = ["Каталог", "Конкуренти", "Социални", "Блог", "Цени"];
+/** Faint, oversized bottle silhouette used purely as showcase decoration. */
+function BottleSilhouette({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={0.6}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+      className={className}
+    >
+      <path d="M10 2h4v3l1 2v14a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1V7l1-2Z" />
+      <path d="M9 11h6" />
+    </svg>
+  );
+}
 
 export default function LoginPage() {
   return (
-    <div className="min-h-screen flex">
-      {/* Left: editorial panel */}
-      <div className="hidden lg:flex flex-1 relative overflow-hidden border-r border-line">
+    <div className="flex min-h-screen flex-col md:flex-row">
+      {/* ===================== LEFT · витрина ===================== */}
+      <section
+        aria-label="DrinkBring Control"
+        className="relative flex shrink-0 flex-col justify-between overflow-hidden px-7 py-8 text-cream md:w-[58%] md:px-14 md:py-14"
+        style={{
+          background:
+            "linear-gradient(168deg, hsl(14 24% 13%) 0%, hsl(14 22% 18%) 52%, hsl(14 28% 12%) 100%)",
+        }}
+      >
+        {/* soft gold + oxblood radial glows */}
         <div
           aria-hidden
-          className="absolute inset-0"
+          className="pointer-events-none absolute inset-0"
           style={{
             background:
-              "radial-gradient(900px 500px at 30% 20%, hsl(220 70% 92% / 0.95), transparent 65%), radial-gradient(700px 400px at 75% 80%, hsl(38 60% 92% / 0.65), transparent 60%), hsl(220 30% 96%)",
+              "radial-gradient(640px 480px at 78% 18%, hsl(40 50% 47% / 0.22), transparent 62%), radial-gradient(560px 540px at 24% 104%, hsl(0 49% 35% / 0.42), transparent 60%)",
           }}
         />
-        <div className="relative z-10 flex flex-col justify-between p-12 w-full">
-          <BrandMark />
-          <div className="space-y-7 max-w-lg">
-            <div className="brass-rule" />
-            <p className="display text-4xl text-cream leading-[1.15]">
-              Командният център за бутилирана прецизност.
-            </p>
-            <p className="text-cream-muted text-base leading-relaxed">
-              От качване на каталог през следене на конкуренция до експортни
-              сделки. Всичко с един екран и един екип.
-            </p>
-            <ul className="flex flex-wrap gap-2 pt-2">
-              {CHANNELS.map((label) => (
-                <li
-                  key={label}
-                  className="inline-flex items-center rounded-full border border-line bg-ink/40 px-3 py-1 text-[11px] uppercase tracking-[0.14em] text-cream-muted"
-                >
-                  {label}
-                </li>
-              ))}
-            </ul>
+
+        {/* huge faint bottle silhouettes */}
+        <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden text-gold">
+          <BottleSilhouette className="absolute -right-10 -top-16 h-[540px] w-[360px] rotate-[8deg] opacity-[0.07]" />
+          <BottleSilhouette className="absolute -bottom-36 right-40 hidden h-[460px] w-[300px] -rotate-6 opacity-[0.05] md:block" />
+          <BottleSilhouette className="absolute left-[34%] top-[18%] hidden h-[320px] w-[200px] rotate-3 opacity-[0.035] md:block" />
+        </div>
+
+        {/* brand lockup */}
+        <div className="relative z-10 flex items-center gap-3">
+          <div
+            className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-oxblood text-cream shadow-[inset_0_1px_0_hsl(0_0%_100%/0.22),0_8px_24px_-10px_hsl(0_0%_0%/0.6)]"
+            aria-hidden
+          >
+            <span className="display text-2xl font-bold">D</span>
           </div>
-          <div className="flex items-center gap-2 text-[11px] uppercase tracking-[0.18em] text-cream-faint">
-            <span className="size-1.5 rounded-full bg-success" aria-hidden />
-            <span>сесия защитена</span>
-            <span className="text-cream-faint/60">·</span>
-            <span>drinkbring.com</span>
+          <div className="leading-none">
+            <div className="display text-lg font-semibold text-cream">DrinkBring</div>
+            <div className="mt-0.5 font-mono text-[10.5px] uppercase tracking-[0.24em] text-cream-faint">
+              Control
+            </div>
           </div>
         </div>
-      </div>
 
-      {/* Right: form */}
-      <div className="flex-1 flex items-center justify-center p-6 sm:p-10">
-        <div className="w-full max-w-sm space-y-8">
-          <div className="lg:hidden">
-            <BrandMark />
-          </div>
-          <div className="space-y-2">
-            <h1 className="display text-3xl text-cream">
-              Влез в командния център
-            </h1>
-            <p className="text-sm text-cream-faint">
-              Само за екипа на DrinkBring.com.
-            </p>
-          </div>
-          <LoginForm />
-          <p className="text-xs text-cream-faint leading-relaxed">
-            Защитен достъп само за екипа на DrinkBring.
+        {/* editorial headline */}
+        <div className="relative z-10 max-w-xl">
+          <div className="brass-rule mb-6 w-32 md:w-36" />
+          <h1 className="display text-3xl font-medium leading-[1.1] tracking-tight text-cream md:text-5xl">
+            Командният център за твоя магазин.
+          </h1>
+          <p className="mt-4 max-w-md text-sm leading-relaxed text-cream-muted md:mt-5 md:text-[17px]">
+            Цени, каталог и съдържание, под един покрив.
           </p>
         </div>
+
+        {/* trust row · only honest, non-fabricated statements */}
+        <div className="relative z-10 hidden flex-wrap items-center gap-3 text-xs text-cream-faint md:flex">
+          <span className="inline-flex items-center gap-2">
+            <span className="size-1.5 rounded-full bg-success" aria-hidden />
+            сесия защитена
+          </span>
+          <span className="text-cream-faint/60" aria-hidden>
+            ·
+          </span>
+          <span>по график всеки ден</span>
+          <span className="text-cream-faint/60" aria-hidden>
+            ·
+          </span>
+          <span>drinkbring.com</span>
+        </div>
+      </section>
+
+      {/* ===================== RIGHT · форма ===================== */}
+      <div
+        className="flex flex-1 items-center justify-center bg-ink px-5 py-8 sm:px-10"
+        style={{
+          background:
+            "radial-gradient(900px 560px at 60% -10%, hsl(14 22% 11%), transparent 70%), hsl(14 24% 9%)",
+        }}
+      >
+        <LoginForm />
       </div>
     </div>
   );

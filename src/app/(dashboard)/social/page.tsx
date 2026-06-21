@@ -43,7 +43,7 @@ function toCard(p: SocialPost): PostCardData {
           : "Чернова";
   const cap = (p.caption ?? "").trim();
   const split = cap.indexOf("\n");
-  const title = (split > 0 ? cap.slice(0, split) : cap).slice(0, 120) || "—";
+  const title = (split > 0 ? cap.slice(0, split) : cap).slice(0, 120) || "·";
   const body = split > 0 ? cap.slice(split + 1).trim() : "";
   return {
     id: String(p.id),
@@ -67,8 +67,8 @@ export default async function SocialPage() {
     <>
       <PageHeader
         eyebrow="Социални"
-        title="Съдържание и публикуване"
-        description="Готови сценарии за Facebook, Instagram и TikTok с тон, който пасва на бранда."
+        title="Композитор"
+        description="Напиши веднъж, виж как изглежда, насрочи за всички канали. Тон, който пасва на бранда."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <VideoPostButton />
@@ -119,7 +119,7 @@ export default async function SocialPage() {
               <EmptyState
                 icon={Icons.sparkles}
                 title="Все още няма публикации"
-                description="Генерирай съдържание от Видео студио или създай ръчен пост — той ще се появи тук."
+                description="Генерирай съдържание от Видео студио или създай ръчен пост, той ще се появи тук."
               />
             ) : (
               posts.map((post) => (

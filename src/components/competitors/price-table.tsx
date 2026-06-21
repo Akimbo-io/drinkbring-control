@@ -14,7 +14,7 @@ import type { CompetitorPriceRow, PriceTrend } from "@/lib/competitors";
 import { eur } from "@/lib/format";
 import { SortableTh, sortRows, useTableSort } from "./sortable";
 
-/** Compact "7д ▲2.3%" cell line; em-dash when history is too short. */
+/** Compact "7д ▲2.3%" cell line; middot when history is too short. */
 function TrendLine({ label, trend }: { label: string; trend: PriceTrend }) {
   if (!trend) {
     return (
@@ -22,7 +22,7 @@ function TrendLine({ label, trend }: { label: string; trend: PriceTrend }) {
         className="inline-flex items-center gap-1 text-cream-faint"
         title="Няма достатъчно история за този период"
       >
-        <span className="text-[10px] uppercase tracking-wider">{label}</span>—
+        <span className="text-[10px] uppercase tracking-wider">{label}</span>·
       </span>
     );
   }
@@ -113,6 +113,14 @@ export function PriceTable({ rows }: { rows: CompetitorPriceRow[] }) {
           const confTone =
             conf >= 0.7 ? "success" : conf >= 0.55 ? "warning" : "neutral";
           const shopLabel = r.lowestShopName ?? r.lowestShopId ?? "—";
+          const cheaperMe =
+            r.ourPrice != null &&
+            r.lowestPrice != null &&
+            r.ourPrice < r.lowestPrice;
+          const evenMe =
+            r.ourPrice != null &&
+            r.lowestPrice != null &&
+            Math.abs(diff) < 0.005;
           return (
             <Tr key={`${r.productId}-${r.lowestShopId}`}>
               <Td>
@@ -191,10 +199,21 @@ export function PriceTable({ rows }: { rows: CompetitorPriceRow[] }) {
                 )}
               </Td>
               <Td className="text-right">
-                <Badge tone={undercutMe ? "danger" : "success"}>
-                  {undercutMe ? "-" : "+"}
-                  {eur(Math.abs(diff))}
-                </Badge>
+                {evenMe ? (
+                  <Badge tone="neutral">наравно</Badge>
+                ) : undercutMe ? (
+                  <Badge tone="oxblood" className="tabular-nums">
+                    <Icons.arrowUp className="size-3" aria-hidden />+
+                    {eur(Math.abs(diff))}
+                  </Badge>
+                ) : cheaperMe ? (
+                  <Badge tone="success" className="tabular-nums">
+                    <Icons.arrowDown className="size-3" aria-hidden />
+                    {eur(-Math.abs(diff))}
+                  </Badge>
+                ) : (
+                  <span className="text-cream-faint">—</span>
+                )}
               </Td>
               <Td>
                 <div className="flex flex-col gap-0.5 text-xs">

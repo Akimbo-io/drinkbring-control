@@ -1,13 +1,22 @@
-import { PageHeader } from "@/components/ui/sectiontitle";
 import { Icons } from "@/components/ui/icons";
 import { ModeBanner } from "@/components/ui/mode-badge";
 import { NewArticleButton } from "@/components/blog/composer";
 import { BlogQueue } from "@/components/blog/blog-queue";
-import { CadenceRibbon } from "@/components/blog/cadence-ribbon";
+import { CadenceRail } from "@/components/blog/cadence-rail";
 import { getBlogPosts, getPublishedTimeline } from "@/lib/blog";
 import { computeCadence } from "@/lib/blog-cadence";
 
 export const dynamic = "force-dynamic";
+
+// The 5-step "how the blog works" footer row — same standard as before, laid
+// out horizontally per the editorial target instead of a stacked disclosure.
+const HOW_STEPS = [
+  "Бриф",
+  "Чернова",
+  "Продуктови карти",
+  "Преглед",
+  "Публикуване",
+];
 
 export default async function BlogPage() {
   // Master switch for live publishing — read server-side so the UI can show
@@ -20,64 +29,73 @@ export default async function BlogPage() {
   const cadence = computeCadence(timeline, new Date());
 
   return (
-    <div className="mx-auto w-full max-w-4xl space-y-5">
-      <PageHeader
-        eyebrow="SEO Блог"
-        title="Блог статии"
-        description="AI пише чернова по каталога, човек преглежда и публикува. Продуктите, цените и линковете идват само от реалния каталог."
-        actions={<NewArticleButton />}
-      />
+    <div className="mx-auto w-full max-w-6xl">
+      {/* Centered editorial masthead. The primary CTA sits top-right while the
+          eyebrow/title/subtitle are centered, so it can't be PageHeader. */}
+      <header className="relative pb-6">
+        <div className="absolute right-0 top-0">
+          <NewArticleButton />
+        </div>
+        <div className="mx-auto max-w-2xl pt-1 text-center sm:pt-0">
+          <p className="text-[11px] uppercase tracking-[0.2em] text-brass">
+            SEO Блог · Хартия
+          </p>
+          <h1 className="display mt-2 text-3xl font-medium leading-[1.1] text-cream sm:text-[34px]">
+            Блог статии
+          </h1>
+          <p className="mx-auto mt-2.5 max-w-xl text-sm leading-relaxed text-cream-muted sm:text-[15px]">
+            AI пише чернова по каталога, човек преглежда и публикува. Продуктите,
+            цените и линковете идват само от реалния каталог.
+          </p>
+        </div>
+        {/* Brass rule under the masthead. */}
+        <div className="mt-6 border-t border-brass/40" />
+      </header>
 
-      {/* The live "are we on schedule?" verdict, leading the page. */}
-      <CadenceRibbon cadence={cadence} />
+      {/* Training-mode warning stays unmissable, above the work. */}
+      {!publishLive ? (
+        <div className="mb-5">
+          <ModeBanner live={false} />
+        </div>
+      ) : null}
 
-      {/* Training-mode warning is unmissable, above the work. */}
-      {!publishLive ? <ModeBanner live={false} /> : null}
-
-      {/* The work queue: counts-as-tabs + search over the article list. */}
+      {/* The editorial body: full-width status toolbar, then the two-column
+          grid (featured + card grid on the left, cadence rail on the right).
+          BlogQueue owns the toolbar + left column and places `rail` on the
+          right so the real per-status counts/search stay in one component. */}
       <BlogQueue
         posts={posts}
         publishLive={publishLive}
         totalPublished={cadence.totalPublished}
+        rail={<CadenceRail cadence={cadence} />}
       />
 
-      {/* Read-once onboarding — demoted to a collapsed disclosure, not deleted. */}
-      <details className="group rounded-lg border border-line bg-surface-2/40">
-        <summary className="flex cursor-pointer select-none list-none items-center gap-2 px-5 py-3.5 text-sm text-cream [&::-webkit-details-marker]:hidden">
-          <Icons.shield className="size-4 shrink-0 text-brass" aria-hidden />
-          <span>Как работи блогът</span>
-          <span className="ml-auto hidden text-[11px] text-cream-faint sm:block">
-            Стандартът на блога
-          </span>
-          <Icons.chevronDown
-            className="size-4 shrink-0 text-cream-faint transition-transform group-open:rotate-180"
-            aria-hidden
-          />
-        </summary>
-        <ul className="space-y-2.5 border-t border-line px-5 pb-5 pt-4 text-xs text-cream-muted leading-relaxed">
-          <li>
-            <span className="text-cream">1. Бриф</span> — тема + ключова дума (или ред
-            от 12-седмичния план).
-          </li>
-          <li>
-            <span className="text-cream">2. Чернова</span> — 1 200–2 800 думи на
-            български: snippet-отговор, „Как избрахме“, FAQ, JSON-LD схема.
-          </li>
-          <li>
-            <span className="text-cream">3. Продуктови карти</span> — 2–3 реални
-            продукта от каталога с истински цени и „Купи“ линкове. AI не може да
-            измисли продукт.
-          </li>
-          <li>
-            <span className="text-cream">4. Преглед</span> — автоматичен чеклист по
-            стандарта + човешки преглед на текста.
-          </li>
-          <li>
-            <span className="text-cream">5. Публикуване</span> — в CloudCart блога
-            като неактивна статия; активира се ръчно след финален оглед.
-          </li>
-        </ul>
-      </details>
+      {/* Footer: brass rule, eyebrow, the 5-step numbered row. */}
+      <footer className="mt-10 border-t border-brass/40 pt-8">
+        <p className="text-center text-[11px] uppercase tracking-[0.2em] text-brass">
+          Как работи блогът
+        </p>
+        <ol className="mt-5 flex flex-wrap items-start justify-center gap-x-8 gap-y-5 sm:gap-x-12">
+          {HOW_STEPS.map((label, i) => (
+            <li
+              key={label}
+              className="flex w-24 flex-col items-center gap-1.5 text-center"
+            >
+              <span className="display text-2xl font-medium text-oxblood-strong tabular-nums">
+                {i + 1}
+              </span>
+              <span className="text-[11px] leading-snug text-cream-muted">
+                {label}
+              </span>
+            </li>
+          ))}
+        </ol>
+        <p className="sr-only">
+          <Icons.shield aria-hidden /> Стандартът на блога: бриф, чернова по
+          каталога, реални продуктови карти, човешки преглед, публикуване като
+          неактивна статия в CloudCart.
+        </p>
+      </footer>
     </div>
   );
 }

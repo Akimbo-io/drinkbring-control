@@ -108,7 +108,7 @@ export function ResyncButton() {
             <span className="text-danger">{error}</span>
           ) : pct != null ? (
             <span>
-              {pct}% — {detail}
+              {pct}% · {detail}
             </span>
           ) : null}
         </div>

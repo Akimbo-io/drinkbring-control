@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Настройки · четири направления · DrinkBring Control</title>
+<link rel="stylesheet" href="kit.css">
+<style>
+  /* page-local helpers for the rail toggle (shared across all directions) */
+  .tg{width:30px;height:17px;border-radius:20px;background:#cdb98a;position:relative;flex:none;}
+  .tg.live{background:#9cc09f;}
+  .tg i{position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:#fffdf8;box-shadow:0 1px 2px rgba(0,0,0,.25);}
+  .tg.live i{left:15px;}
+
+  /* ---- settings-specific widgets (not in the kit) ---------------------- */
+
+  /* integration logo chip */
+  .int-logo{width:40px;height:40px;border-radius:10px;display:flex;align-items:center;justify-content:center;
+    font:700 17px var(--serif);flex:none;border:1px solid;}
+  .lg-ox{background:var(--oxblood-soft);color:var(--oxblood);border-color:#e8c2bd;}
+  .lg-gold{background:var(--gold-soft);color:var(--gold);border-color:#e6cf94;}
+  .lg-green{background:var(--green-soft);color:var(--green);border-color:#bcd3bd;}
+  .lg-info{background:var(--info-soft);color:var(--info);border-color:#c3cedd;}
+  .lg-quiet{background:var(--paper-3);color:var(--muted);border-color:var(--line);}
+
+  /* status traffic light */
+  .lamp{width:10px;height:10px;border-radius:50%;flex:none;position:relative;}
+  .lamp.ok{background:var(--green);box-shadow:0 0 0 4px rgba(58,107,74,.16);}
+  .lamp.warn{background:var(--amber);box-shadow:0 0 0 4px rgba(176,121,31,.18);}
+  .lamp.bad{background:var(--danger);box-shadow:0 0 0 4px rgba(162,48,48,.16);}
+  .lamp.idle{background:var(--faint);box-shadow:0 0 0 4px rgba(138,125,110,.14);}
+
+  /* per-row test spinner */
+  .spin{width:14px;height:14px;border-radius:50%;border:2px solid var(--line-strong);
+    border-top-color:var(--oxblood);display:inline-block;}
+
+  /* integration list-row (direction 01 / 02) */
+  .int-row{display:flex;align-items:center;gap:14px;padding:14px 16px;border:1px solid var(--line);
+    border-radius:11px;background:var(--card-2);}
+  .int-row + .int-row{margin-top:10px;}
+
+  /* card-grid for direction 03 */
+  .int-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;}
+  .int-card{background:var(--card-2);border:1px solid var(--line);border-radius:13px;padding:16px 17px;
+    box-shadow:var(--shadow);display:flex;flex-direction:column;gap:11px;position:relative;overflow:hidden;}
+  .int-card::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;}
+  .int-card.s-ok::before{background:var(--green);}
+  .int-card.s-warn::before{background:var(--amber);}
+  .int-card.s-bad::before{background:var(--danger);}
+  .int-card.s-idle::before{background:var(--line-strong);}
+
+  /* safety master card */
+  .safety{border-radius:var(--r-lg);padding:0;overflow:hidden;border:1px solid #e6cf94;background:var(--card-2);}
+  .safety.live{border-color:#bcd3bd;}
+  .safety-band{padding:18px 22px;background:var(--amber-soft);}
+  .safety.live .safety-band{background:var(--green-soft);}
+
+  /* health-dashboard summary tiles (direction 04) */
+  .health-strip{display:grid;grid-template-columns:repeat(5,1fr);gap:1px;background:var(--line);
+    border:1px solid var(--line);border-radius:13px;overflow:hidden;}
+  .health-cell{background:var(--card-2);padding:16px 16px 15px;display:flex;flex-direction:column;gap:9px;}
+  .health-cell .nm{font:600 13.5px var(--sans);color:var(--ink);}
+  .health-roll{display:flex;align-items:center;gap:14px;padding:16px 20px;border-radius:13px;
+    background:var(--card-2);border:1px solid var(--line);box-shadow:var(--shadow);}
+
+  /* section nav (direction 02) reuses kit .snav */
+  .snav-wrap{width:212px;flex:none;}
+  .snav .nav-item{padding:10px 12px;border-radius:9px;}
+  .snav .nav-item .nav-badge{margin-left:auto;}
+
+  /* avatar in members list */
+  .m-avatar{width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+    color:#fff;font:600 13px var(--sans);flex:none;
+    background-image:linear-gradient(135deg,rgba(255,255,255,.3),rgba(0,0,0,.16));}
+</style>
+</head>
+<body>
+<div class="canvas">
+
+  <!-- ===================== SHOWCASE HEAD ===================== -->
+  <header class="sc-head">
+    <div class="eyebrow">DrinkBring Control · проучване на оформление</div>
+    <h1>Настройки · четири направления</h1>
+    <p>Същият екран, същите реални данни, четири структурно различни оформления за един и същ въпрос: <em>работят ли връзките на таблото, кой има достъп и в безопасен ли режим сме.</em> Превърти надолу, за да ги сравниш. Препоръката е в края. Статусите тук означават „проверено, че работи“ (с истинско „Тествай всички“ и час на последната проверка), не просто „има ключ“. Цветовете са едни и същи навсякъде, тук сравняваме <em>подредбата</em>, не марката.</p>
+  </header>
+
+  <!-- ===================== DIRECTION 01 · СПИСЪК СЕКЦИИ ===================== -->
+  <section class="dir">
+    <div class="dir-head">
+      <div class="dir-label"><span class="n">01</span> Списък секции · едно дълго четиво</div>
+      <div class="dir-why">Една колона, три секции отгоре надолу: Връзки, после Екип, накрая Безопасност. Чете се като страница, не като табло. Най-малко мисловно натоварване, Фрина просто превърта. Безопасността стои най-отдолу като ясен завършек, точно преди да напуснеш страницата.</div>
+    </div>
+    <div class="spec">
+      <div><b>Структура</b>една колона → секция Връзки (списък) → секция Екип → секция Безопасност</div>
+      <div><b>Фокус</b>четивност и пълнота, всичко на едно превъртане, нищо скрито</div>
+      <div><b>Достъп</b>екипът е цяла секция с таблица и форма за покана</div>
+      <div><b>Моб.</b>идеално, една колона си остава една колона</div>
+      <div><b>Състояние</b>статус-значка на всеки ред + обща лента „Тествай всички“ горе</div>
+    </div>
+    <div class="frame">
+      <div class="shell">
+        <!-- RAIL -->
+        <aside class="rail">
+          <div class="brand"><div class="brand-mark">D</div><div><div class="brand-name">DrinkBring</div><div class="brand-sub">CONTROL</div></div></div>
+          <div class="mode-switch"><div class="row between mb8"><span class="kicker">Режим</span><span class="tg"><i></i></span></div><div class="row g8"><span class="dot dot-amber"></span><span class="w600 f14" style="color:#6a4e16">Тренировка</span></div></div>
+          <nav class="grow">
+            <div class="nav-sec"><div class="kicker">Операции</div>
+              <div class="nav-item"><span class="nav-ico">◎</span>Пулс</div>
+              <div class="nav-item"><span class="nav-ico">▦</span>Каталог<span class="nav-badge">51</span></div>
+              <div class="nav-item"><span class="nav-ico">⇄</span>Конкуренти<span class="nav-badge dot">274</span></div></div>
+            <div class="nav-sec"><div class="kicker">Растеж</div>
+              <div class="nav-item"><span class="nav-ico">✦</span>Социални</div>
+              <div class="nav-item"><span class="nav-ico">✎</span>Блог<span class="nav-badge">1</span></div>
+              <div class="nav-item"><span class="nav-ico">▶</span>Видео студио</div></div>
+            <div class="nav-sec"><div class="kicker">Инструменти</div>
+              <div class="nav-item"><span class="nav-ico">▤</span>Дайджест</div>
+              <div class="nav-item"><span class="nav-ico">◷</span>Дневник</div>
+              <div class="nav-item active"><span class="nav-ico">⚙</span>Настройки</div></div>
+          </nav>
+          <div class="acct"><div class="avatar">М</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">Мая</div><div class="f11 faint">собственик</div></div><span class="faint" style="cursor:pointer">⎋</span></div>
+        </aside>
+        <!-- MAIN -->
+        <div class="main">
+          <div class="topbar"><div class="search"><span>⌕</span> Търси продукт, цена…</div><div class="grow"></div><span class="pill"><span class="dot dot-amber"></span>Тренировка</span><span style="font-size:18px">⌁</span></div>
+          <div class="content">
+            <div class="page-head"><div class="eyebrow">Настройки</div><div class="page-title">Връзки и достъп</div><div class="page-desc">Тук виждаш дали връзките на таблото работят, кой има достъп и в безопасен ли режим си. Ключовете се пазят само на сървъра.</div></div>
+
+            <!-- SECTION: ВРЪЗКИ -->
+            <div class="row between">
+              <div><div class="card-title serif" style="font-size:19px">Връзки</div><div class="f12 faint mt2">Последна проверка на всички: днес, 14:32</div></div>
+              <span class="btn btn-secondary btn-sm"><span class="spin"></span> Тествай всички</span>
+            </div>
+            <div class="card flush" style="background:transparent;border:none;box-shadow:none;margin-top:-6px">
+              <div class="int-row">
+                <div class="int-logo lg-ox">C</div>
+                <div class="grow"><div class="row g8"><span class="w600 f14" style="color:var(--ink)">CloudCart</span><span class="f11 faint mono">drinkbring.com</span></div><div class="f12 muted mt2">Каталогът и наличностите идват оттук. Описанията се качват обратно само след твое одобрение.</div></div>
+                <div class="col end g4 none" style="align-items:flex-end"><span class="badge b-green"><span class="lamp ok"></span> Работи</span><span class="f11 faint mono">проверено 14:32 · 0,8 сек</span><span class="btn btn-ghost btn-sm" style="padding:2px 0">Засинхронизирай отново</span></div>
+              </div>
+              <div class="int-row">
+                <div class="int-logo lg-gold">✦</div>
+                <div class="grow"><div class="row g8"><span class="w600 f14" style="color:var(--ink)">Anthropic · Claude</span><span class="f11 faint mono">описания, текстове, преводи</span></div><div class="f12 muted mt2">Експертен тон на български за каталога.</div></div>
+                <div class="col end g4 none" style="align-items:flex-end"><span class="badge b-green"><span class="lamp ok"></span> Работи</span><span class="f11 faint mono">проверено 14:32 · 1,1 сек</span></div>
+              </div>
+              <div class="int-row">
+                <div class="int-logo lg-info">B</div>
+                <div class="grow"><div class="row g8"><span class="w600 f14" style="color:var(--ink)">Buffer</span><span class="f11 faint mono">FB · IG · TikTok · YouTube</span></div><div class="f12 muted mt2">Публикуване във всички канали през един ключ. TikTok каналът чака повторно свързване.</div></div>
+                <div class="col end g4 none" style="align-items:flex-end"><span class="badge b-amber"><span class="lamp warn"></span> Чака свързване</span><span class="btn btn-secondary btn-sm" style="margin-top:2px"><span style="font-size:13px">✉</span> Поискай свързване</span></div>
+              </div>
+              <div class="int-row">
+                <div class="int-logo lg-quiet">G</div>
+                <div class="grow"><div class="row g8"><span class="w600 f14" style="color:var(--ink)">Google AI</span><span class="f11 faint mono">резерв за изображения</span></div><div class="f12 muted mt2">Засега не е свързан. Ползва се само ако Claude е претоварен.</div></div>
+                <div class="col end g4 none" style="align-items:flex-end"><span class="badge b-quiet"><span class="lamp idle"></span> Липсва ключ</span><span class="btn btn-secondary btn-sm" style="margin-top:2px"><span style="font-size:13px">✉</span> Поискай свързване</span></div>
+              </div>
+            </div>
+
+            <div class="brass-rule mt8 mb8"></div>
+
+            <!-- SECTION: ЕКИП -->
+            <div><div class="card-title serif" style="font-size:19px">Екип</div><div class="f12 faint mt2">Добавяй членове, задавай роли и спирай достъп.</div></div>
+            <div class="card">
+              <div class="card-body" style="padding-top:16px">
+                <table class="tbl"><thead><tr><th>Член</th><th>Роля</th><th>Статус</th><th>Последен вход</th><th class="right">Действия</th></tr></thead><tbody>
+                  <tr>
+                    <td><div class="row g10"><div class="m-avatar" style="background-color:#b06a4a">М</div><div><div class="w600" style="color:var(--ink)">Мая <span class="f11 faint w500">(ти)</span></div><div class="sub mono">maya@drinkbring.com</div></div></div></td>
+                    <td><span class="badge b-info">собственик</span></td>
+                    <td><span class="badge b-green">активен</span></td>
+                    <td class="mono f12 muted nowrap">20 юни, 08:02</td>
+                    <td class="right"><span class="f12 faint">това си ти</span></td>
+                  </tr>
+                  <tr>
+                    <td><div class="row g10"><div class="m-avatar" style="background-color:#5f6f57">П</div><div><div class="w600" style="color:var(--ink)">Пламен</div><div class="sub mono">plamen@drinkbring.com</div></div></div></td>
+                    <td><span class="badge b-quiet">работник</span></td>
+                    <td><span class="badge b-green">активен</span></td>
+                    <td class="mono f12 muted nowrap">20 юни, 07:41</td>
+                    <td class="right"><span class="btn btn-ghost btn-sm">Направи собственик</span><span class="btn btn-ghost btn-sm">Спри достъпа</span></td>
+                  </tr>
+                  <tr style="opacity:.65">
+                    <td><div class="row g10"><div class="m-avatar" style="background-color:#8a7d6e">И</div><div><div class="w600" style="color:var(--ink)">Ивелин</div><div class="sub mono">ivelin@drinkbring.com</div></div></div></td>
+                    <td><span class="badge b-quiet">работник</span></td>
+                    <td><span class="badge b-quiet">спрян</span></td>
+                    <td class="mono f12 muted nowrap">12 юни, 18:55</td>
+                    <td class="right"><span class="btn btn-ghost btn-sm">Направи собственик</span><span class="btn btn-secondary btn-sm">Възстанови</span></td>
+                  </tr>
+                </tbody></table>
+                <div class="row end mt12"><span class="btn btn-secondary btn-sm"><span style="font-size:13px">＋</span> Добави член на екипа</span></div>
+              </div>
+            </div>
+
+            <div class="brass-rule mt8 mb8"></div>
+
+            <!-- SECTION: БЕЗОПАСНОСТ -->
+            <div><div class="card-title serif" style="font-size:19px">Безопасност</div><div class="f12 faint mt2">Главният предпазител на таблото.</div></div>
+            <div class="safety">
+              <div class="safety-band row between g16">
+                <div class="row g14"><span class="dot dot-amber" style="width:11px;height:11px"></span><div><div class="w700 f16" style="color:#6a4e16">Тренировъчен режим</div><div class="f13" style="color:#7a5c1e;margin-top:3px">Можеш да пробваш всичко спокойно, нищо не стига до живия магазин. Цени, описания и постове чакат отделно одобрение.</div></div></div>
+                <span class="btn btn-primary none">Включи на живо</span>
+              </div>
+              <div class="row between g12" style="padding:14px 22px">
+                <span class="f12 muted">Когато е „На живо“, одобрените промени се качват към магазина веднага.</span>
+                <span class="f11 faint mono">смяна на режима се вписва в Дневника</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== DIRECTION 02 · РАЗДЕЛ ===================== -->
+  <section class="dir">
+    <div class="dir-head">
+      <div class="dir-label"><span class="n">02</span> Раздел · навигация вляво, панел вдясно</div>
+      <div class="dir-why">Класически екран с настройки: тясна навигация по раздели вляво (Връзки · Екип · Безопасност), а вдясно само избраният раздел. Страницата никога не става дълга, всеки раздел има въздух и хоризонт. Добро, когато настройките пораснат, защото мащабира без да затрупва.</div>
+    </div>
+    <div class="spec">
+      <div><b>Структура</b>навигация по раздели вляво | панел на избрания раздел вдясно</div>
+      <div><b>Фокус</b>един раздел наведнъж, чисто и подредено, без скролване</div>
+      <div><b>Достъп</b>Екип е отделен раздел, отваря се само при нужда</div>
+      <div><b>Моб.</b>навигацията се сгъва в хоризонтални таб-бутони отгоре</div>
+      <div><b>Състояние</b>броячи на проблеми до всеки раздел в навигацията (напр. „1“)</div>
+    </div>
+    <div class="frame">
+      <div class="shell">
+        <aside class="rail">
+          <div class="brand"><div class="brand-mark">D</div><div><div class="brand-name">DrinkBring</div><div class="brand-sub">CONTROL</div></div></div>
+          <div class="mode-switch"><div class="row between mb8"><span class="kicker">Режим</span><span class="tg"><i></i></span></div><div class="row g8"><span class="dot dot-amber"></span><span class="w600 f14" style="color:#6a4e16">Тренировка</span></div></div>
+          <nav class="grow">
+            <div class="nav-sec"><div class="kicker">Операции</div>
+              <div class="nav-item"><span class="nav-ico">◎</span>Пулс</div>
+              <div class="nav-item"><span class="nav-ico">▦</span>Каталог<span class="nav-badge">51</span></div>
+              <div class="nav-item"><span class="nav-ico">⇄</span>Конкуренти<span class="nav-badge dot">274</span></div></div>
+            <div class="nav-sec"><div class="kicker">Растеж</div>
+              <div class="nav-item"><span class="nav-ico">✦</span>Социални</div>
+              <div class="nav-item"><span class="nav-ico">✎</span>Блог<span class="nav-badge">1</span></div>
+              <div class="nav-item"><span class="nav-ico">▶</span>Видео студио</div></div>
+            <div class="nav-sec"><div class="kicker">Инструменти</div>
+              <div class="nav-item"><span class="nav-ico">▤</span>Дайджест</div>
+              <div class="nav-item"><span class="nav-ico">◷</span>Дневник</div>
+              <div class="nav-item active"><span class="nav-ico">⚙</span>Настройки</div></div>
+          </nav>
+          <div class="acct"><div class="avatar">М</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">Мая</div><div class="f11 faint">собственик</div></div><span class="faint" style="cursor:pointer">⎋</span></div>
+        </aside>
+        <div class="main">
+          <div class="topbar"><div class="search"><span>⌕</span> Търси продукт, цена…</div><div class="grow"></div><span class="pill"><span class="dot dot-amber"></span>Тренировка</span><span style="font-size:18px">⌁</span></div>
+          <div class="content">
+            <div class="page-head"><div class="eyebrow">Настройки</div><div class="page-title">Връзки и достъп</div></div>
+
+            <div class="split">
+              <!-- section nav -->
+              <div class="split-list snav-wrap" style="background:var(--card-2);padding:14px 12px">
+                <div class="kicker" style="padding:0 8px 8px">Раздели</div>
+                <div class="snav">
+                  <div class="nav-item active"><span class="nav-ico">⇄</span>Връзки<span class="nav-badge dot">1</span></div>
+                  <div class="nav-item"><span class="nav-ico">◷</span>Екип<span class="nav-badge">3</span></div>
+                  <div class="nav-item"><span class="nav-ico">⚙</span>Безопасност</div>
+                </div>
+                <div class="brass-rule" style="margin:14px 6px"></div>
+                <div style="padding:0 8px">
+                  <div class="kicker mb8">Общо състояние</div>
+                  <div class="row g8 mb8"><span class="lamp ok"></span><span class="f12 muted">3 връзки работят</span></div>
+                  <div class="row g8"><span class="lamp warn"></span><span class="f12 muted">1 чака свързване</span></div>
+                  <div class="f11 faint mono mt12">Проверено: 14:32</div>
+                </div>
+              </div>
+              <!-- panel -->
+              <div class="split-detail" style="background:var(--card)">
+                <div class="card-head" style="padding:18px 22px 0"><div><div class="card-title serif" style="font-size:18px">Връзки</div><div class="card-desc">Магазин, AI и социални канали. Тествай ги, за да си сигурна, че работят, не просто че имат ключ.</div></div><span class="btn btn-secondary btn-sm none"><span class="spin"></span> Тествай всички</span></div>
+                <div class="card-body" style="padding:16px 22px 20px">
+                  <div class="int-row">
+                    <div class="int-logo lg-ox">C</div>
+                    <div class="grow"><div class="w600 f14" style="color:var(--ink)">CloudCart</div><div class="f11 faint mono">drinkbring.com · източник на каталога</div></div>
+                    <div class="col end g4 none" style="align-items:flex-end"><span class="badge b-green"><span class="lamp ok"></span> Работи</span><span class="f11 faint mono">14:32 · 0,8 сек</span></div>
+                  </div>
+                  <div class="int-row">
+                    <div class="int-logo lg-gold">✦</div>
+                    <div class="grow"><div class="w600 f14" style="color:var(--ink)">Anthropic · Claude</div><div class="f11 faint mono">описания и преводи на български</div></div>
+                    <div class="col end g4 none" style="align-items:flex-end"><span class="badge b-green"><span class="lamp ok"></span> Работи</span><span class="f11 faint mono">14:32 · 1,1 сек</span></div>
+                  </div>
+                  <div class="int-row">
+                    <div class="int-logo lg-info">B</div>
+                    <div class="grow"><div class="w600 f14" style="color:var(--ink)">Buffer</div><div class="f11 faint mono">FB · IG · TikTok · YouTube</div></div>
+                    <div class="col end g4 none" style="align-items:flex-end"><span class="badge b-amber"><span class="lamp warn"></span> Чака свързване</span><span class="btn btn-secondary btn-sm" style="margin-top:2px"><span style="font-size:13px">✉</span> Поискай свързване</span></div>
+                  </div>
+                  <div class="int-row">
+                    <div class="int-logo lg-quiet">G</div>
+                    <div class="grow"><div class="w600 f14" style="color:var(--ink)">Google AI</div><div class="f11 faint mono">резерв за изображения</div></div>
+                    <div class="col end g4 none" style="align-items:flex-end"><span class="badge b-quiet"><span class="lamp idle"></span> Липсва ключ</span><span class="btn btn-secondary btn-sm" style="margin-top:2px"><span style="font-size:13px">✉</span> Поискай свързване</span></div>
+                  </div>
+                  <div class="card flush" style="background:var(--card-3);border:1px solid var(--line-2);border-radius:10px;padding:12px 15px;margin-top:14px">
+                    <div class="row g10"><span style="font-size:15px">✉</span><div class="f12 muted">Прекъснатите връзки се свързват от техническия екип (Anchor Media). „Поискай свързване“ им праща писмо, не пипа нищо в магазина.</div></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== DIRECTION 03 · КАРТИ ===================== -->
+  <section class="dir">
+    <div class="dir-head">
+      <div class="dir-label"><span class="n">03</span> Карти · решетка от връзки</div>
+      <div class="dir-why">Всяка връзка е отделна карта в решетка, с цветна лента отстрани по състояние (зелено · кехлибар · сиво). Бързо се сканира визуално, „кое е зелено, кое не“. Под решетката идват Екип и Безопасност като два по-широки блока. По-живо и предметно от списък, добро за стена в офиса.</div>
+    </div>
+    <div class="spec">
+      <div><b>Структура</b>решетка карти-връзки → Екип (широк блок) → Безопасност (широк блок)</div>
+      <div><b>Фокус</b>визуално сканиране на връзки, всяка с лого и собствена карта</div>
+      <div><b>Достъп</b>екипът е компактен широк блок под решетката</div>
+      <div><b>Моб.</b>решетката пада на 1 колона, картите се нареждат вертикално</div>
+      <div><b>Състояние</b>цветна лента отстрани на всяка карта + лампа в ъгъла</div>
+    </div>
+    <div class="frame">
+      <div class="shell">
+        <aside class="rail">
+          <div class="brand"><div class="brand-mark">D</div><div><div class="brand-name">DrinkBring</div><div class="brand-sub">CONTROL</div></div></div>
+          <div class="mode-switch"><div class="row between mb8"><span class="kicker">Режим</span><span class="tg"><i></i></span></div><div class="row g8"><span class="dot dot-amber"></span><span class="w600 f14" style="color:#6a4e16">Тренировка</span></div></div>
+          <nav class="grow">
+            <div class="nav-sec"><div class="kicker">Операции</div>
+              <div class="nav-item"><span class="nav-ico">◎</span>Пулс</div>
+              <div class="nav-item"><span class="nav-ico">▦</span>Каталог<span class="nav-badge">51</span></div>
+              <div class="nav-item"><span class="nav-ico">⇄</span>Конкуренти<span class="nav-badge dot">274</span></div></div>
+            <div class="nav-sec"><div class="kicker">Растеж</div>
+              <div class="nav-item"><span class="nav-ico">✦</span>Социални</div>
+              <div class="nav-item"><span class="nav-ico">✎</span>Блог<span class="nav-badge">1</span></div>
+              <div class="nav-item"><span class="nav-ico">▶</span>Видео студио</div></div>
+            <div class="nav-sec"><div class="kicker">Инструменти</div>
+              <div class="nav-item"><span class="nav-ico">▤</span>Дайджест</div>
+              <div class="nav-item"><span class="nav-ico">◷</span>Дневник</div>
+              <div class="nav-item active"><span class="nav-ico">⚙</span>Настройки</div></div>
+          </nav>
+          <div class="acct"><div class="avatar">М</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">Мая</div><div class="f11 faint">собственик</div></div><span class="faint" style="cursor:pointer">⎋</span></div>
+        </aside>
+        <div class="main">
+          <div class="topbar"><div class="search"><span>⌕</span> Търси продукт, цена…</div><div class="grow"></div><span class="pill"><span class="dot dot-amber"></span>Тренировка</span><span style="font-size:18px">⌁</span></div>
+          <div class="content">
+            <div class="row between"><div class="page-head"><div class="eyebrow">Настройки</div><div class="page-title">Връзки и достъп</div></div><span class="btn btn-secondary btn-sm none"><span class="spin"></span> Тествай всички</span></div>
+
+            <div class="row between" style="margin-top:-4px"><span class="kicker">Връзки на таблото</span><span class="f12 faint mono">последна проверка 14:32</span></div>
+            <div class="int-grid">
+              <div class="int-card s-ok">
+                <div class="row between"><div class="int-logo lg-ox">C</div><span class="lamp ok"></span></div>
+                <div><div class="w600 f15" style="color:var(--ink)">CloudCart</div><div class="f11 faint mono">drinkbring.com</div></div>
+                <div class="f12 muted grow">Каталогът и наличностите. Описания се качват само след одобрение.</div>
+                <div class="row between"><span class="badge b-green">Работи</span><span class="f11 faint mono">0,8 сек</span></div>
+              </div>
+              <div class="int-card s-ok">
+                <div class="row between"><div class="int-logo lg-gold">✦</div><span class="lamp ok"></span></div>
+                <div><div class="w600 f15" style="color:var(--ink)">Anthropic</div><div class="f11 faint mono">Claude · описания</div></div>
+                <div class="f12 muted grow">Експертен тон на български за целия каталог.</div>
+                <div class="row between"><span class="badge b-green">Работи</span><span class="f11 faint mono">1,1 сек</span></div>
+              </div>
+              <div class="int-card s-warn">
+                <div class="row between"><div class="int-logo lg-info">B</div><span class="lamp warn"></span></div>
+                <div><div class="w600 f15" style="color:var(--ink)">Buffer</div><div class="f11 faint mono">FB · IG · TikTok · YT</div></div>
+                <div class="f12 muted grow">TikTok каналът е прекъснат. Останалите три публикуват нормално.</div>
+                <div class="row between"><span class="badge b-amber">Чака свързване</span><span class="btn btn-ghost btn-sm" style="padding:0">Поискай ✉</span></div>
+              </div>
+              <div class="int-card s-ok">
+                <div class="row between"><div class="int-logo lg-green">S</div><span class="lamp ok"></span></div>
+                <div><div class="w600 f15" style="color:var(--ink)">База данни</div><div class="f11 faint mono">вътрешно хранилище</div></div>
+                <div class="f12 muted grow">Тук се пазят продуктите, цените и настройките на таблото.</div>
+                <div class="row between"><span class="badge b-green">Работи</span><span class="f11 faint mono">0,3 сек</span></div>
+              </div>
+              <div class="int-card s-idle">
+                <div class="row between"><div class="int-logo lg-quiet">G</div><span class="lamp idle"></span></div>
+                <div><div class="w600 f15" style="color:var(--ink)">Google AI</div><div class="f11 faint mono">резерв за изображения</div></div>
+                <div class="f12 muted grow">Не е свързан. Ползва се само ако основният AI е претоварен.</div>
+                <div class="row between"><span class="badge b-quiet">Липсва ключ</span><span class="btn btn-ghost btn-sm" style="padding:0">Поискай ✉</span></div>
+              </div>
+              <div class="int-card" style="border-style:dashed;justify-content:center;align-items:center;text-align:center;box-shadow:none;background:var(--card-3)">
+                <div class="f12 muted">Прекъснатите връзки се свързват от техническия екип, не от теб.</div>
+                <span class="btn btn-secondary btn-sm">Пиши на Anchor Media</span>
+              </div>
+            </div>
+
+            <div class="row stretch g16">
+              <!-- team block -->
+              <div class="card grow" style="flex:1.7">
+                <div class="card-head"><div><div class="card-title">Екип</div><div class="card-desc">Кой има достъп до таблото.</div></div><span class="btn btn-secondary btn-sm">＋ Добави</span></div>
+                <div class="card-body" style="padding-top:8px">
+                  <div class="row between" style="padding:9px 0;border-bottom:1px solid var(--line-2)">
+                    <div class="row g10"><div class="m-avatar" style="background-color:#b06a4a">М</div><div><div class="w600 f13" style="color:var(--ink)">Мая <span class="f11 faint w500">(ти)</span></div><div class="sub mono">maya@drinkbring.com</div></div></div>
+                    <span class="badge b-info">собственик</span>
+                  </div>
+                  <div class="row between" style="padding:9px 0">
+                    <div class="row g10"><div class="m-avatar" style="background-color:#5f6f57">П</div><div><div class="w600 f13" style="color:var(--ink)">Пламен</div><div class="sub mono">plamen@drinkbring.com · вход 07:41</div></div></div>
+                    <div class="row g6"><span class="badge b-quiet">работник</span><span class="btn btn-ghost btn-sm">Управлявай</span></div>
+                  </div>
+                </div>
+              </div>
+              <!-- safety block -->
+              <div class="safety grow" style="flex:1;display:flex;flex-direction:column">
+                <div class="safety-band grow col g8">
+                  <div class="row between"><span class="kicker" style="color:#6a4e16">Безопасност</span><span class="dot dot-amber"></span></div>
+                  <div class="w700 f16" style="color:#6a4e16">Тренировка</div>
+                  <div class="f12" style="color:#7a5c1e">Нищо не стига до живия магазин. Всичко минава през „за одобрение“ преди да тръгне навън.</div>
+                </div>
+                <div class="row between g8" style="padding:12px 22px"><span class="btn btn-primary btn-sm">Включи на живо</span><span class="f11 faint mono">вписва се в Дневника</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== DIRECTION 04 · СЪСТОЯНИЕ-НАПРЕД ===================== -->
+  <section class="dir">
+    <div class="dir-head">
+      <div class="dir-label"><span class="n">04</span> Състояние-напред · здраве с един поглед</div>
+      <div class="dir-why">Екранът отговаря веднага на най-важния въпрос, „всичко работи ли?“. Отгоре един обобщаващ ред (зелено / кехлибар / червено) и лента с лампи за всяка връзка. Чак след това следват детайлите, екипът и безопасността. За оператор като Пламен, който влиза само да провери, че машината е здрава.</div>
+    </div>
+    <div class="spec">
+      <div><b>Структура</b>обобщен ред здраве → лента лампи → детайли на проблемните → Екип → Безопасност</div>
+      <div><b>Фокус</b>„здрава ли е системата сега“, отговор на първия екран</div>
+      <div><b>Достъп</b>екипът е по-надолу, второстепенен спрямо здравето</div>
+      <div><b>Моб.</b>лентата лампи става вертикален списък, обобщението остава отгоре</div>
+      <div><b>Състояние</b>това Е екранът, всичко е подредено около зелено/кехлибар/червено</div>
+    </div>
+    <div class="frame">
+      <div class="shell">
+        <aside class="rail">
+          <div class="brand"><div class="brand-mark">D</div><div><div class="brand-name">DrinkBring</div><div class="brand-sub">CONTROL</div></div></div>
+          <div class="mode-switch"><div class="row between mb8"><span class="kicker">Режим</span><span class="tg"><i></i></span></div><div class="row g8"><span class="dot dot-amber"></span><span class="w600 f14" style="color:#6a4e16">Тренировка</span></div></div>
+          <nav class="grow">
+            <div class="nav-sec"><div class="kicker">Операции</div>
+              <div class="nav-item"><span class="nav-ico">◎</span>Пулс</div>
+              <div class="nav-item"><span class="nav-ico">▦</span>Каталог<span class="nav-badge">51</span></div>
+              <div class="nav-item"><span class="nav-ico">⇄</span>Конкуренти<span class="nav-badge dot">274</span></div></div>
+            <div class="nav-sec"><div class="kicker">Растеж</div>
+              <div class="nav-item"><span class="nav-ico">✦</span>Социални</div>
+              <div class="nav-item"><span class="nav-ico">✎</span>Блог<span class="nav-badge">1</span></div>
+              <div class="nav-item"><span class="nav-ico">▶</span>Видео студио</div></div>
+            <div class="nav-sec"><div class="kicker">Инструменти</div>
+              <div class="nav-item"><span class="nav-ico">▤</span>Дайджест</div>
+              <div class="nav-item"><span class="nav-ico">◷</span>Дневник</div>
+              <div class="nav-item active"><span class="nav-ico">⚙</span>Настройки</div></div>
+          </nav>
+          <div class="acct"><div class="avatar">М</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">Мая</div><div class="f11 faint">собственик</div></div><span class="faint" style="cursor:pointer">⎋</span></div>
+        </aside>
+        <div class="main">
+          <div class="topbar"><div class="search"><span>⌕</span> Търси продукт, цена…</div><div class="grow"></div><span class="pill"><span class="dot dot-amber"></span>Тренировка</span><span style="font-size:18px">⌁</span></div>
+          <div class="content">
+            <div class="page-head"><div class="eyebrow">Настройки · състояние</div><div class="page-title">Връзки и достъп</div></div>
+
+            <!-- the big headline answer -->
+            <div class="health-roll">
+              <span class="lamp warn" style="width:14px;height:14px"></span>
+              <div class="grow"><div class="display f20" style="color:var(--ink)">Почти всичко работи · 1 връзка чака свързване</div><div class="f12 faint mt2">Buffer · TikTok каналът е прекъснат. Магазинът, AI и базата са наред.</div></div>
+              <div class="col end g4 none" style="align-items:flex-end"><span class="btn btn-secondary btn-sm"><span class="spin"></span> Тествай всички</span><span class="f11 faint mono">проверено 14:32</span></div>
+            </div>
+
+            <!-- lamp strip: all integrations at a glance -->
+            <div class="health-strip">
+              <div class="health-cell"><div class="row between"><div class="int-logo lg-ox" style="width:30px;height:30px;font-size:14px">C</div><span class="lamp ok"></span></div><div class="nm">CloudCart</div><div class="f11 faint mono">0,8 сек · 14:32</div></div>
+              <div class="health-cell"><div class="row between"><div class="int-logo lg-gold" style="width:30px;height:30px;font-size:14px">✦</div><span class="lamp ok"></span></div><div class="nm">Anthropic</div><div class="f11 faint mono">1,1 сек · 14:32</div></div>
+              <div class="health-cell" style="box-shadow:inset 0 0 0 2px rgba(176,121,31,.4)"><div class="row between"><div class="int-logo lg-info" style="width:30px;height:30px;font-size:14px">B</div><span class="lamp warn"></span></div><div class="nm">Buffer</div><div class="f11 mono" style="color:var(--amber)">чака свързване</div></div>
+              <div class="health-cell"><div class="row between"><div class="int-logo lg-green" style="width:30px;height:30px;font-size:14px">S</div><span class="lamp ok"></span></div><div class="nm">База данни</div><div class="f11 faint mono">0,3 сек · 14:32</div></div>
+              <div class="health-cell"><div class="row between"><div class="int-logo lg-quiet" style="width:30px;height:30px;font-size:14px">G</div><span class="lamp idle"></span></div><div class="nm">Google AI</div><div class="f11 faint mono">не е свързан</div></div>
+            </div>
+
+            <div class="row stretch g16">
+              <!-- detail of the one thing that needs attention -->
+              <div class="card raised grow" style="flex:1.4">
+                <div class="card-head"><div><div class="card-title">Изисква внимание</div><div class="card-desc">Единственото, което не е изцяло зелено.</div></div><span class="badge b-amber"><span class="lamp warn"></span> 1</span></div>
+                <div class="card-body" style="padding-top:8px">
+                  <div class="int-row" style="margin:0">
+                    <div class="int-logo lg-info">B</div>
+                    <div class="grow"><div class="w600 f14" style="color:var(--ink)">Buffer · TikTok</div><div class="f12 muted mt2">Каналът се е разкачил при последното публикуване (вчера, 16:30). FB, IG и YouTube работят нормално.</div></div>
+                    <span class="btn btn-secondary btn-sm none"><span style="font-size:13px">✉</span> Поискай свързване</span>
+                  </div>
+                  <div class="f11 faint mt12">Свързването се прави от техническия екип (Anchor Media). Бутонът праща писмо, не пипа магазина.</div>
+                </div>
+              </div>
+              <!-- safety, quiet but present -->
+              <div class="safety grow" style="flex:1;display:flex;flex-direction:column">
+                <div class="safety-band grow col g8">
+                  <div class="row between"><span class="kicker" style="color:#6a4e16">Безопасност</span><span class="dot dot-amber"></span></div>
+                  <div class="w700 f16" style="color:#6a4e16">Тренировка</div>
+                  <div class="f12" style="color:#7a5c1e">Нищо не стига до живия магазин. Безопасно е да тестваш връзките сега.</div>
+                </div>
+                <div class="row between g8" style="padding:12px 22px"><span class="btn btn-primary btn-sm">Включи на живо</span><span class="f11 faint mono">в Дневника</span></div>
+              </div>
+            </div>
+
+            <!-- team, compact, below the health story -->
+            <div class="card">
+              <div class="card-head"><div><div class="card-title">Екип</div><div class="card-desc">Кой има достъп до таблото.</div></div><span class="btn btn-secondary btn-sm">＋ Добави член</span></div>
+              <div class="card-body" style="padding-top:8px">
+                <table class="tbl"><thead><tr><th>Член</th><th>Роля</th><th>Статус</th><th>Последен вход</th><th class="right">Действия</th></tr></thead><tbody>
+                  <tr>
+                    <td><div class="row g10"><div class="m-avatar" style="background-color:#b06a4a">М</div><div><div class="w600" style="color:var(--ink)">Мая <span class="f11 faint w500">(ти)</span></div><div class="sub mono">maya@drinkbring.com</div></div></div></td>
+                    <td><span class="badge b-info">собственик</span></td>
+                    <td><span class="badge b-green">активен</span></td>
+                    <td class="mono f12 muted nowrap">20 юни, 08:02</td>
+                    <td class="right"><span class="f12 faint">това си ти</span></td>
+                  </tr>
+                  <tr>
+                    <td><div class="row g10"><div class="m-avatar" style="background-color:#5f6f57">П</div><div><div class="w600" style="color:var(--ink)">Пламен</div><div class="sub mono">plamen@drinkbring.com</div></div></div></td>
+                    <td><span class="badge b-quiet">работник</span></td>
+                    <td><span class="badge b-green">активен</span></td>
+                    <td class="mono f12 muted nowrap">20 юни, 07:41</td>
+                    <td class="right"><span class="btn btn-ghost btn-sm">Направи собственик</span><span class="btn btn-ghost btn-sm">Спри достъпа</span></td>
+                  </tr>
+                </tbody></table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== RECOMMENDATION ===================== -->
+  <div class="rec">
+    <h3>Препоръка</h3>
+    <p><b>04 · Състояние-напред</b> е най-честният за този екран и точно решава находката от одита: статусите спират да значат „има ключ“ и започват да значат „проверено, че работи“. Първото нещо, което виждаш, е ясен отговор („почти всичко работи, 1 връзка чака свързване“), с час на последната проверка и истинско „Тествай всички“. Прекъснатата връзка води към честно „Поискай свързване“ (писмо до Anchor Media), не към фалшив бутон „Свържи“. Това е безопасният подразбиращ се избор.</p>
+    <p><b>01 · Списък секции</b> е по-силен, ако приоритет №1 е простота за Фрина, целият екран е едно спокойно превъртане. <b>02 · Раздел</b> печели, когато настройките пораснат (повече канали, повече хора), защото мащабира без да затрупва. <b>03 · Карти</b> е най-живо и предметно, добро за бърз визуален скан „кое е зелено“, но хаби малко повече място.</p>
+    <p style="color:#9a8a73;margin-top:14px">Можем да смесваме: напр. обобщаващият ред здраве на 04 + секциите на 01 отдолу. Кажи кои елементи ти допадат и ще ги слея.</p>
+  </div>
+
+</div>
+</body>
+</html>

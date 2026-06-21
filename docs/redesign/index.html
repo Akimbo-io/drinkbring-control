@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DrinkBring Control · Редизайн · контактен лист</title>
+<link rel="stylesheet" href="kit.css">
+<style>
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:22px;}
+  .pcard{background:var(--card);border:1px solid var(--line);border-radius:var(--r-lg);overflow:hidden;
+    box-shadow:var(--shadow);display:flex;flex-direction:column;transition:border-color .2s,box-shadow .2s;text-decoration:none;color:inherit;}
+  .pcard:hover{border-color:var(--line-strong);box-shadow:var(--shadow-lg);}
+  .thumb{height:210px;overflow:hidden;border-bottom:1px solid var(--line);background:var(--paper-2);position:relative;}
+  .thumb iframe{width:1360px;height:3360px;border:0;transform:scale(.227);transform-origin:top left;pointer-events:none;}
+  .thumb.login iframe{height:1100px;}
+  .pcard-body{padding:15px 18px 17px;}
+  .pcard h3{font:600 18px var(--serif);color:var(--ink);}
+  .pcard .role{font:400 12.5px/1.5 var(--sans);color:var(--muted);margin-top:4px;}
+  .pcard .go{font:600 12.5px var(--sans);color:var(--oxblood);margin-top:10px;display:inline-flex;gap:5px;align-items:center;}
+  .pcard .tag{font:600 10px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--gold);
+    background:var(--gold-soft);border:1px solid #e6cf94;border-radius:20px;padding:2px 9px;}
+</style>
+</head>
+<body>
+<div class="canvas">
+  <header class="sc-head">
+    <div class="eyebrow">DrinkBring Control · редизайн</div>
+    <h1>Контактен лист на оформленията</h1>
+    <p>Всеки екран от командния център, проучен като <em>четири структурно различни оформления</em>. Отвори който и да е, превърти, за да сравниш направленията, и избери победителя. Цветовете са еднакви навсякъде, нарочно, тук избираме <em>подредбата</em>; марката („Хартия“ или друга) се решава отделно и се сменя от един файл.</p>
+  </header>
+
+  <div class="grid">
+
+    <a class="pcard" href="pulse.html">
+      <div class="thumb"><iframe src="pulse.html" scrolling="no" loading="lazy"></iframe></div>
+      <div class="pcard-body"><div class="row between"><h3>Пулс</h3><span class="tag">табло</span></div>
+        <div class="role">Какво заслужава вниманието ти днес + какво чака одобрение.</div>
+        <div class="go">Отвори 4-те направления →</div></div>
+    </a>
+
+    <a class="pcard" href="catalog.html">
+      <div class="thumb"><iframe src="catalog.html" scrolling="no" loading="lazy"></iframe></div>
+      <div class="pcard-body"><div class="row between"><h3>Каталог</h3><span class="tag">конвейер</span></div>
+        <div class="role">3 059 продукта, AI описания, преглед, одобрение и качване към магазина.</div>
+        <div class="go">Отвори 4-те направления →</div></div>
+    </a>
+
+    <a class="pcard" href="competitors.html">
+      <div class="thumb"><iframe src="competitors.html" scrolling="no" loading="lazy"></iframe></div>
+      <div class="pcard-body"><div class="row between"><h3>Конкуренти</h3><span class="tag">цени</span></div>
+        <div class="role">Къде сме подбити, предложи и одобри корекция, без изненади за магазина.</div>
+        <div class="go">Отвори 4-те направления →</div></div>
+    </a>
+
+    <a class="pcard" href="social.html">
+      <div class="thumb"><iframe src="social.html" scrolling="no" loading="lazy"></iframe></div>
+      <div class="pcard-body"><div class="row between"><h3>Социални</h3><span class="tag">съдържание</span></div>
+        <div class="role">AI постове и 9:16 видеа, насрочване и публикуване с преглед преди живо.</div>
+        <div class="go">Отвори 4-те направления →</div></div>
+    </a>
+
+    <a class="pcard" href="studio.html">
+      <div class="thumb"><iframe src="studio.html" scrolling="no" loading="lazy"></iframe></div>
+      <div class="pcard-body"><div class="row between"><h3>Видео студио</h3><span class="tag">видео</span></div>
+        <div class="role">9:16 продуктови видеа от каталога, търсене, генериране и библиотека.</div>
+        <div class="go">Отвори 4-те направления →</div></div>
+    </a>
+
+    <a class="pcard" href="digest.html">
+      <div class="thumb"><iframe src="digest.html" scrolling="no" loading="lazy"></iframe></div>
+      <div class="pcard-body"><div class="row between"><h3>Дайджест</h3><span class="tag">новини</span></div>
+        <div class="role">Дневен бранш дайджест, всяка новина с пряк път към пост или блог тема.</div>
+        <div class="go">Отвори 4-те направления →</div></div>
+    </a>
+
+    <a class="pcard" href="log.html">
+      <div class="thumb"><iframe src="log.html" scrolling="no" loading="lazy"></iframe></div>
+      <div class="pcard-body"><div class="row between"><h3>Дневник</h3><span class="tag">одит</span></div>
+        <div class="role">Всичко, което е докоснало магазина: кога, какво, преди→след, кой, режим, върни.</div>
+        <div class="go">Отвори 4-те направления →</div></div>
+    </a>
+
+    <a class="pcard" href="settings.html">
+      <div class="thumb"><iframe src="settings.html" scrolling="no" loading="lazy"></iframe></div>
+      <div class="pcard-body"><div class="row between"><h3>Настройки</h3><span class="tag">състояние</span></div>
+        <div class="role">Интеграции (работят ли наистина), екип и ключът за безопасност.</div>
+        <div class="go">Отвори 4-те направления →</div></div>
+    </a>
+
+    <a class="pcard" href="login.html">
+      <div class="thumb login"><iframe src="login.html" scrolling="no" loading="lazy"></iframe></div>
+      <div class="pcard-body"><div class="row between"><h3>Вход</h3><span class="tag">тон</span></div>
+        <div class="role">Първото впечатление, спокойно и премиум, преди да влезеш в центъра.</div>
+        <div class="go">Отвори направленията →</div></div>
+    </a>
+
+  </div>
+</div>
+</body>
+</html>

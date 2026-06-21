@@ -1,19 +1,18 @@
 "use client";
 
 /**
- * <BlogQueue> — the interactive work-queue for /blog.
+ * <BlogQueue> — the interactive editorial body for /blog.
  *
- * Turns the (previously passive) status counts into the primary navigation:
- * four count-tabs (Всички / Чернови / За преглед / Публикувани) + a search box
- * + a "само с предупреждения" toggle narrow the already-loaded post slice on the
- * client (no refetch). The list itself is the UNCHANGED <ArticleCard>. The
- * operator lands on the bucket that needs a human (За преглед) by default, so
- * "what needs me now?" is answered before the first scroll.
+ * Owns the real per-status filter logic (four count-tabs Всички / Чернови /
+ * За преглед / Публикувани + a search box over title/keyword/cluster) and lays
+ * the results out as the magazine target: a full-width status toolbar, then a
+ * two-column grid — LEFT a featured "lead" card plus a 2-up grid of the
+ * remaining articles, RIGHT the cadence rail passed in from the server page.
  *
- * Mirrors the Дневник feed (log-feed.tsx) idiom: chips with live counts using
- * the canonical active-toggle classes, per-filter empty states, client-only
- * state (the page stays a server component; posts were already serialised to
- * <ArticleCard>, so this wrapper adds zero new payload).
+ * Every card is still the UNCHANGED <ArticleCard> accordion (only its collapsed
+ * header presentation switches via `variant`), so the full editor, [ДАННИ:]
+ * fill-in forms, preview, image-gen and the publish gate are all preserved.
+ * Counts/search filter the already-loaded slice on the client (no refetch).
  */
 import * as React from "react";
 import { cn } from "@/lib/cn";
@@ -43,12 +42,16 @@ export function BlogQueue({
   posts,
   publishLive,
   totalPublished,
+  rail,
 }: {
   posts: BlogPostRow[];
   publishLive: boolean;
   /** Store-wide published count (full CloudCart timeline). The Публикувани tab
    *  count reflects only the loaded window; this echoes the real total. */
   totalPublished: number;
+  /** The cadence rail module, rendered server-side and placed in the right
+   *  column so the real per-status counts/search stay in one client component. */
+  rail: React.ReactNode;
 }) {
   // Live per-status counts over the loaded slice. (Публикувани here = published
   // rows in the loaded window, so the four counts stay internally consistent:
@@ -84,6 +87,23 @@ export function BlogQueue({
     });
   }, [posts, segment, query, warningsOnly]);
 
+  // The featured "lead" slot falls back honestly: the in-review article that
+  // needs a human, else the next draft, else the first filtered post. Never a
+  // fabricated card — if the filter is empty, we render an EmptyState instead.
+  const featured = React.useMemo(() => {
+    return (
+      filtered.find((p) => p.status === "in_review") ??
+      filtered.find((p) => p.status === "draft") ??
+      filtered[0] ??
+      null
+    );
+  }, [filtered]);
+
+  const rest = React.useMemo(
+    () => (featured ? filtered.filter((p) => p.id !== featured.id) : filtered),
+    [filtered, featured],
+  );
+
   const reset = () => {
     setSegment("all");
     setQuery("");
@@ -105,7 +125,7 @@ export function BlogQueue({
     tabRefs.current[next]?.focus();
   };
 
-  // Empty store — keep the original onboarding empty-state verbatim.
+  // Empty store — keep the onboarding empty-state verbatim.
   if (posts.length === 0) {
     return (
       <EmptyState
@@ -118,12 +138,12 @@ export function BlogQueue({
 
   return (
     <section aria-label="Статии">
-      {/* Control bar — replaces the old wrapping „Статии" card header. */}
-      <div className="mb-4 space-y-3 border-b border-line pb-4">
+      {/* Status toolbar: underlined brass-active tabs + search box. */}
+      <div className="mb-6 flex flex-col gap-3 border-b border-line pb-4 sm:flex-row sm:items-center">
         <div
           role="tablist"
           aria-label="Филтър по статус"
-          className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-0.5"
+          className="-mx-1 flex flex-1 gap-1 overflow-x-auto px-1"
         >
           {TABS.map((t, i) => {
             const active = segment === t.value;
@@ -139,101 +159,125 @@ export function BlogQueue({
                 onClick={() => setSegment(t.value)}
                 onKeyDown={(e) => onTabKeyDown(e, i)}
                 className={cn(
-                  "inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-md border px-3 py-1.5 text-xs transition-colors",
+                  "inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 px-2.5 pb-2 pt-1 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass/60",
                   active
-                    ? "border-brass/60 bg-brass/10 text-brass"
-                    : "border-line bg-surface/40 text-cream-muted hover:border-line-strong",
+                    ? "border-brass text-brass"
+                    : "border-transparent text-cream-muted hover:text-cream",
                 )}
               >
                 {t.label}
                 <span
                   className={cn(
-                    "mono-num text-[11px]",
+                    "mono-num tabular-nums text-[11px]",
                     active ? "text-brass" : "text-cream-faint",
                   )}
                 >
                   {counts[t.value]}
                 </span>
                 {t.value === "in_review" && counts.in_review > 0 ? (
-                  <span className="size-1.5 rounded-full bg-warning" aria-hidden />
+                  <span
+                    className="size-1.5 rounded-full bg-warning"
+                    aria-hidden
+                  />
                 ) : null}
               </button>
             );
           })}
         </div>
 
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <div className="relative flex-1">
-            <Icons.search
-              className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-cream-faint"
-              aria-hidden
-            />
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Търси по заглавие, дума или клъстър"
-              aria-label="Търси статия"
-              className="w-full rounded-md border border-line bg-surface/40 py-2 pl-9 pr-9 text-xs text-cream focus:border-brass focus:outline-none focus-visible:ring-2 focus-visible:ring-brass/60"
-            />
-            {query ? (
-              <button
-                onClick={() => setQuery("")}
-                aria-label="Изчисти търсенето"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer text-cream-faint transition-colors hover:text-cream"
-              >
-                <Icons.x className="size-3.5" />
-              </button>
-            ) : null}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setWarningsOnly((v) => !v)}
-            aria-pressed={warningsOnly}
-            className={cn(
-              "inline-flex cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-md border px-3 py-2 text-xs transition-colors",
-              warningsOnly
-                ? "border-brass/60 bg-brass/10 text-brass"
-                : "border-line bg-surface/40 text-cream-muted hover:border-line-strong",
-            )}
-          >
-            <Icons.filter className="size-3.5" aria-hidden />
-            само с предупреждения
-          </button>
+        <div className="relative w-full sm:w-64">
+          <Icons.search
+            className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-cream-faint"
+            aria-hidden
+          />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Търси заглавие или клъстър"
+            aria-label="Търси статия"
+            className="min-h-11 w-full rounded-md border border-line bg-surface/40 py-2 pl-9 pr-9 text-xs text-cream focus:border-brass focus:outline-none focus-visible:ring-2 focus-visible:ring-brass/60"
+          />
+          {query ? (
+            <button
+              onClick={() => setQuery("")}
+              aria-label="Изчисти търсенето"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer text-cream-faint transition-colors hover:text-cream"
+            >
+              <Icons.x className="size-3.5" />
+            </button>
+          ) : null}
         </div>
 
-        {isFiltered || showPublishedTotal ? (
-          <p className="text-[11px] text-cream-faint" aria-live="polite">
-            Показани {filtered.length} от {posts.length}
-            {showPublishedTotal
-              ? ` · общо ${totalPublished} публикувани в магазина`
-              : ""}
-          </p>
-        ) : null}
+        <button
+          type="button"
+          onClick={() => setWarningsOnly((v) => !v)}
+          aria-pressed={warningsOnly}
+          className={cn(
+            "inline-flex min-h-11 shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-md border px-3 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass/60",
+            warningsOnly
+              ? "border-brass/60 bg-brass/10 text-brass"
+              : "border-line bg-surface/40 text-cream-muted hover:border-line-strong",
+          )}
+        >
+          <Icons.filter className="size-3.5" aria-hidden />
+          само с предупреждения
+        </button>
       </div>
 
-      {/* List / filtered-empty state */}
-      <div role="tabpanel" className="space-y-2.5">
-        {filtered.length === 0 ? (
-          <EmptyState
-            icon={Icons.search}
-            title={
-              query.trim()
-                ? `Няма съвпадения за „${query.trim()}“`
-                : `Няма статии в „${SEGMENT_LABEL[segment]}“`
-            }
-            description="Избери друг филтър или изчисти търсенето."
-            action={
-              <Button variant="ghost" size="sm" onClick={reset}>
-                Покажи всички
-              </Button>
-            }
-          />
-        ) : (
-          filtered.map((p) => (
-            <ArticleCard key={p.id} post={p} publishLive={publishLive} />
-          ))
-        )}
+      {/* Two-column editorial grid: featured + card grid on the left, the
+          cadence rail on the right. The rail drops below the grid on mobile. */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div role="tabpanel" className="min-w-0 space-y-5">
+          {isFiltered || showPublishedTotal ? (
+            <p className="text-[11px] text-cream-faint" aria-live="polite">
+              Показани {filtered.length} от {posts.length}
+              {showPublishedTotal
+                ? ` · общо ${totalPublished} публикувани в магазина`
+                : ""}
+            </p>
+          ) : null}
+
+          {featured ? (
+            <>
+              <ArticleCard
+                key={featured.id}
+                post={featured}
+                publishLive={publishLive}
+                variant="featured"
+              />
+              {rest.length > 0 ? (
+                <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+                  {rest.map((p) => (
+                    <ArticleCard
+                      key={p.id}
+                      post={p}
+                      publishLive={publishLive}
+                      variant="grid"
+                    />
+                  ))}
+                </div>
+              ) : null}
+            </>
+          ) : (
+            <EmptyState
+              icon={Icons.search}
+              title={
+                query.trim()
+                  ? `Няма съвпадения за „${query.trim()}“`
+                  : `Няма статии в „${SEGMENT_LABEL[segment]}“`
+              }
+              description="Избери друг филтър или изчисти търсенето."
+              action={
+                <Button variant="ghost" size="sm" onClick={reset}>
+                  Покажи всички
+                </Button>
+              }
+            />
+          )}
+        </div>
+
+        {/* Right rail. */}
+        <aside className="lg:sticky lg:top-6 lg:self-start">{rail}</aside>
       </div>
     </section>
   );

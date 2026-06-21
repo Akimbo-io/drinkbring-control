@@ -1,0 +1,601 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Социални · четири направления · DrinkBring Control</title>
+<link rel="stylesheet" href="kit.css">
+<style>
+  /* ---- page-local widgets specific to the Социални screen ---- */
+
+  /* rail toggle (shared across the kit; kept local for the sketch) */
+  .tg{width:30px;height:17px;border-radius:20px;background:#cdb98a;position:relative;flex:none;}
+  .tg.live{background:#9cc09f;}
+  .tg i{position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:#fffdf8;box-shadow:0 1px 2px rgba(0,0,0,.25);}
+  .tg.live i{left:15px;}
+
+  /* channel glyph chip */
+  .chan{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:6px;
+    font-size:11px;font-weight:700;flex:none;border:1px solid var(--line);}
+  .chan-ig{background:#f3e0db;color:#9a3b6a;border-color:#e8c2bd;}
+  .chan-fb{background:#e0e6ee;color:#3a587e;border-color:#c3cedd;}
+  .chan-tt{background:#e4ddd2;color:#241d18;border-color:var(--line-strong);}
+
+  /* a creative thumbnail standing in for the generated image/video */
+  .crt{position:relative;border-radius:9px;overflow:hidden;border:1px solid var(--line-strong);
+    background:linear-gradient(155deg,#3a2f2a,#1c1714);flex:none;}
+  .crt.r916{aspect-ratio:9/16;}
+  .crt.r169{aspect-ratio:16/9;}
+  .crt-glow{position:absolute;inset:0;background:
+    radial-gradient(120% 80% at 70% 18%,rgba(181,138,60,.34),transparent 55%),
+    radial-gradient(90% 70% at 22% 92%,rgba(132,45,45,.42),transparent 60%);}
+  .crt-bottle{position:absolute;left:50%;bottom:8%;transform:translateX(-50%);width:24%;
+    border-radius:4px 4px 7px 7px;background:linear-gradient(180deg,#caa14e,#7c4a1f);
+    box-shadow:0 8px 22px -6px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.35);}
+  .crt-bottle::before{content:"";position:absolute;left:50%;top:-14%;transform:translateX(-50%);
+    width:34%;height:16%;border-radius:2px;background:#5f3a18;}
+  .crt-tag{position:absolute;top:7px;left:7px;display:inline-flex;align-items:center;gap:4px;
+    background:rgba(20,16,14,.78);color:#f0e3d2;border-radius:20px;padding:2px 8px;
+    font:600 9px var(--mono);letter-spacing:.08em;text-transform:uppercase;backdrop-filter:blur(2px);}
+  .crt-tag .gd{color:var(--gold-2);}
+  .crt-play{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:34px;height:34px;
+    border-radius:50%;background:rgba(20,16,14,.55);border:1px solid rgba(255,255,255,.4);
+    display:flex;align-items:center;justify-content:center;color:#fff;font-size:13px;backdrop-filter:blur(2px);}
+
+  /* status dot before a label */
+  .sdot{width:7px;height:7px;border-radius:50%;flex:none;display:inline-block;}
+
+  /* phone scene contents (9:16 live preview) */
+  .ph-scene{position:absolute;inset:0;}
+  .ph-cap{position:absolute;left:10px;right:10px;bottom:12px;color:#f3e7d6;font:500 10.5px/1.4 var(--sans);
+    text-shadow:0 1px 8px rgba(0,0,0,.7);}
+  .ph-ui{position:absolute;right:9px;bottom:54px;display:flex;flex-direction:column;gap:13px;align-items:center;color:#fff;}
+  .ph-ui span{font-size:15px;opacity:.92;text-shadow:0 1px 6px rgba(0,0,0,.6);}
+  .ph-top{position:absolute;left:10px;top:10px;right:10px;display:flex;align-items:center;gap:6px;color:#fff;
+    font:600 10px var(--sans);text-shadow:0 1px 6px rgba(0,0,0,.6);}
+  .ph-av{width:18px;height:18px;border-radius:50%;background:#b06a4a;flex:none;border:1px solid rgba(255,255,255,.6);}
+
+  /* calendar grid */
+  .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:8px;}
+  .cal-h{font:600 10px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--faint);text-align:center;padding-bottom:2px;}
+  .cal-cell{min-height:118px;border:1px solid var(--line);border-radius:10px;background:var(--card-2);padding:7px 7px 8px;display:flex;flex-direction:column;gap:6px;}
+  .cal-cell.dim{background:var(--paper-2);opacity:.72;}
+  .cal-cell.today{border-color:var(--gold-2);box-shadow:0 0 0 1px var(--gold-2),0 1px 2px rgba(70,45,20,.08);}
+  .cal-date{font:600 11px var(--sans);color:var(--ink);display:flex;align-items:center;justify-content:space-between;}
+  .cal-date .lbl{font:500 9px var(--mono);color:var(--faint);text-transform:uppercase;letter-spacing:.08em;}
+  .cev{border-radius:7px;padding:5px 6px;border:1px solid;font:500 10px/1.25 var(--sans);display:flex;gap:5px;align-items:flex-start;}
+  .cev .ct{font:600 9px var(--mono);opacity:.85;}
+  .cev-draft{background:var(--gold-soft);border-color:#e6cf94;color:#6a4e16;}
+  .cev-sched{background:var(--info-soft);border-color:#c3cedd;color:var(--info);}
+  .cev-pub{background:var(--green-soft);border-color:#bcd3bd;color:var(--green);}
+  .cev-fail{background:var(--danger-soft);border-color:#e3b9b4;color:var(--danger);}
+
+  /* kanban board sizing for this page */
+  .kboard{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;align-items:start;}
+  .kcol-head{display:flex;align-items:center;gap:8px;padding:2px 4px 10px;}
+  .kcard{background:var(--card-2);border:1px solid var(--line);border-radius:11px;overflow:hidden;box-shadow:0 1px 2px rgba(70,45,20,.05);}
+  .kcard + .kcard{margin-top:10px;}
+  .kcard .crt{border-radius:0;border:none;border-bottom:1px solid var(--line);}
+  .kcard-b{padding:9px 11px 11px;}
+
+  /* feed (lenta) card */
+  .fcard{display:flex;gap:0;border:1px solid var(--line);border-radius:13px;overflow:hidden;background:var(--card-2);box-shadow:var(--shadow);}
+  .fcard .crt{width:150px;border-radius:0;border:none;border-right:1px solid var(--line);}
+  .fbody{flex:1;min-width:0;padding:15px 17px;}
+
+  /* compose layout */
+  .compose{display:grid;grid-template-columns:1fr 240px;gap:0;border:1px solid var(--line);border-radius:var(--r);overflow:hidden;background:var(--card);box-shadow:var(--shadow);}
+  .compose-form{padding:20px 22px;min-width:0;}
+  .compose-prev{background:var(--paper-2);border-left:1px solid var(--line);padding:18px 18px 20px;display:flex;flex-direction:column;align-items:center;gap:12px;}
+  .fld-lbl{font:600 11px var(--sans);letter-spacing:.1em;text-transform:uppercase;color:var(--faint);margin-bottom:7px;display:block;}
+  .vthumb{aspect-ratio:9/16;border-radius:8px;overflow:hidden;border:1px solid var(--line);position:relative;cursor:pointer;background:linear-gradient(155deg,#3a2f2a,#1c1714);}
+  .vthumb.sel{border-color:var(--gold-2);box-shadow:0 0 0 2px var(--gold-2);}
+  .vthumb .pick{position:absolute;top:5px;right:5px;width:17px;height:17px;border-radius:50%;background:var(--gold-2);color:#fff;display:flex;align-items:center;justify-content:center;font-size:10px;}
+  .ta{width:100%;border:1px solid var(--line);border-radius:9px;background:var(--card-2);padding:11px 13px;font:400 13px/1.6 var(--sans);color:var(--ink-2);min-height:104px;}
+  .seg{display:inline-flex;gap:6px;flex-wrap:wrap;}
+  .seg button{border:1px solid var(--line);background:var(--card-2);border-radius:9px;padding:7px 13px;font:600 12.5px var(--sans);color:var(--muted);cursor:pointer;display:inline-flex;align-items:center;gap:7px;}
+  .seg button.on{border-color:var(--gold-2);background:var(--gold-soft);color:#6a4e16;}
+  .inp{border:1px solid var(--line);background:var(--card-2);border-radius:9px;padding:9px 12px;font:500 13px var(--sans);color:var(--ink-2);}
+
+  /* two-step publish modal (the safety moment) */
+  .modal-wrap{position:relative;border-top:1px dashed var(--line-strong);margin-top:18px;padding-top:18px;}
+  .modal{max-width:430px;margin:0 auto;border:1px solid var(--line-strong);border-radius:var(--r);background:var(--card-2);box-shadow:var(--shadow-lg);overflow:hidden;}
+  .modal-h{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:13px 17px;border-bottom:1px solid var(--line);}
+  .modal-b{padding:16px 17px;display:flex;flex-direction:column;gap:13px;}
+  .modal-f{padding:12px 17px;border-top:1px solid var(--line);display:flex;justify-content:flex-end;gap:9px;}
+  .live-strip{display:flex;align-items:center;gap:11px;border-radius:11px;padding:11px 14px;border:1px solid;}
+  .live-strip.train{background:var(--amber-soft);border-color:#e6cf94;color:#6a4e16;}
+  .live-strip.on{background:var(--danger-soft);border-color:#e3b9b4;color:var(--danger);}
+  .recap{display:flex;gap:12px;}
+  .recap .crt{width:74px;}
+  .ico-cap{font-size:13px;}
+</style>
+</head>
+<body>
+<div class="canvas">
+
+  <!-- ===================== SHOWCASE HEAD ===================== -->
+  <header class="sc-head">
+    <div class="eyebrow">DrinkBring Control · проучване на оформление</div>
+    <h1>Социални · четири направления</h1>
+    <p>Същият екран, същите реални данни, четири структурно различни оформления за един и същ въпрос: <em>какво е насрочено, какво чака твоето одобрение и какво да публикуваме днес.</em> Постовете са AI текст плюс продуктов визуал (изображение или вертикално 9:16 видео), които минават през <em>двустъпково одобрение</em> преди да докоснат живия магазин. Превърти надолу за сравнение. Препоръката е в края. Цветовете са еднакви навсякъде, тук сравняваме <em>подредбата</em>, не марката.</p>
+  </header>
+
+  <!-- ===================== DIRECTION 01 · КАЛЕНДАР ===================== -->
+  <section class="dir">
+    <div class="dir-head">
+      <div class="dir-label"><span class="n">01</span> Календар · седмицата напред</div>
+      <div class="dir-why">Съдържанието като план, не като купчина. Седмична решетка показва кога излиза всеки пост по канали, така че Фрина вижда празните дни и струпванията с един поглед. Добро за ритъм и насрочване, по-слабо за „редактирай това сега“. Неуспешните постове светят в червено направо в деня им, не се крият.</div>
+    </div>
+    <div class="spec">
+      <div><b>Структура</b>лента-режим → шапка с действия → седмична решетка 7 дни, събития по канал и статус → лента „чака одобрение“</div>
+      <div><b>Фокус</b>кога и ритъм: какво излиза в кой ден, къде са дупките</div>
+      <div><b>Преглед</b>малки чипове в клетките; пълният преглед е при клик върху събитие</div>
+      <div><b>Моб.</b>седмицата става вертикален списък ден по ден (агенда)</div>
+    </div>
+    <div class="frame">
+      <div class="shell">
+        <aside class="rail">
+          <div class="brand"><div class="brand-mark">D</div><div><div class="brand-name">DrinkBring</div><div class="brand-sub">CONTROL</div></div></div>
+          <div class="mode-switch"><div class="row between mb8"><span class="kicker">Режим</span><span class="tg"><i></i></span></div><div class="row g8"><span class="dot dot-amber"></span><span class="w600 f14" style="color:#6a4e16">Тренировка</span></div></div>
+          <nav class="grow">
+            <div class="nav-sec"><div class="kicker">Операции</div>
+              <div class="nav-item"><span class="nav-ico">◎</span>Пулс</div>
+              <div class="nav-item"><span class="nav-ico">▦</span>Каталог<span class="nav-badge">51</span></div>
+              <div class="nav-item"><span class="nav-ico">⇄</span>Конкуренти<span class="nav-badge dot">274</span></div></div>
+            <div class="nav-sec"><div class="kicker">Растеж</div>
+              <div class="nav-item active"><span class="nav-ico">✦</span>Социални</div>
+              <div class="nav-item"><span class="nav-ico">✎</span>Блог<span class="nav-badge">1</span></div>
+              <div class="nav-item"><span class="nav-ico">▶</span>Видео студио</div></div>
+            <div class="nav-sec"><div class="kicker">Инструменти</div>
+              <div class="nav-item"><span class="nav-ico">▤</span>Дайджест</div>
+              <div class="nav-item"><span class="nav-ico">◷</span>Дневник</div>
+              <div class="nav-item"><span class="nav-ico">⚙</span>Настройки</div></div>
+          </nav>
+          <div class="acct"><div class="avatar">М</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">Мая</div><div class="f11 faint">собственик</div></div><span class="faint" style="cursor:pointer">⎋</span></div>
+        </aside>
+        <div class="main">
+          <div class="topbar"><div class="search"><span>⌕</span> Търси пост, продукт, канал…</div><div class="grow"></div><span class="pill"><span class="dot dot-amber"></span>Тренировка</span><span style="font-size:18px">⌁</span></div>
+          <div class="content">
+            <div class="row between wrap g12">
+              <div class="page-head"><div class="eyebrow">Социални · седмица 20 – 26 юни</div><div class="page-title">Съдържание и публикуване</div><div class="page-desc">Готови сценарии за Instagram, Facebook и TikTok с тон, който пасва на бранда.</div></div>
+              <div class="row g8 none"><span class="btn btn-secondary btn-sm">▶ Публикувай видео</span><span class="btn btn-primary btn-sm">+ Нов пост</span></div>
+            </div>
+            <div class="banner"><span class="dot dot-amber"></span><div class="banner-txt"><b>Тренировъчен режим</b> · нищо не се публикува наживо. Публикуването минава през „Одобри“, а превключването е от Настройки.</div></div>
+
+            <div class="card">
+              <div class="card-head"><div><div class="card-title serif">Календар на съдържанието</div><div class="card-desc">Кликни събитие за преглед и одобрение. Цветът показва статуса.</div></div>
+                <div class="row g10">
+                  <span class="row g6 f11 faint"><span class="sdot" style="background:var(--gold-2)"></span>Чернова</span>
+                  <span class="row g6 f11 faint"><span class="sdot" style="background:var(--info)"></span>Насрочен</span>
+                  <span class="row g6 f11 faint"><span class="sdot" style="background:var(--green)"></span>Публикуван</span>
+                  <span class="row g6 f11 faint"><span class="sdot" style="background:var(--danger)"></span>Неуспешен</span>
+                </div>
+              </div>
+              <div class="card-body" style="padding-top:8px">
+                <div class="cal">
+                  <div class="cal-h">пон</div><div class="cal-h">вто</div><div class="cal-h">сря</div><div class="cal-h">чет</div><div class="cal-h">пет</div><div class="cal-h">съб</div><div class="cal-h">нед</div>
+
+                  <div class="cal-cell"><div class="cal-date">16<span class="lbl">мин.</span></div>
+                    <div class="cev cev-pub"><span class="chan chan-ig">IG</span><span><span class="ct">11:00 ✓</span><br>Glenfiddich 12, дъбът</span></div>
+                  </div>
+                  <div class="cal-cell"><div class="cal-date">17</div>
+                    <div class="cev cev-pub"><span class="chan chan-fb">FB</span><span><span class="ct">19:30 ✓</span><br>Уиски за начинаещи</span></div>
+                  </div>
+                  <div class="cal-cell"><div class="cal-date">18</div></div>
+                  <div class="cal-cell"><div class="cal-date">19</div>
+                    <div class="cev cev-fail"><span class="chan chan-tt">TT</span><span><span class="ct">✕ неуспешен</span><br>Aperol Spritz · каналът не е свързан</span></div>
+                  </div>
+                  <div class="cal-cell today"><div class="cal-date">20<span class="lbl">днес</span></div>
+                    <div class="cev cev-draft"><span class="chan chan-ig">IG</span><span><span class="ct">18:00 · чернова</span><br>Лятна селекция розе</span></div>
+                    <div class="cev cev-sched"><span class="chan chan-fb">FB</span><span><span class="ct">20:30 · насрочен</span><br>Hennessy VS, вечер</span></div>
+                  </div>
+                  <div class="cal-cell"><div class="cal-date">21</div>
+                    <div class="cev cev-sched"><span class="chan chan-tt">TT</span><span><span class="ct">12:00 · насрочен</span><br>Bombay Sapphire, тоник</span></div>
+                  </div>
+                  <div class="cal-cell dim"><div class="cal-date">22</div>
+                    <div class="cev cev-draft"><span class="chan chan-ig">IG</span><span><span class="ct">чернова</span><br>Jägermeister, изстудено</span></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="card raised">
+              <div class="card-head"><div><div class="card-title">Чака твоето одобрение</div><div class="card-desc">3 чернови и 1 неуспешен. Нищо не излиза, докато не одобриш.</div></div><span class="badge b-ox tnum">4</span></div>
+              <div class="card-body col g9" style="padding-top:8px">
+                <div class="qrow" style="margin:0"><span class="chan chan-ig">IG</span><div class="grow"><div class="w600 f13" style="color:var(--ink)">Лятна селекция розе</div><div class="f11 faint">днес 18:00 · с видео 9:16</div></div><span class="badge b-gold">Чернова</span><span class="btn btn-primary btn-sm">Преглед и одобрение →</span></div>
+                <div class="qrow" style="margin:0"><span class="chan chan-tt">TT</span><div class="grow"><div class="w600 f13" style="color:var(--ink)">Aperol Spritz · каналът не е свързан</div><div class="f11 faint">19 юни · TikTok все още не е свързан в Buffer</div></div><span class="badge b-danger">Неуспешен</span><span class="btn btn-secondary btn-sm">Опитай пак →</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== DIRECTION 02 · ДЪСКА ===================== -->
+  <section class="dir">
+    <div class="dir-head">
+      <div class="dir-label"><span class="n">02</span> Дъска · поток на одобрение</div>
+      <div class="dir-why">Постовете текат през четири колони: Чернова → Насрочен → Публикуван → Неуспешен. Виждаш точно къде е всеки пост в пътя си към магазина, а „Неуспешен“ е отделна, честна колона (червена, с причина), не скрита под „Чернова“. Силно за екип, който движи много съдържание; повече визуален шум от един списък.</div>
+    </div>
+    <div class="spec">
+      <div><b>Структура</b>лента-режим → шапка → дъска с 4 колони по статус, карти с визуал и канал</div>
+      <div><b>Фокус</b>къде е всеки пост в пътя си, какво е заседнало</div>
+      <div><b>Преглед</b>миниатюра 16:9 в картата; одобрението отваря двустъпков преглед</div>
+      <div><b>Моб.</b>колоните стават подвижни секции една под друга</div>
+    </div>
+    <div class="frame">
+      <div class="shell">
+        <aside class="rail">
+          <div class="brand"><div class="brand-mark">D</div><div><div class="brand-name">DrinkBring</div><div class="brand-sub">CONTROL</div></div></div>
+          <div class="mode-switch"><div class="row between mb8"><span class="kicker">Режим</span><span class="tg"><i></i></span></div><div class="row g8"><span class="dot dot-amber"></span><span class="w600 f14" style="color:#6a4e16">Тренировка</span></div></div>
+          <nav class="grow">
+            <div class="nav-sec"><div class="kicker">Операции</div>
+              <div class="nav-item"><span class="nav-ico">◎</span>Пулс</div>
+              <div class="nav-item"><span class="nav-ico">▦</span>Каталог<span class="nav-badge">51</span></div>
+              <div class="nav-item"><span class="nav-ico">⇄</span>Конкуренти<span class="nav-badge dot">274</span></div></div>
+            <div class="nav-sec"><div class="kicker">Растеж</div>
+              <div class="nav-item active"><span class="nav-ico">✦</span>Социални</div>
+              <div class="nav-item"><span class="nav-ico">✎</span>Блог<span class="nav-badge">1</span></div>
+              <div class="nav-item"><span class="nav-ico">▶</span>Видео студио</div></div>
+            <div class="nav-sec"><div class="kicker">Инструменти</div>
+              <div class="nav-item"><span class="nav-ico">▤</span>Дайджест</div>
+              <div class="nav-item"><span class="nav-ico">◷</span>Дневник</div>
+              <div class="nav-item"><span class="nav-ico">⚙</span>Настройки</div></div>
+          </nav>
+          <div class="acct"><div class="avatar">М</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">Мая</div><div class="f11 faint">собственик</div></div><span class="faint" style="cursor:pointer">⎋</span></div>
+        </aside>
+        <div class="main">
+          <div class="topbar"><div class="search"><span>⌕</span> Търси пост, продукт, канал…</div><div class="grow"></div><span class="pill"><span class="dot dot-amber"></span>Тренировка</span><span style="font-size:18px">⌁</span></div>
+          <div class="content">
+            <div class="row between wrap g12">
+              <div class="page-head"><div class="eyebrow">Социални</div><div class="page-title">Съдържание и публикуване</div><div class="page-desc">Премести поглед по колоните. Нищо не излиза, докато не одобриш.</div></div>
+              <div class="row g8 none"><span class="btn btn-secondary btn-sm">▶ Публикувай видео</span><span class="btn btn-primary btn-sm">+ Нов пост</span></div>
+            </div>
+
+            <div class="kboard">
+              <!-- COL: Чернова -->
+              <div class="board-col">
+                <div class="kcol-head"><span class="sdot" style="background:var(--gold-2)"></span><span class="w600 f13" style="color:var(--ink)">Чернова</span><span class="badge b-gold tnum none" style="margin-left:auto">3</span></div>
+                <div class="kcard">
+                  <div class="crt r169"><div class="crt-glow"></div><div class="crt-bottle" style="height:54%"></div><span class="crt-tag"><span class="gd">✦</span> AI генерирано</span></div>
+                  <div class="kcard-b">
+                    <div class="row g6 f11 faint mono" style="text-transform:uppercase;letter-spacing:.06em"><span class="chan chan-ig">IG</span> Instagram · днес 18:00</div>
+                    <div class="display f16 mt6" style="color:var(--ink);line-height:1.2">Лятна селекция розе</div>
+                    <div class="f12 faint mt4">Три бутилки за дългите вечери, плюс с какво да ги съчетаеш.</div>
+                    <div class="row g8 mt8"><span class="btn btn-primary btn-sm grow">Преглед и одобрение</span><span class="btn btn-ghost btn-sm">✎</span></div>
+                  </div>
+                </div>
+                <div class="kcard">
+                  <div class="crt r169"><div class="crt-glow"></div><div class="crt-bottle" style="height:50%"></div><span class="crt-tag"><span class="gd">▶</span> Видео</span><span class="crt-play">▶</span></div>
+                  <div class="kcard-b">
+                    <div class="row g6 f11 faint mono" style="text-transform:uppercase;letter-spacing:.06em"><span class="chan chan-tt">TT</span> TikTok · без час</div>
+                    <div class="display f16 mt6" style="color:var(--ink);line-height:1.2">Jägermeister, изстудено</div>
+                    <div class="f12 faint mt4">9:16 · 12с · от Видео студио</div>
+                    <div class="row g8 mt8"><span class="btn btn-primary btn-sm grow">Преглед и одобрение</span><span class="btn btn-ghost btn-sm">✎</span></div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- COL: Насрочен -->
+              <div class="board-col">
+                <div class="kcol-head"><span class="sdot" style="background:var(--info)"></span><span class="w600 f13" style="color:var(--ink)">Насрочен</span><span class="badge b-info tnum none" style="margin-left:auto">2</span></div>
+                <div class="kcard">
+                  <div class="crt r169"><div class="crt-glow"></div><div class="crt-bottle" style="height:56%"></div><span class="crt-tag"><span class="gd">✦</span> AI генерирано</span></div>
+                  <div class="kcard-b">
+                    <div class="row g6 f11 faint mono" style="text-transform:uppercase;letter-spacing:.06em"><span class="chan chan-fb">FB</span> Facebook · днес 20:30</div>
+                    <div class="display f16 mt6" style="color:var(--ink);line-height:1.2">Hennessy VS за вечерта</div>
+                    <div class="f12 faint mt4">Одобрено от Мая · чака слота си в опашката.</div>
+                    <div class="row between mt8"><span class="badge b-info">Насрочен</span><span class="btn btn-ghost btn-sm">Виж →</span></div>
+                  </div>
+                </div>
+                <div class="kcard">
+                  <div class="crt r169"><div class="crt-glow"></div><div class="crt-bottle" style="height:48%"></div><span class="crt-tag"><span class="gd">▶</span> Видео</span><span class="crt-play">▶</span></div>
+                  <div class="kcard-b">
+                    <div class="row g6 f11 faint mono" style="text-transform:uppercase;letter-spacing:.06em"><span class="chan chan-tt">TT</span> TikTok · утре 12:00</div>
+                    <div class="display f16 mt6" style="color:var(--ink);line-height:1.2">Bombay Sapphire & тоник</div>
+                    <div class="row between mt8"><span class="badge b-info">Насрочен</span><span class="btn btn-ghost btn-sm">Виж →</span></div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- COL: Публикуван -->
+              <div class="board-col">
+                <div class="kcol-head"><span class="sdot" style="background:var(--green)"></span><span class="w600 f13" style="color:var(--ink)">Публикуван</span><span class="badge b-green tnum none" style="margin-left:auto">2</span></div>
+                <div class="kcard" style="opacity:.92">
+                  <div class="crt r169"><div class="crt-glow"></div><div class="crt-bottle" style="height:55%"></div></div>
+                  <div class="kcard-b">
+                    <div class="row g6 f11 faint mono" style="text-transform:uppercase;letter-spacing:.06em"><span class="chan chan-ig">IG</span> Instagram · 16 юни 11:00</div>
+                    <div class="display f16 mt6" style="color:var(--ink);line-height:1.2">Glenfiddich 12, дъбът</div>
+                    <div class="row between mt8"><span class="badge b-quiet">Публикуван ✓</span><span class="f11 faint">на живо</span></div>
+                  </div>
+                </div>
+                <div class="kcard" style="opacity:.92">
+                  <div class="crt r169"><div class="crt-glow"></div><div class="crt-bottle" style="height:52%"></div></div>
+                  <div class="kcard-b">
+                    <div class="row g6 f11 faint mono" style="text-transform:uppercase;letter-spacing:.06em"><span class="chan chan-fb">FB</span> Facebook · 17 юни 19:30</div>
+                    <div class="display f16 mt6" style="color:var(--ink);line-height:1.2">Уиски за начинаещи</div>
+                    <div class="row between mt8"><span class="badge b-quiet">Публикуван ✓</span><span class="f11 faint">на живо</span></div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- COL: Неуспешен -->
+              <div class="board-col" style="border-color:#e3b9b4;background:var(--danger-soft)">
+                <div class="kcol-head"><span class="sdot" style="background:var(--danger)"></span><span class="w600 f13" style="color:var(--danger)">Неуспешен</span><span class="badge b-danger tnum none" style="margin-left:auto">1</span></div>
+                <div class="kcard" style="border-color:#e3b9b4">
+                  <div class="crt r169"><div class="crt-glow"></div><div class="crt-bottle" style="height:50%"></div></div>
+                  <div class="kcard-b">
+                    <div class="row g6 f11 faint mono" style="text-transform:uppercase;letter-spacing:.06em"><span class="chan chan-tt">TT</span> TikTok · 19 юни</div>
+                    <div class="display f16 mt6" style="color:var(--ink);line-height:1.2">Aperol Spritz, лято</div>
+                    <div class="card flush" style="margin-top:7px;padding:7px 9px;background:#f9e7e4;border:1px solid #e3b9b4;border-radius:8px"><div class="row g6 f11" style="color:var(--danger)"><span>✕</span><span>Каналите за публикуване още не са свързани. Свържи се с Anchor Media.</span></div></div>
+                    <div class="row g8 mt8"><span class="btn btn-secondary btn-sm grow">Опитай пак</span><span class="btn btn-ghost btn-sm">Изтрий</span></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== DIRECTION 03 · ЛЕНТА КАРТИ ===================== -->
+  <section class="dir">
+    <div class="dir-head">
+      <div class="dir-label"><span class="n">03</span> Лента карти · опашката, такава каквато е</div>
+      <div class="dir-why">Най-близкото до днешния екран, но премиум. Една колона едри карти, всяка с пълен визуал (изображение или видео 9:16), канал, статус и точно действие за състоянието си: чернова → „Преглед и одобрение“, неуспешен → червена причина + „Опитай пак“. Отстрани тихо живее тонът на бранда. Спокойно за четене едно по едно, по-дълго за преглед на много постове.</div>
+    </div>
+    <div class="spec">
+      <div><b>Структура</b>лента-режим → шапка → решетка 2:1: лента едри карти | тон на бранда + хук тест</div>
+      <div><b>Фокус</b>самият пост: визуал, текст, точното действие за статуса</div>
+      <div><b>Преглед</b>пълен визуал в самата карта; одобрението отваря двустъпков преглед</div>
+      <div><b>Моб.</b>картите падат в една колона; страничният панел отива най-долу</div>
+    </div>
+    <div class="frame">
+      <div class="shell">
+        <aside class="rail">
+          <div class="brand"><div class="brand-mark">D</div><div><div class="brand-name">DrinkBring</div><div class="brand-sub">CONTROL</div></div></div>
+          <div class="mode-switch live"><div class="row between mb8"><span class="kicker">Режим</span><span class="tg live"><i></i></span></div><div class="row g8"><span class="dot dot-green"></span><span class="w600 f14" style="color:#23492f">На живо</span></div></div>
+          <nav class="grow">
+            <div class="nav-sec"><div class="kicker">Операции</div>
+              <div class="nav-item"><span class="nav-ico">◎</span>Пулс</div>
+              <div class="nav-item"><span class="nav-ico">▦</span>Каталог<span class="nav-badge">51</span></div>
+              <div class="nav-item"><span class="nav-ico">⇄</span>Конкуренти<span class="nav-badge dot">274</span></div></div>
+            <div class="nav-sec"><div class="kicker">Растеж</div>
+              <div class="nav-item active"><span class="nav-ico">✦</span>Социални</div>
+              <div class="nav-item"><span class="nav-ico">✎</span>Блог<span class="nav-badge">1</span></div>
+              <div class="nav-item"><span class="nav-ico">▶</span>Видео студио</div></div>
+            <div class="nav-sec"><div class="kicker">Инструменти</div>
+              <div class="nav-item"><span class="nav-ico">▤</span>Дайджест</div>
+              <div class="nav-item"><span class="nav-ico">◷</span>Дневник</div>
+              <div class="nav-item"><span class="nav-ico">⚙</span>Настройки</div></div>
+          </nav>
+          <div class="acct"><div class="avatar">М</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">Мая</div><div class="f11 faint">собственик</div></div><span class="faint" style="cursor:pointer">⎋</span></div>
+        </aside>
+        <div class="main">
+          <div class="topbar"><div class="search"><span>⌕</span> Търси пост, продукт, канал…</div><div class="grow"></div><span class="pill"><span class="dot dot-green"></span>На живо</span><span style="font-size:18px">⌁</span></div>
+          <div class="content">
+            <div class="row between wrap g12">
+              <div class="page-head"><div class="eyebrow">Социални</div><div class="page-title">Съдържание и публикуване</div><div class="page-desc">Готови сценарии за Instagram, Facebook и TikTok с тон, който пасва на бранда.</div></div>
+              <div class="row g8 none"><span class="btn btn-secondary btn-sm">▶ Публикувай видео</span><span class="btn btn-primary btn-sm">+ Нов пост</span></div>
+            </div>
+            <div class="banner live"><span class="dot dot-green"></span><div class="banner-txt"><b>На живо</b> · одобрените постове излизат в магазина. Всяко публикуване минава през преглед в две стъпки.</div></div>
+
+            <div class="row stretch g20">
+              <!-- feed -->
+              <div class="grow col g14" style="flex:2;min-width:0">
+                <div class="row between"><span class="kicker">Опашка за публикуване · 5</span><span class="f11 faint">Преглед, редакция и одобрение преди публикуване</span></div>
+
+                <!-- failed card: red, with reason, NOT drafted -->
+                <article class="fcard" style="border-color:#e3b9b4">
+                  <div class="crt r169" style="aspect-ratio:auto"><div class="crt-glow"></div><div class="crt-bottle" style="height:48%"></div></div>
+                  <div class="fbody">
+                    <div class="row between wrap g8"><div class="row g6 f11 faint mono" style="text-transform:uppercase;letter-spacing:.06em"><span class="chan chan-tt">TT</span> TikTok · 19 юни</div><span class="badge b-danger">Неуспешен</span></div>
+                    <div class="display f18 mt6" style="color:var(--ink)">Aperol Spritz, лято</div>
+                    <p class="f13 muted mt4" style="margin:0">Оранжевото е цветът на дългите вечери. Рецепта за перфектния спритц у дома.</p>
+                    <div class="card flush" style="margin-top:11px;padding:9px 11px;background:#f9e7e4;border:1px solid #e3b9b4;border-radius:9px"><div class="row g7 f12" style="color:var(--danger)"><span>✕</span><span>Каналите за публикуване още не са свързани. Свържи се с Anchor Media.</span></div></div>
+                    <div class="row g8 mt12"><span class="btn btn-secondary btn-sm">↻ Опитай пак</span><span class="btn btn-ghost btn-sm">Изтрий черновата</span></div>
+                  </div>
+                </article>
+
+                <!-- draft card: video, two-step approval -->
+                <article class="fcard">
+                  <div class="crt r169" style="aspect-ratio:auto"><div class="crt-glow"></div><div class="crt-bottle" style="height:54%"></div><span class="crt-tag"><span class="gd">▶</span> Видео</span><span class="crt-play">▶</span></div>
+                  <div class="fbody">
+                    <div class="row between wrap g8"><div class="row g6 f11 faint mono" style="text-transform:uppercase;letter-spacing:.06em"><span class="chan chan-ig">IG</span> Instagram · днес 18:00</div><span class="badge b-gold">Чернова</span></div>
+                    <div class="display f18 mt6" style="color:var(--ink)">Лятна селекция розе</div>
+                    <p class="f13 muted mt4" style="margin:0">Три бутилки за дългите вечери, плюс с какво да ги съчетаеш на масата.</p>
+                    <div class="row g8 mt12"><span class="btn btn-primary btn-sm">⊙ Преглед и одобрение</span><span class="btn btn-ghost btn-sm" style="margin-left:auto">↻ Регенерирай визуал</span></div>
+                  </div>
+                </article>
+
+                <!-- scheduled card -->
+                <article class="fcard">
+                  <div class="crt r169" style="aspect-ratio:auto"><div class="crt-glow"></div><div class="crt-bottle" style="height:56%"></div><span class="crt-tag"><span class="gd">✦</span> AI генерирано</span></div>
+                  <div class="fbody">
+                    <div class="row between wrap g8"><div class="row g6 f11 faint mono" style="text-transform:uppercase;letter-spacing:.06em"><span class="chan chan-fb">FB</span> Facebook · днес 20:30</div><span class="badge b-info">Насрочен</span></div>
+                    <div class="display f18 mt6" style="color:var(--ink)">Hennessy VS за вечерта</div>
+                    <p class="f13 muted mt4" style="margin:0">Коняк, който не чака повод. Кратка история за дома Hennessy.</p>
+                    <div class="row g8 mt12"><span class="badge b-info">⏳ В опашката на Buffer</span><span class="btn btn-ghost btn-sm" style="margin-left:auto">Отложи · Редактирай</span></div>
+                  </div>
+                </article>
+
+                <!-- published card -->
+                <article class="fcard" style="opacity:.9">
+                  <div class="crt r169" style="aspect-ratio:auto"><div class="crt-glow"></div><div class="crt-bottle" style="height:55%"></div></div>
+                  <div class="fbody">
+                    <div class="row between wrap g8"><div class="row g6 f11 faint mono" style="text-transform:uppercase;letter-spacing:.06em"><span class="chan chan-ig">IG</span> Instagram · 16 юни 11:00</div><span class="badge b-quiet">Публикуван</span></div>
+                    <div class="display f18 mt6" style="color:var(--ink)">Glenfiddich 12, дъбът</div>
+                    <p class="f13 muted mt4" style="margin:0">Дванайсет години в дъб. Защо това уиски е добра първа стъпка.</p>
+                    <div class="row g8 mt12"><span class="f12 faint">на живо · хук тест ще се появи с данни от Meta</span></div>
+                  </div>
+                </article>
+              </div>
+
+              <!-- side rail: brand voice + hook -->
+              <div class="col g16" style="flex:1;min-width:0">
+                <div class="card raised card-pad col g12">
+                  <div class="row between"><div class="card-title">Тон на бранда</div><span class="chip-gold ico-chip">✦</span></div>
+                  <div class="kicker">Глас</div>
+                  <div class="col g8 f13 muted">
+                    <div class="row g8 start"><span style="color:var(--green)">✓</span><span>Експертно, но не високомерно</span></div>
+                    <div class="row g8 start"><span style="color:var(--green)">✓</span><span>Истории за дестилации, не клишета</span></div>
+                    <div class="row g8 start"><span style="color:var(--green)">✓</span><span>Препоръки за съчетаване, не за повод</span></div>
+                  </div>
+                </div>
+                <div class="card card-pad col g10">
+                  <div class="row between"><div class="card-title f15">Хук тест</div><span class="chip-amber ico-chip">⚡</span></div>
+                  <div class="f12 faint">Първите 3 секунди</div>
+                  <div class="hr"></div>
+                  <p class="f12 faint" style="margin:0">Статистика за първите 3 секунди ще се появи след първите публикации с данни от Meta и TikTok.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== DIRECTION 04 · КОМПОЗИТОР-ФОКУС ===================== -->
+  <section class="dir">
+    <div class="dir-head">
+      <div class="dir-label"><span class="n">04</span> Композитор-фокус · пишеш, виждаш телефона</div>
+      <div class="dir-why">Екранът е работна маса за създаване на един пост: вляво продукт, видео от библиотеката, текст и канал; вдясно жив 9:16 преглед на телефон, който се обновява докато пишеш. Под него е безопасният момент: двустъпковото публикуване с ясна лента НА ЖИВО / ТРЕНИРОВКА. Най-силно за самото създаване, по-слабо за общ преглед на опашката (тя е свита горе).</div>
+    </div>
+    <div class="spec">
+      <div><b>Структура</b>лента-режим → лента опашка → композитор 2 колони (форма | телефон 9:16) → двустъпков преглед</div>
+      <div><b>Фокус</b>създаването на един пост и как точно ще изглежда</div>
+      <div><b>Преглед</b>жив 9:16 телефон вдясно, обновява се докато пишеш; пълен преглед в модала</div>
+      <div><b>Моб.</b>телефонът отива над формата; опашката се сгъва зад таб</div>
+    </div>
+    <div class="frame">
+      <div class="shell">
+        <aside class="rail">
+          <div class="brand"><div class="brand-mark">D</div><div><div class="brand-name">DrinkBring</div><div class="brand-sub">CONTROL</div></div></div>
+          <div class="mode-switch"><div class="row between mb8"><span class="kicker">Режим</span><span class="tg"><i></i></span></div><div class="row g8"><span class="dot dot-amber"></span><span class="w600 f14" style="color:#6a4e16">Тренировка</span></div></div>
+          <nav class="grow">
+            <div class="nav-sec"><div class="kicker">Операции</div>
+              <div class="nav-item"><span class="nav-ico">◎</span>Пулс</div>
+              <div class="nav-item"><span class="nav-ico">▦</span>Каталог<span class="nav-badge">51</span></div>
+              <div class="nav-item"><span class="nav-ico">⇄</span>Конкуренти<span class="nav-badge dot">274</span></div></div>
+            <div class="nav-sec"><div class="kicker">Растеж</div>
+              <div class="nav-item active"><span class="nav-ico">✦</span>Социални</div>
+              <div class="nav-item"><span class="nav-ico">✎</span>Блог<span class="nav-badge">1</span></div>
+              <div class="nav-item"><span class="nav-ico">▶</span>Видео студио</div></div>
+            <div class="nav-sec"><div class="kicker">Инструменти</div>
+              <div class="nav-item"><span class="nav-ico">▤</span>Дайджест</div>
+              <div class="nav-item"><span class="nav-ico">◷</span>Дневник</div>
+              <div class="nav-item"><span class="nav-ico">⚙</span>Настройки</div></div>
+          </nav>
+          <div class="acct"><div class="avatar">М</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">Мая</div><div class="f11 faint">собственик</div></div><span class="faint" style="cursor:pointer">⎋</span></div>
+        </aside>
+        <div class="main">
+          <div class="topbar"><div class="search"><span>⌕</span> Търси пост, продукт, канал…</div><div class="grow"></div><span class="pill"><span class="dot dot-amber"></span>Тренировка</span><span style="font-size:18px">⌁</span></div>
+          <div class="content">
+            <div class="row between wrap g12">
+              <div class="page-head"><div class="eyebrow">Социални · нова публикация</div><div class="page-title">Композирай пост</div><div class="page-desc">Избери видео и продукт, напиши текста, виж как ще изглежда. Публикуването минава през одобрение.</div></div>
+              <div class="row g8 none"><span class="btn btn-secondary btn-sm">Опашка · 5</span><span class="btn btn-primary btn-sm">+ Нов пост</span></div>
+            </div>
+
+            <!-- thin queue strip so the board isn't lost -->
+            <div class="card flush" style="border-radius:11px"><div class="row wrap" style="padding:2px 4px">
+              <div class="grow col g4" style="padding:12px 18px;border-right:1px solid var(--line-2)"><span class="kicker">Чернови</span><span class="display f20 tnum">3</span><span class="f11 faint">чакат одобрение</span></div>
+              <div class="grow col g4" style="padding:12px 18px;border-right:1px solid var(--line-2)"><span class="kicker">Насрочени</span><span class="display f20 tnum">2</span><span class="f11 faint">в опашката на Buffer</span></div>
+              <div class="grow col g4" style="padding:12px 18px;border-right:1px solid var(--line-2)"><span class="kicker">Публикувани, 7 дни</span><span class="display f20 tnum">2</span><span class="f11 faint">на живо</span></div>
+              <div class="grow col g4" style="padding:12px 18px"><span class="kicker">Неуспешни</span><span class="display f20 tnum" style="color:var(--danger)">1</span><span class="f11 faint">канал не е свързан</span></div>
+            </div></div>
+
+            <!-- composer -->
+            <div class="compose">
+              <div class="compose-form">
+                <div class="row between"><span class="card-title serif">Нова публикация</span><span class="badge b-gold">Чернова</span></div>
+
+                <div class="mt16">
+                  <span class="fld-lbl">Видео от библиотеката</span>
+                  <div class="row g10">
+                    <div class="vthumb sel" style="width:62px"><div class="crt-glow"></div><div class="crt-bottle" style="height:48%"></div><span class="pick">✓</span></div>
+                    <div class="vthumb" style="width:62px"><div class="crt-glow" style="opacity:.7"></div><div class="crt-bottle" style="height:52%"></div></div>
+                    <div class="vthumb" style="width:62px"><div class="crt-glow" style="opacity:.55"></div><div class="crt-bottle" style="height:44%"></div></div>
+                    <div class="vthumb row center" style="width:62px;background:var(--paper-3);border-style:dashed"><span class="f11 faint" style="text-align:center;line-height:1.3">＋<br>Качи</span></div>
+                  </div>
+                  <div class="f11 faint mt6">Избрано: <b style="color:var(--ink-2)">Лятно розе · 9:16 · 12с</b> · от Видео студио</div>
+                </div>
+
+                <div class="mt16">
+                  <span class="fld-lbl">Продукт</span>
+                  <div class="row g10 inp" style="display:flex;align-items:center"><span class="chip-gold ico-chip" style="width:26px;height:26px;font-size:13px">▦</span><div class="grow"><div class="w600 f13" style="color:var(--ink)">Whispering Angel Rosé 0.75</div><div class="f11 faint">ROS-0142 · 24,90 € · наличен</div></div><span class="btn btn-ghost btn-sm">Смени</span></div>
+                </div>
+
+                <div class="mt16">
+                  <span class="fld-lbl">Текст на поста</span>
+                  <div class="ta"><span class="w600" style="color:var(--ink)">Лятна селекция розе</span><br><span class="muted">Три бутилки за дългите вечери, плюс с какво да ги съчетаеш на масата. Първият ред става заглавие.</span></div>
+                  <div class="row between mt6"><span class="f11 faint">Първият ред става заглавие.</span><span class="row g8"><span class="badge b-gold">✦ Тон на бранда</span><span class="f11 faint mono">128 симв.</span></span></div>
+                </div>
+
+                <div class="row g20 wrap mt16">
+                  <div><span class="fld-lbl">Канал</span>
+                    <div class="seg"><button class="on"><span class="chan chan-ig">IG</span> Instagram</button><button><span class="chan chan-fb">FB</span> Facebook</button><button><span class="chan chan-tt">TT</span> TikTok</button></div>
+                    <div class="f11 faint mt6">Постът отива само в канал, свързан в Buffer.</div>
+                  </div>
+                  <div><span class="fld-lbl">Кога</span>
+                    <div class="row g8"><span class="inp">📅 днес · 18:00</span><span class="btn btn-ghost btn-sm">Празно = следващ слот</span></div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- live 9:16 phone preview -->
+              <div class="compose-prev">
+                <span class="kicker">Жив преглед · 9:16</span>
+                <div class="phone">
+                  <div class="scr">
+                    <div class="ph-scene"><div class="crt-glow"></div><div class="crt-bottle" style="height:46%"></div></div>
+                    <div class="ph-top"><span class="ph-av"></span>drinkbring.bg <span style="margin-left:auto;opacity:.8">···</span></div>
+                    <div class="ph-ui"><span>♡</span><span>💬</span><span>↪</span></div>
+                    <div class="ph-cap"><b>Лятна селекция розе</b><br>Три бутилки за дългите вечери…</div>
+                  </div>
+                </div>
+                <div class="row g6 f11 faint"><span class="chan chan-ig">IG</span> Instagram · днес 18:00</div>
+                <div class="btn btn-primary btn-sm full" style="margin-top:auto">⊙ Преглед и одобрение</div>
+                <div class="f11 faint" style="text-align:center">Създава чернова. Публикуването минава през „Одобри“.</div>
+              </div>
+            </div>
+
+            <!-- THE SAFETY MOMENT: two-step publish modal -->
+            <div class="modal-wrap">
+              <div class="row between mb12" style="max-width:430px;margin:0 auto 12px"><span class="kicker">Стъпка 2 · преди да докосне магазина</span><span class="f11 faint mono">така изглежда одобрението</span></div>
+              <div class="modal">
+                <div class="modal-h"><div class="row g8"><span class="ox" style="font-size:14px">➤</span><span class="w600 f14" style="color:var(--ink)">Преглед преди публикуване</span></div><span class="faint" style="cursor:pointer">✕</span></div>
+                <div class="modal-b">
+                  <div class="live-strip train"><span class="dot dot-amber"></span><div class="grow"><div class="w600 f13">Тренировъчен режим</div><div class="f11" style="opacity:.85">Това е симулация. Нищо няма да се изпрати към магазина.</div></div><span class="badge b-amber">ТРЕНИРОВКА</span></div>
+                  <div class="row g8 f11 faint mono" style="text-transform:uppercase;letter-spacing:.06em"><span class="chan chan-ig">IG</span> Instagram · днес 18:00</div>
+                  <div class="recap">
+                    <div class="crt r916"><div class="crt-glow"></div><div class="crt-bottle" style="height:46%"></div><span class="crt-play" style="width:24px;height:24px;font-size:10px">▶</span></div>
+                    <div class="grow"><span class="kicker">Пълен текст</span>
+                      <div class="card flush" style="margin-top:6px;padding:9px 11px;background:var(--card);border:1px solid var(--line);border-radius:8px"><div class="f12" style="color:var(--ink-2);line-height:1.5"><b style="color:var(--ink)">Лятна селекция розе</b><br>Три бутилки за дългите вечери, плюс с какво да ги съчетаеш на масата.</div></div>
+                    </div>
+                  </div>
+                </div>
+                <div class="modal-f"><span class="btn btn-secondary btn-sm">Откажи</span><span class="btn btn-primary btn-sm">⛉ Одобри (тренировка)</span></div>
+              </div>
+              <p class="f11 faint" style="text-align:center;max-width:430px;margin:11px auto 0">На живо същият бутон става <b style="color:var(--danger)">„Одобри и публикувай“</b> с червена лента НА ЖИВО. Един таб никога не публикува сам, винаги има тази втора стъпка.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== RECOMMENDATION ===================== -->
+  <div class="rec">
+    <h3>Препоръка</h3>
+    <p><b>03 · Лента карти</b> е най-безопасният подразбиращ се избор за този екран. Той е най-близо до начина, по който Фрина вече мисли („виж поста, одобри поста“), показва пълния визуал и, най-важното, дава на всеки статус честното му действие: чернова води към <b>двустъпковото одобрение</b>, а неуспешният пост свети в червено с причина и „Опитай пак“, никога маскиран като „Чернова“. Това директно затваря двете опасни находки от одита.</p>
+    <p><b>04 · Композитор-фокус</b> печели, когато основната работа е <b>създаването</b> на постове, защото живият 9:16 телефон показва точно какво ще излезе, а безопасният момент (лентата НА ЖИВО / ТРЕНИРОВКА) е най-ясен тук. <b>02 · Дъска</b> е за екип, който движи много съдържание и иска да види къде засяда всеки пост. <b>01 · Календар</b> печели в деня, в който насрочването и ритъмът станат по-важни от единичното одобрение.</p>
+    <p style="color:#9a8a73;margin-top:14px">Можем да смесваме: лентата карти на 03 като основен изглед, плюс бутон „Календар“ и „Дъска“ като алтернативни погледи към същата опашка. Двустъпковото публикуване от 04 остава едно и също навсякъде. Кажи кое ти допада и ще ги слея.</p>
+  </div>
+
+</div>
+</body>
+</html>

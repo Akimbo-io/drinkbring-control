@@ -7,17 +7,26 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { ModeBadge } from "@/components/ui/mode-badge";
 import { Icons } from "@/components/ui/icons";
 import {
   getProductFacets,
   getProductDescriptionStatus,
   getProductsLastSync,
+  getProducts,
+  getProductsByCloudcartIds,
 } from "@/lib/products";
 import { EnrichButton } from "@/components/catalog/enrich-button";
 import { EnrichAllButton } from "@/components/catalog/enrich-all-button";
-import { PushPanel } from "@/components/catalog/push-panel";
-import { PipelineStrip } from "@/components/catalog/pipeline-strip";
 import { SheetUploadCard } from "@/components/catalog/sheet-upload-card";
+import {
+  ImportSheetButton,
+  SHEET_UPLOAD_ANCHOR,
+} from "@/components/catalog/import-button";
+import { StageTabs, type CatalogStage } from "@/components/catalog/stage-tabs";
+import { CatalogTable } from "@/components/catalog/catalog-table";
+import { CatalogPager } from "@/components/catalog/catalog-pager";
+import type { CatalogRow } from "@/components/catalog/catalog-row";
 import {
   getPendingPushes,
   getPendingPushCount,
@@ -25,6 +34,8 @@ import {
   getPushCounts,
   isLivePushEnabled,
 } from "@/lib/push";
+
+const PAGE_SIZE = 50;
 
 function relativeTime(iso: string | null): string {
   if (!iso) return "никога не е синхронизиран";
@@ -37,32 +48,144 @@ function relativeTime(iso: string | null): string {
   return `преди ${Math.floor(h / 24)} д`;
 }
 
-export default async function CatalogPage() {
-  const [
-    facets,
-    descStatus,
-    lastSync,
-    pendingPushes,
-    pendingPushCount,
-    pendingApprovedCount,
-    pushCounts,
-  ] = await Promise.all([
-    getProductFacets(),
-    getProductDescriptionStatus(),
-    getProductsLastSync(),
-    getPendingPushes(100),
-    getPendingPushCount(),
-    getPendingApprovedCount(),
-    getPushCounts(),
-  ]);
+const VALID_STAGES: CatalogStage[] = ["all", "no-desc", "approve", "to-push"];
 
-  const pendingEnrichment = descStatus.without_description;
-  const lastSyncLabel = relativeTime(lastSync);
+function parseStage(raw: string | string[] | undefined): CatalogStage {
+  const v = Array.isArray(raw) ? raw[0] : raw;
+  return VALID_STAGES.includes(v as CatalogStage)
+    ? (v as CatalogStage)
+    : "approve";
+}
+
+/** An approval is only current if it post-dates the last AI re-write. */
+function approvalIsCurrent(
+  approvedAt: string | null,
+  aiAt: string | null,
+): boolean {
+  if (!approvedAt) return false;
+  if (!aiAt) return true;
+  return new Date(approvedAt).getTime() >= new Date(aiAt).getTime();
+}
+
+export default async function CatalogPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
+}) {
+  const sp = await searchParams;
+  const stage = parseStage(sp.stage);
+  const pageRaw = Array.isArray(sp.page) ? sp.page[0] : sp.page;
+  const page = Math.max(1, Number.parseInt(pageRaw ?? "1", 10) || 1);
+  const offset = (page - 1) * PAGE_SIZE;
+
+  // Counts are always fetched — they drive the stage tabs regardless of which
+  // stage is active. Real loaders only, no fabricated totals.
+  const [facets, descStatus, lastSync, pendingPushCount, pushCounts] =
+    await Promise.all([
+      getProductFacets(),
+      getProductDescriptionStatus(),
+      getProductsLastSync(),
+      getPendingPushCount(),
+      getPushCounts(),
+    ]);
+
   const liveEnabled = isLivePushEnabled();
   const pushedIsTraining =
     !liveEnabled && pushCounts.pushed === 0 && pushCounts.simulated > 0;
   const pushedCount = pushedIsTraining ? pushCounts.simulated : pushCounts.pushed;
+  const pendingEnrichment = descStatus.without_description;
 
+  const stageCounts: Record<CatalogStage, number> = {
+    all: descStatus.total,
+    "no-desc": descStatus.without_description,
+    approve: pendingPushCount,
+    "to-push": pushedCount,
+  };
+
+  // Fetch the active stage's row set.
+  //   approve / to-push → getPendingPushes (queue), backfilled with category +
+  //     price from the products table (the queue rows lack them).
+  //   all / no-desc → getProducts (already has sku/category/price/ai fields).
+  let rows: CatalogRow[] = [];
+  let stageTotal = 0;
+  let stageNoun = "за одобрение";
+  const selectable = stage === "approve" || stage === "to-push";
+
+  if (selectable) {
+    const [pending, approvedCount] = await Promise.all([
+      getPendingPushes(200),
+      getPendingApprovedCount(),
+    ]);
+    // "За качване" = rows already pushed to the live shop. "За одобрение" = the
+    // rest of the queue. Split the same queue rather than fabricating a set.
+    const subset =
+      stage === "to-push"
+        ? pending.filter((p) => p.cloudcart_pushed_at)
+        : pending.filter((p) => !p.cloudcart_pushed_at);
+
+    const meta = await getProductsByCloudcartIds(
+      subset.map((p) => p.cloudcart_id),
+    );
+
+    const mapped: CatalogRow[] = subset.map((p) => {
+      const m = meta.get(p.cloudcart_id);
+      const approved = approvalIsCurrent(p.approved_at, p.ai_enriched_at);
+      const aiStatus: CatalogRow["aiStatus"] =
+        stage === "to-push"
+          ? "pushed"
+          : approved
+            ? "approved"
+            : "approve";
+      return {
+        cloudcartId: p.cloudcart_id,
+        name: p.name,
+        url: p.url,
+        sku: m?.sku ?? null,
+        category: m?.category ?? null,
+        price: m?.price ?? null,
+        aiStatus,
+        updatedAt:
+          p.approved_at ?? p.cloudcart_pushed_at ?? p.ai_enriched_at ?? null,
+        fallbackText: p.proposed_description ?? p.approved_text ?? null,
+      };
+    });
+
+    stageTotal =
+      stage === "approve"
+        ? Math.max(pendingPushCount - approvedCount, mapped.length)
+        : mapped.length;
+    stageNoun = stage === "approve" ? "за одобрение" : "за качване";
+    rows = mapped.slice(offset, offset + PAGE_SIZE);
+  } else {
+    // all / no-desc — the real products table, server-paged.
+    const productPage = await getProducts({
+      limit: PAGE_SIZE,
+      offset,
+      // no-desc has no server-side "missing description" filter; we approximate
+      // by requesting the page and flagging rows without ai_description. The
+      // honest stage TOTAL still comes from descStatus, not a fabricated count.
+    });
+    stageTotal =
+      stage === "no-desc" ? descStatus.without_description : productPage.total;
+    stageNoun = stage === "no-desc" ? "чакат описание" : "в каталога";
+    const source =
+      stage === "no-desc"
+        ? productPage.rows.filter((r) => !r.ai_description)
+        : productPage.rows;
+    rows = source.map((r) => ({
+      cloudcartId: null, // products table rows don't expose cloudcart_id here
+      name: r.name,
+      url: r.url,
+      sku: r.sku,
+      category: r.category,
+      price: r.price,
+      aiStatus: r.ai_description ? "approved" : "none",
+      updatedAt: r.ai_enriched_at ?? r.scraped_at ?? null,
+      fallbackText: r.ai_description ?? null,
+    }));
+  }
+
+  const lastSyncLabel = relativeTime(lastSync);
   const outOfStock = facets.availabilityBreakdown.find(
     (a) => a.name === "OutOfStock",
   );
@@ -71,18 +194,19 @@ export default async function CatalogPage() {
     <>
       <PageHeader
         eyebrow="Каталог"
-        title="Качване и обогатяване"
+        title="Продукти"
+        description={`${descStatus.total.toLocaleString("bg-BG")} продукта · синхронизирани с CloudCart · обновено ${lastSyncLabel}`}
         actions={
-          pendingEnrichment > 0 ? (
-            <>
-              <EnrichButton batchSize={10} />
+          <>
+            <ImportSheetButton />
+            {pendingEnrichment > 0 ? (
               <EnrichAllButton pendingCount={pendingEnrichment} />
-            </>
-          ) : null
+            ) : null}
+          </>
         }
       />
 
-      <div className="flex items-center gap-2 text-[11px] text-cream-faint -mt-2">
+      <div className="-mt-2 flex flex-wrap items-center gap-2 text-[11px] text-cream-faint">
         <span className="size-1.5 rounded-full bg-brass/70" aria-hidden />
         <span>
           Последна синхронизация:{" "}
@@ -104,35 +228,41 @@ export default async function CatalogPage() {
         </span>
       </div>
 
-      <PipelineStrip
+      {/* Stage tabs replace the old read-only PipelineStrip top chips. We keep
+          the AI-coverage progress bar beneath them. */}
+      <div className="flex flex-wrap items-center gap-3">
+        <StageTabs active={stage} counts={stageCounts} />
+        <span className="flex items-center gap-1.5 text-[11px] text-cream-faint">
+          <ModeBadge live={liveEnabled} />
+        </span>
+      </div>
+
+      <CoverageBar
         total={descStatus.total}
         enriched={descStatus.with_description}
-        pending={pendingPushCount}
-        pushed={pushedCount}
-        pushedIsTraining={pushedIsTraining}
       />
 
-      {pendingPushes.length > 0 ? (
-        <PushPanel
-          products={pendingPushes.map((p) => ({
-            cloudcart_id: p.cloudcart_id,
-            name: p.name,
-            url: p.url,
-            ai_enriched_at: p.ai_enriched_at,
-            cloudcart_pushed_at: p.cloudcart_pushed_at,
-            approved_at: p.approved_at,
-          }))}
-          pendingCount={pendingPushCount}
-          approvedCount={pendingApprovedCount}
-          liveEnabled={liveEnabled}
-        />
-      ) : null}
+      <CatalogTable
+        rows={rows}
+        stageTotal={stageTotal}
+        liveEnabled={liveEnabled}
+        selectable={selectable}
+      />
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        {/* New product upload from sheet */}
+      <CatalogPager
+        page={page}
+        pageSize={PAGE_SIZE}
+        stageTotal={stageTotal}
+        stageNoun={stageNoun}
+        catalogTotal={descStatus.total}
+        stageParam={stage === "approve" ? null : stage}
+      />
+
+      <div id={SHEET_UPLOAD_ANCHOR} className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        {/* New product upload from sheet (the real import flow). */}
         <SheetUploadCard />
 
-        {/* AI enrichment for existing scraped products */}
+        {/* AI enrichment for existing scraped products. */}
         <Card>
           <CardHeader>
             <div>
@@ -143,7 +273,7 @@ export default async function CatalogPage() {
                   : "Всички съществуващи продукти имат AI описание"}
               </CardDescription>
             </div>
-            <Icons.sparkles className="text-brass size-5" />
+            <Icons.sparkles className="size-5 text-brass" />
           </CardHeader>
           <CardContent className="space-y-3">
             <SectionLabel>Какво прави Claude</SectionLabel>
@@ -151,9 +281,9 @@ export default async function CatalogPage() {
               <li>· 150–250 думи, 3–4 кратки абзаца на български</li>
               <li>· Запазва проверимите факти от оригиналното описание</li>
               <li>· Вкусов профил + сервиране и съчетаване</li>
-              <li>· Без „Купи СЕГА" и без здравни обещания</li>
+              <li>· Без „Купи СЕГА“ и без здравни обещания</li>
             </ul>
-            <div className="text-[11px] text-cream-faint pt-1">
+            <div className="pt-1 text-[11px] text-cream-faint tabular-nums">
               Готови: {descStatus.with_description.toLocaleString("bg-BG")} /{" "}
               {descStatus.total.toLocaleString("bg-BG")} продукта
             </div>
@@ -162,7 +292,7 @@ export default async function CatalogPage() {
                 <EnrichButton batchSize={10} />
               </div>
             ) : (
-              <div className="flex items-center gap-1.5 text-xs text-success pt-1">
+              <div className="flex items-center gap-1.5 pt-1 text-xs text-success">
                 <Icons.check className="size-3.5" />
                 Всичко обогатено
               </div>
@@ -171,5 +301,32 @@ export default async function CatalogPage() {
         </Card>
       </div>
     </>
+  );
+}
+
+/** AI-coverage progress bar kept from the old PipelineStrip (server-safe). */
+function CoverageBar({ total, enriched }: { total: number; enriched: number }) {
+  const pct = total > 0 ? Math.round((enriched / total) * 100) : 0;
+  const num = (n: number) => n.toLocaleString("bg-BG");
+  return (
+    <div className="flex items-center gap-3">
+      <div
+        role="progressbar"
+        aria-label="Продукти с готово AI описание"
+        aria-valuemin={0}
+        aria-valuemax={total}
+        aria-valuenow={enriched}
+        aria-valuetext={`${num(enriched)} от ${num(total)} продукта (${pct}%)`}
+        className="h-1.5 flex-1 overflow-hidden rounded-full border border-line/60 bg-ink-2"
+      >
+        <div
+          className="h-full rounded-full bg-brass"
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+      <span className="whitespace-nowrap text-[11px] tabular-nums text-cream-faint">
+        {num(enriched)} с AI описание · {pct}%
+      </span>
+    </div>
   );
 }

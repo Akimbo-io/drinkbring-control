@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Дневник · DrinkBring Control</title>
+<link rel="stylesheet" href="../kit.css">
+<style>
+  .ic{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;}
+  .ic-sm{width:15px;height:15px;} .ic-xs{width:13px;height:13px;}
+
+  /* page header (reuse for cohesion with Каталог) */
+  .phead{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;flex-wrap:wrap;}
+  .phead h1{font:600 30px var(--serif);color:var(--ink);letter-spacing:-.01em;line-height:1.05;margin-top:6px;}
+  .phead .sub{font:400 13.5px/1.5 var(--sans);color:var(--muted);margin-top:6px;}
+  .phead .sub b{color:var(--ink-2);font-weight:600;}
+
+  /* segmented filter + secondary action row */
+  .toolbar{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;}
+  .seg{display:inline-flex;background:var(--paper-2);border:1px solid var(--line);border-radius:11px;padding:3px;gap:2px;}
+  .seg button{appearance:none;border:none;background:none;cursor:pointer;border-radius:8px;
+    padding:7px 13px;font:600 12.5px var(--sans);color:var(--muted);white-space:nowrap;
+    display:inline-flex;align-items:center;gap:7px;transition:background .15s,color .15s;}
+  .seg button:hover{color:var(--ink-2);}
+  .seg button.on{background:var(--card-2);color:var(--ink);box-shadow:0 1px 2px rgba(70,45,20,.08);}
+  .seg button .c{font:600 10.5px var(--mono);color:var(--faint);}
+  .seg button.on .c{color:var(--oxblood);}
+
+  /* day group */
+  .day{display:flex;flex-direction:column;gap:2px;}
+  .day + .day{margin-top:26px;}
+  .day-head{position:sticky;top:0;z-index:5;display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;
+    padding:10px 2px 12px;background:linear-gradient(180deg,var(--paper) 72%,rgba(231,221,205,0));}
+  .day-head h2{font:600 19px var(--serif);color:var(--ink);letter-spacing:-.01em;}
+  .day-head h2 .dow{color:var(--muted);font-weight:500;}
+  .day-head .sum{font:400 12.5px var(--sans);color:var(--faint);}
+  .day-head .sum b{color:var(--oxblood);font-weight:600;}
+
+  /* timeline entries (kit .tl) tuned for narration */
+  .tl{padding-left:26px;}
+  .tl::before{left:7px;}
+  .tl-item{padding-bottom:20px;}
+  .tl-item::before{left:-22px;top:3px;width:11px;height:11px;background:var(--card-2);box-shadow:0 0 0 4px var(--paper);}
+  .tl-item:last-child{padding-bottom:4px;}
+  .ev-row{display:flex;align-items:baseline;gap:12px;}
+  .tl-time{width:42px;flex:none;padding-top:1px;}
+  .ev-body{min-width:0;flex:1;}
+  .ev-title{font:600 14.5px/1.4 var(--sans);color:var(--ink);}
+  .ev-title .who{color:var(--oxblood);}
+  .ev-sub{font:400 12.5px/1.5 var(--sans);color:var(--faint);margin-top:3px;
+    display:flex;align-items:center;gap:9px;flex-wrap:wrap;}
+  .ev-sub .txt{min-width:0;}
+  .lnk{display:inline-flex;align-items:center;gap:4px;font:600 12px var(--sans);color:var(--oxblood);
+    text-decoration:none;border-radius:6px;padding:1px 2px;white-space:nowrap;}
+  .lnk:hover{text-decoration:underline;}
+  .pa{display:inline-flex;align-items:center;gap:6px;font-variant-numeric:tabular-nums;white-space:nowrap;}
+  .pa .b{color:var(--faint);text-decoration:line-through;text-decoration-color:#c6b79e;}
+  .pa .ar{color:var(--gold);vertical-align:-2px;}
+  .pa .a{color:var(--ink-2);font-weight:600;}
+
+  .btn{transition:background .18s,border-color .18s,box-shadow .18s,transform .05s;}
+  .btn:hover{filter:brightness(1.04);}
+  .btn:active{transform:translateY(1px);}
+  .icobtn{background:none;border:none;padding:6px;border-radius:8px;color:var(--faint);cursor:pointer;display:flex;}
+  .icobtn:hover{background:var(--paper-3);color:var(--ink-2);}
+  .icobtn:focus-visible{outline:2px solid var(--oxblood);outline-offset:1px;}
+
+  .btn:focus-visible,.ck:focus-visible,.rowbtn:focus-visible,a:focus-visible,button:focus-visible{outline:2px solid var(--oxblood);outline-offset:2px;}
+  @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-gauge" viewBox="0 0 24 24"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></symbol>
+  <symbol id="i-trend" viewBox="0 0 24 24"><path d="M16 17h6v-6"/><path d="m22 17-8.5-8.5-5 5L2 7"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M9.94 14.06 12 21l2.06-6.94L21 12l-6.94-2.06L12 3 9.94 9.94 3 12z"/></symbol>
+  <symbol id="i-pen" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><polygon points="6 3 20 12 6 21 6 3"/></symbol>
+  <symbol id="i-news" viewBox="0 0 24 24"><path d="M4 22a2 2 0 0 1-2-2V11a2 2 0 0 1 2-2h2"/><path d="M18 2H8a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V6Z"/><path d="M16 14h-6"/><path d="M16 18h-6"/><path d="M10 6h6v4h-6Z"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-cog" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></symbol>
+  <symbol id="i-sort" viewBox="0 0 24 24"><path d="m8 9 4-4 4 4"/><path d="m16 15-4 4-4-4"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></symbol>
+  <symbol id="i-wand" viewBox="0 0 24 24"><path d="m3 21 9-9"/><path d="M15 4V2M15 16v-2M8 9h2M20 9h2M17.8 11.8 19 13M15 9h0M17.8 6.2 19 5M3 21l9-9M12.2 6.2 11 5"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.29 1.51 4.04 3 5.5l7 7Z"/></symbol>
+  <symbol id="i-bubble" viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5Z"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/></symbol>
+  <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></symbol>
+  <symbol id="i-bottle" viewBox="0 0 24 24"><path d="M10 2h4v3l1 2v14a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1V7l1-2Z"/><path d="M9 11h6"/></symbol>
+  <symbol id="i-plug" viewBox="0 0 24 24"><path d="M12 22v-5M9 8V2M15 8V2M5 8h14v3a7 7 0 0 1-14 0Z"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h0"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13A4 4 0 0 1 16 11"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-film" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="18" rx="2"/><path d="M7 3v18M17 3v18M2 9h5M2 15h5M17 9h5M17 15h5"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/></symbol>
+</svg>
+
+<div class="shell">
+  <aside class="rail">
+    <div class="brand"><div class="brand-mark">D</div><div><div class="brand-name">DrinkBring</div><div class="brand-sub">CONTROL</div></div></div>
+    <button class="mode-switch" aria-label="Режим: тренировка">
+      <div class="row between mb8"><span class="kicker">Режим</span><span class="tg"><i></i></span></div>
+      <div class="row g8"><span class="dot dot-amber"></span><span class="w600 f14" style="color:#6a4e16">Тренировка</span></div>
+    </button>
+    <nav class="grow" aria-label="Основна навигация">
+      <div class="nav-sec"><div class="kicker">Операции</div>
+        <a class="nav-item"><svg class="ic"><use href="#i-gauge"/></svg>Пулс</a>
+        <a class="nav-item"><svg class="ic"><use href="#i-grid"/></svg>Каталог<span class="nav-badge">63</span></a>
+        <a class="nav-item"><svg class="ic"><use href="#i-trend"/></svg>Конкуренти<span class="nav-badge dot">274</span></a></div>
+      <div class="nav-sec"><div class="kicker">Растеж</div>
+        <a class="nav-item"><svg class="ic"><use href="#i-spark"/></svg>Социални</a>
+        <a class="nav-item"><svg class="ic"><use href="#i-pen"/></svg>Блог<span class="nav-badge">1</span></a>
+        <a class="nav-item"><svg class="ic"><use href="#i-play"/></svg>Видео студио</a></div>
+      <div class="nav-sec"><div class="kicker">Инструменти</div>
+        <a class="nav-item"><svg class="ic"><use href="#i-news"/></svg>Дайджест</a>
+        <a class="nav-item active" aria-current="page"><svg class="ic"><use href="#i-clock"/></svg>Дневник</a>
+        <a class="nav-item"><svg class="ic"><use href="#i-cog"/></svg>Настройки</a></div>
+    </nav>
+    <div class="acct"><div class="avatar">М</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">Мая</div><div class="f11 faint">собственик</div></div>
+      <button class="icobtn" aria-label="Изход"><svg class="ic ic-sm"><use href="#i-logout"/></svg></button></div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div class="search"><svg class="ic ic-sm"><use href="#i-search"/></svg> Търси в дневника…</div>
+      <div class="grow"></div>
+      <span class="pill"><span class="dot dot-amber"></span>Тренировка</span>
+    </header>
+
+    <div class="content">
+      <!-- page header -->
+      <div class="phead">
+        <div>
+          <div class="eyebrow">Дневник</div>
+          <h1>Хронология</h1>
+          <p class="sub">Всичко, което агентите свършиха <span class="faint">·</span> последните 7 дни.</p>
+        </div>
+        <div class="col end g4" style="align-items:flex-end">
+          <span class="f12 faint">обновено днес 06:30</span>
+        </div>
+      </div>
+
+      <!-- segmented filter + export -->
+      <div class="toolbar">
+        <div class="seg" role="group" aria-label="Филтър по вид">
+          <button class="on" aria-pressed="true">Всички <span class="c">42</span></button>
+          <button aria-pressed="false">Цени <span class="c">14</span></button>
+          <button aria-pressed="false">Каталог <span class="c">11</span></button>
+          <button aria-pressed="false">Социални <span class="c">6</span></button>
+          <button aria-pressed="false">Система <span class="c">11</span></button>
+        </div>
+        <button class="btn btn-secondary btn-sm"><svg class="ic ic-sm"><use href="#i-download"/></svg>Изнеси</button>
+      </div>
+
+      <!-- ============ DAY · TODAY ============ -->
+      <section class="day" aria-labelledby="d-today">
+        <div class="day-head">
+          <h2 id="d-today">Днес <span class="dow">· петък, 20 юни</span></h2>
+          <span class="sum">23 действия <span class="faint">·</span> <b>4 чакат теб</b></span>
+        </div>
+
+        <div class="tl">
+          <div class="tl-item green">
+            <div class="ev-row">
+              <span class="tl-time tnum">08:40</span>
+              <div class="ev-body">
+                <div class="ev-title"><span class="who">Агент Каталог</span> синхронизира 3 059 продукта с CloudCart</div>
+                <div class="ev-sub">
+                  <span class="badge b-green"><svg class="ic ic-xs"><use href="#i-check"/></svg>готово</span>
+                  <span class="txt">наличности и цени сверени <span class="faint">·</span> 0 разминавания</span>
+                  <a class="lnk" href="#">Виж детайли <svg class="ic ic-xs"><use href="#i-chev"/></svg></a>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="tl-item ox">
+            <div class="ev-row">
+              <span class="tl-time tnum">08:12</span>
+              <div class="ev-body">
+                <div class="ev-title"><span class="who">Агент Цени</span> обнови 274 цени след сутрешната проверка</div>
+                <div class="ev-sub">
+                  <span class="badge b-amber tnum">4 чакат теб</span>
+                  <span class="txt">270 в рамките на правилата, 4 надхвърлят ±15% и спират за твоето одобрение</span>
+                  <a class="lnk" href="#">Виж детайли <svg class="ic ic-xs"><use href="#i-chev"/></svg></a>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="tl-item ox">
+            <div class="ev-row">
+              <span class="tl-time tnum">07:55</span>
+              <div class="ev-body">
+                <div class="ev-title"><span class="who">Агент Конкуренти</span> засече спад при eDrinks за джин</div>
+                <div class="ev-sub">
+                  <span class="badge b-ox"><svg class="ic ic-xs"><use href="#i-alert"/></svg>внимание</span>
+                  <span class="txt">Hendrick's 0.7 <span class="pa"><span class="b">52,90 €</span><svg class="ic ic-xs ar" aria-hidden="true"><use href="#i-arrow"/></svg><span class="a">44,50 €</span></span> при eDrinks</span>
+                  <a class="lnk" href="#">Виж детайли <svg class="ic ic-xs"><use href="#i-chev"/></svg></a>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="tl-item">
+            <div class="ev-row">
+              <span class="tl-time tnum">07:20</span>
+              <div class="ev-body">
+                <div class="ev-title"><span class="who">Агент Каталог</span> написа 12 нови AI описания</div>
+                <div class="ev-sub">
+                  <span class="badge b-amber tnum">12 чакат теб</span>
+                  <span class="txt">за джин и розе без текст <span class="faint">·</span> готови за одобрение и качване</span>
+                  <a class="lnk" href="#">Прегледай <svg class="ic ic-xs"><use href="#i-chev"/></svg></a>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="tl-item">
+            <div class="ev-row">
+              <span class="tl-time tnum">06:50</span>
+              <div class="ev-body">
+                <div class="ev-title"><span class="who">Агент Социални</span> насрочи пост за петък, 18:00</div>
+                <div class="ev-sub">
+                  <span class="badge b-gold"><svg class="ic ic-xs"><use href="#i-cal"/></svg>насрочено</span>
+                  <span class="txt">„Лятна селекция розе“ <span class="faint">·</span> Instagram + Facebook <span class="faint">·</span> 3 снимки</span>
+                  <a class="lnk" href="#">Виж детайли <svg class="ic ic-xs"><use href="#i-chev"/></svg></a>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="tl-item green">
+            <div class="ev-row">
+              <span class="tl-time tnum">06:30</span>
+              <div class="ev-body">
+                <div class="ev-title"><span class="who">Агент Дайджест</span> издаде сутрешния отчет</div>
+                <div class="ev-sub">
+                  <span class="badge b-green"><svg class="ic ic-xs"><use href="#i-check"/></svg>готово</span>
+                  <span class="txt">12 магазина сверени <span class="faint">·</span> 274 продукта под нашите цени</span>
+                  <a class="lnk" href="#">Отвори отчета <svg class="ic ic-xs"><use href="#i-chev"/></svg></a>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ DAY · YESTERDAY ============ -->
+      <section class="day" aria-labelledby="d-yday">
+        <div class="day-head">
+          <h2 id="d-yday">Вчера <span class="dow">· 19 юни</span></h2>
+          <span class="sum">18 действия <span class="faint">·</span> <b>0 чакат теб</b></span>
+        </div>
+
+        <div class="tl">
+          <div class="tl-item">
+            <div class="ev-row">
+              <span class="tl-time tnum">16:40</span>
+              <div class="ev-body">
+                <div class="ev-title"><span class="who">Мая</span> одобри 50 описания на едно</div>
+                <div class="ev-sub">
+                  <span class="badge b-green"><svg class="ic ic-xs"><use href="#i-check"/></svg>качено</span>
+                  <span class="txt">текстовете тръгнаха към CloudCart <span class="faint">·</span> от опашката за уиски</span>
+                  <a class="lnk" href="#">Виж детайли <svg class="ic ic-xs"><use href="#i-chev"/></svg></a>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="tl-item ox">
+            <div class="ev-row">
+              <span class="tl-time tnum">14:05</span>
+              <div class="ev-body">
+                <div class="ev-title"><span class="who">Агент Каталог</span> отдели един артикул за проверка</div>
+                <div class="ev-sub">
+                  <span class="badge b-ox"><svg class="ic ic-xs"><use href="#i-alert"/></svg>внимание</span>
+                  <span class="txt">Macallan 18 на 12,90 € изглежда грешка <span class="faint">·</span> в карантина, не се качва</span>
+                  <a class="lnk" href="#">Виж детайли <svg class="ic ic-xs"><use href="#i-chev"/></svg></a>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="tl-item">
+            <div class="ev-row">
+              <span class="tl-time tnum">11:30</span>
+              <div class="ev-body">
+                <div class="ev-title"><span class="who">Агент Видео</span> изготви чернова за ревю</div>
+                <div class="ev-sub">
+                  <span class="badge b-gold"><svg class="ic ic-xs"><use href="#i-film"/></svg>чернова</span>
+                  <span class="txt">„Топ 5 джина за лятото“ <span class="faint">·</span> 0:38 <span class="faint">·</span> 9:16 вертикално</span>
+                  <a class="lnk" href="#">Гледай <svg class="ic ic-xs"><use href="#i-chev"/></svg></a>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="tl-item green">
+            <div class="ev-row">
+              <span class="tl-time tnum">09:15</span>
+              <div class="ev-body">
+                <div class="ev-title"><span class="who">Фрина</span> изпрати нов ценови лист</div>
+                <div class="ev-sub">
+                  <span class="badge b-info"><svg class="ic ic-xs"><use href="#i-upload"/></svg>прието</span>
+                  <span class="txt">840 артикула <span class="faint">·</span> Microinvest .xls <span class="faint">·</span> разчетен и поставен на опашка</span>
+                  <a class="lnk" href="#">Виж детайли <svg class="ic ic-xs"><use href="#i-chev"/></svg></a>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="tl-item green">
+            <div class="ev-row">
+              <span class="tl-time tnum">06:30</span>
+              <div class="ev-body">
+                <div class="ev-title"><span class="who">Агент Дайджест</span> издаде сутрешния отчет</div>
+                <div class="ev-sub">
+                  <span class="badge b-green"><svg class="ic ic-xs"><use href="#i-check"/></svg>готово</span>
+                  <span class="txt">12 магазина сверени <span class="faint">·</span> 261 продукта под нашите цени</span>
+                  <a class="lnk" href="#">Отвори отчета <svg class="ic ic-xs"><use href="#i-chev"/></svg></a>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ DAY · WEDNESDAY ============ -->
+      <section class="day" aria-labelledby="d-wed">
+        <div class="day-head">
+          <h2 id="d-wed">Сряда <span class="dow">· 18 юни</span></h2>
+          <span class="sum">14 действия <span class="faint">·</span> <b>0 чакат теб</b></span>
+        </div>
+
+        <div class="tl">
+          <div class="tl-item green">
+            <div class="ev-row">
+              <span class="tl-time tnum">10:10</span>
+              <div class="ev-body">
+                <div class="ev-title"><span class="who">Агент Социални</span> публикува „Уиски петък“</div>
+                <div class="ev-sub">
+                  <span class="badge b-green"><svg class="ic ic-xs"><use href="#i-check"/></svg>публикувано</span>
+                  <span class="txt">Facebook + Instagram <span class="faint">·</span> 412 импресии за първите 6 часа</span>
+                  <a class="lnk" href="#">Виж детайли <svg class="ic ic-xs"><use href="#i-chev"/></svg></a>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="tl-item ox">
+            <div class="ev-row">
+              <span class="tl-time tnum">08:12</span>
+              <div class="ev-body">
+                <div class="ev-title"><span class="who">Агент Цени</span> обнови 198 цени след сутрешната проверка</div>
+                <div class="ev-sub">
+                  <span class="badge b-green"><svg class="ic ic-xs"><use href="#i-check"/></svg>приложено</span>
+                  <span class="txt">всички в рамките на правилата <span class="faint">·</span> нищо не чакаше теб</span>
+                  <a class="lnk" href="#">Виж детайли <svg class="ic ic-xs"><use href="#i-chev"/></svg></a>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="tl-item green">
+            <div class="ev-row">
+              <span class="tl-time tnum">06:30</span>
+              <div class="ev-body">
+                <div class="ev-title"><span class="who">Агент Дайджест</span> издаде сутрешния отчет</div>
+                <div class="ev-sub">
+                  <span class="badge b-green"><svg class="ic ic-xs"><use href="#i-check"/></svg>готово</span>
+                  <span class="txt">12 магазина сверени <span class="faint">·</span> 198 продукта под нашите цени</span>
+                  <a class="lnk" href="#">Отвори отчета <svg class="ic ic-xs"><use href="#i-chev"/></svg></a>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="row center mt16">
+          <button class="btn btn-ghost btn-sm"><svg class="ic ic-sm"><use href="#i-down"/></svg>Покажи по-стари дни</button>
+        </div>
+      </section>
+
+    </div>
+  </main>
+</div>
+</body>
+</html>

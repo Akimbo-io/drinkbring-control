@@ -1,0 +1,719 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Конкуренти · четири направления · DrinkBring Control</title>
+<link rel="stylesheet" href="kit.css">
+<style>
+  /* rail mode toggle (shared) */
+  .tg{width:30px;height:17px;border-radius:20px;background:#cdb98a;position:relative;flex:none;}
+  .tg.live{background:#9cc09f;}
+  .tg i{position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:#fffdf8;box-shadow:0 1px 2px rgba(0,0,0,.25);}
+  .tg.live i{left:15px;}
+
+  /* ---- page-specific widgets (not in the kit) ---------------------------- */
+
+  /* freshness ribbon: the "trust line" for this money screen */
+  .fresh{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:11px 16px;border-radius:12px;
+    background:var(--card-3);border:1px solid var(--line);}
+  .fresh .seg{display:flex;align-items:center;gap:7px;font:500 12px var(--sans);color:var(--muted);}
+  .fresh .seg b{color:var(--ink);font-weight:600;}
+  .fresh .vr{width:1px;height:18px;background:var(--line);flex:none;}
+
+  /* mini price-versus block (our price → suggested) used in the approval cards */
+  .vs{display:flex;align-items:stretch;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--card-2);}
+  .vs .cell{flex:1;padding:11px 14px;text-align:center;}
+  .vs .cell + .cell{border-left:1px solid var(--line-2);}
+  .vs .cell.tgt{background:var(--gold-soft);}
+  .vs .cap{font:600 9.5px var(--sans);letter-spacing:.13em;text-transform:uppercase;color:var(--faint);}
+  .vs .num{font:600 21px var(--serif);color:var(--ink);font-variant-numeric:tabular-nums;line-height:1;margin-top:6px;}
+  .vs .num.tgt{color:var(--gold);}
+  .vs .num.ox{color:var(--oxblood);}
+  .vs .sub{font:400 10.5px var(--mono);color:var(--faint);margin-top:5px;}
+  .arr{display:flex;align-items:center;color:var(--gold-2);font-size:16px;padding:0 2px;}
+
+  /* approval card (queue direction) */
+  .ac{border:1px solid var(--line);border-radius:14px;background:var(--card-2);box-shadow:var(--shadow);overflow:hidden;}
+  .ac + .ac{margin-top:14px;}
+  .ac-top{display:flex;align-items:flex-start;gap:14px;padding:15px 18px 0;}
+  .ac-foot{display:flex;align-items:center;gap:10px;padding:13px 18px;margin-top:13px;border-top:1px solid var(--line-2);background:var(--card-3);}
+  .seal{width:42px;height:42px;border-radius:11px;display:flex;align-items:center;justify-content:center;font-size:18px;flex:none;}
+  .conf-bar{height:5px;border-radius:20px;background:var(--paper-3);overflow:hidden;width:62px;}
+  .conf-bar > i{display:block;height:100%;}
+
+  /* outlier / quarantine strip */
+  .quar{border:1px dashed #d8b9a0;border-radius:12px;background:#f7ece2;padding:13px 16px;}
+
+  /* split master-detail (dir 03) · extends kit .split with a comparison column */
+  .cmp-bar{height:9px;border-radius:20px;background:var(--paper-3);position:relative;overflow:hidden;}
+  .cmp-bar > i{position:absolute;top:0;bottom:0;border-radius:20px;}
+  .hist{display:flex;align-items:flex-end;gap:6px;height:54px;}
+  .hist > i{flex:1;border-radius:2px 2px 0 0;background:var(--line-strong);}
+  .hist > i.us{background:var(--oxblood);}
+  .hist > i.them{background:var(--gold-2);}
+
+  /* board / dashboard tiles (dir 04) */
+  .pager{display:flex;align-items:center;gap:4px;}
+  .pg{min-width:28px;height:28px;border-radius:7px;border:1px solid var(--line);background:var(--card-2);
+    display:flex;align-items:center;justify-content:center;font:600 12px var(--mono);color:var(--muted);cursor:pointer;}
+  .pg.on{background:var(--oxblood);color:#fbf2ea;border-color:var(--oxblood);}
+
+  .tbl td .applied{color:var(--green);font-weight:600;}
+  .sort-th{cursor:pointer;}
+  .sort-th .ar{color:var(--gold-2);margin-left:3px;font-size:10px;}
+</style>
+</head>
+<body>
+<div class="canvas">
+
+  <!-- ===================== SHOWCASE HEAD ===================== -->
+  <header class="sc-head">
+    <div class="eyebrow">DrinkBring Control · проучване на оформление</div>
+    <h1>Конкуренти · четири направления</h1>
+    <p>Същият екран, същите реални данни, четири структурно различни оформления за един и същ въпрос: <em>къде конкурент ни бие по цена и какво да одобря, преди парите да се разместят.</em> Тук се движат реални пари, затова всяко направление пази едни и същи предпазители: пресни данни с дата на проверката, странните двойки в карантина настрана, и нищо не пипа магазина без твоето „Одобри“. Превърти надолу. Препоръката е в края. Цветовете са еднакви навсякъде, сравняваме <em>подредбата</em>.</p>
+  </header>
+
+  <!-- ===================== DIRECTION 01 · ОПАШКА ЗА ОДОБРЕНИЕ ===================== -->
+  <section class="dir">
+    <div class="dir-head">
+      <div class="dir-label"><span class="n">01</span> Опашка за одобрение · карти едно по едно</div>
+      <div class="dir-why">Героят е решението, не таблицата. Всяко предложение е карта: нашата цена → предложената, с кого се бием и колко сме сигурни в съвпадението. Одобряваш или отхвърляш едно по едно, като преглеждаш пощата. Странните двойки (мини бутилка срещу литър) са извадени в карантина отгоре, за да не цапат опашката. Най-малко мисловно натоварване за Фрина.</div>
+    </div>
+    <div class="spec">
+      <div><b>Структура</b>лента свежест → карантина → ГОЛЯМА опашка карти „за одобрение“ → сгъната таблица всички</div>
+      <div><b>Фокус</b>действието: одобри/отхвърли една корекция, без да четеш цяла таблица</div>
+      <div><b>Сравнение и предпазители</b>в самата карта: нашата → предложена, конкурент, сигурност. Карантина отделена, защита −25%, „нищо не се прилага само“ пред очите</div>
+      <div><b>Моб.</b>отлично, картите се подреждат вертикално без прекрояване</div>
+    </div>
+    <div class="frame">
+      <div class="shell">
+        <!-- RAIL -->
+        <aside class="rail">
+          <div class="brand"><div class="brand-mark">D</div><div><div class="brand-name">DrinkBring</div><div class="brand-sub">CONTROL</div></div></div>
+          <div class="mode-switch"><div class="row between mb8"><span class="kicker">Режим</span><span class="tg"><i></i></span></div><div class="row g8"><span class="dot dot-amber"></span><span class="w600 f14" style="color:#6a4e16">Тренировка</span></div></div>
+          <nav class="grow">
+            <div class="nav-sec"><div class="kicker">Операции</div>
+              <div class="nav-item"><span class="nav-ico">◎</span>Пулс</div>
+              <div class="nav-item"><span class="nav-ico">▦</span>Каталог<span class="nav-badge">51</span></div>
+              <div class="nav-item active"><span class="nav-ico">⇄</span>Конкуренти<span class="nav-badge dot">274</span></div></div>
+            <div class="nav-sec"><div class="kicker">Растеж</div>
+              <div class="nav-item"><span class="nav-ico">✦</span>Социални</div>
+              <div class="nav-item"><span class="nav-ico">✎</span>Блог<span class="nav-badge">1</span></div>
+              <div class="nav-item"><span class="nav-ico">▶</span>Видео студио</div></div>
+            <div class="nav-sec"><div class="kicker">Инструменти</div>
+              <div class="nav-item"><span class="nav-ico">▤</span>Дайджест</div>
+              <div class="nav-item"><span class="nav-ico">◷</span>Дневник</div>
+              <div class="nav-item"><span class="nav-ico">⚙</span>Настройки</div></div>
+          </nav>
+          <div class="acct"><div class="avatar">М</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">Мая</div><div class="f11 faint">собственик</div></div><span class="faint" style="cursor:pointer">⎋</span></div>
+        </aside>
+        <!-- MAIN -->
+        <div class="main">
+          <div class="topbar"><div class="search"><span>⌕</span> Търси продукт, цена…</div><div class="grow"></div><span class="pill"><span class="dot dot-amber"></span>Тренировка</span><span style="font-size:18px">⌁</span></div>
+          <div class="content">
+            <div class="page-head"><div class="eyebrow">Конкуренти</div><div class="page-title">Ценова разузнаваща мрежа</div><div class="page-desc">274 продукта се продават по-евтино у конкурент. Прегледай предложенията и одобри едно по едно. Нищо не се прилага само.</div></div>
+
+            <!-- freshness ribbon (trust line) -->
+            <div class="fresh">
+              <div class="seg"><span class="dot dot-green"></span>Последна проверка: <b>20 юни, 06:30</b></div>
+              <span class="vr"></span>
+              <div class="seg">📡 <b>12</b> магазина сверени</div>
+              <span class="vr"></span>
+              <div class="seg">следим <b>2 140</b> продукта</div>
+              <div class="grow"></div>
+              <span class="btn btn-secondary btn-sm">↻ Провери цените сега</span>
+            </div>
+
+            <!-- quarantine: outliers OUT of the queue -->
+            <div class="quar">
+              <div class="row between">
+                <div class="row g8"><span style="color:var(--amber);font-size:15px">⚑</span><span class="w600 f13" style="color:#6a4e16">3 двойки в карантина · извън опашката</span></div>
+                <span class="btn btn-ghost btn-sm">Виж за проверка →</span>
+              </div>
+              <div class="f12 muted mt6">Разлика над 2×, почти сигурно различен обем или сбъркана цена, не пазарен сигнал. Не става предложение, докато не се провери.</div>
+              <div class="row g8 mt8 wrap">
+                <span class="pill" style="background:#fbf1e8"><span class="b-danger badge tnum">×5,0</span>Beluga Gold 0.05 мини · 17,18 € срещу нашите 85,90 €</span>
+                <span class="pill" style="background:#fbf1e8"><span class="b-danger badge tnum">×2,3</span>Hennessy VS подаръчен · различен комплект</span>
+              </div>
+            </div>
+
+            <!-- the hero approval queue -->
+            <div class="card raised">
+              <div class="card-head">
+                <div><div class="card-title serif">Предложени корекции на цени</div><div class="card-desc">Агентът предлага, ти одобряваш. Изравнява най-ниската, закръгля до .99, само сигурни съвпадения (≥70%).</div></div>
+                <span class="badge b-ox tnum">23 чакат одобрение</span>
+              </div>
+              <div class="card-body">
+
+                <!-- card 1 -->
+                <div class="ac">
+                  <div class="ac-top">
+                    <div class="seal chip-ox">⇄</div>
+                    <div class="grow">
+                      <div class="row between">
+                        <div><div class="w600 f15" style="color:var(--ink)">Glenfiddich 12 г. · 0.7</div><div class="f11 faint mono">WHIS-0421 · CloudCart #20418</div></div>
+                        <div class="col end g4"><span class="badge b-danger tnum">−16,8%</span><div class="row g6"><span class="f11 faint">сигурност</span><span class="conf-bar"><i style="width:91%;background:var(--green)"></i></span><span class="f11 w600" style="color:var(--green)">91%</span></div></div>
+                      </div>
+                      <div class="vs mt12">
+                        <div class="cell"><div class="cap">Живо в магазина</div><div class="num">41,90 €</div><div class="sub">наличност 14</div></div>
+                        <div class="arr">→</div>
+                        <div class="cell"><div class="cap">Най-ниска у конкурент</div><div class="num ox">34,90 €</div><div class="sub">Vinprom.bg</div></div>
+                        <div class="arr">→</div>
+                        <div class="cell tgt"><div class="cap">Предложена цена</div><div class="num tgt">34,99 €</div><div class="sub">изравнено · .99</div></div>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="ac-foot">
+                    <span class="f12 muted">Изравнява най-ниската на пазара (закръглено до .99).</span>
+                    <div class="grow"></div>
+                    <span class="btn btn-ghost btn-sm">⊘ Отхвърли</span>
+                    <span class="btn btn-secondary btn-sm">⛉ Симулирай</span>
+                    <span class="btn btn-primary btn-sm">✓ Прегледай и одобри</span>
+                  </div>
+                </div>
+
+                <!-- card 2 -->
+                <div class="ac">
+                  <div class="ac-top">
+                    <div class="seal chip-ox">⇄</div>
+                    <div class="grow">
+                      <div class="row between">
+                        <div><div class="w600 f15" style="color:var(--ink)">Bombay Sapphire · 1 л</div><div class="f11 faint mono">GIN-0118 · CloudCart #20691</div></div>
+                        <div class="col end g4"><span class="badge b-danger tnum">−15,4%</span><div class="row g6"><span class="f11 faint">сигурност</span><span class="conf-bar"><i style="width:78%;background:var(--green)"></i></span><span class="f11 w600" style="color:var(--green)">78%</span></div></div>
+                      </div>
+                      <div class="vs mt12">
+                        <div class="cell"><div class="cap">Живо в магазина</div><div class="num">28,50 €</div><div class="sub">наличност 6</div></div>
+                        <div class="arr">→</div>
+                        <div class="cell"><div class="cap">Най-ниска у конкурент</div><div class="num ox">24,10 €</div><div class="sub">eDrinks.bg</div></div>
+                        <div class="arr">→</div>
+                        <div class="cell tgt"><div class="cap">Предложена цена</div><div class="num tgt">23,99 €</div><div class="sub">изравнено · .99</div></div>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="ac-foot">
+                    <span class="f12 muted">Изравнява най-ниската на пазара (закръглено до .99).</span>
+                    <div class="grow"></div>
+                    <span class="btn btn-ghost btn-sm">⊘ Отхвърли</span>
+                    <span class="btn btn-secondary btn-sm">⛉ Симулирай</span>
+                    <span class="btn btn-primary btn-sm">✓ Прегледай и одобри</span>
+                  </div>
+                </div>
+
+                <!-- card 3 · CAPPED by the -25% guard -->
+                <div class="ac" style="border-color:#e6cf94">
+                  <div class="ac-top">
+                    <div class="seal chip-amber">⚑</div>
+                    <div class="grow">
+                      <div class="row between">
+                        <div><div class="w600 f15" style="color:var(--ink)">Jägermeister · 0.7</div><div class="f11 faint mono">LIQ-0331 · CloudCart #21077</div></div>
+                        <div class="col end g4"><span class="badge b-amber tnum">−25,0% таван</span><div class="row g6"><span class="f11 faint">сигурност</span><span class="conf-bar"><i style="width:72%;background:var(--green)"></i></span><span class="f11 w600" style="color:var(--green)">72%</span></div></div>
+                      </div>
+                      <div class="vs mt12">
+                        <div class="cell"><div class="cap">Живо в магазина</div><div class="num">19,90 €</div><div class="sub">наличност 22</div></div>
+                        <div class="arr">→</div>
+                        <div class="cell"><div class="cap">Най-ниска у конкурент</div><div class="num ox">13,50 €</div><div class="sub">Dire46.bg</div></div>
+                        <div class="arr">→</div>
+                        <div class="cell tgt"><div class="cap">Предложена цена</div><div class="num tgt">14,99 €</div><div class="sub">спряно на тавана</div></div>
+                      </div>
+                      <div class="row g8 mt12" style="background:var(--amber-soft);border:1px solid #e6cf94;border-radius:9px;padding:8px 11px">
+                        <span style="color:var(--amber)">⚑</span><span class="f12" style="color:#6a4e16">Ограничено до −25% защита. Провери съвпадението, конкурентната цена е още по-ниска.</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="ac-foot">
+                    <span class="f12 muted">Защитата спря по-голямо падане. Отвори, за да решиш ти.</span>
+                    <div class="grow"></div>
+                    <span class="btn btn-ghost btn-sm">⊘ Отхвърли</span>
+                    <span class="btn btn-secondary btn-sm">⛉ Симулирай</span>
+                    <span class="btn btn-primary btn-sm">✓ Прегледай и одобри</span>
+                  </div>
+                </div>
+
+                <!-- card 4 · ALREADY APPLIED -->
+                <div class="ac" style="opacity:.72">
+                  <div class="ac-top">
+                    <div class="seal chip-green">✓</div>
+                    <div class="grow">
+                      <div class="row between">
+                        <div><div class="w600 f15" style="color:var(--ink)">Aperol · 1 л</div><div class="f11 faint mono">LIQ-0207 · CloudCart #20120</div></div>
+                        <span class="badge b-green">Приложена · 08:12</span>
+                      </div>
+                      <div class="f12 muted mt8">17,90 € → <b style="color:var(--ink)">15,99 €</b> · ти одобри · записано в дневника (№4471), може да се върне.</div>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="row center mt16"><span class="btn btn-ghost btn-sm">Покажи останалите 19 предложения ↓</span></div>
+              </div>
+            </div>
+
+            <!-- collapsed full table -->
+            <div class="card flush" style="border-radius:11px"><div class="row between" style="padding:14px 18px">
+              <div class="row g10"><span class="ico-chip chip-gold">▦</span><div><div class="w600 f13" style="color:var(--ink)">Цени днес · цялата таблица</div><div class="f11 faint">2 140 следени продукта · подреди и изнеси в CSV</div></div></div>
+              <span class="btn btn-secondary btn-sm">Разгъни таблицата ↓</span>
+            </div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== DIRECTION 02 · ТАБЛИЦА · СОРТИРУЕМА ===================== -->
+  <section class="dir">
+    <div class="dir-head">
+      <div class="dir-label"><span class="n">02</span> Таблица · сортируема с лента свежест</div>
+      <div class="dir-why">За оператор, който вярва на цялата картина наведнъж. Една плътна, сортируема ценова маса с честна страница (първите 50 от 2 140, не извадка) и пагинация. Лента свежест отгоре, действието „Прегледай“ седи в реда. Карантината е тънък ред под таблицата. Това е най-близо до текущия екран, но подредено и с дишащ ритъм.</div>
+    </div>
+    <div class="spec">
+      <div><b>Структура</b>лента свежест → числова лента → ГОЛЯМА сортируема таблица + пагинация → ред карантина</div>
+      <div><b>Фокус</b>обзор: всички цени, позиция, тренд, разлика на един екран</div>
+      <div><b>Сравнение и предпазители</b>колони рамо до рамо: наша · най-ниска · пазар ср/макс · позиция. Честни тотали (50 от 2 140), карантина под чертата</div>
+      <div><b>Моб.</b>таблицата скролва хоризонтално, важните колони се закотвят</div>
+    </div>
+    <div class="frame">
+      <div class="shell">
+        <aside class="rail">
+          <div class="brand"><div class="brand-mark">D</div><div><div class="brand-name">DrinkBring</div><div class="brand-sub">CONTROL</div></div></div>
+          <div class="mode-switch"><div class="row between mb8"><span class="kicker">Режим</span><span class="tg"><i></i></span></div><div class="row g8"><span class="dot dot-amber"></span><span class="w600 f14" style="color:#6a4e16">Тренировка</span></div></div>
+          <nav class="grow">
+            <div class="nav-sec"><div class="kicker">Операции</div>
+              <div class="nav-item"><span class="nav-ico">◎</span>Пулс</div>
+              <div class="nav-item"><span class="nav-ico">▦</span>Каталог<span class="nav-badge">51</span></div>
+              <div class="nav-item active"><span class="nav-ico">⇄</span>Конкуренти<span class="nav-badge dot">274</span></div></div>
+            <div class="nav-sec"><div class="kicker">Растеж</div>
+              <div class="nav-item"><span class="nav-ico">✦</span>Социални</div>
+              <div class="nav-item"><span class="nav-ico">✎</span>Блог<span class="nav-badge">1</span></div>
+              <div class="nav-item"><span class="nav-ico">▶</span>Видео студио</div></div>
+            <div class="nav-sec"><div class="kicker">Инструменти</div>
+              <div class="nav-item"><span class="nav-ico">▤</span>Дайджест</div>
+              <div class="nav-item"><span class="nav-ico">◷</span>Дневник</div>
+              <div class="nav-item"><span class="nav-ico">⚙</span>Настройки</div></div>
+          </nav>
+          <div class="acct"><div class="avatar">М</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">Мая</div><div class="f11 faint">собственик</div></div><span class="faint" style="cursor:pointer">⎋</span></div>
+        </aside>
+        <div class="main">
+          <div class="topbar"><div class="search"><span>⌕</span> Търси продукт, цена…</div><div class="grow"></div><span class="pill"><span class="dot dot-amber"></span>Тренировка</span><span style="font-size:18px">⌁</span></div>
+          <div class="content">
+            <div class="row between start">
+              <div class="page-head"><div class="eyebrow">Конкуренти</div><div class="page-title">Цени днес</div><div class="page-desc">Сравнение по продукт спрямо най-ниската цена в мрежата. Подреди по която колона искаш.</div></div>
+              <div class="row g8"><span class="btn btn-secondary btn-sm">⬇ Изтегли CSV</span><span class="btn btn-secondary btn-sm">↻ Провери цените</span></div>
+            </div>
+
+            <!-- freshness ribbon -->
+            <div class="fresh">
+              <div class="seg"><span class="dot dot-green"></span>Последна проверка: <b>20 юни, 06:30</b></div>
+              <span class="vr"></span>
+              <div class="seg">📡 <b>12</b> магазина</div>
+              <span class="vr"></span>
+              <div class="seg"><span class="badge b-ox tnum">274</span> под нашата цена</div>
+              <div class="grow"></div>
+              <div class="seg muted">пазим <b>90</b> дни история</div>
+            </div>
+
+            <!-- thin number strip (not 4 floating cards) -->
+            <div class="card flush" style="border-radius:11px"><div class="row" style="padding:2px 0">
+              <div class="grow col g4" style="padding:13px 20px;border-right:1px solid var(--line-2)"><span class="kicker">Под нашата цена</span><span class="display f20 tnum ox">274</span><span class="f11 faint">конкуренти ни бият</span></div>
+              <div class="grow col g4" style="padding:13px 20px;border-right:1px solid var(--line-2)"><span class="kicker">Над нашата цена</span><span class="display f20 tnum" style="color:var(--green)">1 612</span><span class="f11 faint">ние сме конкурентни</span></div>
+              <div class="grow col g4" style="padding:13px 20px;border-right:1px solid var(--line-2)"><span class="kicker">Следени продукти</span><span class="display f20 tnum">2 140</span><span class="f11 faint">след първото сканиране</span></div>
+              <div class="grow col g4" style="padding:13px 20px"><span class="kicker">За проверка</span><span class="display f20 tnum" style="color:var(--amber)">9</span><span class="f11 faint">странни двойки</span></div>
+            </div></div>
+
+            <!-- the big sortable table -->
+            <div class="card">
+              <div class="card-head"><div><div class="card-title">Сравнение по продукт</div><div class="card-desc">Кликни заглавие на колона, за да подредиш. Подреждането пренарежда заредените редове.</div></div>
+                <span class="badge b-gold tnum">подредено: Разлика ↓</span></div>
+              <div class="card-body" style="padding-top:6px">
+                <table class="tbl">
+                  <thead><tr>
+                    <th class="sort-th">Продукт</th>
+                    <th class="sort-th right">Нашата</th>
+                    <th class="sort-th right">Най-ниска</th>
+                    <th>Магазин</th>
+                    <th class="right">Пазар ср / макс</th>
+                    <th class="sort-th right">Разлика<span class="ar">▼</span></th>
+                    <th>Тренд 7д</th>
+                    <th class="sort-th right">Позиция</th>
+                    <th class="right">Действие</th>
+                  </tr></thead>
+                  <tbody>
+                    <tr>
+                      <td><div class="w600" style="color:var(--ink)">Glenfiddich 12 г.</div><div class="sub mono">WHIS-0421</div></td>
+                      <td class="right tnum nowrap">41,90 €</td>
+                      <td class="right tnum nowrap">34,90 €</td>
+                      <td><span class="f12">Vinprom.bg</span> <span class="badge b-green tnum">91%</span></td>
+                      <td class="right tnum faint">38,40 / 49,90 €</td>
+                      <td class="right"><span class="badge b-danger tnum">−7,00 €</span></td>
+                      <td><span class="f12" style="color:var(--green)">▲ +1,2%</span></td>
+                      <td class="right tnum faint">7 / 9</td>
+                      <td class="right"><span class="btn btn-secondary btn-sm">Прегледай</span></td>
+                    </tr>
+                    <tr>
+                      <td><div class="w600" style="color:var(--ink)">Bombay Sapphire 1л</div><div class="sub mono">GIN-0118</div></td>
+                      <td class="right tnum nowrap">28,50 €</td>
+                      <td class="right tnum nowrap">24,10 €</td>
+                      <td><span class="f12">eDrinks.bg</span> <span class="badge b-green tnum">78%</span></td>
+                      <td class="right tnum faint">27,80 / 32,40 €</td>
+                      <td class="right"><span class="badge b-danger tnum">−4,40 €</span></td>
+                      <td><span class="f12" style="color:var(--oxblood)">▼ −0,8%</span></td>
+                      <td class="right tnum faint">6 / 8</td>
+                      <td class="right"><span class="btn btn-secondary btn-sm">Прегледай</span></td>
+                    </tr>
+                    <tr>
+                      <td><div class="w600" style="color:var(--ink)">Grey Goose 0.7</div><div class="sub mono">VOD-0203</div></td>
+                      <td class="right tnum nowrap">46,00 €</td>
+                      <td class="right tnum nowrap">42,30 €</td>
+                      <td><span class="f12">Bottega.bg</span> <span class="badge b-amber tnum">63%</span></td>
+                      <td class="right tnum faint">45,10 / 51,00 €</td>
+                      <td class="right"><span class="badge b-danger tnum">−3,70 €</span></td>
+                      <td><span class="f12 faint">0,0%</span></td>
+                      <td class="right tnum faint">4 / 7</td>
+                      <td class="right"><span class="btn btn-secondary btn-sm">Прегледай</span></td>
+                    </tr>
+                    <tr>
+                      <td><div class="w600" style="color:var(--ink)">Jameson 0.7</div><div class="sub mono">WHIS-0090</div></td>
+                      <td class="right tnum nowrap">23,90 €</td>
+                      <td class="right tnum nowrap">21,50 €</td>
+                      <td><span class="f12">Vinprom.bg</span> <span class="badge b-green tnum">88%</span></td>
+                      <td class="right tnum faint">23,10 / 26,50 €</td>
+                      <td class="right"><span class="badge b-danger tnum">−2,40 €</span></td>
+                      <td><span class="f12" style="color:var(--green)">▲ +0,4%</span></td>
+                      <td class="right tnum faint">5 / 9</td>
+                      <td class="right"><span class="btn btn-secondary btn-sm">Прегледай</span></td>
+                    </tr>
+                    <tr>
+                      <td><div class="w600" style="color:var(--ink)">Johnnie Walker Black 0.7</div><div class="sub mono">WHIS-0155</div></td>
+                      <td class="right tnum nowrap">32,90 €</td>
+                      <td class="right tnum nowrap">30,99 €</td>
+                      <td><span class="f12">Dire46.bg</span> <span class="badge b-green tnum">84%</span></td>
+                      <td class="right tnum faint">33,20 / 37,90 €</td>
+                      <td class="right"><span class="badge b-danger tnum">−1,91 €</span></td>
+                      <td><span class="f12" style="color:var(--green)">▲ +2,1%</span></td>
+                      <td class="right tnum faint">3 / 8</td>
+                      <td class="right"><span class="applied">✓ Приложена</span></td>
+                    </tr>
+                    <tr>
+                      <td><div class="w600" style="color:var(--ink)">Hennessy VS 0.7</div><div class="sub mono">COG-0011</div></td>
+                      <td class="right tnum nowrap">39,90 €</td>
+                      <td class="right tnum nowrap">41,80 €</td>
+                      <td><span class="f12">eDrinks.bg</span> <span class="badge b-green tnum">90%</span></td>
+                      <td class="right tnum faint">43,50 / 48,00 €</td>
+                      <td class="right"><span class="badge b-green tnum">+1,90 €</span></td>
+                      <td><span class="f12 faint">0,0%</span></td>
+                      <td class="right tnum faint">1 / 7</td>
+                      <td class="right faint f12">водим</td>
+                    </tr>
+                    <tr>
+                      <td><div class="w600" style="color:var(--ink)">Campari 1л</div><div class="sub mono">LIQ-0044</div></td>
+                      <td class="right tnum nowrap">18,50 €</td>
+                      <td class="right tnum nowrap">19,90 €</td>
+                      <td><span class="f12">Bottega.bg</span> <span class="badge b-green tnum">81%</span></td>
+                      <td class="right tnum faint">20,40 / 23,10 €</td>
+                      <td class="right"><span class="badge b-green tnum">+1,40 €</span></td>
+                      <td><span class="f12" style="color:var(--green)">▲ +0,9%</span></td>
+                      <td class="right tnum faint">1 / 6</td>
+                      <td class="right faint f12">водим</td>
+                    </tr>
+                  </tbody>
+                </table>
+
+                <!-- honest totals + pagination -->
+                <div class="row between mt16 wrap g12">
+                  <span class="f12 faint">Показваме <b style="color:var(--ink)">1–50</b> от <b style="color:var(--ink)">2 140</b> следени продукта. Най-големите разлики са отгоре.</span>
+                  <div class="pager">
+                    <span class="pg">‹</span>
+                    <span class="pg on">1</span><span class="pg">2</span><span class="pg">3</span><span class="pg">4</span>
+                    <span class="faint f12" style="padding:0 4px">…</span><span class="pg">43</span>
+                    <span class="pg">›</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- quarantine strip under the table -->
+            <div class="quar">
+              <div class="row between"><div class="row g8"><span style="color:var(--amber)">⚑</span><span class="w600 f13" style="color:#6a4e16">За проверка · 9 сравнения с разлика над 2×</span></div><span class="btn btn-ghost btn-sm">Отвори списъка →</span></div>
+              <div class="f12 muted mt4">Държим ги извън корекциите: грешна цена, различен обем или (рядко) грешно съвпадение. Поправи при източника.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== DIRECTION 03 · РАЗДЕЛ · ДВОЙКА + СРАВНЕНИЕ ===================== -->
+  <section class="dir">
+    <div class="dir-head">
+      <div class="dir-label"><span class="n">03</span> Раздел · двойка и сравнение едно до друго</div>
+      <div class="dir-why">Майстор-детайл за внимателно решение. Вляво тесен списък с продуктите, които ни бият, подредени по разлика. Вдясно избраната двойка едно до друго: ние срещу конкурента, кривата на цената за 30 дни, и решението долу. Подходящо, когато операторът иска да разгледа всеки случай, а не да пуска корекции на конвейер.</div>
+    </div>
+    <div class="spec">
+      <div><b>Структура</b>лента свежест → split: списък двойки (ляво) | едно-до-друго сравнение + история + решение (дясно)</div>
+      <div><b>Фокус</b>един случай на дълбоко: разгледай, сравни, реши</div>
+      <div><b>Сравнение и предпазители</b>централно: ние срещу тях рамо до рамо + 30-дневна крива. Живата цена в детайла, защита −25% видима, историята показва дали падането е реално</div>
+      <div><b>Моб.</b>списъкът става горен избор, детайлът пада отдолу на цял екран</div>
+    </div>
+    <div class="frame">
+      <div class="shell">
+        <aside class="rail">
+          <div class="brand"><div class="brand-mark">D</div><div><div class="brand-name">DrinkBring</div><div class="brand-sub">CONTROL</div></div></div>
+          <div class="mode-switch live"><div class="row between mb8"><span class="kicker">Режим</span><span class="tg live"><i></i></span></div><div class="row g8"><span class="dot dot-green"></span><span class="w600 f14" style="color:#23492f">На живо</span></div></div>
+          <nav class="grow">
+            <div class="nav-sec"><div class="kicker">Операции</div>
+              <div class="nav-item"><span class="nav-ico">◎</span>Пулс</div>
+              <div class="nav-item"><span class="nav-ico">▦</span>Каталог<span class="nav-badge">51</span></div>
+              <div class="nav-item active"><span class="nav-ico">⇄</span>Конкуренти<span class="nav-badge dot">274</span></div></div>
+            <div class="nav-sec"><div class="kicker">Растеж</div>
+              <div class="nav-item"><span class="nav-ico">✦</span>Социални</div>
+              <div class="nav-item"><span class="nav-ico">✎</span>Блог<span class="nav-badge">1</span></div>
+              <div class="nav-item"><span class="nav-ico">▶</span>Видео студио</div></div>
+            <div class="nav-sec"><div class="kicker">Инструменти</div>
+              <div class="nav-item"><span class="nav-ico">▤</span>Дайджест</div>
+              <div class="nav-item"><span class="nav-ico">◷</span>Дневник</div>
+              <div class="nav-item"><span class="nav-ico">⚙</span>Настройки</div></div>
+          </nav>
+          <div class="acct"><div class="avatar">М</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">Мая</div><div class="f11 faint">собственик</div></div><span class="faint" style="cursor:pointer">⎋</span></div>
+        </aside>
+        <div class="main">
+          <div class="topbar"><div class="search"><span>⌕</span> Търси продукт, цена…</div><div class="grow"></div><span class="pill"><span class="dot dot-green"></span>На живо</span><span style="font-size:18px">⌁</span></div>
+          <div class="content">
+            <div class="page-head"><div class="eyebrow">Конкуренти</div><div class="page-title">Преглед на двойка</div><div class="page-desc">Избери продукт вляво. Разгледай ние срещу конкурента едно до друго и реши спокойно.</div></div>
+
+            <div class="fresh">
+              <div class="seg"><span class="dot dot-green"></span>Последна проверка: <b>20 юни, 06:30</b></div>
+              <span class="vr"></span><div class="seg">📡 <b>12</b> магазина</div>
+              <span class="vr"></span><div class="seg"><span class="badge b-ox tnum">274</span> чакат преглед</div>
+              <div class="grow"></div><span class="btn btn-secondary btn-sm">↻ Провери цените</span>
+            </div>
+
+            <!-- master-detail split -->
+            <div class="split" style="min-height:430px">
+              <!-- LIST -->
+              <div class="split-list">
+                <div class="row between" style="padding:12px 16px;border-bottom:1px solid var(--line)"><span class="kicker">Бият ни · 274</span><span class="badge b-quiet tnum">разлика ↓</span></div>
+                <div class="list-row sel">
+                  <div class="row between"><span class="w600 f13" style="color:var(--ink)">Glenfiddich 12 г.</span><span class="badge b-danger tnum">−16,8%</span></div>
+                  <div class="f11 faint mt4">41,90 € срещу 34,90 € · Vinprom.bg <span class="badge b-green tnum" style="padding:0 6px">91%</span></div>
+                </div>
+                <div class="list-row">
+                  <div class="row between"><span class="w600 f13" style="color:var(--ink)">Bombay Sapphire 1л</span><span class="badge b-danger tnum">−15,4%</span></div>
+                  <div class="f11 faint mt4">28,50 € срещу 24,10 € · eDrinks.bg <span class="badge b-green tnum" style="padding:0 6px">78%</span></div>
+                </div>
+                <div class="list-row">
+                  <div class="row between"><span class="w600 f13" style="color:var(--ink)">Jägermeister 0.7</span><span class="badge b-amber tnum">таван</span></div>
+                  <div class="f11 faint mt4">19,90 € срещу 13,50 € · Dire46.bg <span class="badge b-green tnum" style="padding:0 6px">72%</span></div>
+                </div>
+                <div class="list-row">
+                  <div class="row between"><span class="w600 f13" style="color:var(--ink)">Grey Goose 0.7</span><span class="badge b-danger tnum">−8,0%</span></div>
+                  <div class="f11 faint mt4">46,00 € срещу 42,30 € · Bottega.bg <span class="badge b-amber tnum" style="padding:0 6px">63%</span></div>
+                </div>
+                <div class="list-row" style="opacity:.6">
+                  <div class="row between"><span class="w600 f13" style="color:var(--ink)">Aperol 1л</span><span class="badge b-green">приложена</span></div>
+                  <div class="f11 faint mt4">15,99 € · одобрена днес 08:12</div>
+                </div>
+                <div class="row center" style="padding:11px"><span class="f11 faint">1–6 от 274 · превърти за още</span></div>
+              </div>
+
+              <!-- DETAIL -->
+              <div class="split-detail" style="background:var(--card-2)">
+                <div class="row between start" style="padding:18px 22px 0">
+                  <div><div class="card-title serif" style="font-size:19px">Glenfiddich 12 г. · 0.7</div><div class="f11 faint mono mt4">WHIS-0421 · CloudCart #20418 · живо в магазина 41,90 €</div></div>
+                  <span class="pill"><span class="dot dot-green"></span>живата цена сверена сега</span>
+                </div>
+
+                <!-- side-by-side us vs them -->
+                <div class="row stretch g16" style="padding:16px 22px">
+                  <div class="card flush grow" style="background:var(--card-3);border:1px solid var(--line);border-radius:12px;padding:15px 17px">
+                    <div class="row between mb8"><span class="kicker">Ние · drinkbring.com</span><span class="badge b-quiet">наша</span></div>
+                    <div class="display" style="font-size:30px">41,90 €</div>
+                    <div class="f12 faint mt6">позиция 7 от 9 · наличност 14</div>
+                  </div>
+                  <div class="arr" style="font-size:20px">⇄</div>
+                  <div class="card flush grow" style="background:#fbf1ee;border:1px solid #e8c2bd;border-radius:12px;padding:15px 17px">
+                    <div class="row between mb8"><span class="kicker">Конкурент · Vinprom.bg</span><span class="badge b-ox tnum">91%</span></div>
+                    <div class="display ox" style="font-size:30px">34,90 €</div>
+                    <div class="f12 faint mt6">най-ниска в мрежата · отвори офертата ↗</div>
+                  </div>
+                </div>
+
+                <!-- 30-day history -->
+                <div style="padding:0 22px 14px">
+                  <div class="row between mb8"><span class="kicker">Най-ниска пазарна цена · 30 дни</span><span class="f11 faint">падна с 12% за месеца</span></div>
+                  <div class="hist">
+                    <i class="them" style="height:46px"></i><i class="them" style="height:44px"></i><i class="them" style="height:45px"></i><i class="them" style="height:41px"></i><i class="them" style="height:40px"></i><i class="them" style="height:38px"></i><i class="them" style="height:36px"></i><i class="them" style="height:34px"></i><i class="them" style="height:33px"></i><i class="them" style="height:30px"></i>
+                    <i class="us" style="height:48px"></i><i class="us" style="height:48px"></i>
+                  </div>
+                  <div class="row g16 mt8"><span class="row g6 f11 faint"><span class="dot" style="background:var(--oxblood)"></span>нашата цена</span><span class="row g6 f11 faint"><span class="dot" style="background:var(--gold-2)"></span>най-ниска у конкурент</span></div>
+                </div>
+
+                <!-- decision footer -->
+                <div class="row between" style="padding:15px 22px;border-top:1px solid var(--line);background:var(--card-3)">
+                  <div class="vs" style="max-width:340px">
+                    <div class="cell"><div class="cap">Живо сега</div><div class="num">41,90 €</div></div>
+                    <div class="arr">→</div>
+                    <div class="cell tgt"><div class="cap">Предложена · .99</div><div class="num tgt">34,99 €</div><div class="sub">−16,8% · в защитата</div></div>
+                  </div>
+                  <div class="row g8"><span class="btn btn-ghost btn-sm">⊘ Отхвърли с причина</span><span class="btn btn-secondary btn-sm">⛉ Симулирай</span><span class="btn btn-primary">✓ Одобри и приложи</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== DIRECTION 04 · ТАБЛО ===================== -->
+  <section class="dir">
+    <div class="dir-head">
+      <div class="dir-label"><span class="n">04</span> Табло · свежест, странности, опашка</div>
+      <div class="dir-why">Командно табло за надзор. Широка лента свежест отгоре (кога, колко магазина, колко странни двойки), после две колони: вляво карта „за проверка“ с карантинираните двойки (грешни съвпадения, преди да цапат парите), вдясно компактна опашка за одобрение с пагинация. Виждаш здравето на мрежата и какво чака решение, без да губиш предпазителите от очи.</div>
+    </div>
+    <div class="spec">
+      <div><b>Структура</b>широка лента свежест → решетка: карта карантина (ляво) | опашка одобрение + пагинация (дясно)</div>
+      <div><b>Фокус</b>надзор: здраво ли е сканирането, какво е странно, какво чака</div>
+      <div><b>Сравнение и предпазители</b>в опашката компактно, странностите имат собствена карта встрани. Карантината е равноправен панел, не бележка под линия, защита и сигурност на видно място</div>
+      <div><b>Моб.</b>лентата се накъсва, картите падат вертикално: свежест → карантина → опашка</div>
+    </div>
+    <div class="frame">
+      <div class="shell">
+        <aside class="rail">
+          <div class="brand"><div class="brand-mark">D</div><div><div class="brand-name">DrinkBring</div><div class="brand-sub">CONTROL</div></div></div>
+          <div class="mode-switch"><div class="row between mb8"><span class="kicker">Режим</span><span class="tg"><i></i></span></div><div class="row g8"><span class="dot dot-amber"></span><span class="w600 f14" style="color:#6a4e16">Тренировка</span></div></div>
+          <nav class="grow">
+            <div class="nav-sec"><div class="kicker">Операции</div>
+              <div class="nav-item"><span class="nav-ico">◎</span>Пулс</div>
+              <div class="nav-item"><span class="nav-ico">▦</span>Каталог<span class="nav-badge">51</span></div>
+              <div class="nav-item active"><span class="nav-ico">⇄</span>Конкуренти<span class="nav-badge dot">274</span></div></div>
+            <div class="nav-sec"><div class="kicker">Растеж</div>
+              <div class="nav-item"><span class="nav-ico">✦</span>Социални</div>
+              <div class="nav-item"><span class="nav-ico">✎</span>Блог<span class="nav-badge">1</span></div>
+              <div class="nav-item"><span class="nav-ico">▶</span>Видео студио</div></div>
+            <div class="nav-sec"><div class="kicker">Инструменти</div>
+              <div class="nav-item"><span class="nav-ico">▤</span>Дайджест</div>
+              <div class="nav-item"><span class="nav-ico">◷</span>Дневник</div>
+              <div class="nav-item"><span class="nav-ico">⚙</span>Настройки</div></div>
+          </nav>
+          <div class="acct"><div class="avatar">М</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">Мая</div><div class="f11 faint">собственик</div></div><span class="faint" style="cursor:pointer">⎋</span></div>
+        </aside>
+        <div class="main">
+          <div class="topbar"><div class="search"><span>⌕</span> Търси продукт, цена…</div><div class="grow"></div><span class="pill"><span class="dot dot-amber"></span>Тренировка</span><span style="font-size:18px">⌁</span></div>
+          <div class="content">
+            <div class="page-head"><div class="eyebrow">Конкуренти</div><div class="page-title">Ценова разузнаваща мрежа</div><div class="page-desc">Един поглед: свежо ли е сканирането, кои двойки са странни и какво чака твоето одобрение.</div></div>
+
+            <!-- wide freshness band with embedded counters -->
+            <div class="card"><div class="row stretch wrap">
+              <div class="col between g12" style="padding:18px 22px;border-right:1px solid var(--line);min-width:240px">
+                <div><div class="card-title">Сутрешно сканиране</div><div class="f12 faint mt4">12 онлайн магазина сверени</div></div>
+                <div class="row g8"><span class="dot dot-green"></span><span class="w600 f14" style="color:var(--green)">20 юни · 06:30 · готово</span></div>
+              </div>
+              <div class="grow row stretch wrap">
+                <div class="grow col g4 center" style="padding:18px 20px;border-right:1px solid var(--line-2);min-width:120px"><span class="kicker">Под цената ни</span><span class="display f20 tnum ox">274</span><span class="f11 faint">от 2 140</span></div>
+                <div class="grow col g4 center" style="padding:18px 20px;border-right:1px solid var(--line-2);min-width:120px"><span class="kicker">Чакат одобрение</span><span class="display f20 tnum">23</span><span class="f11 faint">сигурни предложения</span></div>
+                <div class="grow col g4 center" style="padding:18px 20px;border-right:1px solid var(--line-2);min-width:120px"><span class="kicker">В карантина</span><span class="display f20 tnum" style="color:var(--amber)">9</span><span class="f11 faint">странни двойки</span></div>
+                <div class="grow col g4 center" style="padding:18px 20px;min-width:120px"><span class="kicker">Приложени днес</span><span class="display f20 tnum" style="color:var(--green)">5</span><span class="f11 faint">записани в дневника</span></div>
+              </div>
+            </div></div>
+
+            <div class="row stretch g20">
+              <!-- LEFT: quarantine as a first-class panel -->
+              <div style="flex:1;min-width:0">
+                <div class="card full" style="height:100%">
+                  <div class="card-head"><div><div class="card-title">За проверка</div><div class="card-desc">9 сравнения с разлика над 2×. Държим ги извън корекциите, докато не се проверят.</div></div><span style="color:var(--amber);font-size:18px">⚑</span></div>
+                  <div class="card-body col g10" style="padding-top:8px">
+                    <div class="mini">
+                      <div class="row between"><span class="w600 f13" style="color:var(--ink)">Beluga Gold Line</span><span class="badge b-danger tnum">×5,0</span></div>
+                      <div class="row between mt6"><span class="f11 faint">85,90 € срещу 17,18 € · Dire46.bg</span><span class="badge b-quiet tnum">41%</span></div>
+                      <div class="f11 mt6" style="color:var(--amber)">⚑ вероятно мини 0.05 л, различен обем</div>
+                    </div>
+                    <div class="mini">
+                      <div class="row between"><span class="w600 f13" style="color:var(--ink)">Hennessy VS подаръчен</span><span class="badge b-danger tnum">×2,3</span></div>
+                      <div class="row between mt6"><span class="f11 faint">39,90 € срещу 17,20 € · eDrinks.bg</span><span class="badge b-quiet tnum">52%</span></div>
+                      <div class="f11 mt6" style="color:var(--amber)">⚑ различен комплект, провери при източника</div>
+                    </div>
+                    <div class="mini">
+                      <div class="row between"><span class="w600 f13" style="color:var(--ink)">Jameson 1.0 л</span><span class="badge b-danger tnum">×2,1</span></div>
+                      <div class="row between mt6"><span class="f11 faint">31,50 € срещу 14,90 € · Bottega.bg</span><span class="badge b-quiet tnum">48%</span></div>
+                      <div class="f11 mt6" style="color:var(--amber)">⚑ рядко: грешно съвпадение</div>
+                    </div>
+                    <span class="btn btn-secondary btn-sm full mt4">Виж всички 9 за проверка →</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- RIGHT: compact approval queue + pagination -->
+              <div style="flex:1.5;min-width:0">
+                <div class="card full raised" style="height:100%">
+                  <div class="card-head"><div><div class="card-title serif">Предложени корекции</div><div class="card-desc">Агентът предлага, ти одобряваш. Нищо не се прилага само.</div></div><span class="badge b-ox tnum">23 чакат</span></div>
+                  <div class="card-body" style="padding-top:6px">
+                    <table class="tbl">
+                      <thead><tr><th>Продукт</th><th class="right">Нашата</th><th class="right">Предложена</th><th class="right">Промяна</th><th>Сигурност</th><th class="right">Действие</th></tr></thead>
+                      <tbody>
+                        <tr>
+                          <td><div class="w600" style="color:var(--ink)">Glenfiddich 12 г.</div><div class="sub">↓ Vinprom.bg</div></td>
+                          <td class="right tnum">41,90 €</td>
+                          <td class="right tnum w600" style="color:var(--gold)">34,99 €</td>
+                          <td class="right"><span class="badge b-amber tnum">−16,8%</span></td>
+                          <td><span class="row g6"><span class="conf-bar"><i style="width:91%;background:var(--green)"></i></span><span class="f11 w600" style="color:var(--green)">91%</span></span></td>
+                          <td class="right"><span class="btn btn-secondary btn-sm">Прегледай</span></td>
+                        </tr>
+                        <tr>
+                          <td><div class="w600" style="color:var(--ink)">Bombay Sapphire 1л</div><div class="sub">↓ eDrinks.bg</div></td>
+                          <td class="right tnum">28,50 €</td>
+                          <td class="right tnum w600" style="color:var(--gold)">23,99 €</td>
+                          <td class="right"><span class="badge b-amber tnum">−15,4%</span></td>
+                          <td><span class="row g6"><span class="conf-bar"><i style="width:78%;background:var(--green)"></i></span><span class="f11 w600" style="color:var(--green)">78%</span></span></td>
+                          <td class="right"><span class="btn btn-secondary btn-sm">Прегледай</span></td>
+                        </tr>
+                        <tr>
+                          <td><div class="w600" style="color:var(--ink)">Jägermeister 0.7</div><div class="sub" style="color:var(--amber)">⚑ спряно на тавана</div></td>
+                          <td class="right tnum">19,90 €</td>
+                          <td class="right tnum w600" style="color:var(--gold)">14,99 €</td>
+                          <td class="right"><span class="badge b-amber tnum">−25,0%</span></td>
+                          <td><span class="row g6"><span class="conf-bar"><i style="width:72%;background:var(--green)"></i></span><span class="f11 w600" style="color:var(--green)">72%</span></span></td>
+                          <td class="right"><span class="btn btn-secondary btn-sm">Прегледай</span></td>
+                        </tr>
+                        <tr>
+                          <td><div class="w600" style="color:var(--ink)">Johnnie Walker Black</div><div class="sub">↓ Dire46.bg</div></td>
+                          <td class="right tnum">32,90 €</td>
+                          <td class="right tnum w600" style="color:var(--gold)">30,99 €</td>
+                          <td class="right"><span class="badge b-quiet tnum">−5,8%</span></td>
+                          <td><span class="row g6"><span class="conf-bar"><i style="width:84%;background:var(--green)"></i></span><span class="f11 w600" style="color:var(--green)">84%</span></span></td>
+                          <td class="right"><span class="btn btn-secondary btn-sm">Прегледай</span></td>
+                        </tr>
+                        <tr style="opacity:.65">
+                          <td><div class="w600" style="color:var(--ink)">Aperol 1л</div><div class="sub">одобрена 08:12</div></td>
+                          <td class="right tnum">17,90 €</td>
+                          <td class="right tnum">15,99 €</td>
+                          <td class="right"><span class="badge b-quiet tnum">−10,7%</span></td>
+                          <td><span class="applied f12">✓ приложена</span></td>
+                          <td class="right faint f12">в дневника</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                    <div class="row between mt12 wrap g8">
+                      <span class="f11 faint">показваме 1–5 от 23 предложения · защита −25% и сигурност ≥70% активни</span>
+                      <div class="pager"><span class="pg">‹</span><span class="pg on">1</span><span class="pg">2</span><span class="pg">3</span><span class="pg">4</span><span class="pg">5</span><span class="pg">›</span></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== RECOMMENDATION ===================== -->
+  <div class="rec">
+    <h3>Препоръка</h3>
+    <p><b>01 · Опашка за одобрение</b> пасва най-добре на този екран. Тук се движат реални пари и истинската работа е едно решение наведнъж: одобри или отхвърли корекция. Картите показват нашата цена → предложената, с кого се бием и колко сме сигурни, а защитата −25% и карантината са видими, не скрити. За Фрина екранът е като преглед на поща, най-малко мисловно натоварване и най-малко начини да сгрешиш с парите. Това е безопасният подразбиращ се избор.</p>
+    <p><b>02 · Таблица</b> печели за Пламен в натоварен ден, когато иска целия пазар наведнъж с честна пагинация и износ в CSV. <b>03 · Раздел</b> е най-силен за внимателно, скъпо решение, където историята за 30 дни и сравнението едно до друго имат значение, преди да паднеш цена. <b>04 · Табло</b> е за надзор: дали сканирането е свежо и какво е странно, добро за втори монитор или сутрешна проверка, по-малко за самото одобряване.</p>
+    <p style="color:#9a8a73;margin-top:14px">Лесно смесваме: лентата свежест и карантината на 04 над опашката-карти на 01, с бутон „Виж цялата таблица“ към 02. Кажи кои части ти допадат и ще ги слея в един екран.</p>
+  </div>
+
+</div>
+</body>
+</html>

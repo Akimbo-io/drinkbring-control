@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Каталог · четири направления · DrinkBring Control</title>
+<link rel="stylesheet" href="kit.css">
+<style>
+  /* ---- page-local widgets specific to the Каталог screen ---- */
+
+  /* pipeline stages strip (Синхронизирани → AI описания → Чакат преглед → Качени) */
+  .pipe{display:flex;align-items:stretch;border:1px solid var(--line);border-radius:var(--r);
+    background:var(--card-2);overflow:hidden;box-shadow:var(--shadow);}
+  .pipe-step{flex:1;min-width:0;padding:13px 18px;position:relative;display:flex;flex-direction:column;gap:3px;}
+  .pipe-step + .pipe-step{border-left:1px solid var(--line-2);}
+  .pipe-step .kicker{color:var(--faint);}
+  .pipe-step .pv{font:600 24px var(--serif);color:var(--ink);line-height:1;font-variant-numeric:tabular-nums;}
+  .pipe-step.hot{background:var(--amber-soft);}
+  .pipe-step.hot .pv{color:#6a4e16;}
+  .pipe-arrow{display:flex;align-items:center;color:var(--line-strong);font-size:14px;padding:0 2px;flex:none;}
+
+  /* big conveyor review card (Direction 01) */
+  .conveyor{background:var(--card-2);border:1px solid var(--line-strong);border-radius:var(--r-lg);
+    box-shadow:var(--shadow-lg);overflow:hidden;}
+  .conv-head{display:flex;align-items:center;gap:14px;padding:16px 22px;border-bottom:1px solid var(--line);
+    background:var(--card-3);}
+  .conv-thumb{width:52px;height:52px;border-radius:11px;flex:none;display:flex;align-items:center;justify-content:center;
+    background:linear-gradient(160deg,#3a2f2a,#5a3a2a);color:#e8b98c;font:600 17px var(--serif);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.14);}
+  .conv-counter{font:600 13px var(--mono);color:var(--faint);font-variant-numeric:tabular-nums;}
+  .conv-body{display:grid;grid-template-columns:1fr 1fr;gap:0;}
+  .conv-pane{padding:18px 22px;}
+  .conv-pane + .conv-pane{border-left:1px solid var(--line);}
+  .conv-pane-h{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;}
+  .doc{font:400 12.5px/1.7 var(--sans);color:var(--ink-2);}
+  .doc.old{color:var(--faint);}
+  .doc p{margin:0 0 8px;}
+  .editor{border:1px solid var(--line-strong);border-radius:var(--r-sm);background:#fffdf8;padding:13px 15px;
+    box-shadow:inset 0 1px 2px rgba(70,45,20,.05);}
+  .conv-foot{display:flex;align-items:center;gap:10px;padding:14px 22px;border-top:1px solid var(--line);
+    background:var(--card-3);}
+  .arrow-btn{width:38px;height:38px;border-radius:50%;border:1px solid var(--line-strong);background:var(--card-2);
+    display:flex;align-items:center;justify-content:center;color:var(--faint);font-size:17px;flex:none;cursor:pointer;}
+  .arrow-btn:hover{color:var(--ink);border-color:var(--ink-2);}
+  .kbd{font:600 10.5px var(--mono);background:var(--paper-3);border:1px solid var(--line);border-bottom-width:2px;
+    border-radius:5px;padding:1px 6px;color:var(--muted);}
+
+  /* dense product table (Direction 02) */
+  .dense{width:100%;border-collapse:collapse;font-size:13px;}
+  .dense th{text-align:left;font:600 10px var(--sans);letter-spacing:.1em;text-transform:uppercase;color:var(--faint);
+    padding:9px 12px;border-bottom:1px solid var(--line-strong);background:var(--paper-2);position:sticky;top:0;}
+  .dense td{padding:9px 12px;border-bottom:1px solid var(--line-2);color:var(--ink-2);vertical-align:middle;}
+  .dense tbody tr:hover{background:var(--card-3);}
+  .dense .ck{width:15px;height:15px;border-radius:4px;border:1.5px solid var(--line-strong);background:var(--card-2);
+    display:inline-block;vertical-align:middle;}
+  .dense .ck.on{background:var(--oxblood);border-color:var(--oxblood);position:relative;}
+  .dense .ck.on::after{content:"✓";position:absolute;inset:0;color:#fbf2ea;font-size:10px;display:flex;align-items:center;justify-content:center;}
+  .stagepill{display:inline-flex;align-items:center;gap:5px;font:600 11px var(--sans);border-radius:20px;padding:2px 9px;
+    border:1px solid transparent;white-space:nowrap;}
+  .seg{display:inline-flex;border:1px solid var(--line-strong);border-radius:9px;overflow:hidden;background:var(--card-2);}
+  .seg > span{padding:6px 12px;font:600 12px var(--sans);color:var(--muted);cursor:pointer;border-right:1px solid var(--line-2);}
+  .seg > span:last-child{border-right:none;}
+  .seg > span.on{background:var(--oxblood);color:#fbf2ea;}
+  .selbar{display:flex;align-items:center;gap:12px;padding:11px 16px;border-radius:11px;
+    background:var(--oxblood);color:#f3e0db;box-shadow:var(--shadow);}
+
+  /* progress / streaming run readout */
+  .runline{display:flex;align-items:center;gap:10px;font:500 12.5px var(--sans);color:var(--muted);}
+
+  /* master-detail (Direction 03) */
+  .md-row{display:flex;align-items:center;gap:11px;padding:11px 15px;border-bottom:1px solid var(--line-2);cursor:pointer;}
+  .md-row:hover{background:var(--card-3);}
+  .md-row.sel{background:var(--card-3);box-shadow:inset 3px 0 0 var(--oxblood);}
+  .md-dot{width:7px;height:7px;border-radius:50%;flex:none;}
+
+  /* kanban (Direction 04) */
+  .board4{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;}
+  .kcard{background:var(--card-2);border:1px solid var(--line);border-radius:10px;padding:11px 13px;cursor:pointer;}
+  .kcard + .kcard{margin-top:9px;}
+  .kcard:hover{border-color:var(--line-strong);box-shadow:var(--shadow);}
+  .col-cap{display:flex;align-items:center;justify-content:space-between;padding:2px 4px 11px;}
+  .col-count{font:600 12px var(--mono);background:var(--card-2);border:1px solid var(--line);border-radius:20px;padding:1px 9px;color:var(--muted);}
+</style>
+</head>
+<body>
+<div class="canvas">
+
+  <!-- ===================== SHOWCASE HEAD ===================== -->
+  <header class="sc-head">
+    <div class="eyebrow">DrinkBring Control · проучване на оформление</div>
+    <h1>Каталог · четири направления</h1>
+    <p>Същият екран, същите реални данни, четири структурно различни оформления за един и същ въпрос: <em>AI написа описания на 3 059 продукта, ти ги преглеждаш едно по едно и одобряваш кои да заминат в магазина.</em> Превърти надолу, за да ги сравниш. Препоръката е в края. Цветовете са едни и същи навсякъде, тук сравняваме <em>подредбата</em>, не марката.</p>
+  </header>
+
+  <!-- ===================== DIRECTION 01 - КОНВЕЙЕР ===================== -->
+  <section class="dir">
+    <div class="dir-head">
+      <div class="dir-label"><span class="n">01</span> Конвейер · одобри и следващ</div>
+      <div class="dir-why">Една голяма работна карта запълва екрана: текущото описание вляво, новото от AI вдясно (редактируемо), а отдолу „Одобри и следващ“. Стрелките и Enter движат опашката. Броячът „12 от 3 059“ е винаги пред очите. Най-бързо за оператор, който трябва да изрине хиляди прегледи без да мисли къде да цъка.</div>
+    </div>
+    <div class="spec">
+      <div><b>Структура</b>тънка лента-етапи → ЕДНА голяма карта-конвейер (старо | ново) → крачета със стрелки и брояч</div>
+      <div><b>Фокус</b>скоростта на прегледа: ←/→/Enter, нула навигация между продуктите</div>
+      <div><b>Преглед</b>двата текста един до друг в самата карта, на цял екран</div>
+      <div><b>Моб.</b>двете колони се подреждат: текущо отгоре, ново отдолу, крачетата лепнат</div>
+    </div>
+    <div class="frame">
+      <div class="shell">
+        <aside class="rail">
+          <div class="brand"><div class="brand-mark">D</div><div><div class="brand-name">DrinkBring</div><div class="brand-sub">CONTROL</div></div></div>
+          <div class="mode-switch"><div class="row between mb8"><span class="kicker">Режим</span><span class="tg"><i></i></span></div><div class="row g8"><span class="dot dot-amber"></span><span class="w600 f14" style="color:#6a4e16">Тренировка</span></div></div>
+          <nav class="grow">
+            <div class="nav-sec"><div class="kicker">Операции</div>
+              <div class="nav-item"><span class="nav-ico">◎</span>Пулс</div>
+              <div class="nav-item active"><span class="nav-ico">▦</span>Каталог<span class="nav-badge">51</span></div>
+              <div class="nav-item"><span class="nav-ico">⇄</span>Конкуренти<span class="nav-badge dot">274</span></div></div>
+            <div class="nav-sec"><div class="kicker">Растеж</div>
+              <div class="nav-item"><span class="nav-ico">✦</span>Социални</div>
+              <div class="nav-item"><span class="nav-ico">✎</span>Блог<span class="nav-badge">1</span></div>
+              <div class="nav-item"><span class="nav-ico">▶</span>Видео студио</div></div>
+            <div class="nav-sec"><div class="kicker">Инструменти</div>
+              <div class="nav-item"><span class="nav-ico">▤</span>Дайджест</div>
+              <div class="nav-item"><span class="nav-ico">◷</span>Дневник</div>
+              <div class="nav-item"><span class="nav-ico">⚙</span>Настройки</div></div>
+          </nav>
+          <div class="acct"><div class="avatar">М</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">Мая</div><div class="f11 faint">собственик</div></div><span class="faint" style="cursor:pointer">⎋</span></div>
+        </aside>
+        <div class="main">
+          <div class="topbar"><div class="search"><span>⌕</span> Търси продукт, цена…</div><div class="grow"></div><span class="pill"><span class="dot dot-amber"></span>Тренировка</span><span style="font-size:18px">⌁</span></div>
+          <div class="content">
+            <div class="page-head"><div class="eyebrow">Каталог</div><div class="page-title">Качване и обогатяване</div><div class="row g8 mt6 f11 faint"><span class="dot dot-amber" style="width:6px;height:6px;box-shadow:none"></span>Последна синхронизация: <span class="muted">преди 14 мин</span> · <span class="ox">38 изчерпани</span> · ръчно обновяване от Настройки</div></div>
+
+            <!-- pipeline stages strip -->
+            <div class="pipe">
+              <div class="pipe-step"><span class="kicker">Синхронизирани</span><span class="pv">3 059</span></div>
+              <div class="pipe-arrow">→</div>
+              <div class="pipe-step"><span class="kicker">AI описания</span><span class="pv">2 996 <span class="f12 faint" style="font-family:var(--sans)">98%</span></span></div>
+              <div class="pipe-arrow">→</div>
+              <div class="pipe-step hot"><span class="kicker">Чакат преглед</span><span class="pv">51</span></div>
+              <div class="pipe-arrow">→</div>
+              <div class="pipe-step"><span class="kicker">Качени</span><span class="pv">1 240 <span class="f12 faint" style="font-family:var(--sans)">одобрени в тренировка</span></span></div>
+            </div>
+
+            <!-- the conveyor card -->
+            <div class="conveyor">
+              <div class="conv-head">
+                <div class="conv-thumb">G</div>
+                <div class="grow">
+                  <div class="row g8"><span class="w600 f16" style="color:var(--ink)">Glenfiddich 12 години · 0.7л</span><span class="badge b-gold">AI чернова</span></div>
+                  <div class="row g8 f12 faint mt2 mono"><span>CloudCart #4021</span><span style="opacity:.4">·</span><span class="ox">41,90 EUR</span><span style="opacity:.4">·</span><span>пренаписано 08:40</span></div>
+                </div>
+                <div class="col end g4">
+                  <span class="conv-counter">12 от 3 059</span>
+                  <div class="prog" style="width:150px"><i style="width:1%"></i></div>
+                </div>
+                <span class="faint" style="font-size:18px;cursor:pointer">✕</span>
+              </div>
+              <div class="banner" style="margin:16px 22px 0"><span class="dot dot-amber"></span><div class="banner-txt"><b>Тренировка</b> · одобренията се пишат в Дневника, описанието НЕ заминава в drinkbring.com, докато не включиш качването.</div></div>
+              <div class="conv-body" style="margin-top:16px">
+                <div class="conv-pane">
+                  <div class="conv-pane-h"><span class="kicker">В момента в drinkbring.com</span><span class="badge b-quiet">текущо</span></div>
+                  <div class="doc old">
+                    <p>Шотландско малцово уиски. Отлежава 12 години в дъбови бъчви. Алкохол 40%. Обем 0.7 литра.</p>
+                    <p style="font-style:italic;color:var(--faint)">Кратко, фабрично описание, пренесено от доставчика.</p>
+                  </div>
+                </div>
+                <div class="conv-pane">
+                  <div class="conv-pane-h"><span class="kicker">Новата версия (можеш да я редактираш)</span><span class="badge b-gold">AI</span></div>
+                  <div class="editor doc">
+                    <p>Glenfiddich 12 е сингъл малцът, с който мнозина започват пътя си в света на шотландското уиски, и съвсем не без причина.</p>
+                    <p>Дванадесет години в бъчви от американски и европейски дъб подаряват плодов аромат на круша и ябълка, мека ванилия и едва доловим намек за дъб в края.</p>
+                    <p>Пий го чисто или с капка вода, която отваря аромата. Върви чудесно след вечеря, до купа орехи или парче зрял чедър.</p>
+                  </div>
+                  <div class="row between mt8"><span class="f11 faint mono">612 симв.</span><span class="f11 faint">150–250 думи · 3–4 абзаца</span></div>
+                </div>
+              </div>
+              <div class="conv-foot">
+                <button class="arrow-btn">‹</button>
+                <button class="arrow-btn">›</button>
+                <span class="f11 faint row g6"><span class="kbd">←</span><span class="kbd">→</span> между продуктите · <span class="kbd">Enter</span> одобри</span>
+                <div class="grow"></div>
+                <span class="btn btn-ghost btn-sm">Откажи</span>
+                <span class="btn btn-secondary btn-sm"><span style="font-size:13px">◇</span> Симулирай</span>
+                <span class="btn btn-primary"><span style="font-size:13px">✓</span> Одобри и следващ →</span>
+              </div>
+            </div>
+
+            <div class="row between f12 faint" style="padding:0 4px">
+              <span>Прегледани днес: <b style="color:var(--ink-2)">11</b> · одобрени <b style="color:var(--green)">9</b> · върнати за пренаписване <b style="color:var(--oxblood)">2</b></span>
+              <span class="btn btn-ghost btn-sm">Качи нов файл с продукти ↑</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== DIRECTION 02 - ТАБЛИЦА ===================== -->
+  <section class="dir">
+    <div class="dir-head">
+      <div class="dir-label"><span class="n">02</span> Таблица · плътна и масова</div>
+      <div class="dir-why">Целият каталог като една плътна, сортируема маса с филтър по етап и чек-боксове. „Избери всички“ и „Обработи всички (3 009)“ горе, със стриймнат прогрес. За оператор, който мисли в партиди: маркирай 50, пусни AI да напише, после ги мини на конвейер. Гледката на едро, числата точни.</div>
+    </div>
+    <div class="spec">
+      <div><b>Структура</b>лента-етапи → филтри + масово действие → ПЛЪТНА таблица с чек-боксове и етап-колона</div>
+      <div><b>Фокус</b>обхватът: виж и действай върху много продукти наведнъж</div>
+      <div><b>Преглед</b>ред по ред, „Прегледай“ отваря конвейера за маркираните</div>
+      <div><b>Моб.</b>таблицата става списък-карти; масовите действия отиват в долна лента</div>
+    </div>
+    <div class="frame">
+      <div class="shell">
+        <aside class="rail">
+          <div class="brand"><div class="brand-mark">D</div><div><div class="brand-name">DrinkBring</div><div class="brand-sub">CONTROL</div></div></div>
+          <div class="mode-switch"><div class="row between mb8"><span class="kicker">Режим</span><span class="tg"><i></i></span></div><div class="row g8"><span class="dot dot-amber"></span><span class="w600 f14" style="color:#6a4e16">Тренировка</span></div></div>
+          <nav class="grow">
+            <div class="nav-sec"><div class="kicker">Операции</div>
+              <div class="nav-item"><span class="nav-ico">◎</span>Пулс</div>
+              <div class="nav-item active"><span class="nav-ico">▦</span>Каталог<span class="nav-badge">51</span></div>
+              <div class="nav-item"><span class="nav-ico">⇄</span>Конкуренти<span class="nav-badge dot">274</span></div></div>
+            <div class="nav-sec"><div class="kicker">Растеж</div>
+              <div class="nav-item"><span class="nav-ico">✦</span>Социални</div>
+              <div class="nav-item"><span class="nav-ico">✎</span>Блог<span class="nav-badge">1</span></div>
+              <div class="nav-item"><span class="nav-ico">▶</span>Видео студио</div></div>
+            <div class="nav-sec"><div class="kicker">Инструменти</div>
+              <div class="nav-item"><span class="nav-ico">▤</span>Дайджест</div>
+              <div class="nav-item"><span class="nav-ico">◷</span>Дневник</div>
+              <div class="nav-item"><span class="nav-ico">⚙</span>Настройки</div></div>
+          </nav>
+          <div class="acct"><div class="avatar">М</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">Мая</div><div class="f11 faint">собственик</div></div><span class="faint" style="cursor:pointer">⎋</span></div>
+        </aside>
+        <div class="main">
+          <div class="topbar"><div class="search"><span>⌕</span> Търси продукт, цена…</div><div class="grow"></div><span class="pill"><span class="dot dot-amber"></span>Тренировка</span><span style="font-size:18px">⌁</span></div>
+          <div class="content">
+            <div class="row between start">
+              <div class="page-head"><div class="eyebrow">Каталог</div><div class="page-title">Качване и обогатяване</div><div class="row g8 mt6 f11 faint"><span class="dot dot-amber" style="width:6px;height:6px;box-shadow:none"></span>Последна синхронизация: <span class="muted">преди 14 мин</span> · 3 059 продукта</div></div>
+              <div class="row g8"><span class="btn btn-secondary btn-sm">◇ AI описание · 10</span><span class="btn btn-primary btn-sm">✦ Обработи всички (3 009)</span></div>
+            </div>
+
+            <!-- pipeline stages strip -->
+            <div class="pipe">
+              <div class="pipe-step"><span class="kicker">Синхронизирани</span><span class="pv">3 059</span></div>
+              <div class="pipe-arrow">→</div>
+              <div class="pipe-step"><span class="kicker">AI описания</span><span class="pv">2 996</span></div>
+              <div class="pipe-arrow">→</div>
+              <div class="pipe-step hot"><span class="kicker">Чакат преглед</span><span class="pv">51</span></div>
+              <div class="pipe-arrow">→</div>
+              <div class="pipe-step"><span class="kicker">Качени</span><span class="pv">1 240</span></div>
+            </div>
+
+            <!-- streaming run readout -->
+            <div class="card flush" style="border-radius:11px;background:var(--card-3);border:1px solid #e6cf94">
+              <div class="row g12" style="padding:13px 18px">
+                <span class="ico-chip chip-amber">✦</span>
+                <div class="grow col g6"><div class="runline"><b style="color:var(--ink)">AI пише описания…</b> 1 240 от 3 009 · оставащо ~26 мин</div><div class="prog"><i style="width:41%"></i></div></div>
+                <span class="btn btn-secondary btn-sm">Спри</span>
+              </div>
+            </div>
+
+            <!-- filters + bulk -->
+            <div class="row between wrap g12">
+              <div class="seg"><span class="on">Всички · 3 059</span><span>Чака описание · 63</span><span>За одобрение · 51</span><span>За качване · 9</span></div>
+              <div class="row g8"><span class="pill">Сорт: по етап</span><span class="pill">Само изчерпани</span></div>
+            </div>
+
+            <!-- selection bar -->
+            <div class="selbar">
+              <span class="dense"><span class="ck on" style="border-color:#f3e0db"></span></span>
+              <span class="w600 f13">Маркирани 50 продукта</span>
+              <span class="f12" style="opacity:.8">от 51 за одобрение</span>
+              <div class="grow"></div>
+              <span class="btn btn-sm" style="background:#fbf2ea;color:var(--oxblood)">✦ Напиши описания</span>
+              <span class="btn btn-sm" style="background:rgba(255,255,255,.14);color:#f3e0db;border:1px solid rgba(255,255,255,.3)">Прегледай маркираните →</span>
+            </div>
+
+            <!-- dense table -->
+            <div class="card flush" style="overflow:hidden;border:1px solid var(--line);border-radius:var(--r)">
+              <table class="dense">
+                <thead><tr>
+                  <th style="width:34px"><span class="ck on"></span></th>
+                  <th>Продукт</th><th>№ CloudCart</th><th>Цена</th><th>Етап</th><th>Описание</th><th class="right">Действие</th>
+                </tr></thead>
+                <tbody>
+                  <tr><td><span class="ck on"></span></td><td><div class="w600" style="color:var(--ink)">Glenfiddich 12 г. · 0.7л</div></td><td class="mono faint">#4021</td><td class="tnum nowrap">41,90 €</td><td><span class="stagepill b-amber">за одобрение</span></td><td class="f12 faint">612 симв. · 08:40</td><td class="right"><span class="btn btn-secondary btn-sm">Прегледай</span></td></tr>
+                  <tr><td><span class="ck on"></span></td><td><div class="w600" style="color:var(--ink)">Jameson 0.7</div></td><td class="mono faint">#0090</td><td class="tnum nowrap">23,90 €</td><td><span class="stagepill b-amber">за одобрение</span></td><td class="f12 faint">588 симв. · 08:40</td><td class="right"><span class="btn btn-secondary btn-sm">Прегледай</span></td></tr>
+                  <tr><td><span class="ck on"></span></td><td><div class="w600" style="color:var(--ink)">Johnnie Walker Black 0.7</div></td><td class="mono faint">#1188</td><td class="tnum nowrap">32,50 €</td><td><span class="stagepill b-green">за качване <span style="font-weight:400">✓</span></span></td><td class="f12 faint">одобрено · чака включване</td><td class="right"><span class="btn btn-secondary btn-sm">Прегледай</span></td></tr>
+                  <tr><td><span class="ck"></span></td><td><div class="w600" style="color:var(--ink)">Bombay Sapphire 1л</div></td><td class="mono faint">#0118</td><td class="tnum nowrap">28,50 €</td><td><span class="stagepill b-quiet">чака описание</span></td><td class="f12 faint">няма AI текст</td><td class="right"><span class="btn btn-secondary btn-sm">Прегледай</span></td></tr>
+                  <tr><td><span class="ck on"></span></td><td><div class="w600" style="color:var(--ink)">Hennessy VS 0.7</div></td><td class="mono faint">#0011</td><td class="tnum nowrap">39,90 €</td><td><span class="stagepill b-amber">за одобрение</span></td><td class="f12 faint">541 симв. · 08:41</td><td class="right"><span class="btn btn-secondary btn-sm">Прегледай</span></td></tr>
+                  <tr><td><span class="ck on"></span></td><td><div class="w600" style="color:var(--ink)">Aperol 1л</div></td><td class="mono faint">#0744</td><td class="tnum nowrap">16,40 €</td><td><span class="stagepill b-amber">за одобрение</span></td><td class="f12 faint">503 симв. · 08:41</td><td class="right"><span class="btn btn-secondary btn-sm">Прегледай</span></td></tr>
+                  <tr><td><span class="ck"></span></td><td><div class="w600" style="color:var(--ink)">Jägermeister 0.7</div></td><td class="mono faint">#0356</td><td class="tnum nowrap">18,90 €</td><td><span class="stagepill b-quiet">чака описание</span></td><td class="f12 faint">няма AI текст</td><td class="right"><span class="btn btn-secondary btn-sm">Прегледай</span></td></tr>
+                  <tr><td><span class="ck on"></span></td><td><div class="w600" style="color:var(--ink)">Beluga Noble 0.7</div></td><td class="mono faint">#0902</td><td class="tnum nowrap">34,20 €</td><td><span class="stagepill b-amber">за одобрение</span></td><td class="f12 faint">576 симв. · 08:42</td><td class="right"><span class="btn btn-secondary btn-sm">Прегледай</span></td></tr>
+                </tbody>
+              </table>
+              <div class="row between" style="padding:11px 16px;border-top:1px solid var(--line-2)"><span class="f11 faint">Показани 1–8 от 3 059 · подредени по етап</span><span class="row g8"><span class="btn btn-secondary btn-sm">‹</span><span class="btn btn-secondary btn-sm">Покажи още 50</span><span class="btn btn-secondary btn-sm">›</span></span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== DIRECTION 03 - РАЗДЕЛ (списък + детайл) ===================== -->
+  <section class="dir">
+    <div class="dir-head">
+      <div class="dir-label"><span class="n">03</span> Раздел · списък + редактор</div>
+      <div class="dir-why">Класически разделен изглед: тънък списък с чакащите вляво, пълноценен редактор с преглед вдясно. Избираш продукт от списъка, виждаш текущото и новото описание, редактираш и одобряваш, без модал. Добро, когато прегледът не е поточен, а внимателен: спираш се на конкретни продукти и работиш по тях.</div>
+    </div>
+    <div class="spec">
+      <div><b>Структура</b>лента-етапи → разделен панел: списък чакащи (ляво) | редактор + преглед (дясно)</div>
+      <div><b>Фокус</b>задълбочаване: един продукт, цялото му описание, спокойна редакция</div>
+      <div><b>Преглед</b>винаги виден вдясно, текущо и ново едно над друго, на място</div>
+      <div><b>Моб.</b>списъкът се свива в горно меню, редакторът заема целия екран</div>
+    </div>
+    <div class="frame">
+      <div class="shell">
+        <aside class="rail">
+          <div class="brand"><div class="brand-mark">D</div><div><div class="brand-name">DrinkBring</div><div class="brand-sub">CONTROL</div></div></div>
+          <div class="mode-switch"><div class="row between mb8"><span class="kicker">Режим</span><span class="tg"><i></i></span></div><div class="row g8"><span class="dot dot-amber"></span><span class="w600 f14" style="color:#6a4e16">Тренировка</span></div></div>
+          <nav class="grow">
+            <div class="nav-sec"><div class="kicker">Операции</div>
+              <div class="nav-item"><span class="nav-ico">◎</span>Пулс</div>
+              <div class="nav-item active"><span class="nav-ico">▦</span>Каталог<span class="nav-badge">51</span></div>
+              <div class="nav-item"><span class="nav-ico">⇄</span>Конкуренти<span class="nav-badge dot">274</span></div></div>
+            <div class="nav-sec"><div class="kicker">Растеж</div>
+              <div class="nav-item"><span class="nav-ico">✦</span>Социални</div>
+              <div class="nav-item"><span class="nav-ico">✎</span>Блог<span class="nav-badge">1</span></div>
+              <div class="nav-item"><span class="nav-ico">▶</span>Видео студио</div></div>
+            <div class="nav-sec"><div class="kicker">Инструменти</div>
+              <div class="nav-item"><span class="nav-ico">▤</span>Дайджест</div>
+              <div class="nav-item"><span class="nav-ico">◷</span>Дневник</div>
+              <div class="nav-item"><span class="nav-ico">⚙</span>Настройки</div></div>
+          </nav>
+          <div class="acct"><div class="avatar">М</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">Мая</div><div class="f11 faint">собственик</div></div><span class="faint" style="cursor:pointer">⎋</span></div>
+        </aside>
+        <div class="main">
+          <div class="topbar"><div class="search"><span>⌕</span> Търси продукт, цена…</div><div class="grow"></div><span class="pill"><span class="dot dot-amber"></span>Тренировка</span><span style="font-size:18px">⌁</span></div>
+          <div class="content">
+            <div class="page-head"><div class="eyebrow">Каталог</div><div class="page-title">Качване и обогатяване</div><div class="row g8 mt6 f11 faint"><span class="dot dot-amber" style="width:6px;height:6px;box-shadow:none"></span>51 чакат преглед · описанието заминава в drinkbring.com само след „Одобри“</div></div>
+
+            <!-- pipeline stages strip -->
+            <div class="pipe">
+              <div class="pipe-step"><span class="kicker">Синхронизирани</span><span class="pv">3 059</span></div>
+              <div class="pipe-arrow">→</div>
+              <div class="pipe-step"><span class="kicker">AI описания</span><span class="pv">2 996</span></div>
+              <div class="pipe-arrow">→</div>
+              <div class="pipe-step hot"><span class="kicker">Чакат преглед</span><span class="pv">51</span></div>
+              <div class="pipe-arrow">→</div>
+              <div class="pipe-step"><span class="kicker">Качени</span><span class="pv">1 240</span></div>
+            </div>
+
+            <!-- master-detail split -->
+            <div class="split" style="min-height:430px">
+              <!-- list -->
+              <div class="split-list">
+                <div class="row between" style="padding:12px 15px;border-bottom:1px solid var(--line)"><span class="card-title f14">Готови за качване</span><span class="badge b-amber tnum">51</span></div>
+                <div class="search" style="margin:10px 12px;max-width:none"><span>⌕</span> Търси по име или номер</div>
+                <div style="max-height:330px;overflow-y:auto">
+                  <div class="md-row sel"><span class="md-dot" style="background:var(--amber)"></span><div class="grow"><div class="w600 f13" style="color:var(--ink)">Glenfiddich 12 г.</div><div class="f11 faint mono">#4021 · 41,90 €</div></div><span class="badge b-amber" style="font-size:10px">за одобрение</span></div>
+                  <div class="md-row"><span class="md-dot" style="background:var(--amber)"></span><div class="grow"><div class="w600 f13" style="color:var(--ink)">Jameson 0.7</div><div class="f11 faint mono">#0090 · 23,90 €</div></div></div>
+                  <div class="md-row"><span class="md-dot" style="background:var(--green)"></span><div class="grow"><div class="w600 f13" style="color:var(--ink)">Johnnie Walker Black</div><div class="f11 faint mono">#1188 · 32,50 €</div></div><span class="badge b-green" style="font-size:10px">одобрено ✓</span></div>
+                  <div class="md-row"><span class="md-dot" style="background:var(--amber)"></span><div class="grow"><div class="w600 f13" style="color:var(--ink)">Hennessy VS 0.7</div><div class="f11 faint mono">#0011 · 39,90 €</div></div></div>
+                  <div class="md-row"><span class="md-dot" style="background:var(--amber)"></span><div class="grow"><div class="w600 f13" style="color:var(--ink)">Aperol 1л</div><div class="f11 faint mono">#0744 · 16,40 €</div></div></div>
+                  <div class="md-row"><span class="md-dot" style="background:var(--amber)"></span><div class="grow"><div class="w600 f13" style="color:var(--ink)">Beluga Noble 0.7</div><div class="f11 faint mono">#0902 · 34,20 €</div></div></div>
+                  <div class="md-row"><span class="md-dot" style="background:var(--green)"></span><div class="grow"><div class="w600 f13" style="color:var(--ink)">Grey Goose 0.7</div><div class="f11 faint mono">#0203 · 46,00 €</div></div><span class="badge b-green" style="font-size:10px">одобрено ✓</span></div>
+                </div>
+                <div class="row between" style="padding:10px 15px;border-top:1px solid var(--line)"><span class="f11 faint">първите 100 от 51 чакащи</span></div>
+              </div>
+              <!-- detail editor -->
+              <div class="split-detail" style="background:var(--card-2)">
+                <div class="row between" style="padding:15px 20px;border-bottom:1px solid var(--line)">
+                  <div class="row g12"><div class="conv-thumb" style="width:44px;height:44px;border-radius:10px;font-size:15px">G</div><div><div class="w600 f16" style="color:var(--ink)">Glenfiddich 12 години · 0.7л</div><div class="row g8 f11 faint mt2 mono"><span>CloudCart #4021</span><span style="opacity:.4">·</span><span class="ox">41,90 EUR</span><span style="opacity:.4">·</span><span>1 от 51</span></div></div></div>
+                  <a class="btn btn-ghost btn-sm" href="#">Отвори в магазина ↗</a>
+                </div>
+                <div style="padding:18px 20px" class="col g16">
+                  <div>
+                    <div class="conv-pane-h"><span class="kicker">В момента в drinkbring.com</span><span class="badge b-quiet">текущо</span></div>
+                    <div class="doc old" style="background:var(--card);border:1px solid var(--line);border-radius:9px;padding:12px 14px">
+                      <p>Шотландско малцово уиски. Отлежава 12 години в дъбови бъчви. Алкохол 40%. Обем 0.7 литра.</p>
+                    </div>
+                  </div>
+                  <div>
+                    <div class="conv-pane-h"><span class="kicker">Новата версия (можеш да я редактираш)</span><span class="badge b-gold">AI · 612 симв.</span></div>
+                    <div class="editor doc">
+                      <p>Glenfiddich 12 е сингъл малцът, с който мнозина започват пътя си в света на шотландското уиски, и съвсем не без причина.</p>
+                      <p>Дванадесет години в бъчви от американски и европейски дъб подаряват плодов аромат на круша и ябълка, мека ванилия и едва доловим намек за дъб в края.</p>
+                      <p>Пий го чисто или с капка вода. Върви чудесно след вечеря, до купа орехи или парче зрял чедър.</p>
+                    </div>
+                  </div>
+                </div>
+                <div class="row between" style="padding:14px 20px;border-top:1px solid var(--line)">
+                  <span class="f11 faint row g6"><span class="kbd">↑</span><span class="kbd">↓</span> между продуктите в списъка</span>
+                  <div class="row g8"><span class="btn btn-ghost btn-sm">Откажи</span><span class="btn btn-secondary btn-sm">◇ Симулирай</span><span class="btn btn-primary btn-sm">✓ Одобри и следващ</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== DIRECTION 04 - ТРЪБА (kanban) ===================== -->
+  <section class="dir">
+    <div class="dir-head">
+      <div class="dir-label"><span class="n">04</span> Тръба · по етапи</div>
+      <div class="dir-why">Каталогът като производствена линия: три колони, „Чака описание“ → „За одобрение“ → „За качване“. Виждаш моментално къде се струпва работата и какво те чака на всеки етап. Продуктите се движат надясно с действие. Най-нагледно за собственик, който иска да усети целия поток с един поглед, без таблици.</div>
+    </div>
+    <div class="spec">
+      <div><b>Структура</b>лента-етапи → масово действие → ТРИ колони-етапи с карти-продукти, които текат надясно</div>
+      <div><b>Фокус</b>потокът: къде заяжда работата, какво се трупа на всеки етап</div>
+      <div><b>Преглед</b>карта се отваря в конвейера; колоните показват бройката жив</div>
+      <div><b>Моб.</b>колоните стават подвижни секции една под друга, със заглавия-етапи</div>
+    </div>
+    <div class="frame">
+      <div class="shell">
+        <aside class="rail">
+          <div class="brand"><div class="brand-mark">D</div><div><div class="brand-name">DrinkBring</div><div class="brand-sub">CONTROL</div></div></div>
+          <div class="mode-switch"><div class="row between mb8"><span class="kicker">Режим</span><span class="tg"><i></i></span></div><div class="row g8"><span class="dot dot-amber"></span><span class="w600 f14" style="color:#6a4e16">Тренировка</span></div></div>
+          <nav class="grow">
+            <div class="nav-sec"><div class="kicker">Операции</div>
+              <div class="nav-item"><span class="nav-ico">◎</span>Пулс</div>
+              <div class="nav-item active"><span class="nav-ico">▦</span>Каталог<span class="nav-badge">51</span></div>
+              <div class="nav-item"><span class="nav-ico">⇄</span>Конкуренти<span class="nav-badge dot">274</span></div></div>
+            <div class="nav-sec"><div class="kicker">Растеж</div>
+              <div class="nav-item"><span class="nav-ico">✦</span>Социални</div>
+              <div class="nav-item"><span class="nav-ico">✎</span>Блог<span class="nav-badge">1</span></div>
+              <div class="nav-item"><span class="nav-ico">▶</span>Видео студио</div></div>
+            <div class="nav-sec"><div class="kicker">Инструменти</div>
+              <div class="nav-item"><span class="nav-ico">▤</span>Дайджест</div>
+              <div class="nav-item"><span class="nav-ico">◷</span>Дневник</div>
+              <div class="nav-item"><span class="nav-ico">⚙</span>Настройки</div></div>
+          </nav>
+          <div class="acct"><div class="avatar">М</div><div class="grow"><div class="w600 f13" style="color:var(--ink)">Мая</div><div class="f11 faint">собственик</div></div><span class="faint" style="cursor:pointer">⎋</span></div>
+        </aside>
+        <div class="main">
+          <div class="topbar"><div class="search"><span>⌕</span> Търси продукт, цена…</div><div class="grow"></div><span class="pill"><span class="dot dot-amber"></span>Тренировка</span><span style="font-size:18px">⌁</span></div>
+          <div class="content">
+            <div class="row between start">
+              <div class="page-head"><div class="eyebrow">Каталог</div><div class="page-title">Качване и обогатяване</div><div class="row g8 mt6 f11 faint"><span class="dot dot-amber" style="width:6px;height:6px;box-shadow:none"></span>Последна синхронизация: <span class="muted">преди 14 мин</span> · продуктите текат отляво надясно</div></div>
+              <div class="row g8"><span class="btn btn-primary btn-sm">✦ Обработи всички (3 009)</span></div>
+            </div>
+
+            <!-- pipeline stages strip -->
+            <div class="pipe">
+              <div class="pipe-step"><span class="kicker">Синхронизирани</span><span class="pv">3 059</span></div>
+              <div class="pipe-arrow">→</div>
+              <div class="pipe-step"><span class="kicker">AI описания</span><span class="pv">2 996</span></div>
+              <div class="pipe-arrow">→</div>
+              <div class="pipe-step hot"><span class="kicker">Чакат преглед</span><span class="pv">51</span></div>
+              <div class="pipe-arrow">→</div>
+              <div class="pipe-step"><span class="kicker">Качени</span><span class="pv">1 240</span></div>
+            </div>
+
+            <!-- three-column board -->
+            <div class="board4">
+              <!-- col 1 -->
+              <div class="board-col" style="border-top:3px solid var(--line-strong)">
+                <div class="col-cap"><span class="kicker" style="color:var(--muted)">Чака описание</span><span class="col-count">63</span></div>
+                <div class="kcard">
+                  <div class="row between"><span class="w600 f13" style="color:var(--ink)">Bombay Sapphire 1л</span><span class="f11 faint mono">28,50 €</span></div>
+                  <div class="f11 faint mono mt4">#0118 · няма AI текст</div>
+                  <div class="row end mt8"><span class="btn btn-secondary btn-sm">✦ Напиши →</span></div>
+                </div>
+                <div class="kcard">
+                  <div class="row between"><span class="w600 f13" style="color:var(--ink)">Jägermeister 0.7</span><span class="f11 faint mono">18,90 €</span></div>
+                  <div class="f11 faint mono mt4">#0356 · няма AI текст</div>
+                  <div class="row end mt8"><span class="btn btn-secondary btn-sm">✦ Напиши →</span></div>
+                </div>
+                <div class="kcard">
+                  <div class="row between"><span class="w600 f13" style="color:var(--ink)">Campari 1л</span><span class="f11 faint mono">17,80 €</span></div>
+                  <div class="f11 faint mono mt4">#0511 · няма AI текст</div>
+                  <div class="row end mt8"><span class="btn btn-secondary btn-sm">✦ Напиши →</span></div>
+                </div>
+                <div class="row center mt8"><span class="f11 faint">+ още 60</span></div>
+              </div>
+
+              <!-- col 2 -->
+              <div class="board-col" style="border-top:3px solid var(--amber)">
+                <div class="col-cap"><span class="kicker" style="color:#6a4e16">За одобрение</span><span class="col-count" style="background:var(--amber-soft);border-color:#e6cf94;color:#6a4e16">51</span></div>
+                <div class="kcard" style="border-color:var(--line-strong);box-shadow:var(--shadow)">
+                  <div class="row between"><span class="w600 f13" style="color:var(--ink)">Glenfiddich 12 г.</span><span class="badge b-gold" style="font-size:10px">AI</span></div>
+                  <div class="f11 faint mono mt4">#4021 · 41,90 € · 612 симв.</div>
+                  <div class="doc" style="font-size:11px;color:var(--muted);margin-top:6px;max-height:46px;overflow:hidden">Glenfiddich 12 е сингъл малцът, с който мнозина започват пътя си в света на шотландското уиски…</div>
+                  <div class="row end mt8"><span class="btn btn-primary btn-sm">Прегледай →</span></div>
+                </div>
+                <div class="kcard">
+                  <div class="row between"><span class="w600 f13" style="color:var(--ink)">Jameson 0.7</span><span class="badge b-gold" style="font-size:10px">AI</span></div>
+                  <div class="f11 faint mono mt4">#0090 · 23,90 € · 588 симв.</div>
+                  <div class="row end mt8"><span class="btn btn-secondary btn-sm">Прегледай →</span></div>
+                </div>
+                <div class="kcard">
+                  <div class="row between"><span class="w600 f13" style="color:var(--ink)">Hennessy VS 0.7</span><span class="badge b-gold" style="font-size:10px">AI</span></div>
+                  <div class="f11 faint mono mt4">#0011 · 39,90 € · 541 симв.</div>
+                  <div class="row end mt8"><span class="btn btn-secondary btn-sm">Прегледай →</span></div>
+                </div>
+                <div class="row center mt8"><span class="btn btn-ghost btn-sm">Прегледай всички 51 на конвейер →</span></div>
+              </div>
+
+              <!-- col 3 -->
+              <div class="board-col" style="border-top:3px solid var(--green)">
+                <div class="col-cap"><span class="kicker" style="color:var(--green)">За качване</span><span class="col-count" style="background:var(--green-soft);border-color:#bcd3bd;color:var(--green)">9</span></div>
+                <div class="banner" style="margin-bottom:9px;padding:9px 12px"><span class="dot dot-amber" style="width:7px;height:7px"></span><div class="banner-txt f11">Одобрени, чакат включване на качването.</div></div>
+                <div class="kcard">
+                  <div class="row between"><span class="w600 f13" style="color:var(--ink)">Johnnie Walker Black</span><span class="badge b-green" style="font-size:10px">одобрено ✓</span></div>
+                  <div class="f11 faint mono mt4">#1188 · 32,50 € · от Мая, 08:31</div>
+                </div>
+                <div class="kcard">
+                  <div class="row between"><span class="w600 f13" style="color:var(--ink)">Grey Goose 0.7</span><span class="badge b-green" style="font-size:10px">одобрено ✓</span></div>
+                  <div class="f11 faint mono mt4">#0203 · 46,00 € · от Мая, 08:28</div>
+                </div>
+                <div class="kcard">
+                  <div class="row between"><span class="w600 f13" style="color:var(--ink)">Beluga Noble 0.7</span><span class="badge b-green" style="font-size:10px">одобрено ✓</span></div>
+                  <div class="f11 faint mono mt4">#0902 · 34,20 € · от Пламен, вчера</div>
+                </div>
+                <div class="hr mt8 mb8"></div>
+                <span class="btn btn-primary btn-sm full">Включи качването и качи 9-те →</span>
+              </div>
+            </div>
+
+            <div class="f11 faint row g6" style="padding:0 4px"><span class="dot dot-amber" style="width:6px;height:6px;box-shadow:none"></span> Нищо не става видимо в магазина, докато не включиш качването. Новите от файл влизат като чернови, Валентин добавя снимки.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== RECOMMENDATION ===================== -->
+  <div class="rec">
+    <h3>Препоръка</h3>
+    <p><b>01 · Конвейер</b> е най-добрият избор за този екран. Истинската болка тук е обемът: 3 059 продукта, прегледани един по един. Конвейерът превръща прегледа в ритъм, „Одобри и следващ“ с ←/→/Enter, винаги видим брояч „12 от 3 059“, текущо и ново описание едно до друго. Точно това поиска одитът. За Фрина и Пламен екранът става „прочети, реши, нататък“, без да мислят къде да цъкат.</p>
+    <p><b>02 · Таблица</b> печели, когато работата е масова: маркирай 50, пусни „Напиши описания“, гледай стриймнатия прогрес, после ги мини на конвейер. Това е изгледът за деня, в който наваксваш хиляди наведнъж. <b>04 · Тръба</b> е най-нагледна за собственик, който иска да усети целия поток с един поглед и да види къде заяжда. <b>03 · Раздел</b> е за внимателния, не поточен преглед на отделни важни продукти.</p>
+    <p style="color:#9a8a73;margin-top:14px">Може и да се смесят: лентата-етапи и таблицата на 02 като начален екран, а „Прегледай“ да отваря конвейера на 01. Кажи кои елементи ти допадат и ще ги слея.</p>
+  </div>
+
+</div>
+</body>
+</html>

@@ -69,7 +69,7 @@ export function DownloadCsvButton({ rows }: { rows: CsvRow[] }) {
   };
   return (
     <Button variant="secondary" size="sm" onClick={download} disabled={rows.length === 0}>
-      <Icons.download /> Свали отчет
+      <Icons.download /> Изнеси CSV
     </Button>
   );
 }

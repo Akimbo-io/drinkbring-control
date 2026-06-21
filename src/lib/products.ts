@@ -208,6 +208,57 @@ export async function getProductsLastSync(): Promise<string | null> {
   }
 }
 
+/**
+ * Backfill helper for the "За одобрение" / "За качване" stages.
+ *
+ * getPendingPushes() rows carry only name/url/cloudcart_id and the AI/push
+ * stamps — no category or price. To fill the catalog table's Категория / Цена
+ * columns we look the same products up in the `products` table by their
+ * cloudcart_id. Returns a Map keyed by cloudcart_id; any product not found is
+ * simply absent, and the UI renders "—" rather than fabricating a value.
+ */
+export type ProductMeta = {
+  category: string | null;
+  price: number | null;
+  currency: string | null;
+  sku: string | null;
+};
+
+export async function getProductsByCloudcartIds(
+  ids: number[],
+): Promise<Map<number, ProductMeta>> {
+  const out = new Map<number, ProductMeta>();
+  const unique = [...new Set(ids.filter((n) => Number.isFinite(n)))];
+  if (unique.length === 0) return out;
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL) return out;
+  try {
+    const supabase = await getSupabaseServerClient();
+    const { data, error } = await supabase
+      .from("products")
+      .select("cloudcart_id, category, price, currency, sku")
+      .in("cloudcart_id", unique);
+    if (error || !data) return out;
+    for (const row of data as Array<{
+      cloudcart_id: number | null;
+      category: string | null;
+      price: number | null;
+      currency: string | null;
+      sku: string | null;
+    }>) {
+      if (row.cloudcart_id == null) continue;
+      out.set(Number(row.cloudcart_id), {
+        category: row.category,
+        price: row.price,
+        currency: row.currency,
+        sku: row.sku,
+      });
+    }
+  } catch {
+    // leave the map empty — callers render "—" for missing meta
+  }
+  return out;
+}
+
 export async function getProductDescriptionStatus(): Promise<DescriptionStatus> {
   if (process.env.NEXT_PUBLIC_SUPABASE_URL) {
     try {
