@@ -19,6 +19,7 @@ import { eur } from "@/lib/format";
 import { ProductThumb } from "@/components/ui/product-thumb";
 import { PushModal } from "@/components/catalog/push-modal";
 import { SelectionBar, type SelectionRow } from "@/components/catalog/selection-bar";
+import { RowEnrichButton } from "@/components/catalog/row-enrich-button";
 import type { CatalogRow } from "@/components/catalog/catalog-row";
 
 type SortKey = "name" | "price" | "updated";
@@ -60,6 +61,7 @@ export function CatalogTable({
   stageTotal,
   liveEnabled,
   selectable,
+  enrichable = false,
   tabs,
   coverage,
 }: {
@@ -69,6 +71,8 @@ export function CatalogTable({
   liveEnabled: boolean;
   /** Approve/to-push stages have a cloudcartId per row → selection is allowed. */
   selectable: boolean;
+  /** no-desc stage → each row gets a per-product "Генерирай" button instead. */
+  enrichable?: boolean;
   /** Stage tabs + mode badge, rendered on the same row as filter/sort to save
    *  vertical space. Server-rendered, passed in so search/sort state stays here. */
   tabs?: React.ReactNode;
@@ -314,7 +318,7 @@ export function CatalogTable({
                     ariaSort={ariaSort("updated")}
                     onClick={() => toggleSort("updated")}
                   />
-                  {selectable ? (
+                  {selectable || enrichable ? (
                     <th
                       scope="col"
                       className="sticky top-0 z-10 border-b border-line bg-surface-3 px-3.5 py-3 text-right text-[10.5px] font-semibold uppercase tracking-[0.1em] text-cream-faint"
@@ -380,9 +384,15 @@ export function CatalogTable({
                       <td className="px-3.5 py-2.5 align-middle text-cream-faint tabular-nums">
                         {relTime(row.updatedAt)}
                       </td>
-                      {selectable ? (
+                      {selectable || enrichable ? (
                         <td className="px-3.5 py-2.5 align-middle text-right">
-                          {id != null ? (
+                          {enrichable ? (
+                            row.url ? (
+                              <RowEnrichButton url={row.url} name={row.name} />
+                            ) : (
+                              <span className="text-cream-faint">—</span>
+                            )
+                          ) : id != null ? (
                             <button
                               type="button"
                               onClick={() => openReview(queueIndexOf(id))}

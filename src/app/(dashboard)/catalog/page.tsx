@@ -233,6 +233,7 @@ export default async function CatalogPage({
         stageTotal={stageTotal}
         liveEnabled={liveEnabled}
         selectable={selectable}
+        enrichable={stage === "no-desc"}
         tabs={
           <>
             <StageTabs active={stage} counts={stageCounts} />
