@@ -7,9 +7,13 @@
  * correction.
  *
  * Per-row actions:
- *  - "Пренебрегни" → POST /api/competitors/dismiss (REAL): hides the pair from
- *    the suggestion engine (db/030). Optimistic removal; 503 when the migration
- *    isn't applied is shown as a calm notice.
+ *  - "Грешно съвпадение" → POST /api/competitors/dismiss with kind=wrong_match
+ *    (REAL, db/034): the listing isn't this product — scrub it from the whole
+ *    comparison AND stop the matcher re-linking it. The strongest action; these
+ *    quarantine rows are the prime wrong-match suspects.
+ *  - "Пренебрегни" → POST /api/competitors/dismiss (REAL, db/030): hides the
+ *    pair from the suggestion engine only; the price stays in the display.
+ *    Optimistic removal; 503 before the migration is shown as a calm notice.
  *  - "Потвърди" → LOCAL session acknowledge ONLY. There is NO backing endpoint
  *    that records "this price is correct" (getPriceOutliers is read-only), so
  *    this just collapses the row for the current session and does not persist.
@@ -41,7 +45,12 @@ export function QuarantineStrip({ rows }: { rows: PriceOutlier[] }) {
     setHidden((prev) => new Set(prev).add(key(o)));
   };
 
-  const ignore = async (o: PriceOutlier) => {
+  // Persist a hide for this pair. kind="skip" mutes only the suggestion (db/030);
+  // kind="wrong_match" scrubs it everywhere and stops re-linking (db/034).
+  const hide = async (
+    o: PriceOutlier,
+    { kind, reason }: { kind: "skip" | "wrong_match"; reason: string },
+  ) => {
     const k = key(o);
     if (busy) return;
     setBusy(k);
@@ -53,7 +62,8 @@ export function QuarantineStrip({ rows }: { rows: PriceOutlier[] }) {
         body: JSON.stringify({
           product_id: o.productId,
           shop_id: o.shopId,
-          reason: "Пренебрегнат от прегледа за проверка",
+          reason,
+          kind,
         }),
       });
       const data = (await res.json().catch(() => ({}))) as { error?: string };
@@ -61,7 +71,7 @@ export function QuarantineStrip({ rows }: { rows: PriceOutlier[] }) {
         setError("Функцията очаква активиране от техническия екип.");
         return;
       }
-      if (!res.ok) throw new Error(data.error ?? "Скриването не успя. Опитай отново.");
+      if (!res.ok) throw new Error(data.error ?? "Действието не успя. Опитай отново.");
       setHidden((prev) => new Set(prev).add(k));
       router.refresh();
     } catch (e) {
@@ -70,6 +80,12 @@ export function QuarantineStrip({ rows }: { rows: PriceOutlier[] }) {
       setBusy(null);
     }
   };
+
+  const ignore = (o: PriceOutlier) =>
+    hide(o, { kind: "skip", reason: "Пренебрегнат от прегледа за проверка" });
+
+  const markWrongMatch = (o: PriceOutlier) =>
+    hide(o, { kind: "wrong_match", reason: "Грешно съвпадение" });
 
   return (
     <section
@@ -161,8 +177,24 @@ export function QuarantineStrip({ rows }: { rows: PriceOutlier[] }) {
                 </button>
                 <button
                   type="button"
+                  onClick={() => markWrongMatch(o)}
+                  disabled={busy != null}
+                  title="Различен продукт — премахни от сравнението и не свързвай повече"
+                  aria-label={`Маркирай ${o.productName} от ${o.shopName} като грешно съвпадение`}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md px-2.5 text-[12px] font-medium text-oxblood-strong transition-colors hover:bg-oxblood/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass/60 disabled:opacity-50"
+                >
+                  {busy === k ? (
+                    <Icons.loader className="size-3.5 animate-spin" aria-hidden />
+                  ) : (
+                    <Icons.flag className="size-3.5" aria-hidden />
+                  )}
+                  Грешно съвпадение
+                </button>
+                <button
+                  type="button"
                   onClick={() => ignore(o)}
                   disabled={busy != null}
+                  title="Скрий само от предложенията (цената остава в сравнението)"
                   aria-label={`Пренебрегни ${o.productName} от ${o.shopName}`}
                   className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md px-2.5 text-[12px] font-medium text-cream-muted transition-colors hover:bg-surface-2 hover:text-cream focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass/60 disabled:opacity-50"
                 >

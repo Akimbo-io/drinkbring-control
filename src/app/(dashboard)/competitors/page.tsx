@@ -15,6 +15,7 @@ import {
   getPriceDismissals,
   dismissalKey,
 } from "@/lib/competitors";
+import { parseStage } from "@/lib/competitor-stage";
 import { suggestPrice, DEFAULT_RULES } from "@/lib/price-rules";
 import { isLivePushEnabled } from "@/lib/push";
 import { PriceMonitor, type SuggestionRow } from "@/components/competitors/price-monitor";
@@ -49,6 +50,10 @@ export default async function CompetitorsPage({
   const pageParam = Array.isArray(sp.page) ? sp.page[0] : sp.page;
   const pageNum = Math.max(1, Number.parseInt(pageParam ?? "1", 10) || 1);
   const offset = (pageNum - 1) * PAGE_SIZE;
+  // Active stage tab (?stage=). The server filters the whole set by it before
+  // paginating, so each tab pages through only its own rows.
+  const stageParam = Array.isArray(sp.stage) ? sp.stage[0] : sp.stage;
+  const stage = parseStage(stageParam);
 
   // Dismissed pairs first ("Отхвърли", db/030) — the suggestion engine must
   // skip them. Defensive: returns an empty set while the migration is absent.
@@ -58,11 +63,12 @@ export default async function CompetitorsPage({
   );
 
   const [data, shops, outliers] = await Promise.all([
-    getCompetitorPriceData({ limit: PAGE_SIZE, offset, dismissedPairs }),
+    getCompetitorPriceData({ limit: PAGE_SIZE, offset, stage, dismissedPairs }),
     getCompetitorShops(),
     getPriceOutliers(),
   ]);
-  const { rows, total, undercut, even, aboveStrict, avgDiff, anchorDate } = data;
+  const { rows, total, undercut, even, aboveStrict, avgDiff, filteredTotal, anchorDate } =
+    data;
 
   const shopsCount = shops.length;
   const stale = anchorDate != null && anchorDate < todaySofia();
@@ -77,6 +83,10 @@ export default async function CompetitorsPage({
     if (r.cloudcartId == null) continue;
     if (r.ourPrice == null || r.credibleLowestPrice == null) continue;
     if (r.credibleLowestShopId == null) continue;
+    // Skip products already on a storefront promotion: their selling price is
+    // set by a catalog discount, not the variant price an "Приложи" would PATCH,
+    // so a suggestion there would stack a second discount on top.
+    if (r.ourDiscountActive) continue;
     const s = suggestPrice({
       ourPrice: r.ourPrice,
       lowestPrice: r.credibleLowestPrice,
@@ -154,6 +164,7 @@ export default async function CompetitorsPage({
         even={even}
         aboveStrict={aboveStrict}
         total={total}
+        activeStage={stage}
         outliersCount={outliers.length}
         liveEnabled={liveEnabled}
       />
@@ -196,12 +207,14 @@ export default async function CompetitorsPage({
         </div>
       ) : null}
 
-      {/* ── Pager: REAL ?page navigation re-windowing the server query ── */}
+      {/* ── Pager: REAL ?page navigation re-windowing the server query. Pages
+          through the ACTIVE stage's rows (filteredTotal), preserving ?stage. ── */}
       <PricePager
         offset={offset}
         pageSize={PAGE_SIZE}
-        total={total}
+        total={filteredTotal}
         undercut={undercut}
+        stage={stage}
       />
 
       {/* ── Quarantine "За проверка" ── */}

@@ -265,7 +265,6 @@ const CHANNEL_LABEL: Record<string, string> = {
   facebook: "Facebook",
   instagram: "Instagram",
   tiktok: "TikTok",
-  youtube: "YouTube",
   viber: "Viber",
 };
 

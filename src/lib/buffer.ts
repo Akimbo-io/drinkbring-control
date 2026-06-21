@@ -2,7 +2,7 @@
  * Buffer GraphQL client — the publishing layer for the social agent.
  *
  * Why Buffer (decision 2026-06-12): one personal API key publishes to all
- * spec platforms (Facebook, Instagram, TikTok, YouTube); Buffer maintains the
+ * spec platforms (Facebook, Instagram, TikTok); Buffer maintains the
  * platform OAuth/token refresh, so we avoid per-platform app reviews entirely.
  *
  *   Endpoint:  POST https://api.buffer.com   (GraphQL)
@@ -78,7 +78,7 @@ export type BufferChannel = {
   id: string;
   name: string;
   displayName: string | null;
-  service: string; // "facebook" | "instagram" | "tiktok" | "youtube" | ...
+  service: string; // "facebook" | "instagram" | "tiktok" | ...
   isQueuePaused: boolean | null;
 };
 

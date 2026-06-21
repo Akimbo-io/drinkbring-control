@@ -13,6 +13,7 @@
 import Link from "next/link";
 import { Icons } from "@/components/ui/icons";
 import { cn } from "@/lib/cn";
+import type { CompetitorStage } from "@/lib/competitor-stage";
 
 /** Compact page list with leading/trailing edges and a middle window. */
 function pageList(current: number, last: number): (number | "dots")[] {
@@ -35,11 +36,14 @@ export function PricePager({
   pageSize,
   total,
   undercut,
+  stage = "all",
 }: {
   offset: number;
   pageSize: number;
   total: number;
   undercut: number;
+  /** Active stage — preserved in every page link so paging stays in-stage. */
+  stage?: CompetitorStage;
 }) {
   if (total === 0) return null;
   const last = Math.max(1, Math.ceil(total / pageSize));
@@ -47,7 +51,13 @@ export function PricePager({
   const fromRow = total === 0 ? 0 : offset + 1;
   const toRow = Math.min(offset + pageSize, total);
 
-  const href = (p: number) => (p <= 1 ? "?" : `?page=${p}`);
+  const href = (p: number) => {
+    const params = new URLSearchParams();
+    if (stage !== "all") params.set("stage", stage);
+    if (p > 1) params.set("page", String(p));
+    const qs = params.toString();
+    return qs ? `?${qs}` : "?";
+  };
   const cell =
     "inline-flex min-w-[32px] h-8 items-center justify-center rounded-lg border px-2 text-[12.5px] font-semibold tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass/60";
 

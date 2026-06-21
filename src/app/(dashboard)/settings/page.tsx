@@ -74,7 +74,7 @@ const integrations: {
   {
     key: "buffer",
     name: "Buffer",
-    meta: "FB · IG · TikTok · YouTube",
+    meta: "FB · IG · TikTok",
     icon: "share",
     description:
       "Публикуване във всички канали през един общ ключ. Каналите се свързват в publish.buffer.com.",
@@ -101,7 +101,7 @@ export default async function SettingsPage() {
   const allHealthy = attention === 0;
 
   return (
-    <>
+    <div className="space-y-5">
       <PageHeader
         eyebrow="Настройки"
         title="Състояние и настройки"
@@ -164,7 +164,7 @@ export default async function SettingsPage() {
               return (
                 <li
                   key={i.key}
-                  className="flex items-start gap-3 px-4 py-4 sm:px-5"
+                  className="flex items-start gap-3 px-4 py-3 sm:px-5"
                 >
                   <span
                     aria-hidden
@@ -231,7 +231,7 @@ export default async function SettingsPage() {
       </Card>
 
       {/* ===================== QUIET SETTINGS ===================== */}
-      <div className="mt-2 flex items-baseline gap-2.5 px-0.5">
+      <div className="flex items-baseline gap-2.5 px-0.5">
         <h2 className="display text-lg font-medium text-cream">Достъп</h2>
         <span className="text-xs text-cream-faint">кой работи по таблото</span>
       </div>
@@ -268,7 +268,7 @@ export default async function SettingsPage() {
           )}
         </CardContent>
       </Card>
-    </>
+    </div>
   );
 }
 

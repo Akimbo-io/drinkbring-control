@@ -9,6 +9,7 @@ import { navSections, type NavCounts } from "./nav-config";
 import { useLocale } from "./locale-provider";
 import { BrandMark } from "./brand-mark";
 import { CreditsBadge } from "@/components/credits/credits-badge";
+import { ActiveJobsPanel } from "@/components/jobs/active-jobs-panel";
 
 function isActive(pathname: string, href: string) {
   if (href === "/") return pathname === "/";
@@ -114,6 +115,7 @@ export function Sidebar({
         ))}
       </nav>
       <div className="border-t border-line p-4 space-y-3">
+        <ActiveJobsPanel />
         <CreditsBadge />
         <div className="rounded-md border border-brass/30 bg-brass/5 p-3">
           <div className="flex items-center gap-2 text-xs text-brass">

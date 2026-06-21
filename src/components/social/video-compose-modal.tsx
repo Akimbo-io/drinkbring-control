@@ -5,9 +5,10 @@
  *
  * Lets the operator (1) browse every generated/uploaded video, (2) upload a new
  * one (straight to Storage via a signed URL, so big files don't hit the
- * serverless body cap), and (3) create a draft post for it (caption + channel +
- * optional schedule). The draft lands in the queue and publishes through the
- * existing approval gate — nothing goes out from here.
+ * serverless body cap), (3) confirm which product the clip is for, (4) write the
+ * caption (by hand or with platform-aware AI), and (5) schedule it. The draft
+ * lands in the queue and publishes through the existing approval gate — nothing
+ * goes out from here.
  */
 import * as React from "react";
 import { useRouter } from "next/navigation";
@@ -15,14 +16,33 @@ import { Button } from "@/components/ui/button";
 import { Icons } from "@/components/ui/icons";
 import { useDialogA11y } from "@/components/ui/use-dialog-a11y";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
+import { useJob } from "@/hooks/use-job";
+import { eur } from "@/lib/format";
+import { productInitials, productTint } from "@/lib/product-thumb";
 import { cn } from "@/lib/cn";
 
 const CHANNELS = [
   { value: "instagram", label: "Instagram" },
   { value: "facebook", label: "Facebook" },
   { value: "tiktok", label: "TikTok" },
-  { value: "youtube", label: "YouTube" },
 ] as const;
+
+/** Best-practice caption length per platform (from 2026 research), shown as a hint. */
+const CHANNEL_HINT: Record<string, number> = {
+  instagram: 140,
+  facebook: 90,
+  tiktok: 120,
+};
+
+type LibProduct = {
+  name: string;
+  image: string | null;
+  price: number | null;
+  currency: string | null;
+  category: string | null;
+  brand_name: string | null;
+  sku: string | null;
+};
 
 type LibVideo = {
   id: string;
@@ -32,13 +52,98 @@ type LibVideo = {
   duration_sec: number | null;
   created_at: string;
   uploaded: boolean;
+  product: LibProduct | null;
 };
+
+type SearchProduct = {
+  sku: string | null;
+  name: string;
+  category: string | null;
+  brand_name: string | null;
+  description: string | null;
+  price: number | null;
+  currency: string | null;
+  image: string | null;
+  url: string | null;
+};
+
+function toLibProduct(p: SearchProduct): LibProduct {
+  return {
+    name: p.name,
+    image: p.image,
+    price: p.price,
+    currency: p.currency,
+    category: p.category,
+    brand_name: p.brand_name,
+    sku: p.sku,
+  };
+}
+
+/* ---- schedule helpers (local-time, no deps) ---------------------------- */
+
+function pad2(n: number): string {
+  return String(n).padStart(2, "0");
+}
+/** Format a Date as a `datetime-local` value in the user's local time. */
+function toLocalInput(d: Date): string {
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+/** Quick-pick presets, computed off "now" when the modal opens. */
+function buildPresets(): { key: string; label: string; value: string }[] {
+  const now = new Date();
+  const out: { key: string; label: string; value: string }[] = [];
+
+  const evening = new Date(now);
+  evening.setHours(19, 0, 0, 0);
+  const tonight = evening.getTime() > now.getTime();
+  if (!tonight) evening.setDate(evening.getDate() + 1);
+  out.push({
+    key: "evening",
+    label: tonight ? "Довечера 19:00" : "Утре вечер 19:00",
+    value: toLocalInput(evening),
+  });
+
+  const morning = new Date(now);
+  morning.setDate(now.getDate() + 1);
+  morning.setHours(9, 0, 0, 0);
+  out.push({ key: "morning", label: "Утре 09:00", value: toLocalInput(morning) });
+
+  const sat = new Date(now);
+  let add = (6 - sat.getDay() + 7) % 7;
+  if (add === 0) add = 7; // always the *upcoming* Saturday, never today
+  sat.setDate(now.getDate() + add);
+  sat.setHours(11, 0, 0, 0);
+  out.push({ key: "weekend", label: "Уикенд 11:00", value: toLocalInput(sat) });
+
+  return out;
+}
+const BG_DATETIME = new Intl.DateTimeFormat("bg-BG", {
+  weekday: "long",
+  day: "numeric",
+  month: "long",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+function scheduleSummary(s: string): string {
+  if (!s) return "в следващия свободен слот (опашката на Buffer)";
+  const d = new Date(s);
+  if (Number.isNaN(d.getTime())) return "—";
+  return BG_DATETIME.format(d);
+}
+function defaultCustom(): string {
+  const d = new Date();
+  d.setHours(d.getHours() + 1, 0, 0, 0);
+  return toLocalInput(d);
+}
 
 function humanizeError(raw: string | null | undefined): string {
   const msg = (raw ?? "").trim();
   if (/[А-Яа-я]/.test(msg)) return msg;
   if (msg.includes("SUPABASE_SERVICE_ROLE_KEY")) {
     return "Системата още не е настроена докрай. Свържи се с Anchor Media.";
+  }
+  if (msg.includes("ANTHROPIC_API_KEY")) {
+    return "AI ключът липсва — текстът не може да се генерира. Свържи се с Anchor Media.";
   }
   if (msg.includes("caption too long")) {
     return "Текстът е твърде дълъг — съкрати го и опитай пак.";
@@ -69,14 +174,39 @@ function VideoComposeModal({ onClose }: { onClose: () => void }) {
   const [channel, setChannel] = React.useState<string>("instagram");
   const [caption, setCaption] = React.useState("");
   const [scheduledAt, setScheduledAt] = React.useState("");
+  const [customTimeOpen, setCustomTimeOpen] = React.useState(false);
+  const [isPast, setIsPast] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [uploading, setUploading] = React.useState(false);
   const [uploadError, setUploadError] = React.useState<string | null>(null);
+  const [attachedProduct, setAttachedProduct] = React.useState<LibProduct | null>(null);
+  const [attachOpen, setAttachOpen] = React.useState(false);
+  const [captionBusy, setCaptionBusy] = React.useState(false);
+  const [captionError, setCaptionError] = React.useState<string | null>(null);
+  const [activeJobId, setActiveJobId] = React.useState<string | null>(null);
   const fileRef = React.useRef<HTMLInputElement>(null);
 
   const titleId = React.useId();
   const { panelRef, panelProps } = useDialogA11y({ onClose, titleId });
+  const presets = React.useMemo(() => buildPresets(), []);
+
+  // The caption arrives via the background job (not the POST response), so it
+  // lands even if the operator left and came back. The sidebar cards also expose
+  // a "Копирай текста" button, so the result is recoverable with the modal shut.
+  useJob(activeJobId, {
+    onReady: (result) => {
+      const text = (result as { caption?: string } | null)?.caption;
+      if (typeof text === "string" && text) setCaption(text);
+      setCaptionBusy(false);
+      setActiveJobId(null);
+    },
+    onError: (message) => {
+      setCaptionError(humanizeError(message));
+      setCaptionBusy(false);
+      setActiveJobId(null);
+    },
+  });
 
   const loadVideos = React.useCallback(async () => {
     try {
@@ -97,6 +227,36 @@ function VideoComposeModal({ onClose }: { onClose: () => void }) {
   }, [loadVideos]);
 
   const selected = videos?.find((v) => v.id === selectedId) ?? null;
+  // Generated clips carry their product; uploads don't, so the operator can
+  // attach one. The attached product wins only when the clip has none.
+  const effectiveProduct = selected?.product ?? attachedProduct;
+
+  React.useEffect(() => {
+    // Switching clips drops any manually-attached product / open picker.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setAttachedProduct(null);
+    setAttachOpen(false);
+  }, [selectedId]);
+
+  function pickNextSlot() {
+    setScheduledAt("");
+    setCustomTimeOpen(false);
+    setIsPast(false);
+  }
+  function pickPreset(value: string) {
+    setScheduledAt(value);
+    setCustomTimeOpen(false);
+    setIsPast(false); // presets are always in the future
+  }
+  function openCustom() {
+    setCustomTimeOpen(true);
+    setIsPast(false); // default custom time is now + 1h
+    if (!scheduledAt) setScheduledAt(defaultCustom());
+  }
+  function changeCustom(value: string) {
+    setScheduledAt(value);
+    setIsPast(value !== "" && new Date(value).getTime() < Date.now());
+  }
 
   async function handleUpload(file: File) {
     if (uploading) return;
@@ -150,8 +310,47 @@ function VideoComposeModal({ onClose }: { onClose: () => void }) {
     }
   }
 
+  async function generateCaption() {
+    if (!selected || captionBusy) return;
+    const jobId = crypto.randomUUID();
+    setCaptionBusy(true);
+    setCaptionError(null);
+    setActiveJobId(jobId);
+    try {
+      const p = effectiveProduct;
+      const res = await fetch("/api/social/caption", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          channel,
+          product: p
+            ? {
+                name: p.name,
+                category: p.category,
+                brand_name: p.brand_name,
+                price: p.price,
+                currency: p.currency,
+              }
+            : { name: selected.name },
+          job_id: jobId,
+        }),
+      });
+      // The result (caption) arrives via useJob(activeJobId), not this response,
+      // so the text lands even if the modal closes mid-flight. We still await the
+      // POST to surface an immediate rejection (auth / credits / validation).
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(data.error ?? `HTTP ${res.status}`);
+      }
+    } catch (e) {
+      setCaptionError(humanizeError((e as Error).message));
+      setCaptionBusy(false);
+      setActiveJobId(null);
+    }
+  }
+
   async function submit() {
-    if (busy || !selected?.video_url || !caption.trim()) return;
+    if (busy || !selected?.video_url || !caption.trim() || isPast) return;
     setBusy(true);
     setError(null);
     try {
@@ -176,6 +375,8 @@ function VideoComposeModal({ onClose }: { onClose: () => void }) {
       setBusy(false);
     }
   }
+
+  const channelLabel = CHANNELS.find((c) => c.value === channel)?.label ?? channel;
 
   return (
     <div
@@ -263,7 +464,45 @@ function VideoComposeModal({ onClose }: { onClose: () => void }) {
             )}
           </div>
 
-          {/* 2. Channel */}
+          {/* 2. Product card — which product this clip is for */}
+          {selected ? (
+            <div>
+              <span className="text-[11px] uppercase tracking-wider text-cream-faint block mb-2">
+                Продукт
+              </span>
+              {effectiveProduct ? (
+                <ProductCard
+                  product={effectiveProduct}
+                  onChange={
+                    selected.product
+                      ? undefined
+                      : () => {
+                          setAttachedProduct(null);
+                          setAttachOpen(true);
+                        }
+                  }
+                />
+              ) : attachOpen ? (
+                <ProductAttachSearch
+                  onPick={(p) => {
+                    setAttachedProduct(p);
+                    setAttachOpen(false);
+                  }}
+                  onCancel={() => setAttachOpen(false)}
+                />
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setAttachOpen(true)}
+                  className="flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-line bg-surface/30 px-3 py-3 text-xs text-cream-muted hover:border-line-strong hover:text-cream transition-colors cursor-pointer"
+                >
+                  <Icons.tag className="size-3.5" /> Свържи продукт към това видео
+                </button>
+              )}
+            </div>
+          ) : null}
+
+          {/* 3. Channel */}
           <div>
             <span className="text-[11px] uppercase tracking-wider text-cream-faint block mb-2">
               Канал
@@ -290,33 +529,103 @@ function VideoComposeModal({ onClose }: { onClose: () => void }) {
             </p>
           </div>
 
-          {/* 3. Caption */}
+          {/* 4. Caption (+ AI) */}
           <div>
-            <label className="text-[11px] uppercase tracking-wider text-cream-faint block mb-2">
-              Текст на поста
-            </label>
+            <div className="flex items-center justify-between gap-2 mb-2">
+              <label className="text-[11px] uppercase tracking-wider text-cream-faint">
+                Текст на поста
+              </label>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={generateCaption}
+                disabled={!selected || captionBusy}
+                title={
+                  selected
+                    ? `Генерирай текст за ${channelLabel}`
+                    : "Първо избери видео"
+                }
+              >
+                {captionBusy ? (
+                  <Icons.loader className="animate-spin" />
+                ) : (
+                  <Icons.sparkles />
+                )}
+                {captionBusy
+                  ? "Пише…"
+                  : caption.trim()
+                    ? "Пренапиши с AI"
+                    : "Напиши с AI"}
+              </Button>
+            </div>
             <textarea
               value={caption}
               onChange={(e) => setCaption(e.target.value)}
-              placeholder={"Първият ред става заглавие.\nОстаналото е текстът на поста…"}
-              className="w-full h-28 rounded-md border border-line bg-surface/40 p-3 text-xs text-cream leading-relaxed focus:border-brass focus:outline-none focus-visible:ring-2 focus-visible:ring-brass/60 resize-vertical"
+              placeholder={"Първият ред става заглавие.\nОстаналото е текстът на поста… или натисни „Напиши с AI“."}
+              className="w-full h-32 rounded-md border border-line bg-surface/40 p-3 text-xs text-cream leading-relaxed focus:border-brass focus:outline-none focus-visible:ring-2 focus-visible:ring-brass/60 resize-vertical"
             />
-            <div className="text-[10px] text-cream-faint mt-1 mono-num">
-              {caption.length} симв.
+            <div className="flex items-center justify-between gap-2 mt-1">
+              <span className="text-[10px] text-cream-faint">
+                Препоръчително за {channelLabel}: ~{CHANNEL_HINT[channel]} симв.
+              </span>
+              <span className="text-[10px] text-cream-faint mono-num">
+                {caption.length} симв.
+              </span>
             </div>
+            {captionError ? (
+              <p role="alert" className="mt-1 text-[11px] text-danger">
+                {captionError}
+              </p>
+            ) : null}
           </div>
 
-          {/* 4. Schedule */}
+          {/* 5. Schedule */}
           <div>
             <label className="text-[11px] uppercase tracking-wider text-cream-faint block mb-2">
-              Кога (по избор · празно = следващ слот в опашката)
+              Кога да излезе?
             </label>
-            <input
-              type="datetime-local"
-              value={scheduledAt}
-              onChange={(e) => setScheduledAt(e.target.value)}
-              className="rounded-md border border-line bg-surface/40 px-3 py-2 text-xs text-cream focus:border-brass focus:outline-none focus-visible:ring-2 focus-visible:ring-brass/60 [color-scheme:dark]"
-            />
+            <div className="flex flex-wrap gap-2">
+              <ChipButton
+                active={!customTimeOpen && scheduledAt === ""}
+                onClick={pickNextSlot}
+              >
+                Следващ слот
+              </ChipButton>
+              {presets.map((p) => (
+                <ChipButton
+                  key={p.key}
+                  active={!customTimeOpen && scheduledAt === p.value}
+                  onClick={() => pickPreset(p.value)}
+                >
+                  {p.label}
+                </ChipButton>
+              ))}
+              <ChipButton active={customTimeOpen} onClick={openCustom}>
+                Друг час…
+              </ChipButton>
+            </div>
+
+            {customTimeOpen ? (
+              <input
+                type="datetime-local"
+                value={scheduledAt}
+                onChange={(e) => changeCustom(e.target.value)}
+                className="mt-2 rounded-md border border-line bg-surface/40 px-3 py-2 text-xs text-cream focus:border-brass focus:outline-none focus-visible:ring-2 focus-visible:ring-brass/60 [color-scheme:dark]"
+              />
+            ) : null}
+
+            <div className="mt-2 flex items-center gap-2 rounded-md border border-line bg-surface/30 px-3 py-2 text-[11px] text-cream-muted">
+              <Icons.calendar className="size-3.5 text-brass shrink-0" />
+              <span>
+                Излиза:{" "}
+                <span className="text-cream">{scheduleSummary(scheduledAt)}</span>
+              </span>
+            </div>
+            {isPast ? (
+              <p role="alert" className="mt-1 text-[11px] text-danger">
+                Избраният час вече е минал — избери бъдещ.
+              </p>
+            ) : null}
           </div>
 
           {error ? (
@@ -338,13 +647,193 @@ function VideoComposeModal({ onClose }: { onClose: () => void }) {
             <Button variant="ghost" size="sm" onClick={onClose}>
               Откажи
             </Button>
-            <Button size="sm" onClick={submit} disabled={busy || !selected || !caption.trim()}>
+            <Button
+              size="sm"
+              onClick={submit}
+              disabled={busy || !selected || !caption.trim() || isPast}
+            >
               {busy ? <Icons.loader className="animate-spin" /> : <Icons.pen />}
               Създай чернова
             </Button>
           </div>
         </footer>
       </div>
+    </div>
+  );
+}
+
+function ChipButton({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={cn(
+        "rounded-md border px-3 py-1.5 text-xs transition-colors cursor-pointer",
+        active
+          ? "border-brass/60 bg-brass/10 text-brass"
+          : "border-line bg-surface/40 text-cream-muted hover:border-line-strong",
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+function ProductThumb({ product }: { product: LibProduct }) {
+  const label = product.name || "··";
+  if (product.image) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={product.image}
+        alt={label}
+        className="size-12 shrink-0 rounded-md border border-line object-cover"
+      />
+    );
+  }
+  return (
+    <div
+      className="grid size-12 shrink-0 place-items-center rounded-md border border-line text-xs font-medium text-cream/90"
+      style={{ backgroundColor: productTint(label) }}
+    >
+      {productInitials(label)}
+    </div>
+  );
+}
+
+function ProductCard({
+  product,
+  onChange,
+}: {
+  product: LibProduct;
+  onChange?: () => void;
+}) {
+  const meta = [product.brand_name, product.category].filter(Boolean).join(" · ");
+  return (
+    <div className="flex items-center gap-3 rounded-lg border border-line bg-surface/40 p-2.5">
+      <ProductThumb product={product} />
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-sm text-cream">{product.name || "Продукт"}</div>
+        <div className="truncate text-[11px] text-cream-faint">{meta || "—"}</div>
+      </div>
+      <div className="shrink-0 text-right">
+        <div className="text-sm text-brass mono-num">{eur(product.price)}</div>
+        {onChange ? (
+          <button
+            type="button"
+            onClick={onChange}
+            className="text-[10.5px] text-cream-faint underline hover:text-cream cursor-pointer"
+          >
+            смени
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function ProductAttachSearch({
+  onPick,
+  onCancel,
+}: {
+  onPick: (p: LibProduct) => void;
+  onCancel: () => void;
+}) {
+  const [q, setQ] = React.useState("");
+  const [results, setResults] = React.useState<LibProduct[] | null>(null);
+  const [searching, setSearching] = React.useState(false);
+
+  function onQueryChange(value: string) {
+    setQ(value);
+    if (value.trim().length < 2) {
+      setResults(null);
+      setSearching(false);
+    }
+  }
+
+  React.useEffect(() => {
+    const term = q.trim();
+    if (term.length < 2) return;
+    let cancelled = false;
+    const t = setTimeout(async () => {
+      setSearching(true);
+      try {
+        const res = await fetch(`/api/products/search?q=${encodeURIComponent(term)}`);
+        const data = (await res.json()) as { products?: SearchProduct[] };
+        if (!cancelled) setResults((data.products ?? []).map(toLibProduct));
+      } catch {
+        if (!cancelled) setResults([]);
+      } finally {
+        if (!cancelled) setSearching(false);
+      }
+    }, 250);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+  }, [q]);
+
+  return (
+    <div className="rounded-lg border border-line bg-surface/40 p-2.5">
+      <div className="flex items-center gap-2">
+        <Icons.search className="size-4 shrink-0 text-cream-faint" />
+        <input
+          autoFocus
+          value={q}
+          onChange={(e) => onQueryChange(e.target.value)}
+          placeholder="Търси продукт по име, бранд или код…"
+          className="w-full bg-transparent text-xs text-cream placeholder:text-cream-faint focus:outline-none"
+        />
+        {searching ? (
+          <Icons.loader className="size-3.5 shrink-0 animate-spin text-brass" />
+        ) : null}
+        <button
+          type="button"
+          onClick={onCancel}
+          aria-label="Затвори търсенето"
+          className="shrink-0 text-cream-faint hover:text-cream cursor-pointer"
+        >
+          <Icons.x className="size-4" />
+        </button>
+      </div>
+
+      {results && results.length > 0 ? (
+        <ul className="mt-2 max-h-52 space-y-1 overflow-y-auto">
+          {results.map((p) => (
+            <li key={`${p.sku ?? ""}-${p.name}`}>
+              <button
+                type="button"
+                onClick={() => onPick(p)}
+                className="flex w-full items-center gap-2.5 rounded-md border border-transparent p-1.5 text-left hover:border-line hover:bg-ink/40 transition-colors cursor-pointer"
+              >
+                <ProductThumb product={p} />
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-xs text-cream">{p.name}</div>
+                  <div className="truncate text-[10.5px] text-cream-faint">
+                    {[p.brand_name, p.category].filter(Boolean).join(" · ") || "—"}
+                  </div>
+                </div>
+                <span className="shrink-0 text-xs text-brass mono-num">
+                  {eur(p.price)}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : q.trim().length >= 2 && !searching ? (
+        <p className="mt-2 px-1 py-2 text-[11px] text-cream-faint">
+          Няма намерени продукти за „{q.trim()}“.
+        </p>
+      ) : null}
     </div>
   );
 }

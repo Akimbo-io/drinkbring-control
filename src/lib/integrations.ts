@@ -45,7 +45,7 @@ const STATIC: { key: string; envVars: string[] }[] = [
   { key: "cloudcart", envVars: ["CLOUDCART_API_BASE", "CLOUDCART_API_KEY"] },
   { key: "anthropic", envVars: ["ANTHROPIC_API_KEY"] },
   { key: "openai",    envVars: ["OPENAI_API_KEY"] },
-  // Publishing goes through Buffer (one key for FB/IG/TikTok/YouTube) — the
+  // Publishing goes through Buffer (one key for FB/IG/TikTok) — the
   // old per-platform Meta/TikTok app entries are gone on purpose.
   { key: "buffer",    envVars: ["BUFFER_API_KEY"] },
 ];

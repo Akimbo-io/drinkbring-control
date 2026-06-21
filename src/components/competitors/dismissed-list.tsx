@@ -13,6 +13,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { Icons } from "@/components/ui/icons";
 import { Table, THead, Tr, Th, TBody, Td } from "@/components/ui/table";
 import type { PriceDismissal } from "@/lib/competitors";
@@ -108,26 +109,33 @@ export function DismissedList({ rows }: { rows: PriceDismissal[] }) {
                 return (
                   <Tr key={key}>
                     <Td className="max-w-[20rem]">
-                      {r.productUrl ? (
-                        <a
-                          href={r.productUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          aria-label={`Отвори ${r.productName} в drinkbring.com`}
-                          title="Отвори в drinkbring.com"
-                          className="text-cream hover:text-brass underline-offset-2 hover:underline inline-flex items-center gap-1 max-w-full"
-                        >
-                          <span className="line-clamp-1">{r.productName}</span>
-                          <Icons.external
-                            className="size-3 opacity-60 shrink-0"
-                            aria-hidden
-                          />
-                        </a>
-                      ) : (
-                        <span className="text-cream line-clamp-1">
-                          {r.productName}
-                        </span>
-                      )}
+                      <div className="flex items-center gap-2 min-w-0">
+                        {r.productUrl ? (
+                          <a
+                            href={r.productUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={`Отвори ${r.productName} в drinkbring.com`}
+                            title="Отвори в drinkbring.com"
+                            className="text-cream hover:text-brass underline-offset-2 hover:underline inline-flex items-center gap-1 min-w-0"
+                          >
+                            <span className="line-clamp-1">{r.productName}</span>
+                            <Icons.external
+                              className="size-3 opacity-60 shrink-0"
+                              aria-hidden
+                            />
+                          </a>
+                        ) : (
+                          <span className="text-cream line-clamp-1">
+                            {r.productName}
+                          </span>
+                        )}
+                        {r.kind === "wrong_match" ? (
+                          <Badge tone="oxblood" className="shrink-0">
+                            грешно съвпадение
+                          </Badge>
+                        ) : null}
+                      </div>
                     </Td>
                     <Td className="text-cream-muted">{r.shopName}</Td>
                     <Td className="hidden sm:table-cell text-cream-muted whitespace-nowrap">

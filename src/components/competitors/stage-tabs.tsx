@@ -13,8 +13,12 @@
  */
 import * as React from "react";
 import { cn } from "@/lib/cn";
+import type { CompetitorStage } from "@/lib/competitor-stage";
 
-export type CompetitorStage = "all" | "undercut" | "even" | "above";
+// Re-exported so existing imports (price-monitor) keep working while the type
+// itself lives in @/lib/competitor-stage — the single source of truth shared
+// with the server-side counts.
+export type { CompetitorStage };
 
 export type StageDef = {
   key: CompetitorStage;

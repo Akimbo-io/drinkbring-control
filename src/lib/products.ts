@@ -51,6 +51,8 @@ export type ProductQuery = {
   category?: string;
   availability?: Availability;
   search?: string;
+  /** Only products still awaiting an AI description (ai_description IS NULL). */
+  missingAiDescription?: boolean;
 };
 
 export type ProductPage = {
@@ -75,6 +77,7 @@ function applySnapshotFilters(
   if (q.category) rows = rows.filter((r) => r.category === q.category);
   if (q.availability)
     rows = rows.filter((r) => r.availability === q.availability);
+  if (q.missingAiDescription) rows = rows.filter((r) => !r.ai_description);
   if (q.search) {
     const needle = q.search.toLowerCase();
     rows = rows.filter(
@@ -102,6 +105,10 @@ export async function getProducts(q: ProductQuery = {}): Promise<ProductPage> {
         .range(offset, offset + limit - 1);
       if (q.category) builder = builder.eq("category", q.category);
       if (q.availability) builder = builder.eq("availability", q.availability);
+      // Filter in the DB (not after paging) so the page is never accidentally
+      // empty when page 1 happens to be all-enriched rows. All unenriched rows
+      // are NULL (verified — no empty strings), so a plain IS NULL is exact.
+      if (q.missingAiDescription) builder = builder.is("ai_description", null);
       if (q.search) {
         const pattern = `%${q.search}%`;
         builder = builder.or(
@@ -222,6 +229,7 @@ export type ProductMeta = {
   price: number | null;
   currency: string | null;
   sku: string | null;
+  image: string | null;
 };
 
 export async function getProductsByCloudcartIds(
@@ -235,7 +243,7 @@ export async function getProductsByCloudcartIds(
     const supabase = await getSupabaseServerClient();
     const { data, error } = await supabase
       .from("products")
-      .select("cloudcart_id, category, price, currency, sku")
+      .select("cloudcart_id, category, price, currency, sku, image")
       .in("cloudcart_id", unique);
     if (error || !data) return out;
     for (const row of data as Array<{
@@ -244,6 +252,7 @@ export async function getProductsByCloudcartIds(
       price: number | null;
       currency: string | null;
       sku: string | null;
+      image: string | null;
     }>) {
       if (row.cloudcart_id == null) continue;
       out.set(Number(row.cloudcart_id), {
@@ -251,6 +260,7 @@ export async function getProductsByCloudcartIds(
         price: row.price,
         currency: row.currency,
         sku: row.sku,
+        image: row.image,
       });
     }
   } catch {

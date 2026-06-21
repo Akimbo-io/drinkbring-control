@@ -11,6 +11,7 @@
  * configured, mirroring src/lib/studio.ts.
  */
 import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { getActiveStudioJobs } from "@/lib/studio";
 
 export type JobStatus =
   | "queued"
@@ -63,14 +64,20 @@ export async function startJob(input: {
 }): Promise<void> {
   const sb = await client();
   if (!sb) return;
-  await sb.rpc("background_jobs_start", {
-    p_id: input.id,
-    p_kind: input.kind,
-    p_label: input.label,
-    p_payload: input.payload ?? null,
-    p_entity_type: input.entityType ?? null,
-    p_entity_id: input.entityId ?? null,
-  });
+  // Fail-soft: a job that can't register just won't show in the tray; it must
+  // never throw into the caller's route handler.
+  try {
+    await sb.rpc("background_jobs_start", {
+      p_id: input.id,
+      p_kind: input.kind,
+      p_label: input.label,
+      p_payload: input.payload ?? null,
+      p_entity_type: input.entityType ?? null,
+      p_entity_id: input.entityId ?? null,
+    });
+  } catch {
+    /* ignore */
+  }
 }
 
 export async function finishJob(input: {
@@ -82,13 +89,18 @@ export async function finishJob(input: {
 }): Promise<void> {
   const sb = await client();
   if (!sb) return;
-  await sb.rpc("background_jobs_finish", {
-    p_id: input.id,
-    p_status: input.status,
-    p_result: input.result ?? null,
-    p_progress: input.progress ?? null,
-    p_error_message: input.errorMessage ?? null,
-  });
+  // Fail-soft: never throw into the caller's route handler.
+  try {
+    await sb.rpc("background_jobs_finish", {
+      p_id: input.id,
+      p_status: input.status,
+      p_result: input.result ?? null,
+      p_progress: input.progress ?? null,
+      p_error_message: input.errorMessage ?? null,
+    });
+  } catch {
+    /* ignore */
+  }
 }
 
 export async function failJob(id: string, message: string): Promise<void> {
@@ -126,6 +138,26 @@ export async function getActiveJobs(limit = 20): Promise<BackgroundJob[]> {
     .or(`status.in.(running,queued),finished_at.gte.${cutoff}`)
     .order("created_at", { ascending: false })
     .limit(limit);
-  if (error) return [];
-  return (data ?? []) as BackgroundJob[];
+  const own = error ? [] : ((data ?? []) as BackgroundJob[]);
+
+  // Video generation lives in its own table (studio_jobs); surface in-flight
+  // ones in the same cards. StudioJobStatus shares JobStatus's member names.
+  const studio = await getActiveStudioJobs();
+  const studioJobs: BackgroundJob[] = studio.map((j) => ({
+    id: j.id,
+    kind: "studio.video",
+    status: j.status,
+    label: j.product_name ? `Видео · ${j.product_name}` : "Видео",
+    result: j.video_url ? { video_url: j.video_url } : null,
+    entity_type: "studio_job",
+    entity_id: j.id,
+    progress: null,
+    error_message: null,
+    created_at: j.created_at,
+    finished_at: j.finished_at,
+  }));
+
+  return [...own, ...studioJobs]
+    .sort((a, b) => (a.created_at < b.created_at ? 1 : -1))
+    .slice(0, limit);
 }

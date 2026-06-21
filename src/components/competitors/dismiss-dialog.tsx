@@ -17,9 +17,17 @@ import { Button } from "@/components/ui/button";
 import { Icons } from "@/components/ui/icons";
 import { useDialogA11y } from "@/components/ui/use-dialog-a11y";
 
+/**
+ * The "wrong match" reason is special: it isn't just a hidden suggestion, it's
+ * a real match rejection (db/034). Picking it scrubs the offer from the whole
+ * comparison and tells the matcher never to re-link it. Every other reason is a
+ * plain skip (the price stays visible, only the suggestion is muted).
+ */
+const WRONG_MATCH_REASON = "Грешно съвпадение";
+
 /** Reason options agreed with the worker — stored as plain Bulgarian text. */
 const REASONS = [
-  "Грешно съвпадение",
+  WRONG_MATCH_REASON,
   "Друг обем",
   "Умишлено по-висока цена",
   "Друго",
@@ -59,6 +67,8 @@ export function DismissDialog({
     titleId,
   });
 
+  const isWrongMatch = choice === WRONG_MATCH_REASON;
+
   const confirm = async () => {
     if (busy) return;
     setBusy(true);
@@ -74,6 +84,7 @@ export function DismissDialog({
           product_id: target.productId,
           shop_id: target.shopId,
           reason,
+          kind: isWrongMatch ? "wrong_match" : "skip",
         }),
       });
       const data = (await res.json().catch(() => ({}))) as { error?: string };
@@ -110,7 +121,7 @@ export function DismissDialog({
           <div className="flex items-center gap-3 min-w-0">
             <Icons.eyeOff className="size-4 text-brass shrink-0" aria-hidden />
             <div id={titleId} className="text-sm text-cream truncate">
-              Отхвърли предложението
+              {isWrongMatch ? "Грешно съвпадение" : "Отхвърли предложението"}
             </div>
           </div>
           <button
@@ -128,12 +139,26 @@ export function DismissDialog({
 
         <div className="p-5 space-y-4">
           <p className="text-xs text-cream-muted leading-relaxed">
-            Двойката{" "}
-            <strong className="text-cream">{target.productName}</strong> ·{" "}
-            <strong className="text-cream">{target.shopName}</strong> спира да
-            подава предложения. Ако друг магазин предлага по-ниска цена,
-            предложението се преизчислява от него. Винаги можеш да я върнеш от
-            „Скрити предложения“.
+            {isWrongMatch ? (
+              <>
+                Офертата на{" "}
+                <strong className="text-cream">{target.shopName}</strong> не е
+                същият продукт като{" "}
+                <strong className="text-cream">{target.productName}</strong>. Тя
+                се премахва напълно от сравнението (цена, класиране, средни) и
+                повече няма да се свързва автоматично с този продукт. Винаги
+                можеш да я върнеш от „Скрити предложения“.
+              </>
+            ) : (
+              <>
+                Двойката{" "}
+                <strong className="text-cream">{target.productName}</strong> ·{" "}
+                <strong className="text-cream">{target.shopName}</strong> спира
+                да подава предложения. Ако друг магазин предлага по-ниска цена,
+                предложението се преизчислява от него. Винаги можеш да я върнеш
+                от „Скрити предложения“.
+              </>
+            )}
           </p>
 
           <div>
@@ -203,7 +228,7 @@ export function DismissDialog({
           </Button>
           <Button size="sm" onClick={confirm} disabled={busy || pending}>
             {busy ? <Icons.loader className="animate-spin" /> : <Icons.eyeOff />}
-            Отхвърли
+            {isWrongMatch ? "Маркирай" : "Отхвърли"}
           </Button>
         </footer>
       </div>

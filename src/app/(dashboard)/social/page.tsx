@@ -18,7 +18,6 @@ const CHANNEL_LABEL: Record<SocialPost["channel"], PostCardData["channel"]> = {
   facebook: "Facebook",
   instagram: "Instagram",
   tiktok: "TikTok",
-  youtube: "YouTube",
   viber: "Facebook", // PostCard doesn't model Viber; closest visual
 };
 

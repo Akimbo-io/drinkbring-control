@@ -2,7 +2,7 @@
  * POST /api/social/publish — the approval gate of the publishing sub-agent.
  *
  * Hands one APPROVED post to Buffer, which publishes it on the connected
- * channel (Facebook / Instagram / TikTok / YouTube). Gated like every other
+ * channel (Facebook / Instagram / TikTok). Gated like every other
  * outbound write in this dashboard:
  *
  *   1. Auth required.

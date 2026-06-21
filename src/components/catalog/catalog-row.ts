@@ -14,6 +14,8 @@ export type CatalogRow = {
   sku: string | null;
   category: string | null;
   price: number | null;
+  /** Real product photo URL, or null → the table shows an initials chip. */
+  image: string | null;
   /** AI-description lifecycle for the badge column. */
   aiStatus: CatalogAiStatus;
   /** ISO timestamp for the "Обновено" column, or null. */

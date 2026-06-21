@@ -13,17 +13,11 @@ import * as React from "react";
 import Link from "next/link";
 import { cn } from "@/lib/cn";
 
-export type CatalogStage = "all" | "no-desc" | "approve" | "to-push";
+export type CatalogStage = "no-desc" | "approve" | "to-push";
 
-export const STAGE_ORDER: CatalogStage[] = [
-  "all",
-  "no-desc",
-  "approve",
-  "to-push",
-];
+export const STAGE_ORDER: CatalogStage[] = ["no-desc", "approve", "to-push"];
 
 const STAGE_LABEL: Record<CatalogStage, string> = {
-  all: "Всички",
   "no-desc": "Чака описание",
   approve: "За одобрение",
   "to-push": "За качване",

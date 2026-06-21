@@ -21,6 +21,7 @@ import { getAuthUser, unauthorized } from "@/lib/auth";
 import { logActivity } from "@/lib/activity-log";
 import { canAfford, insufficientCredits, recordUsage } from "@/lib/credits";
 import { costOf } from "@/lib/credits/pricing";
+import { startJob, finishJob, failJob } from "@/lib/jobs";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -28,12 +29,17 @@ export const maxDuration = 300;
 
 export async function POST(req: Request) {
   if (!(await getAuthUser())) return unauthorized();
-  let body: { post_id?: string | number };
+  let body: { post_id?: string | number; job_id?: string };
   try {
-    body = (await req.json()) as { post_id?: string | number };
+    body = (await req.json()) as { post_id?: string | number; job_id?: string };
   } catch {
     return NextResponse.json({ error: "invalid JSON" }, { status: 400 });
   }
+
+  const jobId =
+    typeof body.job_id === "string" && body.job_id.length > 0
+      ? body.job_id
+      : null;
 
   const postId = Number(body.post_id);
   if (!Number.isFinite(postId)) {
@@ -94,28 +100,57 @@ export async function POST(req: Request) {
   const gate = await canAfford(charge.credits);
   if (!gate.ok) return insufficientCredits(gate);
 
-  const prompt = buildPrompt(productName, post.caption);
-  const result = await generateImage(prompt);
-  if ("error" in result) {
-    return NextResponse.json({ error: result.error }, { status: 502 });
+  // Register the background job only once the request has cleared every guard
+  // (auth, video, credits) so it tracks just the actual generation work and the
+  // client/tray can keep watching it after navigating away.
+  if (jobId) {
+    await startJob({
+      id: jobId,
+      kind: "social.image",
+      label: `Правя изображение · пост #${postId}`,
+      entityType: "social_post",
+      entityId: String(postId),
+    });
   }
 
-  // Re-host the temporary kie.ai URL to durable Storage before persisting it —
-  // a published post must not point at a URL that later expires. Fail-soft:
-  // falls back to the kie.ai URL if Storage is unavailable.
-  const assetUrl = await rehostImage(result.url, `social/${postId}/creative`);
+  let assetUrl: string;
+  try {
+    const prompt = buildPrompt(productName, post.caption);
+    const result = await generateImage(prompt);
+    if ("error" in result) {
+      if (jobId) await failJob(jobId, result.error);
+      return NextResponse.json({ error: result.error }, { status: 502 });
+    }
 
-  const { error: updErr } = await sb
-    .from("social_posts")
-    .update({ asset_url: assetUrl } as never)
-    .eq("id", postId);
-  if (updErr) {
-    // The image exists but we couldn't persist it — surface loudly, return the
-    // URL anyway so the client can still display it.
-    return NextResponse.json(
-      { ok: false, url: assetUrl, error: `generated but not saved: ${updErr.message}` },
-      { status: 500 },
-    );
+    // Re-host the temporary kie.ai URL to durable Storage before persisting it —
+    // a published post must not point at a URL that later expires. Fail-soft:
+    // falls back to the kie.ai URL if Storage is unavailable.
+    assetUrl = await rehostImage(result.url, `social/${postId}/creative`);
+
+    const { error: updErr } = await sb
+      .from("social_posts")
+      .update({ asset_url: assetUrl } as never)
+      .eq("id", postId);
+    if (updErr) {
+      // The image exists but we couldn't persist it — surface loudly, return the
+      // URL anyway so the client can still display it.
+      if (jobId) await failJob(jobId, `generated but not saved: ${updErr.message}`);
+      return NextResponse.json(
+        { ok: false, url: assetUrl, error: `generated but not saved: ${updErr.message}` },
+        { status: 500 },
+      );
+    }
+
+    if (jobId) {
+      await finishJob({
+        id: jobId,
+        status: "ready",
+        result: { asset_url: assetUrl },
+      });
+    }
+  } catch (e) {
+    if (jobId) await failJob(jobId, (e as Error).message);
+    throw e;
   }
 
   await logActivity({

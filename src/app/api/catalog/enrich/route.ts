@@ -25,6 +25,7 @@ import { getAuthUser, unauthorized } from "@/lib/auth";
 import { logActivity } from "@/lib/activity-log";
 import { canAfford, insufficientCredits, recordUsage } from "@/lib/credits";
 import { costOfUsd, RAW_USD } from "@/lib/credits/pricing";
+import { startJob, finishJob, failJob } from "@/lib/jobs";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -44,7 +45,7 @@ type Row = {
 
 export async function POST(req: Request) {
   if (!(await getAuthUser())) return unauthorized();
-  let body: { limit?: number; urls?: string[] } = {};
+  let body: { limit?: number; urls?: string[]; job_id?: string } = {};
   try {
     body = await req.json();
   } catch {
@@ -54,6 +55,8 @@ export async function POST(req: Request) {
   const urls = Array.isArray(body.urls)
     ? body.urls.map(String).filter(Boolean).slice(0, MAX_LIMIT)
     : null;
+  const jobId =
+    typeof body.job_id === "string" && body.job_id.length > 0 ? body.job_id : null;
 
   let supabase: Awaited<ReturnType<typeof getSupabaseServerClient>>;
   try {
@@ -91,6 +94,15 @@ export async function POST(req: Request) {
     if (!gate.ok) return insufficientCredits(gate);
   }
 
+  if (jobId) {
+    await startJob({
+      id: jobId,
+      kind: "catalog.enrich",
+      label: "Обогатявам описания",
+      entityType: "catalog",
+    });
+  }
+
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
@@ -98,6 +110,7 @@ export async function POST(req: Request) {
         controller.enqueue(encoder.encode(JSON.stringify(obj) + "\n"));
       send({ event: "start", total: queue.length });
       if (queue.length === 0) {
+        if (jobId) await finishJob({ id: jobId, status: "ready", result: { count: 0 } });
         send({ event: "done", ok: 0, failed: 0 });
         controller.close();
         return;
@@ -105,6 +118,7 @@ export async function POST(req: Request) {
 
       let ok = 0;
       let failed = 0;
+      try {
       for (let i = 0; i < queue.length; i++) {
         const p = queue[i];
         try {
@@ -164,8 +178,21 @@ export async function POST(req: Request) {
           metadata: { products: ok, failed, mode: urls ? "regenerate" : "fill" },
         });
       }
+      if (jobId) await finishJob({ id: jobId, status: "ready", result: { count: ok } });
       send({ event: "done", ok, failed });
       controller.close();
+      } catch (e) {
+        // Job-tracked runs end gracefully (failJob + a done event carrying the
+        // error) so the sidebar card clears. Untracked runs keep the original
+        // behavior of erroring the stream, so the no-job_id path is unchanged.
+        if (jobId) {
+          await failJob(jobId, (e as Error).message);
+          send({ event: "done", ok, failed, error: (e as Error).message.slice(0, 200) });
+          controller.close();
+        } else {
+          controller.error(e as Error);
+        }
+      }
     },
   });
 

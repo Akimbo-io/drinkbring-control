@@ -13,10 +13,12 @@
  * without retries multiplying writes.
  */
 import { NextResponse } from "next/server";
+import { revalidateTag } from "next/cache";
 import { timingSafeEqual } from "node:crypto";
 import { runDailyCron } from "@/lib/cron-orchestrator";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { logActivity } from "@/lib/activity-log";
+import { COMPETITOR_PRICES_TAG } from "@/lib/competitors";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -103,6 +105,11 @@ export async function POST(req: Request) {
       console.error("cron_run_update threw:", (e as Error).message);
     }
   }
+
+  // Fresh scrape landed: mark the cached competitor snapshot stale so the
+  // dashboard picks up today's prices (stale-while-revalidate) instead of
+  // waiting for the 24h backstop.
+  if (summary.ok) revalidateTag(COMPETITOR_PRICES_TAG, "max");
 
   // System event for the Дневник — no user session here, so it records with a
   // null actor and shows as "Система".

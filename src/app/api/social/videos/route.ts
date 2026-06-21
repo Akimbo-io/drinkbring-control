@@ -31,6 +31,19 @@ export async function GET() {
     duration_sec: j.duration_sec,
     created_at: j.created_at,
     uploaded: j.beats === 0, // beats=0 marks a manual upload vs a generated clip
+    // The product this clip was generated for (null for manual uploads), so the
+    // composer can show a "this video → this product" card.
+    product: j.product
+      ? {
+          name: j.product.name ?? j.product_name ?? null,
+          image: j.product.image,
+          price: j.product.price,
+          currency: j.product.currency,
+          category: j.product.category,
+          brand_name: j.product.brand_name,
+          sku: j.product.sku,
+        }
+      : null,
   }));
   return NextResponse.json({ videos });
 }

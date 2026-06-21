@@ -22,9 +22,9 @@
  *     exclamation marks, no health claims, no invented stats/awards
  */
 import { autocomplete } from "@/lib/blog-keywords";
+import { callClaude } from "@/lib/anthropic";
 
 const MODEL = "claude-sonnet-4-6";
-const ANTHROPIC_VERSION = "2023-06-01";
 
 export type EnrichInput = {
   name: string;
@@ -124,37 +124,78 @@ export async function mineProductKeywords(
 }
 
 export async function generateAiDescription(p: EnrichInput): Promise<string> {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) throw new Error("ANTHROPIC_API_KEY is not set");
+  return callClaude({ system: SYSTEM_PROMPT, user: buildUserPrompt(p), model: MODEL });
+}
 
-  const res = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: {
-      "x-api-key": apiKey,
-      "anthropic-version": ANTHROPIC_VERSION,
-      "content-type": "application/json",
-    },
-    body: JSON.stringify({
-      model: MODEL,
-      max_tokens: 1200,
-      system: SYSTEM_PROMPT,
-      messages: [{ role: "user", content: buildUserPrompt(p) }],
-    }),
-  });
+/* ---------------------------------------------------------------------------
+   Refine: improve an EXISTING description in place.
 
-  if (!res.ok) {
-    const body = await res.text().catch(() => "");
-    throw new Error(`Anthropic HTTP ${res.status}: ${body.slice(0, 200)}`);
-  }
+   Powers the "Подобри с AI" button in the catalog review modal. Unlike
+   generation (which writes from scratch off name/category/scraped blurb), this
+   takes the operator's current text and polishes it — same quality contract
+   and the same hard bans, but the job is "make this better", not "start over".
+   No keyword mining: the base text already carries the SEO from generation, and
+   the button is meant to be a snappy one-click.
+--------------------------------------------------------------------------- */
+export type RefineInput = {
+  name: string;
+  category: string | null;
+  brand_name: string | null;
+  /** The description to improve — the operator's current editor text. */
+  current_description: string;
+  /** Optional operator instruction steering the rewrite (e.g. „по-кратко“). */
+  instruction?: string | null;
+};
 
-  const data = (await res.json()) as {
-    content?: { type: string; text?: string }[];
-  };
-  const text = data.content
-    ?.filter((b) => b.type === "text")
-    .map((b) => b.text ?? "")
-    .join("")
-    .trim();
-  if (!text) throw new Error("Anthropic returned empty content");
-  return text;
+const REFINE_SYSTEM_PROMPT = `Ти си експерт-дегустатор и опитен e-commerce редактор. Получаваш ВЕЧЕ СЪЩЕСТВУВАЩО описание на спиртна напитка, вино или шоколад за български онлайн магазин и трябва да го ПОДОБРИШ — по-ясно, по-стегнато, по-добре оптимизирано за търсачки, без да губиш стойност.
+
+ЦЕЛ: върни подобрена версия на СЪЩОТО описание, не ново описание от нулата.
+
+Ако редакторът подаде ИЗРИЧНО УКАЗАНИЕ какво да се промени, изпълни го с приоритет — стига да не нарушава твърдите забрани по-долу.
+
+ЗАПАЗИ:
+- Всички проверими факти от подаденото описание (история, година, съставки, регион, отличия). Не ги махай и не измисляй нови.
+- Смисъла и духа на оригинала, освен ако не нарушават правилата по-долу.
+
+ПОДОБРИ:
+- Структура: 3–4 къси абзаца, разделени с празен ред; 150–250 думи общо.
+- Първият абзац започва с името на продукта (без обема/процента) и категорията с естествени думи (напр. „шотландско уиски“).
+- Вкусов профил: нос, небце, финал — конкретика вместо общи суперлативи.
+- Сервиране и съчетаване, ако липсват и са уместни за категорията.
+- Четимост: махни повторения, празнодумие и тромави изречения.
+
+SEO:
+- Името на продукта 1–2 пъти общо, естествено. Категорийната дума/фраза 1–2 пъти.
+- Без натрупване на ключови думи за плътност — пиши за читателя.
+
+ЗАБРАНИ (твърди):
+- НИКОГА не измисляй факти: години, награди, съставки, проценти, статистики.
+- Без „Купи СЕГА“, „на ТОП цена“, „DrinkBring“, смайлита, удивителни, ВСИЧКИ ГЛАВНИ БУКВИ.
+- Без лечебни свойства, без съвети за дозиране.
+- Без клишета: „синоним на изисканост“, „истински ценители“, „неподражаем“, „идеалният избор“, „в днешния забързан свят“.
+
+Връщай само текста на подобреното описание — без обяснения, без префикси, без markdown.`;
+
+function buildRefinePrompt(p: RefineInput): string {
+  const instruction = p.instruction?.trim();
+  const lines = [
+    `Продукт: ${p.name}`,
+    p.brand_name ? `Бранд: ${p.brand_name}` : null,
+    p.category ? `Категория: ${p.category}` : null,
+    instruction
+      ? `\nИЗРИЧНО УКАЗАНИЕ ОТ РЕДАКТОРА (изпълни го с приоритет): ${instruction}`
+      : null,
+    "",
+    "Описание за подобряване:",
+    p.current_description.trim(),
+    "",
+    instruction
+      ? "Приложи указанието и върни подобрената версия според структурата и правилата."
+      : "Върни подобрената версия според структурата и правилата.",
+  ];
+  return lines.filter((l) => l !== null).join("\n");
+}
+
+export async function refineAiDescription(p: RefineInput): Promise<string> {
+  return callClaude({ system: REFINE_SYSTEM_PROMPT, user: buildRefinePrompt(p), model: MODEL });
 }

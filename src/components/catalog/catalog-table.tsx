@@ -12,12 +12,11 @@
  */
 import * as React from "react";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Icons } from "@/components/ui/icons";
 import { EmptyState } from "@/components/ui/empty";
 import { cn } from "@/lib/cn";
 import { eur } from "@/lib/format";
-import { productInitials, productTint } from "@/lib/product-thumb";
+import { ProductThumb } from "@/components/ui/product-thumb";
 import { PushModal } from "@/components/catalog/push-modal";
 import { SelectionBar, type SelectionRow } from "@/components/catalog/selection-bar";
 import type { CatalogRow } from "@/components/catalog/catalog-row";
@@ -61,6 +60,8 @@ export function CatalogTable({
   stageTotal,
   liveEnabled,
   selectable,
+  tabs,
+  coverage,
 }: {
   rows: CatalogRow[];
   /** Real total of the active stage (for the SelectionBar select-all copy). */
@@ -68,6 +69,11 @@ export function CatalogTable({
   liveEnabled: boolean;
   /** Approve/to-push stages have a cloudcartId per row → selection is allowed. */
   selectable: boolean;
+  /** Stage tabs + mode badge, rendered on the same row as filter/sort to save
+   *  vertical space. Server-rendered, passed in so search/sort state stays here. */
+  tabs?: React.ReactNode;
+  /** AI-coverage progress bar, rendered just under the toolbar row. */
+  coverage?: React.ReactNode;
 }) {
   const [query, setQuery] = React.useState("");
   const [sortKey, setSortKey] = React.useState<SortKey>("name");
@@ -196,8 +202,9 @@ export function CatalogTable({
 
   return (
     <>
-      {/* toolbar: in-stage filter + sort */}
+      {/* toolbar: stage tabs (left) + in-stage filter & sort (right), one row */}
       <div className="flex flex-wrap items-center gap-3">
+        {tabs}
         <div className="grow" />
         <div className="relative min-w-[230px]">
           <Icons.search
@@ -221,6 +228,8 @@ export function CatalogTable({
           <Icons.chevronsUpDown className="size-4" /> Подреди
         </button>
       </div>
+
+      {coverage}
 
       {selectable && selectedRows.length > 0 ? (
         <SelectionBar
@@ -290,12 +299,14 @@ export function CatalogTable({
                     ariaSort={ariaSort("price")}
                     onClick={() => toggleSort("price")}
                   />
-                  <th
-                    scope="col"
-                    className="sticky top-0 z-10 border-b border-line bg-surface-3 px-3.5 py-3 text-left text-[10.5px] font-semibold uppercase tracking-[0.1em] text-cream-faint"
-                  >
-                    AI описание
-                  </th>
+                  {selectable ? (
+                    <th
+                      scope="col"
+                      className="sticky top-0 z-10 border-b border-line bg-surface-3 px-3.5 py-3 text-left text-[10.5px] font-semibold uppercase tracking-[0.1em] text-cream-faint"
+                    >
+                      AI описание
+                    </th>
+                  ) : null}
                   <SortableTh
                     label="Обновено"
                     active={sortKey === "updated"}
@@ -303,12 +314,14 @@ export function CatalogTable({
                     ariaSort={ariaSort("updated")}
                     onClick={() => toggleSort("updated")}
                   />
-                  <th
-                    scope="col"
-                    className="sticky top-0 z-10 border-b border-line bg-surface-3 px-3.5 py-3 text-right text-[10.5px] font-semibold uppercase tracking-[0.1em] text-cream-faint"
-                  >
-                    Действие
-                  </th>
+                  {selectable ? (
+                    <th
+                      scope="col"
+                      className="sticky top-0 z-10 border-b border-line bg-surface-3 px-3.5 py-3 text-right text-[10.5px] font-semibold uppercase tracking-[0.1em] text-cream-faint"
+                    >
+                      Действие
+                    </th>
+                  ) : null}
                 </tr>
               </thead>
               <tbody>
@@ -342,13 +355,7 @@ export function CatalogTable({
                       ) : null}
                       <td className="px-3.5 py-2.5 align-middle">
                         <div className="flex items-center gap-3">
-                          <span
-                            aria-hidden
-                            className="flex size-[34px] shrink-0 items-center justify-center rounded-lg text-[12px] font-semibold tracking-wide text-white"
-                            style={{ backgroundColor: productTint(row.name) }}
-                          >
-                            {productInitials(row.name)}
-                          </span>
+                          <ProductThumb name={row.name} image={row.image} />
                           <div className="min-w-0">
                             <div className="font-semibold text-cream">
                               {row.name}
@@ -365,25 +372,29 @@ export function CatalogTable({
                       <td className="px-3.5 py-2.5 align-middle text-right font-semibold text-cream tabular-nums">
                         {row.price != null ? eur(row.price) : "—"}
                       </td>
-                      <td className="px-3.5 py-2.5 align-middle">
-                        <AiBadge status={status} />
-                      </td>
+                      {selectable ? (
+                        <td className="px-3.5 py-2.5 align-middle">
+                          <AiBadge status={status} />
+                        </td>
+                      ) : null}
                       <td className="px-3.5 py-2.5 align-middle text-cream-faint tabular-nums">
                         {relTime(row.updatedAt)}
                       </td>
-                      <td className="px-3.5 py-2.5 align-middle text-right">
-                        {id != null ? (
-                          <button
-                            type="button"
-                            onClick={() => openReview(queueIndexOf(id))}
-                            className="inline-flex min-h-11 items-center gap-1.5 rounded-[7px] border border-line-strong bg-surface-2 px-3 text-[12px] font-semibold text-cream-muted hover:border-cream-faint hover:bg-surface-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass"
-                          >
-                            <Icons.eye className="size-3.5" /> Прегледай
-                          </button>
-                        ) : (
-                          <span className="text-cream-faint">—</span>
-                        )}
-                      </td>
+                      {selectable ? (
+                        <td className="px-3.5 py-2.5 align-middle text-right">
+                          {id != null ? (
+                            <button
+                              type="button"
+                              onClick={() => openReview(queueIndexOf(id))}
+                              className="inline-flex min-h-11 items-center gap-1.5 rounded-[7px] border border-line-strong bg-surface-2 px-3 text-[12px] font-semibold text-cream-muted hover:border-cream-faint hover:bg-surface-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass"
+                            >
+                              <Icons.eye className="size-3.5" /> Прегледай
+                            </button>
+                          ) : (
+                            <span className="text-cream-faint">—</span>
+                          )}
+                        </td>
+                      ) : null}
                     </tr>
                   );
                 })}

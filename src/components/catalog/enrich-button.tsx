@@ -25,10 +25,11 @@ export function EnrichButton({ batchSize = 10 }: { batchSize?: number }) {
     setError(null);
 
     try {
+      const jobId = crypto.randomUUID();
       const res = await fetch("/api/catalog/enrich", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ limit: batchSize }),
+        body: JSON.stringify({ limit: batchSize, job_id: jobId }),
       });
       if (res.status === 402) {
         const data = (await res.json().catch(() => ({}))) as { message?: string };

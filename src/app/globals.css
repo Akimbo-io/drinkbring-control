@@ -71,6 +71,20 @@ body {
   text-rendering: optimizeLegibility;
 }
 
+/* Tailwind v4 Preflight resets <button> to cursor:default. Restore the expected
+   pointer on every interactive element in one place, so raw <button>s and
+   role="button" elements match the <Button> component. Disabled controls keep
+   the default arrow, and any explicit cursor-* utility still wins (utilities
+   sit in a higher cascade layer than base). */
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  label[for],
+  summary {
+    cursor: pointer;
+  }
+}
+
 /* Editorial display class , used for headlines, numerals, brand */
 .display {
   font-family: var(--font-display), Georgia, "Times New Roman", serif;
@@ -112,6 +126,31 @@ body {
 @keyframes shimmer {
   0%   { background-position: 200% 0; }
   100% { background-position: -200% 0; }
+}
+
+/* Skeleton placeholder: a warm light sweep across the surface tokens, driven by
+   the shimmer keyframe above. One shared utility so every loading placeholder
+   animates in sync (used by <Skeleton> and the table loading state). */
+.skeleton {
+  background-color: var(--color-surface-2);
+  background-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    oklch(0.99 0.005 90 / 0.55) 50%,
+    transparent 100%
+  );
+  background-size: 200% 100%;
+  background-repeat: no-repeat;
+  animation: shimmer 1.6s ease-in-out infinite;
+}
+
+/* Respect reduced-motion: hold a calm static tint, no sweep. */
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation: none;
+    background-image: none;
+    background-color: var(--color-surface-2);
+  }
 }
 
 /* Diagonal light sweep for the video-generation loading frame */

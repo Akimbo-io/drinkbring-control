@@ -1,7 +1,6 @@
 import { LocaleProvider } from "@/components/layout/locale-provider";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Topbar } from "@/components/layout/topbar";
-import { BackgroundTasks } from "@/components/jobs/background-tasks";
 import { getQueueCounts } from "@/lib/pulse-metrics";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 
@@ -51,7 +50,6 @@ export default async function DashboardLayout({
           </main>
         </div>
       </div>
-      <BackgroundTasks />
     </LocaleProvider>
   );
 }

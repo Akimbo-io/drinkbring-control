@@ -22,6 +22,7 @@ import type { AuditEntry, AuditMode } from "@/lib/audit-log";
 export type ActivityAction =
   | "description.push"
   | "description.revert"
+  | "description.refine"
   | "price.push"
   | "price.revert"
   | "price.dismiss"

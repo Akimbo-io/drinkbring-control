@@ -15,7 +15,6 @@ const CHANNELS = [
   { value: "facebook", label: "Facebook", icon: Icons.users },
   { value: "instagram", label: "Instagram", icon: Icons.image },
   { value: "tiktok", label: "TikTok", icon: Icons.playCircle },
-  { value: "youtube", label: "YouTube", icon: Icons.playCircle },
 ] as const;
 
 /** Caption length budget, mirrored from the publish pipeline. */

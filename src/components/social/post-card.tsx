@@ -1,17 +1,19 @@
 "use client";
 
 import * as React from "react";
+import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Icons } from "@/components/ui/icons";
 import { ModeBanner } from "@/components/ui/mode-badge";
 import { useDialogA11y } from "@/components/ui/use-dialog-a11y";
+import { useJob } from "@/hooks/use-job";
 import { cn } from "@/lib/cn";
 
 /** Same rule the publish route uses to decide video vs image from the asset URL. */
 const VIDEO_EXT = /\.(mp4|mov|m4v|webm)(\?|$)/i;
 
-export type Channel = "Instagram" | "Facebook" | "TikTok" | "YouTube";
+export type Channel = "Instagram" | "Facebook" | "TikTok";
 export type PostStatus =
   | "drafted"
   | "approved"
@@ -26,7 +28,6 @@ const channelMeta: Record<
   Instagram: { icon: "image", label: "Instagram" },
   Facebook: { icon: "users", label: "Facebook" },
   TikTok: { icon: "playCircle", label: "TikTok" },
-  YouTube: { icon: "playCircle", label: "YouTube" },
 };
 
 const statusMeta: Record<
@@ -85,6 +86,7 @@ export function PostCard({
   post: PostCardData;
   live: boolean;
 }) {
+  const router = useRouter();
   const ChannelIcon = Icons[channelMeta[post.channel].icon];
   const status = statusMeta[post.status];
 
@@ -92,6 +94,10 @@ export function PostCard({
   const [generating, setGenerating] = React.useState(false);
   const [revealed, setRevealed] = React.useState(Boolean(post.creativeUrl));
   const [error, setError] = React.useState<string | null>(null);
+  // Image generation runs as a background job: we mint an id, POST it, and watch
+  // the job row via useJob so the result survives navigating away (the global
+  // tray keeps it visible). The POST response only surfaces immediate rejection.
+  const [activeJobId, setActiveJobId] = React.useState<string | null>(null);
   const [publishing, setPublishing] = React.useState(false);
   const [confirmOpen, setConfirmOpen] = React.useState(false);
   const [publishNote, setPublishNote] = React.useState<{
@@ -100,6 +106,28 @@ export function PostCard({
   } | null>(null);
   const hasCreative = Boolean(creativeUrl);
   const isVideo = creativeUrl ? VIDEO_EXT.test(creativeUrl) : false;
+
+  // Apply the generated image when the background job finishes. The result is the
+  // JSON the route passed to finishJob: { asset_url }. We refresh so any
+  // server-rendered copy of this post picks up the new asset too. The work
+  // survives navigating away; the sidebar cards keep it visible meanwhile.
+  useJob(activeJobId, {
+    onReady: (result) => {
+      const url = (result as { asset_url?: string } | null)?.asset_url;
+      if (url) {
+        setCreativeUrl(url);
+        setRevealed(true);
+        router.refresh();
+      }
+      setGenerating(false);
+      setActiveJobId(null);
+    },
+    onError: () => {
+      setError("Генерирането не успя. Опитай пак.");
+      setGenerating(false);
+      setActiveJobId(null);
+    },
+  });
 
   // Called only from the confirmation dialog — never directly from the card.
   async function triggerPublish() {
@@ -159,24 +187,27 @@ export function PostCard({
     setGenerating(true);
     setError(null);
     setRevealed(false);
+    const jobId = crypto.randomUUID();
     try {
       const res = await fetch("/api/social/generate-image", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ post_id: post.id }),
+        body: JSON.stringify({ post_id: post.id, job_id: jobId }),
       });
       const json = (await res.json()) as { url?: string; error?: string };
-      if (!res.ok || !json.url) {
+      if (!res.ok) {
         setError(
           humanizeError(json.error, "Генерирането не успя. Опитай пак."),
         );
+        setGenerating(false);
         return;
       }
-      setCreativeUrl(json.url);
-      setRevealed(true);
+      // Success arrives via the job row, not this response: keep the spinner
+      // running and let the useJob effect apply the image when it is ready (so
+      // it survives navigating away). The global tray also tracks the job.
+      setActiveJobId(jobId);
     } catch {
       setError("Генерирането не успя. Провери интернет връзката и опитай пак.");
-    } finally {
       setGenerating(false);
     }
   }

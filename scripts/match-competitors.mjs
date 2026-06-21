@@ -73,6 +73,24 @@ async function loadAllProducts() {
   return out;
 }
 
+/**
+ * (shop_id:product_id) pairs the operator rejected as a wrong match in the
+ * dashboard (db/034). The matcher must never re-link these, on a daily run or
+ * a --rematch-all. Defensive: before db/034 lands the `kind` column is absent
+ * and the filtered query 400s — treat that as "no rejections" so matching
+ * still runs.
+ */
+async function loadRejectedPairs() {
+  try {
+    const rows = await sbGet(
+      "/price_suggestion_dismissals?select=product_id,shop_id&kind=eq.wrong_match",
+    );
+    return new Set(rows.map((r) => `${r.shop_id}:${r.product_id}`));
+  } catch {
+    return new Set();
+  }
+}
+
 async function loadRaw(shopId) {
   // PostgREST caps responses at 1000 rows server-side, so we page manually.
   const shopFilter = shopId ? `&shop_id=eq.${shopId}` : "";
@@ -103,15 +121,25 @@ async function main() {
   const raw = await loadRaw(argv.shop);
   log(`  ${raw.length} raw rows`);
 
+  log("▶ loading operator-rejected matches (db/034)");
+  const rejected = await loadRejectedPairs();
+  log(`  ${rejected.size} rejected (shop, product) pairs — will not re-link`);
+
   const priceRows = [];
   let matched = 0;
   let unmatched = 0;
+  let skippedRejected = 0;
   const samples = { matched: [], unmatched: [] };
 
   for (const r of raw) {
     const candidates = findMatches(r.name, r.volume_ml, products, index);
-    if (candidates.length > 0) {
-      const top = candidates[0];
+    // Never re-link a (shop, product) pair the operator rejected as a wrong
+    // match — fall through to the next-best candidate, or leave it unmatched.
+    const top = candidates.find(
+      (c) => !rejected.has(`${r.shop_id}:${c.productId}`),
+    );
+    if (candidates.length > 0 && !top) skippedRejected += 1;
+    if (top) {
       matched += 1;
       if (samples.matched.length < 5) {
         const product = products.find((p) => p.id === top.productId);
@@ -177,6 +205,9 @@ async function main() {
   console.log("✅ done");
   console.log(`   matched:   ${matched}/${raw.length} (${((matched / Math.max(1, raw.length)) * 100).toFixed(1)}%)`);
   console.log(`   unmatched: ${unmatched}`);
+  if (skippedRejected > 0) {
+    console.log(`   skipped:   ${skippedRejected} (operator-rejected wrong matches, db/034)`);
+  }
   if (argv.dryRun) console.log(`   (dry-run — no DB writes)`);
   if (samples.matched.length > 0) {
     console.log("\n   sample matches:");

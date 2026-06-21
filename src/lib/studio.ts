@@ -23,6 +23,17 @@ export type StudioJobStatus =
   | "failed"
   | "cancelled";
 
+/** The linked product's card fields, joined from `products` when available. */
+export type StudioJobProduct = {
+  name: string | null;
+  image: string | null;
+  price: number | null;
+  currency: string | null;
+  category: string | null;
+  brand_name: string | null;
+  sku: string | null;
+};
+
 export type StudioJob = {
   id: string;
   product_id: number | null;
@@ -35,6 +46,8 @@ export type StudioJob = {
   error_message: string | null;
   created_at: string;
   finished_at: string | null;
+  /** Joined product card (generated jobs only; null for manual uploads). */
+  product?: StudioJobProduct | null;
 };
 
 async function client() {
@@ -159,19 +172,27 @@ export async function getReadyStudioJobs(limit = 300): Promise<StudioJob[]> {
   const { data, error } = await sb
     .from("studio_jobs")
     .select(
-      "id, product_id, product_name, status, beats, video_url, poster_url, duration_sec, error_message, created_at, finished_at",
+      "id, product_id, product_name, status, beats, video_url, poster_url, duration_sec, error_message, created_at, finished_at, products(name, image, price, currency, category, brand_name, sku)",
     )
     .eq("status", "ready")
     .not("video_url", "is", null)
     .order("created_at", { ascending: false })
     .limit(limit);
   if (error) return [];
+  // The embedded `products` resource is a to-one join, but supabase-js types it
+  // loosely — normalize array|object|null into a single product card.
+  type Row = Omit<StudioJob, "product"> & {
+    products: StudioJobProduct | StudioJobProduct[] | null;
+  };
   // Only absolute https URLs are postable. Jobs generated when Storage upload
   // was unavailable (local dev / legacy rows) store a RELATIVE path that Buffer
   // can't fetch and that fails draft creation — keep them out of the library.
-  return ((data ?? []) as StudioJob[]).filter(
-    (j) => typeof j.video_url === "string" && /^https:\/\//i.test(j.video_url),
-  );
+  return ((data ?? []) as Row[])
+    .filter((j) => typeof j.video_url === "string" && /^https:\/\//i.test(j.video_url))
+    .map(({ products, ...j }) => ({
+      ...j,
+      product: Array.isArray(products) ? (products[0] ?? null) : (products ?? null),
+    }));
 }
 
 /**
@@ -203,4 +224,47 @@ export async function insertUploadedVideo(input: {
     return false;
   }
   return true;
+}
+
+/** Slim shape for the background-tasks cards (mapped to a job in lib/jobs). */
+export type ActiveStudioJob = {
+  id: string;
+  product_name: string | null;
+  status: StudioJobStatus;
+  video_url: string | null;
+  created_at: string;
+  finished_at: string | null;
+};
+
+/**
+ * In-flight (and just-finished) studio video jobs for the current user, so the
+ * unified tasks cards can show video generation alongside the other jobs. Scoped
+ * by created_by; sweeps stale rows first. Kept separate from background_jobs (we
+ * only surface them together, we don't merge the tables).
+ */
+export async function getActiveStudioJobs(): Promise<ActiveStudioJob[]> {
+  const sb = await client();
+  if (!sb) return [];
+  await sb.rpc("studio_jobs_sweep_stale").then(
+    () => {},
+    () => {},
+  );
+  let userId: string | null = null;
+  try {
+    const { data } = await sb.auth.getUser();
+    userId = data.user?.id ?? null;
+  } catch {
+    /* anon/server context without a user — show nothing rather than everyone's */
+  }
+  if (!userId) return [];
+  const cutoff = new Date(Date.now() - 60_000).toISOString();
+  const { data, error } = await sb
+    .from("studio_jobs")
+    .select("id, product_name, status, video_url, created_at, finished_at")
+    .eq("created_by", userId)
+    .or(`status.in.(queued,running),finished_at.gte.${cutoff}`)
+    .order("created_at", { ascending: false })
+    .limit(20);
+  if (error) return [];
+  return (data ?? []) as ActiveStudioJob[];
 }

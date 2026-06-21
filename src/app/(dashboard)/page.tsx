@@ -255,8 +255,14 @@ export default async function PulsePage() {
           </Card>
         </section>
 
-        {/* ── Companion rail: quiet store state ──────────────────────────── */}
-        <aside className="space-y-5" aria-label="Състояние на магазина">
+        {/* ── Companion rail: quiet store state. Carries its own heading so the
+             two cards line up with the spotlight + queue in the work column. ─ */}
+        <aside className="space-y-4" aria-label="Накратко за магазина">
+          <h2 className="display flex items-baseline gap-3 text-lg font-medium text-cream">
+            Накратко
+            <span className="text-xs font-normal text-cream-faint">на живо</span>
+          </h2>
+
           <Card>
             <CardHeader className="pb-3">
               <div>

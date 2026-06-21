@@ -10,6 +10,7 @@
  */
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getPendingPushCount } from "@/lib/push";
+import { getWrongMatchKeys, dismissalKey } from "@/lib/competitors";
 
 /** Statutory BGN→EUR rate (fixed by law at the 2026 euro switch). */
 const BGN_PER_EUR = 1.95583;
@@ -74,6 +75,10 @@ export async function getPulsePriceMetrics(): Promise<PulsePriceMetrics> {
   const sb = await client();
   if (!sb) return EMPTY;
 
+  // Pairs flagged as a wrong match (db/034) must not count here either, or the
+  // home tile would report a "tracked"/"undercut" the operator already rejected.
+  const wrongMatch = await getWrongMatchKeys(sb);
+
   // All products with at least one latest competitor offer. ~847 matched
   // pairs today; the 2000 cap leaves ample headroom while bounding the query.
   const { data, error } = await sb
@@ -81,7 +86,7 @@ export async function getPulsePriceMetrics(): Promise<PulsePriceMetrics> {
     .select(
       `id, name, sku, price,
        competitor_prices_latest!inner (
-         price, currency, scrape_date,
+         shop_id, price, currency, scrape_date,
          competitor_shops ( name )
        )`,
     )
@@ -94,6 +99,7 @@ export async function getPulsePriceMetrics(): Promise<PulsePriceMetrics> {
     sku: string | null;
     price: number | null;
     competitor_prices_latest: Array<{
+      shop_id: string;
       price: number | null;
       currency: string | null;
       scrape_date: string | null;
@@ -112,6 +118,7 @@ export async function getPulsePriceMetrics(): Promise<PulsePriceMetrics> {
       if (c.scrape_date && (!lastScrapeDate || c.scrape_date > lastScrapeDate)) {
         lastScrapeDate = c.scrape_date;
       }
+      if (wrongMatch.has(dismissalKey(p.id, c.shop_id))) continue;
       const eur = toEur(c.price, c.currency);
       if (eur == null) continue;
       // Skip implausible offers (wrong product/volume matches).

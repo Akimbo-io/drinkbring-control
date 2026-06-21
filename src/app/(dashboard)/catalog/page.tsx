@@ -48,7 +48,7 @@ function relativeTime(iso: string | null): string {
   return `преди ${Math.floor(h / 24)} д`;
 }
 
-const VALID_STAGES: CatalogStage[] = ["all", "no-desc", "approve", "to-push"];
+const VALID_STAGES: CatalogStage[] = ["no-desc", "approve", "to-push"];
 
 function parseStage(raw: string | string[] | undefined): CatalogStage {
   const v = Array.isArray(raw) ? raw[0] : raw;
@@ -96,7 +96,6 @@ export default async function CatalogPage({
   const pendingEnrichment = descStatus.without_description;
 
   const stageCounts: Record<CatalogStage, number> = {
-    all: descStatus.total,
     "no-desc": descStatus.without_description,
     approve: pendingPushCount,
     "to-push": pushedCount,
@@ -105,7 +104,7 @@ export default async function CatalogPage({
   // Fetch the active stage's row set.
   //   approve / to-push → getPendingPushes (queue), backfilled with category +
   //     price from the products table (the queue rows lack them).
-  //   all / no-desc → getProducts (already has sku/category/price/ai fields).
+  //   no-desc → getProducts, filtered to ai_description IS NULL in the DB.
   let rows: CatalogRow[] = [];
   let stageTotal = 0;
   let stageNoun = "за одобрение";
@@ -143,6 +142,7 @@ export default async function CatalogPage({
         sku: m?.sku ?? null,
         category: m?.category ?? null,
         price: m?.price ?? null,
+        image: m?.image ?? null,
         aiStatus,
         updatedAt:
           p.approved_at ?? p.cloudcart_pushed_at ?? p.ai_enriched_at ?? null,
@@ -157,31 +157,28 @@ export default async function CatalogPage({
     stageNoun = stage === "approve" ? "за одобрение" : "за качване";
     rows = mapped.slice(offset, offset + PAGE_SIZE);
   } else {
-    // all / no-desc — the real products table, server-paged.
+    // no-desc — products still awaiting an AI description. The filter runs in
+    // the DB (missingAiDescription), so paging is correct: the old code paged
+    // first, then filtered client-side, which emptied the page whenever page 1
+    // happened to be already-enriched rows (the first ~50 by name all were).
     const productPage = await getProducts({
       limit: PAGE_SIZE,
       offset,
-      // no-desc has no server-side "missing description" filter; we approximate
-      // by requesting the page and flagging rows without ai_description. The
-      // honest stage TOTAL still comes from descStatus, not a fabricated count.
+      missingAiDescription: true,
     });
-    stageTotal =
-      stage === "no-desc" ? descStatus.without_description : productPage.total;
-    stageNoun = stage === "no-desc" ? "чакат описание" : "в каталога";
-    const source =
-      stage === "no-desc"
-        ? productPage.rows.filter((r) => !r.ai_description)
-        : productPage.rows;
-    rows = source.map((r) => ({
+    stageTotal = productPage.total; // == descStatus.without_description
+    stageNoun = "чакат описание";
+    rows = productPage.rows.map((r) => ({
       cloudcartId: null, // products table rows don't expose cloudcart_id here
       name: r.name,
       url: r.url,
       sku: r.sku,
       category: r.category,
       price: r.price,
-      aiStatus: r.ai_description ? "approved" : "none",
-      updatedAt: r.ai_enriched_at ?? r.scraped_at ?? null,
-      fallbackText: r.ai_description ?? null,
+      image: r.image,
+      aiStatus: "none", // by definition these have no AI description yet
+      updatedAt: r.scraped_at ?? null,
+      fallbackText: null,
     }));
   }
 
@@ -228,25 +225,28 @@ export default async function CatalogPage({
         </span>
       </div>
 
-      {/* Stage tabs replace the old read-only PipelineStrip top chips. We keep
-          the AI-coverage progress bar beneath them. */}
-      <div className="flex flex-wrap items-center gap-3">
-        <StageTabs active={stage} counts={stageCounts} />
-        <span className="flex items-center gap-1.5 text-[11px] text-cream-faint">
-          <ModeBadge live={liveEnabled} />
-        </span>
-      </div>
-
-      <CoverageBar
-        total={descStatus.total}
-        enriched={descStatus.with_description}
-      />
-
+      {/* Stage tabs + in-stage filter/sort share one row to save vertical space
+          (the table owns search/sort, so they're passed in as `tabs`). The
+          AI-coverage progress bar sits just beneath. */}
       <CatalogTable
         rows={rows}
         stageTotal={stageTotal}
         liveEnabled={liveEnabled}
         selectable={selectable}
+        tabs={
+          <>
+            <StageTabs active={stage} counts={stageCounts} />
+            <span className="flex items-center gap-1.5 text-[11px] text-cream-faint">
+              <ModeBadge live={liveEnabled} />
+            </span>
+          </>
+        }
+        coverage={
+          <CoverageBar
+            total={descStatus.total}
+            enriched={descStatus.with_description}
+          />
+        }
       />
 
       <CatalogPager

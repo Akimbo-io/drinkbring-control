@@ -14,7 +14,7 @@
  * queue. This replaces the old standalone PriceSuggestions card.
  */
 import * as React from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, usePathname } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Icons } from "@/components/ui/icons";
@@ -27,9 +27,11 @@ import { SortableTh, sortRows, useTableSort } from "./sortable";
 import { TrendLine } from "./trend-line";
 import { Sparkline } from "./sparkline";
 import { StageTabs, type CompetitorStage } from "./stage-tabs";
+import { PriceMonitorTableSkeleton } from "./price-monitor-table-skeleton";
 import { DownloadCsvButton, type CsvRow } from "./csv-button";
 import { RefreshPricesButton } from "./refresh-prices-button";
 import { PriceModal, type PriceModalItem } from "./price-modal";
+import { DismissDialog } from "./dismiss-dialog";
 
 /** An eligible undercut suggestion, seeded into PriceModal. */
 export type SuggestionRow = PriceModalItem;
@@ -41,7 +43,7 @@ function ordinal(n: number): string {
   return `${n}-ти`;
 }
 
-type SortKey = "name" | "our" | "lowest" | "diff" | "rank";
+type SortKey = "name" | "our" | "lowest" | "confidence" | "diff" | "rank";
 
 function sortValue(r: CompetitorPriceRow, key: SortKey): string | number | null {
   switch (key) {
@@ -51,6 +53,8 @@ function sortValue(r: CompetitorPriceRow, key: SortKey): string | number | null 
       return r.ourPrice;
     case "lowest":
       return r.lowestPrice;
+    case "confidence":
+      return r.matchConfidence;
     case "diff":
       return r.ourPrice != null && r.lowestPrice != null
         ? r.ourPrice - r.lowestPrice
@@ -83,6 +87,7 @@ export function PriceMonitor({
   even,
   aboveStrict,
   total,
+  activeStage,
   outliersCount,
   liveEnabled,
 }: {
@@ -97,12 +102,41 @@ export function PriceMonitor({
   even: number;
   aboveStrict: number;
   total: number;
+  /** Active stage from the URL (?stage=) — the server has ALREADY filtered `rows` to it. */
+  activeStage: CompetitorStage;
   outliersCount: number;
   liveEnabled: boolean;
 }) {
   const router = useRouter();
-  const { sort, toggle } = useTableSort<SortKey>({ key: "diff", dir: "desc" });
-  const [stage, setStage] = React.useState<CompetitorStage>("all");
+  const pathname = usePathname();
+  // No client default sort: the server already orders each stage by what matters
+  // for it (e.g. "Над нас" leads with the best quality-weighted repricing
+  // opportunities, others with most-reliable matches first). The client only
+  // re-sorts when the operator clicks a column; a third click returns here, to
+  // the server order. Keeping ordering server-side is what lets a tab page
+  // through its whole set in the right order, not just the loaded slice.
+  const { sort, toggle } = useTableSort<SortKey>(null);
+  // The stage is URL state, not local: the server filters the WHOLE set by it
+  // before paginating, so the table shows that stage's real rows from anywhere
+  // in the set (not just whatever landed on page 1). Switching tabs navigates
+  // (and resets to page 1) inside a transition, so the click never feels frozen:
+  //  - the clicked tab highlights INSTANTLY via optimistic state, and
+  //  - isPending swaps the table for a shimmer skeleton while the server responds.
+  const [isPending, startTransition] = React.useTransition();
+  // useOptimistic shows the just-clicked tab as active INSTANTLY, then reverts to
+  // the URL truth (activeStage) once the navigation settles, with no resync
+  // effect needed (browser back/forward and router.refresh stay in step for free).
+  const [stage, setOptimisticStage] = React.useOptimistic(activeStage);
+  const setStage = (s: CompetitorStage) => {
+    if (s === stage) return;
+    const params = new URLSearchParams();
+    if (s !== "all") params.set("stage", s);
+    const qs = params.toString();
+    startTransition(() => {
+      setOptimisticStage(s); // tab looks active immediately
+      router.push(qs ? `${pathname}?${qs}` : pathname);
+    });
+  };
   const [filter, setFilter] = React.useState("");
 
   // The apply conveyor: a frozen queue + index, exactly like the retired
@@ -116,6 +150,15 @@ export function PriceMonitor({
   const [applied, setApplied] = React.useState<Map<number, AppliedInfo>>(
     () => new Map(),
   );
+  // The row whose competitor match is being flagged ("Грешно съвпадение").
+  // Reuses DismissDialog (defaults to wrong_match), so any row — not just the
+  // ones with an apply suggestion — can be marked as an incorrect match.
+  const [dismissTarget, setDismissTarget] = React.useState<{
+    productId: number;
+    shopId: string;
+    productName: string;
+    shopName: string;
+  } | null>(null);
 
   // Fast lookup: which rows are eligible to apply (cloudcartId + a suggestion).
   const suggestionByProduct = React.useMemo(() => {
@@ -150,24 +193,15 @@ export function PriceMonitor({
     setConveyor({ queue: suggestions, index: 0 });
   };
 
-  // Stage filter (client view over the loaded page) + text filter.
+  // The stage filter runs on the SERVER (it needs the whole set, not just this
+  // page), so here we only apply the in-stage text filter over the loaded rows.
   const staged = React.useMemo(() => {
     const q = filter.trim().toLowerCase();
-    return rows.filter((r) => {
-      if (q) {
-        const hay = `${r.productName} ${r.productSku ?? ""}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      if (stage === "all") return true;
-      // A row with no comparable price can't belong to under/even/above.
-      if (r.ourPrice == null || r.lowestPrice == null) return false;
-      const d = r.ourPrice - r.lowestPrice;
-      if (stage === "undercut") return r.lowestPrice < r.ourPrice;
-      if (stage === "even") return Math.abs(d) < 0.005;
-      if (stage === "above") return d > 0.005;
-      return true;
-    });
-  }, [rows, stage, filter]);
+    if (!q) return rows;
+    return rows.filter((r) =>
+      `${r.productName} ${r.productSku ?? ""}`.toLowerCase().includes(q),
+    );
+  }, [rows, filter]);
 
   const sorted = React.useMemo(
     () => sortRows(staged, sort, sortValue),
@@ -243,6 +277,14 @@ export function PriceMonitor({
       </div>
 
       {/* ── comparison table ── */}
+      {isPending ? (
+        // Switching stage: show the shimmer skeleton (row count tracks the
+        // current page so the swap barely shifts) while the server returns the
+        // new stage's rows. The header, tabs and toolbar above stay mounted.
+        <PriceMonitorTableSkeleton
+          rows={Math.min(Math.max(sorted.length || 8, 5), 10)}
+        />
+      ) : (
       <div className="overflow-hidden rounded-xl border border-line bg-surface card-varnish">
         {sorted.length === 0 ? (
           <div className="p-6">
@@ -260,6 +302,14 @@ export function PriceMonitor({
                 <SortableTh label="Нашата цена" sortKey="our" align="right" sort={sort} onToggle={toggle} />
                 <SortableTh label="Най-ниска у конкурент" sortKey="lowest" align="right" sort={sort} onToggle={toggle} />
                 <Th scope="col">Магазин</Th>
+                <SortableTh
+                  label="Съвпадение"
+                  sortKey="confidence"
+                  align="center"
+                  sort={sort}
+                  onToggle={toggle}
+                  hint="Колко добре офертата на конкурента съвпада с нашия продукт (същата марка и обем). По-висок процент означава по-надеждно сравнение на цената. Подредено с най-сигурните най-отгоре."
+                />
                 <Th scope="col" className="text-right">
                   Пазар ср·макс
                 </Th>
@@ -291,13 +341,17 @@ export function PriceMonitor({
                   r.lowestPrice != null &&
                   Math.abs(diff) < 0.005;
                 const conf = r.matchConfidence ?? 0;
+                const discountPct =
+                  r.ourDiscountActive && r.ourRegularPrice && r.ourPrice
+                    ? Math.round((1 - r.ourPrice / r.ourRegularPrice) * 100)
+                    : 0;
                 const confTone =
                   conf >= 0.7 ? "success" : conf >= 0.55 ? "warning" : "neutral";
                 const shopLabel = r.lowestShopName ?? r.lowestShopId ?? "—";
+                const lowestShopId = r.lowestShopId;
                 const eligible = suggestionByProduct.has(r.productId);
                 const appliedInfo = applied.get(r.productId);
                 const compsCount = r.totalShops - (r.ourPrice != null ? 1 : 0);
-                const rankTone = r.ourRank === 1 ? "success" : "neutral";
 
                 return (
                   <Tr
@@ -327,21 +381,39 @@ export function PriceMonitor({
                       </div>
                     </Td>
                     <Td className="text-right tabular-nums text-cream">
-                      {r.productUrl ? (
-                        <a
-                          href={r.productUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          aria-label={`Отвори ${r.productName} в drinkbring.com`}
-                          title="Отвори в drinkbring.com"
-                          className="inline-flex items-center justify-end gap-1 font-semibold text-cream underline-offset-2 hover:text-brass hover:underline"
-                        >
-                          {eur(us)}
-                          <Icons.external className="size-3 shrink-0 opacity-60" aria-hidden />
-                        </a>
-                      ) : (
-                        <span className="font-semibold">{eur(us)}</span>
-                      )}
+                      <div className="flex flex-col items-end gap-0.5">
+                        {r.productUrl ? (
+                          <a
+                            href={r.productUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={`Отвори ${r.productName} в drinkbring.com`}
+                            title="Отвори в drinkbring.com"
+                            className="inline-flex items-center justify-end gap-1 font-semibold text-cream underline-offset-2 hover:text-brass hover:underline"
+                          >
+                            {eur(us)}
+                            <Icons.external className="size-3 shrink-0 opacity-60" aria-hidden />
+                          </a>
+                        ) : (
+                          <span className="font-semibold">{eur(us)}</span>
+                        )}
+                        {/* On a live storefront promotion: show the regular price
+                            struck through + the saved %. Comparison already ranks
+                            on the discounted price above. */}
+                        {r.ourDiscountActive && r.ourRegularPrice != null ? (
+                          <span
+                            className="inline-flex items-center gap-1 text-[11px] leading-none"
+                            title={`Промоция · редовна цена ${eur(r.ourRegularPrice)}`}
+                          >
+                            <span className="text-cream-faint line-through">
+                              {eur(r.ourRegularPrice)}
+                            </span>
+                            <span className="rounded bg-success/15 px-1 py-0.5 font-semibold tabular-nums text-success">
+                              −{discountPct}%
+                            </span>
+                          </span>
+                        ) : null}
+                      </div>
                     </Td>
                     <Td className="text-right tabular-nums text-cream-muted">
                       {r.lowestShopUrl ? (
@@ -361,27 +433,31 @@ export function PriceMonitor({
                       )}
                     </Td>
                     <Td>
-                      <div className="flex items-center gap-2">
-                        {r.lowestShopUrl ? (
-                          <a
-                            href={r.lowestShopUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            aria-label={`Отвори офертата в ${shopLabel}`}
-                            className="inline-flex items-center gap-1 whitespace-nowrap text-[12.5px] font-medium text-cream-muted underline-offset-2 hover:text-brass hover:underline"
-                          >
-                            {shopLabel}
-                            <Icons.external className="size-3 shrink-0 opacity-60" aria-hidden />
-                          </a>
-                        ) : (
-                          <span className="whitespace-nowrap text-[12.5px] font-medium text-cream-muted">
-                            {shopLabel}
-                          </span>
-                        )}
-                        {r.matchConfidence != null ? (
-                          <Badge tone={confTone}>{Math.round(conf * 100)}%</Badge>
-                        ) : null}
-                      </div>
+                      {r.lowestShopUrl ? (
+                        <a
+                          href={r.lowestShopUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-label={`Отвори офертата в ${shopLabel}`}
+                          className="inline-flex items-center gap-1 whitespace-nowrap text-[12.5px] font-medium text-cream-muted underline-offset-2 hover:text-brass hover:underline"
+                        >
+                          {shopLabel}
+                          <Icons.external className="size-3 shrink-0 opacity-60" aria-hidden />
+                        </a>
+                      ) : (
+                        <span className="whitespace-nowrap text-[12.5px] font-medium text-cream-muted">
+                          {shopLabel}
+                        </span>
+                      )}
+                    </Td>
+                    <Td className="text-center">
+                      {r.matchConfidence != null ? (
+                        <Badge tone={confTone} className="tabular-nums">
+                          {Math.round(conf * 100)}%
+                        </Badge>
+                      ) : (
+                        <span className="text-cream-faint">—</span>
+                      )}
                     </Td>
                     <Td className="text-right font-mono text-[12px] tabular-nums text-cream-faint">
                       {r.marketAvg != null && r.marketMax != null ? (
@@ -418,45 +494,73 @@ export function PriceMonitor({
                       />
                     </Td>
                     <Td className="text-right">
-                      <Badge tone={rankTone} className="tabular-nums">
-                        {ordinal(r.ourRank)} от {r.totalShops}
-                      </Badge>
+                      <span className="inline-flex items-baseline justify-end gap-1 whitespace-nowrap tabular-nums">
+                        <span
+                          className={
+                            r.ourRank === 1
+                              ? "font-semibold text-success"
+                              : "font-medium text-cream"
+                          }
+                        >
+                          {ordinal(r.ourRank)}
+                        </span>
+                        <span className="text-[11px] text-cream-faint">
+                          от {r.totalShops}
+                        </span>
+                      </span>
                     </Td>
                     <Td className="text-right">
                       {appliedInfo ? (
                         <Badge tone="success">
                           <Icons.check className="size-3" aria-hidden /> приложена
                         </Badge>
-                      ) : eligible ? (
-                        <Button
-                          size="sm"
-                          variant="danger"
-                          onClick={() => openApply(r.productId)}
-                          aria-label={`Приложи коригираната цена за ${r.productName}`}
-                        >
-                          <Icons.check /> Приложи
-                        </Button>
-                      ) : r.productUrl ? (
-                        // No suggested correction for this row (we already win,
-                        // or the match is too weak / quarantined). There is no
-                        // read-only preview action, so "Прегледай" opens our own
-                        // product page rather than the commit modal.
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          asChild
-                        >
-                          <a
-                            href={r.productUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            aria-label={`Прегледай ${r.productName} в drinkbring.com`}
-                          >
-                            Прегледай
-                          </a>
-                        </Button>
                       ) : (
-                        <span className="text-cream-faint">—</span>
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          {eligible ? (
+                            <Button
+                              size="sm"
+                              variant="danger"
+                              onClick={() => openApply(r.productId)}
+                              aria-label={`Приложи коригираната цена за ${r.productName}`}
+                            >
+                              <Icons.check /> Приложи
+                            </Button>
+                          ) : r.productUrl ? (
+                            // No suggested correction for this row (we already
+                            // win, or the match is too weak / quarantined).
+                            // "Прегледай" opens our own product page.
+                            <Button size="sm" variant="secondary" asChild>
+                              <a
+                                href={r.productUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                aria-label={`Прегледай ${r.productName} в drinkbring.com`}
+                              >
+                                Прегледай
+                              </a>
+                            </Button>
+                          ) : null}
+                          {/* Mark the competitor match as wrong on ANY row —
+                              works even when there's no apply suggestion. */}
+                          {lowestShopId ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDismissTarget({
+                                  productId: r.productId,
+                                  shopId: lowestShopId,
+                                  productName: r.productName,
+                                  shopName: shopLabel,
+                                })
+                              }
+                              title="Грешно съвпадение — различен продукт"
+                              aria-label={`Маркирай съвпадението за ${r.productName} от ${shopLabel} като грешно`}
+                              className="grid size-8 shrink-0 place-items-center rounded-md text-cream-faint transition-colors hover:bg-oxblood/10 hover:text-oxblood-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass/60"
+                            >
+                              <Icons.flag className="size-3.5" aria-hidden />
+                            </button>
+                          ) : null}
+                        </div>
                       )}
                     </Td>
                   </Tr>
@@ -466,6 +570,7 @@ export function PriceMonitor({
           </Table>
         )}
       </div>
+      )}
 
       {conveyor ? (
         <PriceModal
@@ -490,6 +595,19 @@ export function PriceMonitor({
             router.refresh();
           }}
           onClose={() => setConveyor(null)}
+        />
+      ) : null}
+
+      {dismissTarget ? (
+        <DismissDialog
+          target={dismissTarget}
+          onClose={() => setDismissTarget(null)}
+          onDismissed={() => {
+            setDismissTarget(null);
+            // Server recomputes with the pair scrubbed — the row's lowest /
+            // rank / trend refresh, or it drops out if that was its only offer.
+            router.refresh();
+          }}
         />
       ) : null}
     </>

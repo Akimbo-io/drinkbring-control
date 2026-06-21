@@ -2,7 +2,15 @@
  * Competitor data loaders. Reads from Supabase when configured; otherwise
  * returns empty results so the page renders an empty state.
  */
+import { unstable_cache } from "next/cache";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { getSupabaseAdminClient } from "@/lib/supabase/admin";
+import {
+  classifyStage,
+  matchesStage,
+  aboveOpportunityScore,
+  type CompetitorStage,
+} from "@/lib/competitor-stage";
 
 export type CompetitorShop = {
   id: string;
@@ -43,7 +51,12 @@ export type CompetitorPriceRow = {
   productSku: string | null;
   productUrl: string | null;          // our drinkbring.com page
   productImage: string | null;        // our catalog product photo (CloudCart), for the row thumbnail
+  // EFFECTIVE price — what a customer actually pays. Equals the storefront
+  // discounted price when a promotion is live, else the regular price. ALL
+  // comparison math (rank, undercut, market gap, suggestions) runs on this.
   ourPrice: number | null;
+  ourRegularPrice: number | null;     // catalog regular price; struck-through in the UI when discounted
+  ourDiscountActive: boolean;         // true when a live storefront promotion makes ourPrice < ourRegularPrice
   lowestPrice: number | null;
   lowestShopId: string | null;
   lowestShopName: string | null;
@@ -76,6 +89,139 @@ async function client() {
   }
 }
 
+// ── Cached heavy fetch (shared by the comparison table + the outlier scan) ───
+//
+// The products⋈competitor_prices_latest join is THE expensive query on this
+// page, and it is byte-identical across the four stage tabs and across users
+// (only the in-memory filter/sort/slice differs by stage). Caching it once means
+// switching tabs no longer re-queries Supabase: the second tab onward is a cache
+// hit. getCompetitorPriceData and getPriceOutliers share the one cached fetch,
+// which also kills the duplicate full scan getPriceOutliers used to run.
+
+/** Superset row for the join, shared by every competitor loader. */
+type RawCompetitorProduct = {
+  id: number;
+  name: string;
+  sku: string | null;
+  price: number | null;
+  url: string | null;
+  cloudcart_id: number | null;
+  image: string | null;
+  competitor_prices_latest: Array<{
+    shop_id: string;
+    price: number | null;
+    currency: string;
+    url: string | null;
+    match_confidence: number | null;
+    scrape_date: string;
+    competitor_shops: { name: string } | null;
+  }>;
+};
+
+/** Cache tag a successful scrape busts so a fresh snapshot appears. Imported by
+ *  the cron + on-demand refresh routes so they all agree on the string. */
+export const COMPETITOR_PRICES_TAG = "competitor-prices";
+
+/** The heavy paginated read. Pure: takes a client, returns plain rows (safe to
+ *  cache and to reuse across loaders). */
+async function fetchCompetitorProducts(
+  sb: NonNullable<Awaited<ReturnType<typeof client>>>,
+): Promise<RawCompetitorProduct[]> {
+  const products: RawCompetitorProduct[] = [];
+  const page = 1000;
+  for (let from = 0; ; from += page) {
+    const { data, error } = await sb
+      .from("products")
+      .select(
+        `id, name, sku, price, url, cloudcart_id, image,
+         competitor_prices_latest!inner (
+           shop_id, price, currency, url, match_confidence, scrape_date,
+           competitor_shops ( name )
+         )`,
+      )
+      .order("id", { ascending: true })
+      .range(from, from + page - 1);
+    if (error || !data) break;
+    products.push(...(data as unknown as RawCompetitorProduct[]));
+    if (data.length < page) break;
+  }
+  return products;
+}
+
+/**
+ * Cross-request cache of the whole competitor dataset. unstable_cache forbids
+ * cookies(), so this uses the cookie-free admin client (service role; these
+ * tables are read-only and non-personal, so it reads exactly what anon would).
+ * Busted by revalidateTag(COMPETITOR_PRICES_TAG) after a successful scrape; the
+ * 24h revalidate is only a backstop.
+ */
+const getCachedCompetitorProducts = unstable_cache(
+  async (): Promise<RawCompetitorProduct[]> => {
+    const sb = getSupabaseAdminClient();
+    if (!sb) return [];
+    return fetchCompetitorProducts(
+      sb as unknown as NonNullable<Awaited<ReturnType<typeof client>>>,
+    );
+  },
+  ["competitor-products-raw-v1"],
+  { tags: [COMPETITOR_PRICES_TAG], revalidate: 60 * 60 * 24 },
+);
+
+/** Raw products for the comparison. Uses the cross-request cache in prod (the
+ *  service-role key is present); falls back to the cookie client UNCACHED for
+ *  local/demo so the page still renders without the service key. */
+async function getCompetitorProducts(): Promise<RawCompetitorProduct[]> {
+  if (process.env.SUPABASE_SERVICE_ROLE_KEY) return getCachedCompetitorProducts();
+  const sb = await client();
+  return sb ? fetchCompetitorProducts(sb) : [];
+}
+
+/**
+ * products.id → effective (discounted) price, ONLY for products with a live
+ * storefront promotion (db/037, populated by the discount-sync cron). The
+ * comparison uses this as "our price" so a discounted SKU is judged at what it
+ * actually sells for.
+ *
+ * Defensive: while db/037 isn't applied the column is missing and the query
+ * errors — return an empty map so the comparison cleanly falls back to the
+ * regular price and the feature simply stays inert.
+ */
+async function fetchDiscountMap(
+  sb: NonNullable<Awaited<ReturnType<typeof client>>>,
+): Promise<Map<number, number>> {
+  const out = new Map<number, number>();
+  const page = 1000;
+  for (let from = 0; ; from += page) {
+    const { data, error } = await sb
+      .from("products")
+      .select("id, discount_price")
+      .not("discount_price", "is", null)
+      .order("id", { ascending: true })
+      .range(from, from + page - 1);
+    if (error || !data) break; // missing column / no rows → inert
+    for (const r of data as Array<{ id: number; discount_price: number | null }>) {
+      if (r.discount_price != null) out.set(r.id, Number(r.discount_price));
+    }
+    if (data.length < page) break;
+  }
+  return out;
+}
+
+/** Effective (what-you-pay) price for a product: discount when it's a real
+ *  promotion (0 < discount < regular), else the regular price. */
+function effectivePrice(
+  regular: number | null,
+  discount: number | undefined,
+): { price: number | null; regular: number | null; discounted: boolean } {
+  const isDiscount =
+    discount != null && discount > 0 && regular != null && discount < regular;
+  return {
+    price: isDiscount ? discount! : regular,
+    regular,
+    discounted: isDiscount,
+  };
+}
+
 /** Canonical key for a dismissed (product, shop) pair. */
 export function dismissalKey(productId: number, shopId: string): string {
   return `${productId}:${shopId}`;
@@ -90,6 +236,13 @@ export type PriceDismissal = {
   productUrl: string | null;
   dismissedAt: string; // ISO timestamp
   reason: string | null;
+  /**
+   * "skip" = hide from the suggestion engine only (db/030 — intentional price,
+   * different volume). "wrong_match" = a real match rejection (db/034): scrubbed
+   * from the whole comparison and never re-matched. Defaults to "skip" so rows
+   * written before db/034 keep their old meaning.
+   */
+  kind: "skip" | "wrong_match";
 };
 
 /**
@@ -100,14 +253,28 @@ export type PriceDismissal = {
 export async function getPriceDismissals(): Promise<PriceDismissal[]> {
   const sb = await client();
   if (!sb) return [];
-  const { data, error } = await sb
+
+  const relations = `products ( name, url ), competitor_shops ( name )`;
+  const baseCols = `product_id, shop_id, dismissed_at, reason`;
+
+  // db/030 may be live while db/034 (the `kind` column) is not yet applied.
+  // Try with `kind`; on the missing-column error fall back to the db/030 shape
+  // so an unapplied 034 can never wipe the existing "Скрити предложения" list.
+  let hasKind = true;
+  let res = await sb
     .from("price_suggestion_dismissals")
-    .select(
-      `product_id, shop_id, dismissed_at, reason,
-       products ( name, url ),
-       competitor_shops ( name )`,
-    )
+    .select(`${baseCols}, kind, ${relations}`)
     .order("dismissed_at", { ascending: false });
+  if (res.error) {
+    hasKind = false;
+    // The fallback omits `kind`, so its row shape differs — cast back to the
+    // first response's type; we read everything through the `Row` cast anyway.
+    res = (await sb
+      .from("price_suggestion_dismissals")
+      .select(`${baseCols}, ${relations}`)
+      .order("dismissed_at", { ascending: false })) as typeof res;
+  }
+  const { data, error } = res;
   if (error || !data) return [];
 
   type Row = {
@@ -115,6 +282,7 @@ export async function getPriceDismissals(): Promise<PriceDismissal[]> {
     shop_id: string;
     dismissed_at: string;
     reason: string | null;
+    kind?: string | null;
     products: { name: string; url: string | null } | null;
     competitor_shops: { name: string } | null;
   };
@@ -127,7 +295,32 @@ export async function getPriceDismissals(): Promise<PriceDismissal[]> {
     productUrl: r.products?.url ?? null,
     dismissedAt: r.dismissed_at,
     reason: r.reason,
+    kind: hasKind && r.kind === "wrong_match" ? "wrong_match" : "skip",
   }));
+}
+
+/**
+ * (product, shop) pairs the operator flagged as a WRONG MATCH (db/034, keys via
+ * dismissalKey). Unlike a plain skip, these are scrubbed from the ENTIRE
+ * comparison — display columns and the suggestion engine alike — because the
+ * competitor listing isn't the same product at all.
+ *
+ * Defensive: while db/034 isn't applied the `kind` column is missing and the
+ * query errors — return an empty set so the feature simply stays inert.
+ */
+export async function getWrongMatchKeys(
+  sb: NonNullable<Awaited<ReturnType<typeof client>>>,
+): Promise<Set<string>> {
+  const { data, error } = await sb
+    .from("price_suggestion_dismissals")
+    .select("product_id, shop_id")
+    .eq("kind", "wrong_match");
+  if (error || !data) return new Set();
+  return new Set(
+    (data as Array<{ product_id: number; shop_id: string }>).map((r) =>
+      dismissalKey(r.product_id, r.shop_id),
+    ),
+  );
 }
 
 export async function getCompetitorShops(): Promise<CompetitorShop[]> {
@@ -269,41 +462,25 @@ function outlierHint(ratio: number): string {
  * the occasional residual mismatch. Sorted most-extreme first.
  */
 export async function getPriceOutliers(): Promise<PriceOutlier[]> {
+  // Reuse the SHARED cached snapshot instead of a second full scan of the same
+  // join (this used to double the heaviest query on every render).
+  const products = await getCompetitorProducts();
+  if (products.length === 0) return [];
+  // Wrong-match (db/034) and live discounts (db/037) are read per request (cheap)
+  // so a freshly confirmed mismatch drops out of the review strip immediately and
+  // the effective price reflects live promotions.
   const sb = await client();
-  if (!sb) return [];
-  const { data, error } = await sb
-    .from("products")
-    .select(
-      `id, name, sku, price, url, image,
-       competitor_prices_latest!inner (
-         shop_id, price, currency, url, match_confidence,
-         competitor_shops ( name )
-       )`,
-    );
-  if (error || !data) return [];
-
-  type Row = {
-    id: number;
-    name: string;
-    sku: string | null;
-    price: number | null;
-    url: string | null;
-    image: string | null;
-    competitor_prices_latest: Array<{
-      shop_id: string;
-      price: number | null;
-      currency: string | null;
-      url: string | null;
-      match_confidence: number | null;
-      competitor_shops: { name: string } | null;
-    }>;
-  };
+  const [wrongMatch, discountMap] = sb
+    ? await Promise.all([getWrongMatchKeys(sb), fetchDiscountMap(sb)])
+    : [new Set<string>(), new Map<number, number>()];
 
   const out: PriceOutlier[] = [];
-  for (const p of data as unknown as Row[]) {
-    const our = p.price;
+  for (const p of products) {
+    // Judge the outlier ratio on the effective (discounted) price too.
+    const our = effectivePrice(p.price, discountMap.get(p.id)).price;
     if (our == null || our <= 0) continue;
     for (const c of p.competitor_prices_latest) {
+      if (wrongMatch.has(dismissalKey(p.id, c.shop_id))) continue;
       const comp = toEur(c.price, c.currency);
       if (comp == null || comp <= 0) continue;
       const ratio = comp / our;
@@ -346,7 +523,11 @@ export type CompetitorPriceData = {
   above: number;
   /** Across ALL tracked products: how many sit exactly at the market-lowest. */
   even: number;
-  /** Across ALL tracked products: how many we price strictly above the lowest. */
+  /**
+   * Across ALL tracked products: how many we price strictly BELOW the cheapest
+   * competitor — i.e. nobody beats us, so there's room to raise. This is the
+   * "Над нас" (competitors above us) tab/cell. Named `aboveStrict` for history.
+   */
   aboveStrict: number;
   /**
    * Average (ourPrice − lowestPrice) over every comparable tracked product,
@@ -355,7 +536,13 @@ export type CompetitorPriceData = {
    * null when no row has both prices.
    */
   avgDiff: number | null;
-  /** 0-based offset of `rows` within the full ordered set (for the pager). */
+  /**
+   * Number of rows in the ACTIVE stage (the pager windows this, not `total`).
+   * Equals `total` when stage is "all". Lets "Над нас"/"Наравно" page through
+   * only their own rows.
+   */
+  filteredTotal: number;
+  /** 0-based offset of `rows` within the filtered (stage) set (for the pager). */
   offset: number;
   /** Newest scrape_date present anywhere in the data ("последна проверка"). */
   anchorDate: string | null;
@@ -376,11 +563,24 @@ export async function getCompetitorPriceData(
     limit?: number;
     /** 0-based offset into the ordered set — drives the numbered pager. */
     offset?: number;
+    /** Active stage tab — filters the WHOLE set before paginating. */
+    stage?: CompetitorStage;
     dismissedPairs?: ReadonlySet<string>;
   } = {},
 ): Promise<CompetitorPriceData> {
-  const sb = await client();
-  if (!sb)
+  const limit = opts.limit ?? 50;
+  const offset = Math.max(0, opts.offset ?? 0);
+  const stage = opts.stage ?? "all";
+  // Skip-dismissed (product, shop) pairs (db/030, keys via dismissalKey): the
+  // operator marked these as intentional (higher price / different volume), so
+  // the suggestion engine must skip them and fall through to the next credible
+  // competitor. Display columns (lowest/avg/rank) STILL show the real market.
+  const dismissedPairs = opts.dismissedPairs ?? new Set<string>();
+
+  // THE heavy read, cached + shared across the four tabs and all users
+  // (getCachedCompetitorProducts); every tab switch after the first is a cache hit.
+  const products = await getCompetitorProducts();
+  if (products.length === 0)
     return {
       rows: [],
       total: 0,
@@ -389,56 +589,18 @@ export async function getCompetitorPriceData(
       even: 0,
       aboveStrict: 0,
       avgDiff: null,
+      filteredTotal: 0,
       offset: 0,
       anchorDate: null,
     };
-  const limit = opts.limit ?? 50;
-  const offset = Math.max(0, opts.offset ?? 0);
-  // Dismissed (product, shop) pairs (db/030, keys via dismissalKey): the
-  // operator marked these matches as wrong/intentional, so the suggestion
-  // engine must skip them and fall through to the next credible competitor.
-  // Display columns (lowest/avg/rank) still show the real market.
-  const dismissedPairs = opts.dismissedPairs ?? new Set<string>();
 
-  type ProductRow = {
-    id: number;
-    name: string;
-    sku: string | null;
-    price: number | null;
-    url: string | null;
-    cloudcart_id: number | null;
-    image: string | null;
-    competitor_prices_latest: Array<{
-      shop_id: string;
-      price: number | null;
-      currency: string;
-      url: string | null;
-      match_confidence: number | null;
-      scrape_date: string;
-      competitor_shops: { name: string } | null;
-    }>;
-  };
-
-  // Read ALL products whose competitor_prices_latest has at least one row,
-  // joined (PostgREST embedded resource), paginated past the 1000-row cap.
-  const products: ProductRow[] = [];
-  const page = 1000;
-  for (let from = 0; ; from += page) {
-    const { data, error } = await sb
-      .from("products")
-      .select(
-        `id, name, sku, price, url, cloudcart_id, image,
-         competitor_prices_latest!inner (
-           shop_id, price, currency, url, match_confidence, scrape_date,
-           competitor_shops ( name )
-         )`,
-      )
-      .order("id", { ascending: true })
-      .range(from, from + page - 1);
-    if (error || !data) break;
-    products.push(...(data as unknown as ProductRow[]));
-    if (data.length < page) break;
-  }
+  // Wrong-match pairs (db/034) and live promotions (db/037) are read per request
+  // (both cheap) and applied OUTSIDE the cache, so a freshly flagged mismatch or a
+  // new discount shows up immediately, without waiting for the snapshot to bust.
+  const sb = await client();
+  const [wrongMatch, discountMap] = sb
+    ? await Promise.all([getWrongMatchKeys(sb), fetchDiscountMap(sb)])
+    : [new Set<string>(), new Map<number, number>()];
 
   // Freshness anchor: the newest scrape date present in the whole set
   // (so a missed cron day doesn't silently shift the comparison window).
@@ -455,13 +617,20 @@ export async function getCompetitorPriceData(
   for (const p of products) {
     const comps = p.competitor_prices_latest
       .map((c) => ({ ...c, price: toEur(c.price, c.currency) }))
-      .filter((c) => c.price != null);
+      .filter((c) => c.price != null)
+      // Drop wrong-match offers outright (db/034): a listing that isn't this
+      // product must not pollute the lowest price, market avg/max, our rank,
+      // the trend, or the KPI ribbon — not only the suggestion.
+      .filter((c) => !wrongMatch.has(dismissalKey(p.id, c.shop_id)));
     if (comps.length === 0) continue;
     let lowest = comps[0];
     for (const c of comps) {
       if ((c.price ?? Infinity) < (lowest.price ?? Infinity)) lowest = c;
     }
-    const ourPrice = p.price ?? null;
+    // "Our price" for ALL comparison math is the EFFECTIVE price: the storefront
+    // discounted price when a promotion is live, else the regular price.
+    const eff = effectivePrice(p.price ?? null, discountMap.get(p.id));
+    const ourPrice = eff.price;
 
     // Outlier quarantine for the suggestion engine: skip offers at ≤ half our
     // price (same OUTLIER_LOW band as getPriceOutliers — those pairs land in
@@ -498,6 +667,8 @@ export async function getCompetitorPriceData(
       productUrl: p.url,
       productImage: p.image ?? null,
       ourPrice,
+      ourRegularPrice: eff.regular,
+      ourDiscountActive: eff.discounted,
       lowestPrice: lowest.price,
       lowestShopId: lowest.shop_id,
       lowestShopName: lowest.competitor_shops?.name ?? lowest.shop_id,
@@ -520,46 +691,73 @@ export async function getCompetitorPriceData(
   }
 
   const total = allRows.length;
-  const undercut = allRows.filter(
-    (r) =>
-      r.ourPrice != null && r.lowestPrice != null && r.lowestPrice < r.ourPrice,
-  ).length;
-  const above = total - undercut;
 
-  // Whole-set even/above split + average gap, using the SAME even predicate the
-  // table renders (|our − lowest| < 0.005). Counting here keeps the ribbon
-  // exact across all tracked products, not just the displayed page.
+  // Whole-set stage split + average gap, via the SHARED classifier so the tab
+  // counts, the table filter, and the pager total can never disagree again.
+  // "undercut" = под нас (we're dearer), "even" = same, "above" = над нас
+  // (we're cheaper than every rival → room to raise). A clean partition of the
+  // comparable rows, counted across ALL tracked products so the ribbon is exact.
+  let undercut = 0;
   let even = 0;
   let aboveStrict = 0;
   let diffSum = 0;
   let diffCount = 0;
   for (const r of allRows) {
-    if (r.ourPrice == null || r.lowestPrice == null) continue;
-    const d = r.ourPrice - r.lowestPrice;
-    diffSum += d;
+    const s = classifyStage(r.ourPrice, r.lowestPrice);
+    if (s == null) continue;
+    diffSum += r.ourPrice! - r.lowestPrice!;
     diffCount += 1;
-    if (Math.abs(d) < 0.005) even += 1;
-    else if (d > 0) aboveStrict += 1;
+    if (s === "undercut") undercut += 1;
+    else if (s === "even") even += 1;
+    else aboveStrict += 1;
   }
+  const above = total - undercut;
   const avgDiff = diffCount > 0 ? diffSum / diffCount : null;
 
-  // Deterministic ordering: largest undercut (EUR) first, ties by product id.
+  // Stage filter the WHOLE set BEFORE paginating, so a tab like "Над нас" or
+  // "Наравно" shows its real rows from anywhere in the set — not just whatever
+  // landed on page 1 of the ordered list. (The old client filter only re-sliced
+  // the loaded page, so those tabs looked empty even with a count.)
+  const stageRows = allRows.filter((r) =>
+    matchesStage(stage, r.ourPrice, r.lowestPrice),
+  );
+
+  // Stage-aware ordering, so page 1 always leads with what matters for the tab:
+  //  - "Над нас" (room to raise): the best repricing opportunities first — a
+  //    quality-weighted blend of headroom × match confidence — NOT 100%-certain
+  //    rows that sit a cent under the market, nor implausible volume mismatches.
+  //  - every other tab: most reliable matches first, then largest undercut (EUR).
   const undercutEur = (r: CompetitorPriceRow) =>
     r.ourPrice != null && r.lowestPrice != null
       ? r.ourPrice - r.lowestPrice
       : -Infinity;
-  allRows.sort((a, b) => {
-    const ua = undercutEur(a);
-    const ub = undercutEur(b);
-    if (ua !== ub) return ub - ua;
-    return a.productId - b.productId;
-  });
+  const conf = (r: CompetitorPriceRow) => r.matchConfidence ?? -1;
+  if (stage === "above") {
+    stageRows.sort((a, b) => {
+      const sa = aboveOpportunityScore(a.ourPrice, a.lowestPrice, a.matchConfidence);
+      const sb = aboveOpportunityScore(b.ourPrice, b.lowestPrice, b.matchConfidence);
+      if (sa !== sb) return sb - sa;
+      if (conf(a) !== conf(b)) return conf(b) - conf(a);
+      return a.productId - b.productId;
+    });
+  } else {
+    stageRows.sort((a, b) => {
+      if (conf(a) !== conf(b)) return conf(b) - conf(a);
+      const ua = undercutEur(a);
+      const ub = undercutEur(b);
+      if (ua !== ub) return ub - ua;
+      return a.productId - b.productId;
+    });
+  }
+
+  const filteredTotal = stageRows.length;
   // Clamp the page window so an out-of-range ?page never yields an empty view.
-  const pageOffset = offset >= total ? Math.max(0, total - limit) : offset;
-  const rows = allRows.slice(pageOffset, pageOffset + limit);
+  const pageOffset =
+    offset >= filteredTotal ? Math.max(0, filteredTotal - limit) : offset;
+  const rows = stageRows.slice(pageOffset, pageOffset + limit);
 
   // 7d/30d movement only for the displayed slice — history is the heavy part.
-  if (rows.length > 0 && anchorDate) {
+  if (rows.length > 0 && anchorDate && sb) {
     const history = await fetchPriceHistory(
       sb,
       rows.map((r) => r.productId),
@@ -567,6 +765,9 @@ export async function getCompetitorPriceData(
     );
     const historyByProduct = new Map<number, HistoryRow[]>();
     for (const h of history) {
+      // Wrong-match offers must not skew the trend's historical "from" lowest
+      // either — keep them out of the 7d/30d window as well (db/034).
+      if (wrongMatch.has(dismissalKey(h.product_id, h.shop_id))) continue;
       const list = historyByProduct.get(h.product_id);
       if (list) list.push(h);
       else historyByProduct.set(h.product_id, [h]);
@@ -592,6 +793,7 @@ export async function getCompetitorPriceData(
     even,
     aboveStrict,
     avgDiff,
+    filteredTotal,
     offset: pageOffset,
     anchorDate,
   };

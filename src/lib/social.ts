@@ -3,7 +3,7 @@
  */
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 
-export type PostChannel = "facebook" | "instagram" | "tiktok" | "youtube" | "viber";
+export type PostChannel = "facebook" | "instagram" | "tiktok" | "viber";
 export type PostStatus = "draft" | "scheduled" | "published" | "failed";
 
 export type SocialPost = {

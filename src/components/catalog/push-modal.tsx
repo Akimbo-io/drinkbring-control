@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Icons } from "@/components/ui/icons";
 import { ModeBanner } from "@/components/ui/mode-badge";
 import { useDialogA11y } from "@/components/ui/use-dialog-a11y";
+import { useJob } from "@/hooks/use-job";
 
 type PreviewResponse = {
   cloudcart_id: number;
@@ -81,6 +82,18 @@ export function PushModal({
   const [busy, setBusy] = React.useState(false);
   // Set after approving the LAST item in the queue — shows the completion view.
   const [done, setDone] = React.useState(false);
+  // "Подобри с AI": refining = call in flight; preRefine holds the text from
+  // before the rewrite so the operator is one click from undoing it.
+  const [refining, setRefining] = React.useState(false);
+  const [preRefine, setPreRefine] = React.useState<string | null>(null);
+  const [refineError, setRefineError] = React.useState<string | null>(null);
+  // Background-job id for the in-flight "Подобри с AI" rewrite. The result
+  // arrives via useJob (not the POST response), so the rewrite survives the
+  // operator navigating away — the global tray keeps showing it meanwhile.
+  const [activeJobId, setActiveJobId] = React.useState<string | null>(null);
+  // What the operator wants changed ("по-кратко", "наблегни на подаръка"). Sent
+  // to the AI and logged. Optional — blank means a general polish.
+  const [hint, setHint] = React.useState("");
 
   const { panelRef, panelProps } = useDialogA11y({ onClose, titleId: TITLE_ID });
 
@@ -95,6 +108,11 @@ export function PushModal({
     setEditedText("");
     setCommitResult(null);
     setError(null);
+    setRefining(false);
+    setPreRefine(null);
+    setRefineError(null);
+    setActiveJobId(null);
+    setHint("");
   }
 
   // Load preview per product; re-runs when the conveyor moves.
@@ -139,7 +157,7 @@ export function PushModal({
       ) {
         return;
       }
-      if (busy || done) return;
+      if (busy || done || refining) return;
       if (e.key === "ArrowLeft" && hasPrev) {
         e.preventDefault();
         onNavigate(index - 1);
@@ -150,7 +168,7 @@ export function PushModal({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [busy, done, hasPrev, hasNext, index, onNavigate]);
+  }, [busy, done, refining, hasPrev, hasNext, index, onNavigate]);
 
   // Re-pull the live shop state (keeps the operator's edited text). Used when a
   // live commit is refused because the shop changed since the preview.
@@ -222,10 +240,71 @@ export function PushModal({
     }
   };
 
+  // "Подобри с AI": rewrite the CURRENT editor text into an improved version.
+  // The server logs the before→after on generation (learning data on /log); we
+  // stash the pre-rewrite text locally so the operator can undo in one click.
+  //
+  // The rewrite runs as a background job: we mint an id, POST it, and read the
+  // RESULT from useJob (below) rather than the POST response, so the work
+  // survives the operator navigating away (the global tray keeps it visible).
+  // The POST is still awaited only to surface an immediate rejection (bad
+  // input, no credits) before the job ever runs.
+  const refine = async () => {
+    if (refining || busy) return;
+    const base = editedText;
+    if (base.trim().length === 0) return;
+    const jobId = crypto.randomUUID();
+    setRefining(true);
+    setRefineError(null);
+    setPreRefine(base);
+    setActiveJobId(jobId);
+    try {
+      const res = await fetch("/api/catalog/refine", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          cloudcart_id: cloudcartId,
+          text: base,
+          hint: hint.trim() || undefined,
+          job_id: jobId,
+        }),
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(data.error || `HTTP ${res.status}`);
+      }
+      // Success: the result lands via useJob (status === "ready"), which applies
+      // it to the editor and clears the busy state. Nothing to do here.
+    } catch (e) {
+      setRefineError((e as Error).message);
+      setPreRefine(null);
+      setRefining(false);
+      setActiveJobId(null);
+    }
+  };
+
+  // The rewrite arrives here, not on the POST response: when the job is ready,
+  // apply result.description to the editor and clear the in-flight state. On a
+  // failed job, surface the error and reset. Survives navigating away.
+  useJob(activeJobId, {
+    onReady: (result) => {
+      const description = (result as { description?: string } | null)?.description;
+      if (typeof description === "string") setEditedText(description);
+      setRefining(false);
+      setActiveJobId(null);
+    },
+    onError: (message) => {
+      setRefineError(message || "Подобряването не успя.");
+      setPreRefine(null);
+      setRefining(false);
+      setActiveJobId(null);
+    },
+  });
+
   if (!current) return null;
 
-  const navPrevDisabled = !hasPrev || busy || done;
-  const navNextDisabled = !hasNext || busy || done;
+  const navPrevDisabled = !hasPrev || busy || done || refining;
+  const navNextDisabled = !hasNext || busy || done || refining;
 
   return (
     <div
@@ -384,11 +463,68 @@ export function PushModal({
                 <textarea
                   value={editedText}
                   onChange={(e) => setEditedText(e.target.value)}
+                  disabled={refining}
                   aria-label="Редактирай новото описание"
-                  className="w-full h-72 rounded-md border border-line bg-ink-2 p-3 text-xs text-cream leading-relaxed focus:border-brass focus:outline-none resize-vertical"
+                  className="w-full h-72 rounded-md border border-line bg-ink-2 p-3 text-xs text-cream leading-relaxed focus:border-brass focus:outline-none resize-vertical disabled:opacity-60"
                 />
-                <div className="text-[10px] text-cream-faint mt-1 mono-num">
-                  {editedText.length} симв.
+                <div className="mt-1.5 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[10px] text-cream-faint mono-num">
+                      {editedText.length} симв.
+                    </span>
+                    {preRefine != null && !refining ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditedText(preRefine);
+                          setPreRefine(null);
+                        }}
+                        className="inline-flex items-center gap-1 text-[11px] text-cream-faint transition-colors hover:text-brass cursor-pointer"
+                      >
+                        <Icons.refresh className="size-3" aria-hidden />
+                        Върни преди подобряването
+                      </button>
+                    ) : null}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={hint}
+                      onChange={(e) => setHint(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          refine();
+                        }
+                      }}
+                      disabled={refining}
+                      placeholder="Какво да промени AI? напр. „по-кратко“, „наблегни на подаръка“ (по избор)"
+                      aria-label="Какво да промени AI (по избор)"
+                      className="h-8 min-w-0 flex-1 rounded-md border border-line bg-ink-2 px-2.5 text-xs text-cream placeholder:text-cream-faint focus:border-brass focus:outline-none disabled:opacity-60"
+                    />
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      className="shrink-0"
+                      onClick={refine}
+                      disabled={refining || busy || editedText.trim().length === 0}
+                    >
+                      {refining ? (
+                        <Icons.loader className="animate-spin" />
+                      ) : (
+                        <Icons.wand />
+                      )}
+                      {refining ? "Подобрявам…" : "Подобри с AI"}
+                    </Button>
+                  </div>
+                  {refineError ? (
+                    <p className="text-[11px] text-danger">⚠ {refineError}</p>
+                  ) : (
+                    <p className="text-[10px] leading-snug text-cream-faint">
+                      Напиши какво да се промени и натисни „Подобри с AI“. Празно
+                      поле = общо подобрение. Всяко подобряване се записва в дневника.
+                    </p>
+                  )}
                 </div>
               </Pane>
             </div>
@@ -439,7 +575,7 @@ export function PushModal({
               variant="secondary"
               size="sm"
               onClick={() => callCommit(true)}
-              disabled={busy || editedText.trim().length === 0}
+              disabled={busy || refining || editedText.trim().length === 0}
             >
               {busy ? <Icons.loader className="animate-spin" /> : <Icons.shield />}
               Симулирай
@@ -447,7 +583,7 @@ export function PushModal({
             <Button
               size="sm"
               onClick={() => callCommit(false)}
-              disabled={busy || editedText.trim().length === 0}
+              disabled={busy || refining || editedText.trim().length === 0}
             >
               {busy ? <Icons.loader className="animate-spin" /> : <Icons.send />}
               {hasNext

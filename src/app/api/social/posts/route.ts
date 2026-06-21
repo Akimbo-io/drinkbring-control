@@ -13,7 +13,7 @@ import { logActivity } from "@/lib/activity-log";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const CHANNELS = ["facebook", "instagram", "tiktok", "youtube"] as const;
+const CHANNELS = ["facebook", "instagram", "tiktok"] as const;
 type Channel = (typeof CHANNELS)[number];
 
 const MAX_CAPTION = 5000; // TikTok caps ~2.2k, IG 2.2k; 5k is a runaway guard

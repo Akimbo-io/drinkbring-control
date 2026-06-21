@@ -27,6 +27,12 @@ type DismissBody = {
   shop_id?: string;
   reason?: string;
   restore?: boolean;
+  /**
+   * "wrong_match" (db/034) is a real match rejection: scrub the pair from the
+   * whole comparison and clear the bad link so the matcher stops re-linking it.
+   * Anything else (or absent) is a plain skip (db/030).
+   */
+  kind?: "skip" | "wrong_match";
 };
 
 const PENDING_MIGRATION = "Функцията очаква активиране от техническия екип.";
@@ -92,7 +98,15 @@ export async function POST(req: Request) {
       ? body.reason.trim().slice(0, MAX_REASON_LENGTH)
       : null;
 
-  const { data, error } = await sb.rpc("price_suggestion_dismiss", {
+  // A wrong-match rejection (db/034) goes through its own RPC, which also clears
+  // the bad link on competitor_products_raw. A plain skip (db/030) only hides
+  // the pair from the suggestion engine.
+  const isWrongMatch = body.kind === "wrong_match";
+  const rpcName = isWrongMatch
+    ? "competitor_match_reject"
+    : "price_suggestion_dismiss";
+
+  const { data, error } = await sb.rpc(rpcName, {
     p_product_id: productId,
     p_shop_id: shopId,
     p_reason: reason,
@@ -108,19 +122,25 @@ export async function POST(req: Request) {
         { status: 400 },
       );
     }
-    console.error("price suggestion dismiss failed:", error.message);
+    console.error(`${rpcName} failed:`, error.message);
     return NextResponse.json(
       { error: "Скриването не успя. Опитай отново." },
       { status: 500 },
     );
   }
   await logActivity({
-    action: "price.dismiss",
+    action: isWrongMatch ? "price.reject_match" : "price.dismiss",
     entityType: "suggestion",
     entityId: `${productId}:${shopId}`,
-    summary: reason ? `Скрито предложение: ${reason}` : "Скрито ценово предложение",
-    status: "dismissed",
-    metadata: { product_id: productId, shop_id: shopId, reason },
+    summary: isWrongMatch
+      ? reason
+        ? `Маркирано като грешно съвпадение: ${reason}`
+        : "Маркирано като грешно съвпадение"
+      : reason
+        ? `Скрито предложение: ${reason}`
+        : "Скрито ценово предложение",
+    status: isWrongMatch ? "rejected" : "dismissed",
+    metadata: { product_id: productId, shop_id: shopId, reason, kind: isWrongMatch ? "wrong_match" : "skip" },
   });
-  return NextResponse.json({ ok: true, id: data });
+  return NextResponse.json({ ok: true, id: data, kind: isWrongMatch ? "wrong_match" : "skip" });
 }
