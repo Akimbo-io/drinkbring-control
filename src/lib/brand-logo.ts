@@ -316,7 +316,7 @@ function looksLikeCheckerboard(logo: import("@napi-rs/canvas").Image): boolean {
     const mn = Math.min(r, g, b);
     if (mx - mn > 14) continue; // not a neutral grey/white
     if (mn >= 240) white++;
-    else if (mn >= 180 && mx <= 228) grey++;
+    else if (mn >= 180) grey++; // any neutral light grey below white (incl. ~#e8 checkerboards)
   }
   if (total === 0) return false;
   if (transparent / total > 0.05) return false; // genuine transparent logo
