@@ -281,12 +281,55 @@ function analyzeLogo(logo: import("@napi-rs/canvas").Image): LogoAnalysis {
   return { sx, sy, sw, sh, bg: `rgb(${R},${G},${B})`, darkBg: lumRGB(R, G, B) < 110 };
 }
 
+/**
+ * Detect a "transparency preview" image: an OPAQUE bitmap whose background is a
+ * white/grey CHECKERBOARD. Logo sites render transparent PNGs on a checkerboard
+ * and some save that render as a real .png, so a clean ".png" URL is no
+ * guarantee — compositing it yields an ugly checkerboard slide. We reject these
+ * (the brand slide then skips). A genuine transparent logo (real alpha) and a
+ * clean white-background logo both pass: the checkerboard signature is "opaque
+ * AND lots of BOTH neutral white AND neutral mid-grey", which neither has.
+ */
+function looksLikeCheckerboard(logo: import("@napi-rs/canvas").Image): boolean {
+  const w = logo.width;
+  const h = logo.height;
+  if (!w || !h) return false;
+  const c = createCanvas(w, h);
+  const cctx = c.getContext("2d");
+  cctx.drawImage(logo, 0, 0);
+  const { data } = cctx.getImageData(0, 0, w, h);
+  const step = Math.max(4, Math.floor((w * h) / 40000)) * 4; // ~40k samples, pixel-aligned
+  let total = 0;
+  let transparent = 0;
+  let white = 0;
+  let grey = 0;
+  for (let i = 0; i + 3 < data.length; i += step) {
+    total++;
+    if (data[i + 3] < 250) {
+      transparent++;
+      continue;
+    }
+    const r = data[i];
+    const g = data[i + 1];
+    const b = data[i + 2];
+    const mx = Math.max(r, g, b);
+    const mn = Math.min(r, g, b);
+    if (mx - mn > 14) continue; // not a neutral grey/white
+    if (mn >= 240) white++;
+    else if (mn >= 180 && mx <= 228) grey++;
+  }
+  if (total === 0) return false;
+  if (transparent / total > 0.05) return false; // genuine transparent logo
+  return white / total > 0.15 && grey / total > 0.08; // opaque white+grey grid
+}
+
 export async function composeBrandSlide(logoBuf: Buffer): Promise<Buffer> {
   const SIZE = 1024;
   const canvas = createCanvas(SIZE, SIZE);
   const ctx = canvas.getContext("2d");
 
   const logo = await loadImage(sanitizePngForCanvas(logoBuf));
+  if (looksLikeCheckerboard(logo)) throw new Error("CHECKERBOARD");
 
   // Trim + plate colour so light/dark/opaque/transparent logos all look
   // intentional instead of boxy or invisible.
@@ -353,7 +396,11 @@ export async function generateBrandSlide(
   try {
     buf = await composeBrandSlide(logo);
   } catch (e) {
-    return { error: `композиране на лого пропадна: ${(e as Error).message}` };
+    const msg = (e as Error).message;
+    // A checkerboard-preview logo is rejected on purpose — skip the cosmetic
+    // brand slide rather than ship an ugly one.
+    if (msg === "CHECKERBOARD") return { error: `чисто лого за „${brand}“ не е намерено` };
+    return { error: `композиране на лого пропадна: ${msg}` };
   }
 
   const sb = getSupabaseAdminClient();
