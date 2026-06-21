@@ -42,14 +42,14 @@ export type MeteredAction =
 // far more efficient). gpt-image-2 verified at $0.165/image ($30/1M img-tokens).
 // kie.ai ($0.04/image) is the one figure not API-verifiable (plan-based).
 export const RAW_USD: Record<MeteredAction, number> = {
-  "blog.generate": 0.1, // measured ~$0.095 (1994 in / 5944 out BG), claude-sonnet-4-6
+  "blog.generate": 0.09, // measured median $0.079 (range $0.076-0.097, n=3), claude-sonnet-4-6
   "blog.image": 0.43, // 2× gpt-image-2 ($0.165/img verified) + ref input + extract
-  "video.generate": 0.26, // storyboard ~$0.019 + ~6 kie.ai images @ $0.04 (TTS free)
-  "news.digest": 0.03, // measured ~$0.029 (7.2k in / 0.5k out)
-  "social.image": 0.04, // 1 kie.ai gpt4o-image (not API-verifiable)
-  "social.caption": 0.005, // measured ~$0.0049 (0.8k in / 0.16k out)
-  "product.description": 0.009, // measured ~$0.0088 (1.0k in / 0.38k out)
-  "description.refine": 0.008, // measured ~$0.0071 (1.0k in / 0.28k out)
+  "video.generate": 0.19, // storyboard ~$0.010 + 6× kie.ai @ $0.03 verified (TTS free)
+  "news.digest": 0.03, // measured ~$0.030 (7.2k in / 0.5k out)
+  "social.image": 0.03, // 1 kie.ai gpt4o-image (VERIFIED: 6 credits × $0.005)
+  "social.caption": 0.005, // measured median $0.0045 (0.8k in / 0.16k out)
+  "product.description": 0.009, // measured median $0.0084 (1.0k in / 0.38k out)
+  "description.refine": 0.008, // measured median $0.0068 (1.0k in / 0.28k out)
 };
 
 /** Per-unit provider costs, for runtime computation when the count varies. */
@@ -57,8 +57,8 @@ export const UNIT_USD = {
   gptImage: 0.165, // gpt-image-2 high 1536×1024 (VERIFIED: 5488 img-tokens × $30/1M)
   gptImageRefSurcharge: 0.05, // ref images as /edits input ($8/1M; estimate, not measured)
   extract: 0.002, // gpt-4o-mini product extraction
-  storyboard: 0.019, // measured (346 in / 1178 out), claude-sonnet-4-6 max 2000
-  kieImage: 0.04, // one kie.ai gpt4o-image (not API-verifiable)
+  storyboard: 0.01, // measured median $0.010 (346 in / ~700 out), claude-sonnet-4-6
+  kieImage: 0.03, // one kie.ai gpt4o-image (VERIFIED: 6 credits × $0.005/credit)
 } as const;
 
 /** Raw USD → whole credits (>= 1 when positive), after FX + margin. */
