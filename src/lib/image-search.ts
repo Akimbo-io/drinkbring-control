@@ -131,12 +131,92 @@ async function serpApiImage(query: string): Promise<string | null> {
   }
 }
 
+const BING_UA =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36";
+
+/** Upsize a Bing image-proxy thumbnail (ts*.mm.bing.net/th?id=...) to a crisp
+ *  ~1254px render. The Bing proxy is always fetchable and never hotlink-blocks. */
+function biggerBingTh(url: string): string {
+  try {
+    const u = new URL(url.replace(/&amp;/g, "&"));
+    if (!/\bbing\.(net|com)$/.test(u.hostname)) return url;
+    u.searchParams.set("w", "1254");
+    u.searchParams.set("h", "1254");
+    u.searchParams.set("rs", "1");
+    u.searchParams.set("pid", "Api");
+    return u.toString();
+  } catch {
+    return url;
+  }
+}
+
+type BingHit = { murl: string; turl: string };
+
+/**
+ * Scrape Bing image search — keyless and free, and (unlike DuckDuckGo) reachable
+ * from datacenter IPs, so it works on Vercel. Each result's `m="..."` attribute
+ * is HTML-escaped JSON carrying the original URL (`murl`) and a Bing-proxied
+ * thumbnail (`turl`, always fetchable).
+ */
+async function bingSearch(query: string): Promise<BingHit[]> {
+  try {
+    const url = `https://www.bing.com/images/search?q=${encodeURIComponent(query)}&form=HDRSC2&first=1&count=24`;
+    const res = await fetch(url, {
+      headers: { "user-agent": BING_UA, "accept-language": "en-US,en;q=0.9" },
+    });
+    if (!res.ok) return [];
+    const html = await res.text();
+    const hits: BingHit[] = [];
+    for (const m of html.matchAll(/\sm="([^"]+)"/g)) {
+      try {
+        const j = JSON.parse(m[1].replace(/&quot;/g, '"').replace(/&amp;/g, "&")) as {
+          murl?: string;
+          turl?: string;
+        };
+        if (j.murl) hits.push({ murl: j.murl, turl: j.turl ?? "" });
+      } catch {
+        /* not an image-result attribute */
+      }
+      if (hits.length >= 24) break;
+    }
+    return hits;
+  } catch {
+    return [];
+  }
+}
+
+/** Keyless Bing product-photo source. Prefer the original if it's actually
+ *  fetchable (best quality), else the always-fetchable upsized Bing thumbnail. */
+async function bingImage(query: string): Promise<string | null> {
+  const hits = await bingSearch(query);
+  for (const h of hits.slice(0, 4)) {
+    if (h.murl && (await urlYieldsImage(h.murl))) return h.murl;
+    if (h.turl) {
+      const big = biggerBingTh(h.turl);
+      if (await urlYieldsImage(big)) return big;
+    }
+  }
+  return hits[0]?.turl ? biggerBingTh(hits[0].turl) : (hits[0]?.murl ?? null);
+}
+
+/** Keyless Bing brand-logo lookup, validated over the wire. Prefers a fetchable
+ *  transparent PNG/SVG original, falling back to the Bing-proxied thumbnail. */
+async function bingLogo(brand: string): Promise<string | null> {
+  if (!brand) return null;
+  const hits = await bingSearch(`${brand} logo png transparent`);
+  for (const h of hits.slice(0, 6)) {
+    if (h.murl && /\.(png|svg)(\?|$)/i.test(h.murl) && (await urlYieldsImage(h.murl))) return h.murl;
+    if (h.turl && (await urlYieldsImage(biggerBingTh(h.turl)))) return biggerBingTh(h.turl);
+  }
+  return null;
+}
+
 /**
  * Find the top white-background product photo URL for a product. Biases the
- * query toward "bottle white background" so we get a clean studio shot. Tries
- * the free DuckDuckGo search first; falls back to paid SerpAPI when DDG is
- * unavailable (datacenter IPs on Vercel) AND a key is configured. Returns null
- * when both come up empty — the caller treats "no source" as a non-fatal skip.
+ * query toward "bottle white background" so we get a clean studio shot. Order:
+ * free DuckDuckGo (works from a home IP) -> free Bing (works from datacenters
+ * like Vercel) -> paid SerpAPI (only if a key is set). Returns null when all
+ * come up empty — the caller treats "no source" as a non-fatal skip.
  */
 export async function findProductSourceImage(
   productName: string,
@@ -151,7 +231,9 @@ export async function findProductSourceImage(
       ? "beer bottle"
       : "bottle";
   const query = `${name} ${noun} white background`;
-  return (await ddgProductImage(query)) ?? (await serpApiImage(query));
+  return (
+    (await ddgProductImage(query)) ?? (await bingImage(query)) ?? (await serpApiImage(query))
+  );
 }
 
 // Words that appear in logo-search captions but carry no brand meaning, so they
@@ -312,8 +394,8 @@ export async function findLogoImage(brand: string): Promise<string | null> {
       if (await urlYieldsImage(r.image)) return r.image;
       if (r.thumbnail && (await urlYieldsImage(r.thumbnail))) return r.thumbnail;
     }
-    return await serpApiLogo(b); // DDG had no usable logo — try the paid fallback
+    return (await bingLogo(b)) ?? (await serpApiLogo(b)); // keyless Bing first, then paid
   } catch {
-    return await serpApiLogo(brand.trim()); // DDG blocked entirely (e.g. on Vercel)
+    return (await bingLogo(brand.trim())) ?? (await serpApiLogo(brand.trim())); // DDG blocked (Vercel)
   }
 }
