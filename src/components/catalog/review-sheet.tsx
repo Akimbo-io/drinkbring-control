@@ -222,11 +222,16 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
          the slow AI scene against the SAME source, so finished slides render
          while the scene is still going. --- */
   const startImages = React.useCallback(
-    async (id: string) => {
+    async (id: string, manualSource?: string) => {
       const row = getRow(id);
       if (!row) return;
       const product = { name: row.name, sku: row.sku, category: row.category };
       const productId = row.productId ?? null;
+      // A pasted source URL skips the DuckDuckGo auto-search (which is blocked
+      // from datacenter IPs, so it never finds anything on Vercel) and feeds the
+      // photo straight to the pipeline. Locally the auto-search works, so the
+      // box is optional there.
+      const manualRef = manualSource?.trim() || undefined;
       patchRow(id, {
         imageStatus: "generating",
         imageError: undefined,
@@ -254,8 +259,14 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
       };
 
       try {
-        // Call A — fast slides; returns the shared source ref.
-        const a = await call({ product, productId, slides: ["clean", "brand"] });
+        // Call A — fast slides; returns the shared source ref. A pasted URL is
+        // passed as sourceRef so the pipeline uses it instead of searching.
+        const a = await call({
+          product,
+          productId,
+          slides: ["clean", "brand"],
+          ...(manualRef ? { sourceRef: manualRef } : {}),
+        });
         patchSlots(id, a.slides ?? {});
         patchRow(id, { imageSource: a.sourceImage });
 
@@ -467,7 +478,7 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
                         <ProductPanel
                           row={row}
                           onGenerate={() => startApprove(row.id)}
-                          onGenerateImages={() => startImages(row.id)}
+                          onGenerateImages={(src?: string) => startImages(row.id, src)}
                           onChange={(v) => patchRow(row.id, { description: v })}
                           onConfirm={() => confirmCreate(row.id)}
                           onClose={() => collapse(row.id)}
@@ -596,7 +607,7 @@ function ProductPanel({
 }: {
   row: ReviewRow;
   onGenerate: () => void;
-  onGenerateImages: () => void;
+  onGenerateImages: (manualSource?: string) => void;
   onChange: (v: string) => void;
   onConfirm: () => void;
   onClose: () => void;
@@ -696,8 +707,18 @@ const IMAGE_SLOTS: { key: "clean" | "scene" | "brand"; label: string }[] = [
   { key: "brand", label: "Марка" },
 ];
 
-function ImagePanel({ row, onGenerate }: { row: ReviewRow; onGenerate: () => void }) {
+function ImagePanel({
+  row,
+  onGenerate,
+}: {
+  row: ReviewRow;
+  onGenerate: (manualSource?: string) => void;
+}) {
   const status = row.imageStatus ?? "idle";
+  // Optional pasted source. Empty = auto-search (works locally; blocked in the
+  // cloud, where pasting a link is the way to generate).
+  const [manual, setManual] = React.useState("");
+  const go = () => onGenerate(manual.trim() || undefined);
   // Prefer the progressive slots; fall back to the old flat urls array (rows
   // generated before per-slot tracking) by its [clean, scene, brand] order.
   const slots =
@@ -718,7 +739,7 @@ function ImagePanel({ row, onGenerate }: { row: ReviewRow; onGenerate: () => voi
         {status === "ready" ? (
           <button
             type="button"
-            onClick={onGenerate}
+            onClick={go}
             className="flex items-center gap-1 text-[11px] text-cream-faint transition-colors hover:text-brass"
           >
             <Icons.refresh className="size-3" /> Регенерирай
@@ -761,7 +782,7 @@ function ImagePanel({ row, onGenerate }: { row: ReviewRow; onGenerate: () => voi
           })}
         </div>
       ) : (
-        <div className="flex flex-col items-start gap-3 rounded-md border border-dashed border-line bg-surface/60 px-3 py-4">
+        <div className="flex flex-col gap-2.5 rounded-md border border-dashed border-line bg-surface/60 px-3 py-4">
           <p className="text-[11px] leading-snug text-cream-muted">
             3 снимки: чисто бяло студио + сцена + марка. Студиото и марката излизат
             веднага; сцената (AI) се дорисува след това.
@@ -769,9 +790,21 @@ function ImagePanel({ row, onGenerate }: { row: ReviewRow; onGenerate: () => voi
           {status === "error" && row.imageError ? (
             <p className="text-[11.5px] text-danger">⚠ {row.imageError}</p>
           ) : null}
-          <Button variant="primary" size="sm" onClick={onGenerate}>
-            <Icons.sparkles className="size-3.5" /> Генерирай снимки
-          </Button>
+          <input
+            type="url"
+            value={manual}
+            onChange={(e) => setManual(e.target.value)}
+            placeholder="Връзка към снимка (по избор)"
+            className="w-full rounded-md border border-line bg-surface px-2.5 py-1.5 text-[11.5px] text-cream placeholder:text-cream-faint focus:border-brass focus:outline-none"
+          />
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10px] leading-snug text-cream-faint">
+              Локално намира снимка по име; в облака постави връзка.
+            </span>
+            <Button variant="primary" size="sm" onClick={go}>
+              <Icons.sparkles className="size-3.5" /> Генерирай снимки
+            </Button>
+          </div>
         </div>
       )}
 
