@@ -148,6 +148,23 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
     );
   }, []);
 
+  // Merge a few image slots into a row without clobbering ones already filled.
+  const patchSlots = React.useCallback(
+    (id: string, slots: Partial<Record<"clean" | "scene" | "brand", string>>) => {
+      setState((prev) =>
+        prev
+          ? {
+              ...prev,
+              rows: prev.rows.map((r) =>
+                r.id === id ? { ...r, imageSlots: { ...r.imageSlots, ...slots } } : r,
+              ),
+            }
+          : prev,
+      );
+    },
+    [],
+  );
+
   const removeRow = React.useCallback((id: string) => {
     setState((prev) => (prev ? { ...prev, rows: prev.rows.filter((r) => r.id !== id) } : prev));
     setPendingDelete(null);
@@ -201,42 +218,62 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
     [getRow, patchRow],
   );
 
-  /* --- generate 3 AI images (clean white + lifestyle + close-up) --- */
+  /* --- generate images progressively: fast slides (clean + brand) first, then
+         the slow AI scene against the SAME source, so finished slides render
+         while the scene is still going. --- */
   const startImages = React.useCallback(
     async (id: string) => {
       const row = getRow(id);
       if (!row) return;
-      patchRow(id, { imageStatus: "generating", imageError: undefined });
-      try {
+      const product = { name: row.name, sku: row.sku, category: row.category };
+      const productId = row.productId ?? null;
+      patchRow(id, {
+        imageStatus: "generating",
+        imageError: undefined,
+        imageSlots: {},
+        imageUrls: undefined,
+      });
+
+      type GenResp = {
+        ok?: boolean;
+        slides?: Partial<Record<"clean" | "scene" | "brand", string>>;
+        warnings?: string[];
+        sourceImage?: string;
+        refUsed?: string;
+        error?: string;
+      };
+      const call = async (payload: Record<string, unknown>): Promise<GenResp> => {
         const res = await fetch("/api/catalog/generate-images", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            product: { name: row.name, sku: row.sku, category: row.category },
-            productId: row.productId ?? null,
-          }),
+          body: JSON.stringify(payload),
         });
-        const data = (await res.json().catch(() => ({}))) as {
-          ok?: boolean;
-          urls?: string[];
-          warnings?: string[];
-          sourceImage?: string;
-          error?: string;
-        };
-        if (!res.ok || !data.ok || !data.urls?.length) {
-          throw new Error(data.error || `HTTP ${res.status}`);
+        const data = (await res.json().catch(() => ({}))) as GenResp;
+        if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        return data;
+      };
+
+      try {
+        // Call A — fast slides; returns the shared source ref.
+        const a = await call({ product, productId, slides: ["clean", "brand"] });
+        patchSlots(id, a.slides ?? {});
+        patchRow(id, { imageSource: a.sourceImage });
+
+        // Call B — the slow AI scene, reusing A's source for consistency.
+        try {
+          const b = await call({ product, productId, slides: ["scene"], sourceRef: a.refUsed });
+          patchSlots(id, b.slides ?? {});
+          const warn = [...(a.warnings ?? []), ...(b.warnings ?? [])];
+          patchRow(id, { imageStatus: "ready", imageError: warn.length ? warn.join(" · ") : undefined });
+        } catch (e) {
+          // Fast slides are in; only the scene failed — keep them, flag the scene.
+          patchRow(id, { imageStatus: "ready", imageError: `сцена: ${(e as Error).message}` });
         }
-        patchRow(id, {
-          imageStatus: "ready",
-          imageUrls: data.urls,
-          imageSource: data.sourceImage,
-          imageError: data.warnings?.length ? data.warnings.join(" · ") : undefined,
-        });
       } catch (e) {
         patchRow(id, { imageStatus: "error", imageError: (e as Error).message });
       }
     },
-    [getRow, patchRow],
+    [getRow, patchRow, patchSlots],
   );
 
   /* --- confirm (create product + variant) --- */
@@ -653,11 +690,24 @@ function ProductPanel({
 /* ---------------------------------------------------------------------------
    Per-row image-generation panel
 --------------------------------------------------------------------------- */
+const IMAGE_SLOTS: { key: "clean" | "scene" | "brand"; label: string }[] = [
+  { key: "clean", label: "Студио" },
+  { key: "scene", label: "Сцена" },
+  { key: "brand", label: "Марка" },
+];
+
 function ImagePanel({ row, onGenerate }: { row: ReviewRow; onGenerate: () => void }) {
   const status = row.imageStatus ?? "idle";
-  const urls = row.imageUrls ?? [];
+  // Prefer the progressive slots; fall back to the old flat urls array (rows
+  // generated before per-slot tracking) by its [clean, scene, brand] order.
+  const slots =
+    row.imageSlots && Object.keys(row.imageSlots).length
+      ? row.imageSlots
+      : row.imageUrls?.length
+        ? { clean: row.imageUrls[0], scene: row.imageUrls[1], brand: row.imageUrls[2] }
+        : {};
   const generating = status === "generating";
-  const ready = status === "ready" && urls.length > 0;
+  const started = generating || status === "ready" || Object.keys(slots).length > 0;
 
   return (
     <div className="space-y-2.5">
@@ -665,7 +715,7 @@ function ImagePanel({ row, onGenerate }: { row: ReviewRow; onGenerate: () => voi
         <div className="flex items-center gap-2 text-[11px] uppercase tracking-[0.12em] text-brass">
           <Icons.image className="size-3.5" /> AI снимки
         </div>
-        {ready && !generating ? (
+        {status === "ready" ? (
           <button
             type="button"
             onClick={onGenerate}
@@ -676,41 +726,45 @@ function ImagePanel({ row, onGenerate }: { row: ReviewRow; onGenerate: () => voi
         ) : null}
       </div>
 
-      {generating ? (
+      {started ? (
         <div className="grid grid-cols-3 gap-1.5">
-          {[0, 1, 2].map((i) => (
-            <div
-              key={i}
-              className="flex aspect-square w-full items-center justify-center rounded-md border border-line bg-surface/60"
-            >
-              <Icons.loader className="size-4 animate-spin text-brass" />
-            </div>
-          ))}
-        </div>
-      ) : ready ? (
-        <div className="grid grid-cols-3 gap-1.5">
-          {urls.slice(0, 3).map((u, i) => (
-            <a
-              key={u + i}
-              href={u}
-              target="_blank"
-              rel="noreferrer"
-              className="block aspect-square overflow-hidden rounded-md border border-line bg-surface hover:border-brass"
-              title="Виж в нов прозорец"
-            >
-              {/* Storage URLs are remote; using <img> keeps this panel free of
-                  Next/Image domain configuration (the catalog won't always know
-                  the hostname ahead of time). */}
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={u} alt={`Снимка ${i + 1}`} className="size-full object-cover" />
-            </a>
-          ))}
+          {IMAGE_SLOTS.map((s) => {
+            const u = slots[s.key];
+            return (
+              <div key={s.key} className="space-y-1">
+                {u ? (
+                  <a
+                    href={u}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="block aspect-square overflow-hidden rounded-md border border-line bg-surface hover:border-brass"
+                    title="Виж в нов прозорец"
+                  >
+                    {/* Remote Storage URLs — plain <img> avoids Next/Image domain config. */}
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={u} alt={s.label} className="size-full object-cover" />
+                  </a>
+                ) : (
+                  <div className="flex aspect-square w-full items-center justify-center rounded-md border border-line bg-surface/60">
+                    {generating ? (
+                      <Icons.loader className="size-4 animate-spin text-brass" />
+                    ) : (
+                      <span className="text-[11px] text-cream-faint">—</span>
+                    )}
+                  </div>
+                )}
+                <span className="block text-center text-[10px] uppercase tracking-wide text-cream-faint">
+                  {s.label}
+                </span>
+              </div>
+            );
+          })}
         </div>
       ) : (
         <div className="flex flex-col items-start gap-3 rounded-md border border-dashed border-line bg-surface/60 px-3 py-4">
           <p className="text-[11px] leading-snug text-cream-muted">
-            3 AI снимки: чисто бяло студио + сцена + макро. Източникова снимка се
-            намира автоматично по име, после kie.ai прави трите.
+            3 снимки: чисто бяло студио + сцена + марка. Студиото и марката излизат
+            веднага; сцената (AI) се дорисува след това.
           </p>
           {status === "error" && row.imageError ? (
             <p className="text-[11.5px] text-danger">⚠ {row.imageError}</p>
@@ -721,14 +775,16 @@ function ImagePanel({ row, onGenerate }: { row: ReviewRow; onGenerate: () => voi
         </div>
       )}
 
-      {ready && row.imageError ? (
+      {status === "ready" && row.imageError ? (
         <p className="text-[10.5px] text-warning">⚠ {row.imageError}</p>
       ) : null}
-      <p className="text-[10.5px] leading-snug text-cream-faint">
-        {generating
-          ? "kie.ai работи… обикновено 1–3 минути."
-          : "Снимките се закачат към черновата в CloudCart при одобрение."}
-      </p>
+      {started ? (
+        <p className="text-[10.5px] leading-snug text-cream-faint">
+          {generating
+            ? "Студио + марка са готови; сцената (AI) върви, обикновено ~1 минута."
+            : "Готово. Снимките се виждат тук за преглед."}
+        </p>
+      ) : null}
     </div>
   );
 }

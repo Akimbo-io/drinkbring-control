@@ -238,14 +238,21 @@ async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null> {
   return canvas.toBuffer("image/png");
 }
 
+export type SlideLabel = "clean" | "scene" | "brand";
+
 export type CatalogImagesResult = {
   ok: boolean;
   /** Final durable URLs (Supabase Storage). Length is 1–3; missing entries failed. */
   urls: string[];
-  /** Per-image failure reasons, parallel to expected order. */
+  /** Durable URLs keyed by slide — for progressive/partial rendering. */
+  slides: Partial<Record<SlideLabel, string>>;
+  /** Per-image failure reasons. */
   warnings: string[];
-  /** Source reference image we passed to kie.ai (for diagnostics). */
+  /** Source reference image found (for diagnostics). */
   sourceImage?: string;
+  /** The rehosted reference URL used. Pass back as `sourceRef` to generate the
+   *  remaining slides against the SAME source (consistency + skips re-search). */
+  refUsed?: string;
   error?: string;
 };
 
@@ -269,40 +276,51 @@ function keyFragment(name: string): string {
 }
 
 /**
- * Generate the 3-image set for a product, in parallel. Always tries all 3 even
- * when one fails — operators can re-click "Регенерирай" per-row if needed.
+ * Generate some or all of a product's 3 slides. `opts.slides` limits which slides
+ * to produce (default all three) so the UI can fetch the fast ones (clean + brand)
+ * first and the slow AI scene after — `opts.sourceRef` (returned as `refUsed`)
+ * lets the second call reuse the SAME source so the slides stay consistent and we
+ * don't re-run the image search. Each slide is independent: one failing doesn't
+ * block the others (operators can re-click "Регенерирай").
  */
 export async function generateProductImages(
   product: { name: string; sku?: string | null; category?: string | null },
   productId?: number | null,
+  opts: { slides?: SlideLabel[]; sourceRef?: string } = {},
 ): Promise<CatalogImagesResult> {
   const name = product.name.trim();
-  if (!name) return { ok: false, urls: [], warnings: [], error: "Липсва име на продукт." };
+  if (!name) return { ok: false, urls: [], slides: {}, warnings: [], error: "Липсва име на продукт." };
 
-  const externalRef = await findProductSourceImage(name, product.category);
-  if (!externalRef) {
-    return {
-      ok: false,
-      urls: [],
-      warnings: [],
-      error: "Не намерих източникова снимка. Опитай с по-точно име.",
-    };
-  }
-
-  const scene = pickScene(product.category);
+  const want = new Set<SlideLabel>(opts.slides ?? ["clean", "scene", "brand"]);
   // Stable per-product object-key base. When the operator hasn't created the
   // product in CloudCart yet (productId null), key off the SKU/slug so a
   // re-click before approval still overwrites the same files.
   const idPart = productId ?? product.sku ?? keyFragment(name);
   const keyBase = `catalog/${idPart}`;
 
-  // Rehost the found reference into our PUBLIC Supabase bucket. The source is the
-  // crisp Bing render (already always-fetchable), but rehosting gives a stable
-  // URL we reuse for both the code clean-studio and kie's scene reference, and a
-  // diagnostic `-ref` copy. Fail-soft: rehostImage returns the original on error.
-  const refImageUrl = await rehostImage(externalRef, `${keyBase}-ref`);
+  // Source: reuse a ref handed in from an earlier partial call, or find + rehost.
+  // The found source is the crisp Bing render (always fetchable); rehosting gives
+  // a stable URL we reuse for the code clean-studio AND kie's scene reference.
+  let externalRef: string;
+  let refImageUrl: string;
+  if (opts.sourceRef) {
+    externalRef = opts.sourceRef;
+    refImageUrl = opts.sourceRef;
+  } else {
+    const found = await findProductSourceImage(name, product.category);
+    if (!found) {
+      return {
+        ok: false,
+        urls: [],
+        slides: {},
+        warnings: [],
+        error: "Не намерих източникова снимка. Опитай с по-точно име.",
+      };
+    }
+    externalRef = found;
+    refImageUrl = await rehostImage(externalRef, `${keyBase}-ref`);
+  }
 
-  type SlideLabel = "clean" | "scene" | "brand";
   type SlideResult = { label: SlideLabel; url: string } | { label: SlideLabel; error: string };
 
   // A kie.ai slide: generate from the reference, rehost, and stamp the badge.
@@ -339,31 +357,37 @@ export async function generateProductImages(
     return kieSlide("clean", CLEAN_PROMPT);
   };
 
-  // All three slides run concurrently. Scene is the only mandatory kie.ai call;
-  // clean is usually free code; brand is a logo fetch + canvas composite.
-  const [clean, sceneResult, brand] = await Promise.all([
-    cleanSlide(),
-    kieSlide("scene", buildScenePrompt(scene)),
-    generateBrandSlide(name, `${keyBase}-brand`),
-  ]);
-  const settled: SlideResult[] = [
-    clean,
-    sceneResult,
-    "url" in brand ? { label: "brand", url: brand.url } : { label: "brand", error: brand.error },
-  ];
+  const brandSlide = async (): Promise<SlideResult> => {
+    const b = await generateBrandSlide(name, `${keyBase}-brand`);
+    return "url" in b ? { label: "brand", url: b.url } : { label: "brand", error: b.error };
+  };
+
+  // Run only the requested slides, concurrently.
+  const jobs: Array<Promise<SlideResult>> = [];
+  if (want.has("clean")) jobs.push(cleanSlide());
+  if (want.has("scene")) jobs.push(kieSlide("scene", buildScenePrompt(pickScene(product.category))));
+  if (want.has("brand")) jobs.push(brandSlide());
+  const settled = await Promise.all(jobs);
 
   const urls: string[] = [];
+  const slides: Partial<Record<SlideLabel, string>> = {};
   const warnings: string[] = [];
   for (const r of settled) {
-    if ("url" in r) urls.push(r.url);
-    else warnings.push(`${r.label}: ${r.error}`);
+    if ("url" in r) {
+      urls.push(r.url);
+      slides[r.label] = r.url;
+    } else {
+      warnings.push(`${r.label}: ${r.error}`);
+    }
   }
 
   return {
     ok: urls.length > 0,
     urls,
+    slides,
     warnings,
     sourceImage: externalRef,
-    error: urls.length === 0 ? "Всичките три снимки не успяха да се генерират." : undefined,
+    refUsed: refImageUrl,
+    error: urls.length === 0 ? "Снимките не успяха да се генерират." : undefined,
   };
 }

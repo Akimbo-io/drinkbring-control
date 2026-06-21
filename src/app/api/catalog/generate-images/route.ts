@@ -11,13 +11,15 @@
  * Returns: { ok, urls, warnings, sourceImage, error? }
  */
 import { NextResponse } from "next/server";
-import { generateProductImages } from "@/lib/catalog-images";
+import { generateProductImages, type SlideLabel } from "@/lib/catalog-images";
 import { getAuthUser, unauthorized } from "@/lib/auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-// 3 parallel kie.ai jobs; each polls up to ~240s. Search + rehost adds a bit.
+// At most one kie.ai job (the scene) polls up to ~230s. Search + rehost adds a bit.
 export const maxDuration = 300;
+
+const VALID_SLIDES: SlideLabel[] = ["clean", "scene", "brand"];
 
 type Body = {
   product?: {
@@ -26,6 +28,10 @@ type Body = {
     category?: string | null;
   };
   productId?: number | null;
+  /** Which slides to generate (default all). Lets the UI fetch fast slides first. */
+  slides?: string[];
+  /** Reuse a source ref from an earlier partial call (keeps slides consistent). */
+  sourceRef?: string;
 };
 
 export async function POST(req: Request) {
@@ -43,9 +49,14 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Липсва име на продукт." }, { status: 400 });
   }
 
+  const slides = Array.isArray(body.slides)
+    ? VALID_SLIDES.filter((s) => body.slides!.includes(s))
+    : undefined;
+
   const result = await generateProductImages(
     { name: p.name, sku: p.sku ?? null, category: p.category ?? null },
     body.productId ?? null,
+    { slides: slides?.length ? slides : undefined, sourceRef: body.sourceRef ?? undefined },
   );
 
   return NextResponse.json(result, { status: result.ok ? 200 : 502 });

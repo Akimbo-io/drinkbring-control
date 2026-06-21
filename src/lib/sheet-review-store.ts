@@ -43,9 +43,12 @@ export type ReviewRow = {
   warn?: string;
   /** CloudCart product id once created. */
   productId?: number;
-  /** Per-row 3-image kie.ai pipeline state (independent of `status`). */
+  /** Per-row image pipeline state (independent of `status`). */
   imageStatus?: ImageStatus;
   imageUrls?: string[];
+  /** Durable URLs keyed by slide, filled progressively (clean+brand first, then
+   *  the slow AI scene) so finished slides render while the scene is still going. */
+  imageSlots?: Partial<Record<"clean" | "scene" | "brand", string>>;
   imageError?: string;
   /** Source reference photo DDG found, kept for diagnostics. */
   imageSource?: string;
