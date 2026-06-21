@@ -143,6 +143,11 @@ $$;
 revoke all on function public.credits_record_usage(text, bigint, numeric, numeric, text, text, text, uuid, jsonb) from public;
 grant execute on function public.credits_record_usage(text, bigint, numeric, numeric, text, text, text, uuid, jsonb)
   to authenticated, service_role;
+-- Supabase default privileges auto-grant EXECUTE to anon at create time, which
+-- the revoke-from-public above does NOT remove. This function mutates the shared
+-- balance, so explicitly revoke anon (no legitimate anon caller: interactive
+-- paths are authenticated, cron/system spend uses the service role).
+revoke execute on function public.credits_record_usage(text, bigint, numeric, numeric, text, text, text, uuid, jsonb) from anon;
 
 -- Top-up: OWNER-ONLY. Adds credits and records a 'topup' ledger row. The owner
 -- check lives INSIDE the function, so it is safe to grant to all authenticated
@@ -192,6 +197,9 @@ $$;
 
 revoke all on function public.credits_topup(bigint, text) from public;
 grant execute on function public.credits_topup(bigint, text) to authenticated;
+-- Same anon revoke as above. topup is owner-checked internally, but anon has no
+-- business calling it either.
+revoke execute on function public.credits_topup(bigint, text) from anon;
 
 -- ============================================================================
 -- 4. Seed an opening balance so the dashboard works the moment this lands
