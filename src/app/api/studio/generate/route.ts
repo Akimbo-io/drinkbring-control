@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startStudioJob, finishStudioJob, uploadStudioArtifacts } from "@/lib/studio";
@@ -56,6 +56,22 @@ export async function POST(req: Request) {
   const jobId = `${slugFromProduct(product)}-${randomUUID().slice(0, 8)}`;
   const csDir = join(process.cwd(), "tools", "content-studio");
   const script = join(csDir, "pipeline", "generate.py");
+
+  // Video rendering shells out to the local-only tools/content-studio pipeline
+  // (Python + ffmpeg, ~276MB), which is deliberately excluded from the Vercel
+  // bundle to stay under the 300MB serverless cap. On any environment where it
+  // is absent (i.e. production) fail loudly and clearly instead of letting the
+  // spawn ENOENT surface as a generic "Грешка при генерирането". No credits are
+  // charged here: recordUsage only runs when the pipeline reports "done".
+  if (process.env.VERCEL || !existsSync(script)) {
+    return new Response(
+      JSON.stringify({
+        error:
+          "Видео генерирането работи само локално, на машината на оператора (Content Studio не е наличен в облака).",
+      }),
+      { status: 501, headers: { "content-type": "application/json" } },
+    );
+  }
 
   // Pass the product via a temp file to dodge argv/Cyrillic encoding issues.
   const tmp = mkdtempSync(join(tmpdir(), "studio-"));
