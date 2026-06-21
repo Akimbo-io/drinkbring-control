@@ -7,6 +7,8 @@ export async function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+    // api/news-digest is excluded: it is guarded by its own CRON_SECRET, and the
+    // Supabase auth redirect would otherwise bounce the cron trigger to /login.
+    "/((?!_next/static|_next/image|favicon.ico|api/news-digest|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
   ],
 };
