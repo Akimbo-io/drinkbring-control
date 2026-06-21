@@ -19,7 +19,6 @@ import {
   type ReviewRow,
   type ReviewState,
   type RowStatus,
-  type RowImages,
 } from "@/lib/sheet-review-store";
 
 /* ---------------------------------------------------------------------------
@@ -149,6 +148,23 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
     );
   }, []);
 
+  // Merge a few image slots into a row without clobbering ones already filled.
+  const patchSlots = React.useCallback(
+    (id: string, slots: Partial<Record<"clean" | "scene" | "brand", string>>) => {
+      setState((prev) =>
+        prev
+          ? {
+              ...prev,
+              rows: prev.rows.map((r) =>
+                r.id === id ? { ...r, imageSlots: { ...r.imageSlots, ...slots } } : r,
+              ),
+            }
+          : prev,
+      );
+    },
+    [],
+  );
+
   const removeRow = React.useCallback((id: string) => {
     setState((prev) => (prev ? { ...prev, rows: prev.rows.filter((r) => r.id !== id) } : prev));
     setPendingDelete(null);
@@ -202,6 +218,64 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
     [getRow, patchRow],
   );
 
+  /* --- generate images progressively: fast slides (clean + brand) first, then
+         the slow AI scene against the SAME source, so finished slides render
+         while the scene is still going. --- */
+  const startImages = React.useCallback(
+    async (id: string) => {
+      const row = getRow(id);
+      if (!row) return;
+      const product = { name: row.name, sku: row.sku, category: row.category };
+      const productId = row.productId ?? null;
+      patchRow(id, {
+        imageStatus: "generating",
+        imageError: undefined,
+        imageSlots: {},
+        imageUrls: undefined,
+      });
+
+      type GenResp = {
+        ok?: boolean;
+        slides?: Partial<Record<"clean" | "scene" | "brand", string>>;
+        warnings?: string[];
+        sourceImage?: string;
+        refUsed?: string;
+        error?: string;
+      };
+      const call = async (payload: Record<string, unknown>): Promise<GenResp> => {
+        const res = await fetch("/api/catalog/generate-images", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = (await res.json().catch(() => ({}))) as GenResp;
+        if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        return data;
+      };
+
+      try {
+        // Call A — fast slides; returns the shared source ref.
+        const a = await call({ product, productId, slides: ["clean", "brand"] });
+        patchSlots(id, a.slides ?? {});
+        patchRow(id, { imageSource: a.sourceImage });
+
+        // Call B — the slow AI scene, reusing A's source for consistency.
+        try {
+          const b = await call({ product, productId, slides: ["scene"], sourceRef: a.refUsed });
+          patchSlots(id, b.slides ?? {});
+          const warn = [...(a.warnings ?? []), ...(b.warnings ?? [])];
+          patchRow(id, { imageStatus: "ready", imageError: warn.length ? warn.join(" · ") : undefined });
+        } catch (e) {
+          // Fast slides are in; only the scene failed — keep them, flag the scene.
+          patchRow(id, { imageStatus: "ready", imageError: `сцена: ${(e as Error).message}` });
+        }
+      } catch (e) {
+        patchRow(id, { imageStatus: "error", imageError: (e as Error).message });
+      }
+    },
+    [getRow, patchRow, patchSlots],
+  );
+
   /* --- confirm (create product + variant) --- */
   const confirmCreate = React.useCallback(
     async (id: string) => {
@@ -237,86 +311,6 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
       }
     },
     [getRow, patchRow, collapse],
-  );
-
-  /* --- generate images (streams the 3-slide pipeline) --- */
-  const startImages = React.useCallback(
-    async (id: string, opts?: { sourceUrl?: string }) => {
-      const row = getRow(id);
-      if (!row) return;
-      const manualSource = opts?.sourceUrl ?? row.images?.manualSource;
-      let acc: RowImages = { status: "running", steps: {}, confidence: null, manualSource };
-      patchRow(id, { images: { ...acc } });
-      try {
-        const res = await fetch("/api/catalog/generate-images", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            name: row.name,
-            sku: row.sku,
-            category: row.category,
-            sourceUrl: opts?.sourceUrl || null,
-          }),
-        });
-        if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
-        const reader = res.body.getReader();
-        const decoder = new TextDecoder();
-        let buf = "";
-        for (;;) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          buf += decoder.decode(value, { stream: true });
-          let idx: number;
-          while ((idx = buf.indexOf("\n")) >= 0) {
-            const line = buf.slice(0, idx).trim();
-            buf = buf.slice(idx + 1);
-            if (!line) continue;
-            let ev: Record<string, unknown>;
-            try {
-              ev = JSON.parse(line);
-            } catch {
-              continue;
-            }
-            if (ev.event === "step") {
-              const step = ev.step as keyof NonNullable<RowImages["steps"]>;
-              acc = { ...acc, steps: { ...acc.steps, [step]: ev.status as string } };
-              if (step === "source" && ev.status === "ok") {
-                acc.source = (ev.url as string) ?? null;
-                acc.confidence = (ev.confidence as number) ?? null;
-              }
-              if (ev.status === "ok" && ev.url) {
-                if (step === "slide1") acc.slide1 = ev.url as string;
-                else if (step === "slide2") acc.slide2 = ev.url as string;
-                else if (step === "slide3") acc.slide3 = ev.url as string;
-              }
-              patchRow(id, { images: { ...acc } });
-            } else if (ev.event === "done") {
-              const slides = (ev.slides ?? {}) as Record<string, string>;
-              acc = {
-                ...acc,
-                status: "ready",
-                source: (ev.source as string) ?? acc.source,
-                confidence: (ev.sourceConfidence as number) ?? acc.confidence,
-                slide1: slides.slide1 ?? acc.slide1,
-                slide2: slides.slide2 ?? acc.slide2,
-                slide3: slides.slide3 ?? acc.slide3,
-                warnings: (ev.warnings as string[]) ?? [],
-              };
-              if (!acc.slide1 && !acc.slide2 && !acc.slide3) {
-                acc.status = "error";
-                acc.error = (acc.warnings && acc.warnings[0]) || "Неуспешно генериране на снимки.";
-              }
-              patchRow(id, { images: { ...acc } });
-            }
-          }
-        }
-      } catch (e) {
-        patchRow(id, {
-          images: { status: "error", error: (e as Error).message, manualSource },
-        });
-      }
-    },
-    [getRow, patchRow],
   );
 
   const newFile = () => {
@@ -385,7 +379,7 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
               <Th className="min-w-[16rem]">Наименование</Th>
               <Th className="w-28 hidden sm:table-cell">Код</Th>
               <Th className="w-56 hidden md:table-cell">Категория</Th>
-              <Th className="w-28 text-right">Цена (€)</Th>
+              <Th className="w-28 text-right">Цена</Th>
               <Th className="w-32 text-center">Статус</Th>
               <Th className="w-40 text-right">Действие</Th>
             </Tr>
@@ -430,28 +424,19 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
                       </div>
                     </Td>
 
-                    {/* Price — always EUR. Editable rows get a € suffix so the
-                        unit reads the same as the created rows' eur() output. */}
+                    {/* Price */}
                     <Td className="text-right">
                       {done ? (
                         <span className="block px-2 py-1.5 text-[13px] mono-num text-cream">{eur(row.price)}</span>
                       ) : (
-                        <div className="relative">
-                          <CellInput
-                            type="number"
-                            align="right"
-                            placeholder="—"
-                            disabled={!editable}
-                            value={row.price == null ? "" : String(row.price)}
-                            onChange={(v) => patchRow(row.id, { price: v === "" ? null : Number(v) })}
-                            className="pr-6 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                          />
-                          {row.price != null ? (
-                            <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[13px] text-cream-faint">
-                              €
-                            </span>
-                          ) : null}
-                        </div>
+                        <CellInput
+                          type="number"
+                          align="right"
+                          placeholder="—"
+                          disabled={!editable}
+                          value={row.price == null ? "" : String(row.price)}
+                          onChange={(v) => patchRow(row.id, { price: v === "" ? null : Number(v) })}
+                        />
                       )}
                     </Td>
 
@@ -482,10 +467,10 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
                         <ProductPanel
                           row={row}
                           onGenerate={() => startApprove(row.id)}
+                          onGenerateImages={() => startImages(row.id)}
                           onChange={(v) => patchRow(row.id, { description: v })}
                           onConfirm={() => confirmCreate(row.id)}
                           onClose={() => collapse(row.id)}
-                          onGenerateImages={(opts) => startImages(row.id, opts)}
                         />
                       </Td>
                     </Tr>
@@ -506,9 +491,9 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
       </div>
 
       <p className="text-[11px] text-cream-faint">
-        Продуктите се създават като <strong className="text-cream-muted">чернови</strong> (скрити в магазина). Снимките
-        се генерират и преглеждат тук; на сайта отиват само след одобрение. Редактирай преди да одобриш. Нищо не се
-        изпраща, докато не натиснеш „Потвърди и създай“.
+        Продуктите се създават като <strong className="text-cream-muted">чернови</strong> (скрити в магазина). Валентин
+        добавя снимки и публикува от CloudCart. Редактирай тук, преди да одобриш. Нищо не се изпраща, докато не натиснеш
+        „Потвърди и създай“.
       </p>
     </div>
   );
@@ -604,17 +589,17 @@ function RowAction({
 function ProductPanel({
   row,
   onGenerate,
+  onGenerateImages,
   onChange,
   onConfirm,
   onClose,
-  onGenerateImages,
 }: {
   row: ReviewRow;
   onGenerate: () => void;
+  onGenerateImages: () => void;
   onChange: (v: string) => void;
   onConfirm: () => void;
   onClose: () => void;
-  onGenerateImages: (opts?: { sourceUrl?: string }) => void;
 }) {
   const describing = row.status === "describing";
   const creating = row.status === "creating";
@@ -623,7 +608,7 @@ function ProductPanel({
   const words = hasDesc ? row.description.trim().split(/\s+/).length : 0;
 
   return (
-    <div className="space-y-5 px-4 py-4">
+    <div className="grid gap-5 px-4 py-4 md:grid-cols-[1fr_15rem]">
       {/* AI description */}
       <div className="space-y-2.5">
         <div className="flex items-center justify-between gap-2">
@@ -676,11 +661,13 @@ function ProductPanel({
         )}
       </div>
 
-      {/* Images — Valentin's 3-slide pipeline, generated + reviewed in-app */}
-      <ImagesPanel row={row} onGenerate={onGenerateImages} />
+      {/* Images — 3-slide kie.ai pipeline (clean white + lifestyle + close-up).
+          Source ref photo is found via DDG image search, then Valentin's
+          prompts run on top. Takes ~1–3 minutes; the row keeps working. */}
+      <ImagePanel row={row} onGenerate={onGenerateImages} />
 
       {/* Actions */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 md:col-span-2">
         {row.status === "error" && hasDesc && row.error ? (
           <p className="text-[12px] text-danger">⚠ {row.error}</p>
         ) : (
@@ -701,179 +688,103 @@ function ProductPanel({
 }
 
 /* ---------------------------------------------------------------------------
-   Images — Valentin's 3-slide pipeline (source → clean+reflection / logo / scene)
+   Per-row image-generation panel
 --------------------------------------------------------------------------- */
-const IMAGE_STEPS: Array<{ key: "source" | "slide1" | "slide3" | "slide2"; label: string }> = [
-  { key: "source", label: "Източник" },
-  { key: "slide1", label: "Основна снимка" },
-  { key: "slide3", label: "Сцена" },
-  { key: "slide2", label: "Лого" },
+const IMAGE_SLOTS: { key: "clean" | "scene" | "brand"; label: string }[] = [
+  { key: "clean", label: "Студио" },
+  { key: "scene", label: "Сцена" },
+  { key: "brand", label: "Марка" },
 ];
 
-function ImagesPanel({
-  row,
-  onGenerate,
-}: {
-  row: ReviewRow;
-  onGenerate: (opts?: { sourceUrl?: string }) => void;
-}) {
-  const img = row.images;
-  const running = img?.status === "running";
-  const ready = img?.status === "ready";
-  const errored = img?.status === "error";
-  const [manual, setManual] = React.useState(img?.manualSource ?? "");
-  const lowConfidence = !!img && img.confidence != null && img.confidence < 0.5;
-
-  const trigger = () => onGenerate(manual.trim() ? { sourceUrl: manual.trim() } : undefined);
+function ImagePanel({ row, onGenerate }: { row: ReviewRow; onGenerate: () => void }) {
+  const status = row.imageStatus ?? "idle";
+  // Prefer the progressive slots; fall back to the old flat urls array (rows
+  // generated before per-slot tracking) by its [clean, scene, brand] order.
+  const slots =
+    row.imageSlots && Object.keys(row.imageSlots).length
+      ? row.imageSlots
+      : row.imageUrls?.length
+        ? { clean: row.imageUrls[0], scene: row.imageUrls[1], brand: row.imageUrls[2] }
+        : {};
+  const generating = status === "generating";
+  const started = generating || status === "ready" || Object.keys(slots).length > 0;
 
   return (
-    <div className="space-y-3 rounded-md border border-line bg-surface/40 p-3">
+    <div className="space-y-2.5">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-[11px] uppercase tracking-[0.12em] text-brass">
-          <Icons.image className="size-3.5" /> Снимки · 3 слайда
+          <Icons.image className="size-3.5" /> AI снимки
         </div>
-        {(ready || errored) && !running ? (
+        {status === "ready" ? (
           <button
             type="button"
-            onClick={trigger}
+            onClick={onGenerate}
             className="flex items-center gap-1 text-[11px] text-cream-faint transition-colors hover:text-brass"
           >
-            <Icons.refresh className="size-3" /> Генерирай наново
+            <Icons.refresh className="size-3" /> Регенерирай
           </button>
         ) : null}
       </div>
 
-      {/* Idle — first run */}
-      {!img ? (
-        <div className="space-y-2.5">
-          <p className="text-[12px] leading-relaxed text-cream-muted">
-            AI намира снимка по името, премахва фона и водните знаци и прави 3 слайда: основна с отражение, сцена и
-            лого. Снимките остават тук за преглед, нищо не отива на сайта без одобрение.
+      {started ? (
+        <div className="grid grid-cols-3 gap-1.5">
+          {IMAGE_SLOTS.map((s) => {
+            const u = slots[s.key];
+            return (
+              <div key={s.key} className="space-y-1">
+                {u ? (
+                  <a
+                    href={u}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="block aspect-square overflow-hidden rounded-md border border-line bg-surface hover:border-brass"
+                    title="Виж в нов прозорец"
+                  >
+                    {/* Remote Storage URLs — plain <img> avoids Next/Image domain config. */}
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={u} alt={s.label} className="size-full object-cover" />
+                  </a>
+                ) : (
+                  <div className="flex aspect-square w-full items-center justify-center rounded-md border border-line bg-surface/60">
+                    {generating ? (
+                      <Icons.loader className="size-4 animate-spin text-brass" />
+                    ) : (
+                      <span className="text-[11px] text-cream-faint">—</span>
+                    )}
+                  </div>
+                )}
+                <span className="block text-center text-[10px] uppercase tracking-wide text-cream-faint">
+                  {s.label}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="flex flex-col items-start gap-3 rounded-md border border-dashed border-line bg-surface/60 px-3 py-4">
+          <p className="text-[11px] leading-snug text-cream-muted">
+            3 снимки: чисто бяло студио + сцена + марка. Студиото и марката излизат
+            веднага; сцената (AI) се дорисува след това.
           </p>
-          <SourceRow manual={manual} setManual={setManual} onTrigger={trigger} primary />
-        </div>
-      ) : null}
-
-      {/* Running — step checklist */}
-      {running ? <StepChecklist steps={img.steps} /> : null}
-
-      {/* Ready / errored — thumbnails + retry */}
-      {ready || errored ? (
-        <div className="space-y-3">
-          {lowConfidence ? (
-            <p className="flex items-start gap-1.5 text-[12px] text-warning">
-              <span>⚠</span>
-              <span>
-                Възможно несъответствие на снимката (ниска увереност
-                {img?.confidence != null ? ` · ${Math.round(img.confidence * 100)}%` : ""}). Провери преди одобрение.
-              </span>
-            </p>
+          {status === "error" && row.imageError ? (
+            <p className="text-[11.5px] text-danger">⚠ {row.imageError}</p>
           ) : null}
-          <div className="grid grid-cols-3 gap-2">
-            <SlideThumb label="Основна" url={img?.slide1} />
-            <SlideThumb label="Сцена" url={img?.slide3} />
-            <SlideThumb label="Лого" url={img?.slide2} skipNote="нужен Brandfetch ключ" />
-          </div>
-          {errored && img?.error ? <p className="text-[12px] text-danger">⚠ {img.error}</p> : null}
-          {img?.warnings?.length ? (
-            <p className="text-[11px] leading-snug text-cream-faint">{img.warnings.join(" · ")}</p>
-          ) : null}
-          <SourceRow manual={manual} setManual={setManual} onTrigger={trigger} />
+          <Button variant="primary" size="sm" onClick={onGenerate}>
+            <Icons.sparkles className="size-3.5" /> Генерирай снимки
+          </Button>
         </div>
+      )}
+
+      {status === "ready" && row.imageError ? (
+        <p className="text-[10.5px] text-warning">⚠ {row.imageError}</p>
       ) : null}
-    </div>
-  );
-}
-
-function SourceRow({
-  manual,
-  setManual,
-  onTrigger,
-  primary,
-}: {
-  manual: string;
-  setManual: (v: string) => void;
-  onTrigger: () => void;
-  primary?: boolean;
-}) {
-  return (
-    <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-      <input
-        type="url"
-        value={manual}
-        placeholder="Връзка към снимка (по избор)"
-        onChange={(e) => setManual(e.target.value)}
-        className="flex-1 rounded-md border border-line bg-surface px-2.5 py-1.5 text-[12px] text-cream placeholder:text-cream-faint focus:border-brass focus:outline-none"
-      />
-      <Button variant={primary ? "primary" : "secondary"} size="sm" onClick={onTrigger}>
-        <Icons.wand className="size-3.5" /> {primary ? "Генерирай снимки" : "Опитай пак"}
-      </Button>
-    </div>
-  );
-}
-
-function StepChecklist({ steps }: { steps?: RowImages["steps"] }) {
-  return (
-    <ul className="space-y-1.5">
-      {IMAGE_STEPS.map(({ key, label }) => {
-        const st = steps?.[key];
-        return (
-          <li key={key} className="flex items-center gap-2 text-[12px]">
-            <StepIcon status={st} />
-            <span
-              className={cn(
-                st === "ok"
-                  ? "text-cream"
-                  : st === "error"
-                    ? "text-danger"
-                    : st === "skip"
-                      ? "text-cream-faint"
-                      : st === "start"
-                        ? "text-cream-muted"
-                        : "text-cream-faint",
-              )}
-            >
-              {label}
-              {st === "skip" ? " · пропуснат" : ""}
-            </span>
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
-function StepIcon({ status }: { status?: "start" | "ok" | "skip" | "error" }) {
-  if (status === "start") return <Icons.loader className="size-3.5 animate-spin text-brass" />;
-  if (status === "ok") return <Icons.check className="size-3.5 text-success" />;
-  if (status === "error") return <span className="grid size-3.5 place-items-center text-[11px] text-danger">⚠</span>;
-  if (status === "skip") return <span className="grid size-3.5 place-items-center text-cream-faint">—</span>;
-  return <span className="grid size-3.5 place-items-center text-cream-faint/50">·</span>;
-}
-
-function SlideThumb({ label, url, skipNote }: { label: string; url?: string; skipNote?: string }) {
-  return (
-    <div className="space-y-1">
-      <a
-        href={url || undefined}
-        target="_blank"
-        rel="noreferrer"
-        className={cn(
-          "block aspect-square w-full overflow-hidden rounded-md border border-line bg-surface",
-          !url && "pointer-events-none",
-        )}
-      >
-        {url ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={url} alt={label} className="h-full w-full object-contain" />
-        ) : (
-          <div className="flex h-full w-full flex-col items-center justify-center gap-1 px-1 text-center">
-            <Icons.image className="size-5 text-cream-faint/40" />
-            {skipNote ? <span className="text-[9px] leading-tight text-cream-faint">{skipNote}</span> : null}
-          </div>
-        )}
-      </a>
-      <p className="text-center text-[10px] text-cream-faint">{label}</p>
+      {started ? (
+        <p className="text-[10.5px] leading-snug text-cream-faint">
+          {generating
+            ? "Студио + марка са готови; сцената (AI) върви, обикновено ~1 минута."
+            : "Готово. Снимките се виждат тук за преглед."}
+        </p>
+      ) : null}
     </div>
   );
 }

@@ -22,30 +22,8 @@ export type RowStatus =
   | "created" // live as a draft in CloudCart
   | "error"; // last action failed
 
-/** Per-step state for the image pipeline, surfaced in the panel as a checklist. */
-export type ImageStep = "source" | "slide1" | "slide2" | "slide3";
-export type ImageStepStatus = "start" | "ok" | "skip" | "error";
-
-/**
- * Generated 3-slide image set for a row. Lives in OUR app (media bucket URLs)
- * for review only — nothing reaches the live shop until a human approves.
- */
-export type RowImages = {
-  status: "running" | "ready" | "error";
-  /** Resolved source photo URL (auto-found or manually supplied). */
-  source?: string | null;
-  /** 0..1 accuracy confidence of the auto-found source, null when unknown. */
-  confidence?: number | null;
-  slide1?: string; // product + reflection + badge
-  slide2?: string; // brand logo (optional)
-  slide3?: string; // lifestyle scene
-  /** Live per-step status for the checklist UI. */
-  steps?: Partial<Record<ImageStep, ImageStepStatus>>;
-  /** Manual source the operator pasted, kept so a refresh restores it. */
-  manualSource?: string;
-  error?: string;
-  warnings?: string[];
-};
+/** Independent state for the per-row image-generation panel. */
+export type ImageStatus = "idle" | "generating" | "ready" | "error";
 
 export type ReviewRow = {
   /** Stable local id (the row never moves between sessions). */
@@ -60,13 +38,20 @@ export type ReviewRow = {
   status: RowStatus;
   /** AI description, editable before push. */
   description: string;
-  /** Generated image set, when the operator has run image generation. */
-  images?: RowImages;
   error?: string;
   /** Non-fatal note, e.g. created but price/variant failed. */
   warn?: string;
   /** CloudCart product id once created. */
   productId?: number;
+  /** Per-row image pipeline state (independent of `status`). */
+  imageStatus?: ImageStatus;
+  imageUrls?: string[];
+  /** Durable URLs keyed by slide, filled progressively (clean+brand first, then
+   *  the slow AI scene) so finished slides render while the scene is still going. */
+  imageSlots?: Partial<Record<"clean" | "scene" | "brand", string>>;
+  imageError?: string;
+  /** Source reference photo DDG found, kept for diagnostics. */
+  imageSource?: string;
 };
 
 export type ReviewState = {

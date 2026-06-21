@@ -1,32 +1,37 @@
 /**
  * POST /api/catalog/generate-images
  *
- * Runs the per-product 3-slide image pipeline for ONE product and streams NDJSON
- * progress so the review panel can light up each slide as it lands. Images are
- * generated into our `media` bucket only — nothing is pushed to the live shop.
+ * 3-image kie.ai pipeline for a single freshly-imported catalog row. Source
+ * photo is auto-found via DDG image search (rows have no image yet). The 3
+ * outputs match Valentin's slide design: clean white + lifestyle scene +
+ * close-up. Re-hosted to durable Supabase Storage so URLs survive kie.ai's
+ * temporary CDN.
  *
- * Body: { name, sku?, category?, brand?, sourceUrl? }
- *   - sourceUrl (optional): a manually pasted/uploaded source photo. When absent,
- *     the pipeline auto-searches by name (needs SERPAPI_API_KEY).
- *
- * Events emitted (one JSON object per line):
- *   {"event":"step", "step":"source|slide1|slide2|slide3", "status":"start|ok|skip|error",
- *    "url"?, "message"?, "confidence"?}
- *   {"event":"done", "source", "sourceConfidence", "slides":{...}, "warnings":[...]}
+ * Body: { product: { name, sku?, category? }, productId? }
+ * Returns: { ok, urls, warnings, sourceImage, error? }
  */
-import { generateProductImages } from "@/lib/product-images/pipeline";
+import { NextResponse } from "next/server";
+import { generateProductImages, type SlideLabel } from "@/lib/catalog-images";
 import { getAuthUser, unauthorized } from "@/lib/auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 300; // two kie.ai generations run in parallel, well under the cap
+// At most one kie.ai job (the scene) polls up to ~230s. Search + rehost adds a bit.
+export const maxDuration = 300;
+
+const VALID_SLIDES: SlideLabel[] = ["clean", "scene", "brand"];
 
 type Body = {
-  name?: string;
-  sku?: string | null;
-  category?: string | null;
-  brand?: string | null;
-  sourceUrl?: string | null;
+  product?: {
+    name?: string;
+    sku?: string | null;
+    category?: string | null;
+  };
+  productId?: number | null;
+  /** Which slides to generate (default all). Lets the UI fetch fast slides first. */
+  slides?: string[];
+  /** Reuse a source ref from an earlier partial call (keeps slides consistent). */
+  sourceRef?: string;
 };
 
 export async function POST(req: Request) {
@@ -36,42 +41,23 @@ export async function POST(req: Request) {
   try {
     body = (await req.json()) as Body;
   } catch {
-    return new Response(JSON.stringify({ error: "Invalid JSON." }), { status: 400 });
-  }
-  if (!body.name?.trim()) {
-    return new Response(JSON.stringify({ error: "Липсва име на продукт." }), { status: 400 });
+    return NextResponse.json({ error: "Invalid JSON." }, { status: 400 });
   }
 
-  const encoder = new TextEncoder();
-  const stream = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      const send = (obj: unknown) =>
-        controller.enqueue(encoder.encode(JSON.stringify(obj) + "\n"));
-      try {
-        const result = await generateProductImages(
-          {
-            name: body.name!.trim(),
-            sku: body.sku ?? null,
-            category: body.category ?? null,
-            brand: body.brand ?? null,
-            sourceUrl: body.sourceUrl ?? null,
-          },
-          (e) => send({ event: "step", ...e }),
-        );
-        send({ event: "done", ...result });
-      } catch (e) {
-        send({ event: "done", source: null, sourceConfidence: null, slides: {}, warnings: [(e as Error).message] });
-      } finally {
-        controller.close();
-      }
-    },
-  });
+  const p = body.product ?? {};
+  if (!p.name?.trim()) {
+    return NextResponse.json({ error: "Липсва име на продукт." }, { status: 400 });
+  }
 
-  return new Response(stream, {
-    headers: {
-      "content-type": "application/x-ndjson; charset=utf-8",
-      "cache-control": "no-store, no-transform",
-      "x-accel-buffering": "no",
-    },
-  });
+  const slides = Array.isArray(body.slides)
+    ? VALID_SLIDES.filter((s) => body.slides!.includes(s))
+    : undefined;
+
+  const result = await generateProductImages(
+    { name: p.name, sku: p.sku ?? null, category: p.category ?? null },
+    body.productId ?? null,
+    { slides: slides?.length ? slides : undefined, sourceRef: body.sourceRef ?? undefined },
+  );
+
+  return NextResponse.json(result, { status: result.ok ? 200 : 502 });
 }
