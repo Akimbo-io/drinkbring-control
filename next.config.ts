@@ -12,6 +12,11 @@ const nextConfig: NextConfig = {
   // so include them explicitly or they'd be missing from the serverless function.
   outputFileTracingIncludes: {
     "/api/blog/**": ["./src/assets/fonts/**", "./public/brand/**"],
+    // The catalog slide-1 compositor (reflection.ts) stamps the circular
+    // DrinkBring badge, reading public/brand/drinkbring-logo.png via fs. The
+    // tracer can't see that runtime read, so include it or the badge silently
+    // drops from generated product slides on Vercel.
+    "/api/catalog/**": ["./public/brand/**"],
   },
   // The Content Studio video pipeline (Python + ffmpeg under tools/content-studio,
   // ~276MB of assets) is local-only — it can't run on Vercel serverless. Keep it

@@ -482,9 +482,21 @@ async function kieAttempt(
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
-    const json = (await res.json()) as { data?: { taskId?: string } };
+    // Read as text first: kie signals some failures with HTTP 200 + a non-200
+    // `code` (and a human `msg`) in the body, so a bare "HTTP 200" hides the real
+    // reason (rate limit, blocked IP, bad ref image…). Surface code+msg instead.
+    const bodyText = await res.text();
+    let json: { code?: number; msg?: string; data?: { taskId?: string } } = {};
+    try {
+      json = JSON.parse(bodyText);
+    } catch {
+      /* non-JSON body (e.g. an HTML error page) — keep the raw text below */
+    }
     taskId = json?.data?.taskId ?? "";
-    if (!taskId) return { error: `kie submit failed (HTTP ${res.status})` };
+    if (!taskId) {
+      const reason = json.msg || bodyText.slice(0, 160) || "no taskId";
+      return { error: `kie submit rejected (HTTP ${res.status}, code ${json.code ?? "?"}: ${reason})` };
+    }
   } catch (e) {
     return { error: `kie submit error: ${(e as Error).message}` };
   }
