@@ -25,7 +25,7 @@ export default function LoginPage() {
       {/* ===================== LEFT · витрина ===================== */}
       <section
         aria-label="DrinkBring Control"
-        className="relative flex shrink-0 flex-col justify-between overflow-hidden px-7 py-8 text-cream md:w-[58%] md:px-14 md:py-14"
+        className="relative flex shrink-0 flex-col justify-between overflow-hidden px-7 py-8 text-surface md:w-[58%] md:px-14 md:py-14"
         style={{
           background:
             "linear-gradient(168deg, hsl(14 24% 13%) 0%, hsl(14 22% 18%) 52%, hsl(14 28% 12%) 100%)",
@@ -51,14 +51,14 @@ export default function LoginPage() {
         {/* brand lockup */}
         <div className="relative z-10 flex items-center gap-3">
           <div
-            className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-oxblood text-cream shadow-[inset_0_1px_0_hsl(0_0%_100%/0.22),0_8px_24px_-10px_hsl(0_0%_0%/0.6)]"
+            className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-oxblood text-surface shadow-[inset_0_1px_0_hsl(0_0%_100%/0.22),0_8px_24px_-10px_hsl(0_0%_0%/0.6)]"
             aria-hidden
           >
             <span className="display text-2xl font-bold">D</span>
           </div>
           <div className="leading-none">
-            <div className="display text-lg font-semibold text-cream">DrinkBring</div>
-            <div className="mt-0.5 font-mono text-[10.5px] uppercase tracking-[0.24em] text-cream-faint">
+            <div className="display text-lg font-semibold text-surface">DrinkBring</div>
+            <div className="mt-0.5 font-mono text-[10.5px] uppercase tracking-[0.24em] text-surface/55">
               Control
             </div>
           </div>
@@ -67,25 +67,25 @@ export default function LoginPage() {
         {/* editorial headline */}
         <div className="relative z-10 max-w-xl">
           <div className="brass-rule mb-6 w-32 md:w-36" />
-          <h1 className="display text-3xl font-medium leading-[1.1] tracking-tight text-cream md:text-5xl">
+          <h1 className="display text-3xl font-medium leading-[1.1] tracking-tight text-surface md:text-5xl">
             Командният център за твоя магазин.
           </h1>
-          <p className="mt-4 max-w-md text-sm leading-relaxed text-cream-muted md:mt-5 md:text-[17px]">
+          <p className="mt-4 max-w-md text-sm leading-relaxed text-surface/85 md:mt-5 md:text-[17px]">
             Цени, каталог и съдържание, под един покрив.
           </p>
         </div>
 
         {/* trust row · only honest, non-fabricated statements */}
-        <div className="relative z-10 hidden flex-wrap items-center gap-3 text-xs text-cream-faint md:flex">
+        <div className="relative z-10 hidden flex-wrap items-center gap-3 text-xs text-surface/60 md:flex">
           <span className="inline-flex items-center gap-2">
             <span className="size-1.5 rounded-full bg-success" aria-hidden />
             сесия защитена
           </span>
-          <span className="text-cream-faint/60" aria-hidden>
+          <span className="text-surface/40" aria-hidden>
             ·
           </span>
           <span>по график всеки ден</span>
-          <span className="text-cream-faint/60" aria-hidden>
+          <span className="text-surface/40" aria-hidden>
             ·
           </span>
           <span>drinkbring.com</span>
