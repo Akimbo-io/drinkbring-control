@@ -36,25 +36,29 @@ export type MeteredAction =
   | "product.description"
   | "description.refine";
 
-/** Measured raw provider cost in USD per action (cost analysis 2026-06-21). */
+// Raw provider cost in USD per action. Text figures MEASURED 2026-06-21 against
+// the live APIs with real catalog data (the earlier estimates assumed Bulgarian
+// tokenised at ~1 token/char and were 3-4x too high; the current tokenizer is
+// far more efficient). gpt-image-2 verified at $0.165/image ($30/1M img-tokens).
+// kie.ai ($0.04/image) is the one figure not API-verifiable (plan-based).
 export const RAW_USD: Record<MeteredAction, number> = {
-  "blog.generate": 0.34, // ~3.5k in / ~20k out Bulgarian, claude-sonnet-4-6
-  "blog.image": 0.45, // 2× gpt-image-2 (high, 1536×1024) + ref input + extract
-  "video.generate": 0.29, // storyboard + ~6 kie.ai images (ElevenLabs free tier)
-  "news.digest": 0.15, // large feed input, short output
-  "social.image": 0.04, // 1 kie.ai gpt4o-image
-  "social.caption": 0.013, // ~1.1k in / ~600 out Bulgarian, claude-sonnet-4-6
-  "product.description": 0.022, // 1 enrich call
-  "description.refine": 0.025, // refine = enrich + the current text as extra input
+  "blog.generate": 0.1, // measured ~$0.095 (1994 in / 5944 out BG), claude-sonnet-4-6
+  "blog.image": 0.43, // 2× gpt-image-2 ($0.165/img verified) + ref input + extract
+  "video.generate": 0.26, // storyboard ~$0.019 + ~6 kie.ai images @ $0.04 (TTS free)
+  "news.digest": 0.03, // measured ~$0.029 (7.2k in / 0.5k out)
+  "social.image": 0.04, // 1 kie.ai gpt4o-image (not API-verifiable)
+  "social.caption": 0.005, // measured ~$0.0049 (0.8k in / 0.16k out)
+  "product.description": 0.009, // measured ~$0.0088 (1.0k in / 0.38k out)
+  "description.refine": 0.008, // measured ~$0.0071 (1.0k in / 0.28k out)
 };
 
 /** Per-unit provider costs, for runtime computation when the count varies. */
 export const UNIT_USD = {
-  gptImage: 0.165, // one gpt-image-2 image, quality high, 1536×1024
-  gptImageRefSurcharge: 0.055, // extra input billing per image on the /edits path
+  gptImage: 0.165, // gpt-image-2 high 1536×1024 (VERIFIED: 5488 img-tokens × $30/1M)
+  gptImageRefSurcharge: 0.05, // ref images as /edits input ($8/1M; estimate, not measured)
   extract: 0.002, // gpt-4o-mini product extraction
-  storyboard: 0.046, // claude-sonnet-4-6 storyboard, max_tokens 2000
-  kieImage: 0.04, // one kie.ai gpt4o-image
+  storyboard: 0.019, // measured (346 in / 1178 out), claude-sonnet-4-6 max 2000
+  kieImage: 0.04, // one kie.ai gpt4o-image (not API-verifiable)
 } as const;
 
 /** Raw USD → whole credits (>= 1 when positive), after FX + margin. */
