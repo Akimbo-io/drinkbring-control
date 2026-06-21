@@ -199,21 +199,20 @@ async function bingImage(query: string): Promise<string | null> {
   return hits[0]?.turl ? biggerBingTh(hits[0].turl) : (hits[0]?.murl ?? null);
 }
 
-/** Keyless Bing brand-logo lookup. Prefers a fetchable transparent PNG/SVG
- *  original (best quality, usually works from a home IP), and falls back to the
- *  always-fetchable Bing-proxied thumbnail of the top hit — logo-host originals
- *  (pluspng, citypng…) routinely block datacenter IPs like Vercel, but the Bing
- *  proxy doesn't. The slide composer trims borders + picks a plate colour, and a
- *  truly-broken URL just makes the cosmetic brand slide skip, so trusting the
- *  proxy here can only help. */
+/** Keyless Bing brand-logo lookup. Returns ONLY a truly-transparent original
+ *  PNG/SVG (validated over the wire). We deliberately do NOT fall back to the
+ *  Bing-proxied thumbnail: those are screenshots of logo-site pages and often
+ *  bake in a transparency CHECKERBOARD, which composites into an ugly slide. A
+ *  clean logo or nothing — the brand slide is cosmetic and skips gracefully. On
+ *  datacenter IPs many logo hosts block hotlinking, so this often returns null
+ *  on Vercel (brand slide skips), while clean logos still resolve from a home IP. */
 async function bingLogo(brand: string): Promise<string | null> {
   if (!brand) return null;
   const hits = await bingSearch(`${brand} logo png transparent`);
-  for (const h of hits.slice(0, 6)) {
+  for (const h of hits.slice(0, 8)) {
     if (h.murl && /\.(png|svg)(\?|$)/i.test(h.murl) && (await urlYieldsImage(h.murl))) return h.murl;
   }
-  const top = hits.find((h) => h.turl);
-  return top ? biggerBingTh(top.turl) : null;
+  return null;
 }
 
 /**
