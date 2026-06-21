@@ -1,0 +1,6 @@
+# Content Studio = a local-only Python + ffmpeg video pipeline (~276MB of
+# generated assets). It cannot run on Vercel serverless, so keep the whole
+# folder out of the deploy upload — it only bloated the /api/studio function
+# past Vercel's 300MB limit. Video generation runs on the operator's machine;
+# finished clips live in Supabase Storage.
+tools/content-studio/

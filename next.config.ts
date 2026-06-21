@@ -13,6 +13,12 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/api/blog/**": ["./src/assets/fonts/**", "./public/brand/**"],
   },
+  // The Content Studio video pipeline (Python + ffmpeg under tools/content-studio,
+  // ~276MB of assets) is local-only — it can't run on Vercel serverless. Keep it
+  // out of the /api/studio function bundle so it stays under Vercel's 300MB cap.
+  outputFileTracingExcludes: {
+    "/api/studio/**": ["./tools/content-studio/**"],
+  },
 };
 
 export default nextConfig;
