@@ -320,7 +320,11 @@ function looksLikeCheckerboard(logo: import("@napi-rs/canvas").Image): boolean {
   }
   if (total === 0) return false;
   if (transparent / total > 0.05) return false; // genuine transparent logo
-  return white / total > 0.15 && grey / total > 0.08; // opaque white+grey grid
+  // Opaque bitmap with BOTH neutral white AND neutral grey present == a
+  // white/grey checkerboard (full like Jameson, or a halo around the mark like
+  // Smirnoff). Clean white-bg logos have ~0% neutral grey; the threshold is low
+  // so even a partial checkerboard border is caught and the slide skips.
+  return white / total > 0.12 && grey / total > 0.04;
 }
 
 export async function composeBrandSlide(logoBuf: Buffer): Promise<Buffer> {
