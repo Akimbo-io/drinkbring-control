@@ -39,12 +39,79 @@ function isGiftArticle(title: string): boolean {
   return GIFT_KEYWORDS.some((kw) => lower.includes(kw));
 }
 
+// Cluster → garnish & glassware hint for recipe scenes. Rough but enough to
+// keep the model on theme (e.g. mint+lime for rum, citrus+juniper for gin).
+const CLUSTER_GARNISH: Record<string, string> = {
+  джин: "garnished with a cucumber slice, a lemon twist and fresh juniper berries or basil",
+  уиски: "garnished with an orange peel and a large clear ice sphere or cube",
+  "уискита": "garnished with an orange peel and a large clear ice sphere or cube",
+  ром: "garnished with a lime wheel and a fresh mint sprig",
+  водка: "garnished with a lemon twist or a chilled olive on a pick",
+  текила: "garnished with a lime wedge and a salt-rimmed glass",
+  коняк: "garnished with an orange peel and a single large ice cube",
+  шампанско: "garnished with a fresh raspberry or a citrus twist",
+  вино: "served clean, no heavy garnish, condensation beading on the glass",
+};
+
+export type BlogImagePromptOpts = {
+  postType?: "recipe" | "roundup" | "guide" | string | null;
+  /** Free-text glass hint pulled from the recipe block, e.g. „coupe", „rocks". */
+  recipeGlass?: string | null;
+  /** Cocktail name, when known — helps the model centre on the drink. */
+  recipeName?: string | null;
+};
+
+function recipeScene(
+  cluster: string | null,
+  recipeGlass: string | null | undefined,
+  recipeName: string | null | undefined,
+): string {
+  const garnish =
+    (cluster && CLUSTER_GARNISH[cluster.toLowerCase()]) ??
+    "garnished tastefully on the rim with seasonal fresh elements";
+  const glass = recipeGlass?.trim()
+    ? `a chilled ${recipeGlass.trim()} glass`
+    : "a chilled crystal cocktail glass appropriate to the drink";
+  const named = recipeName?.trim() ? ` (a "${recipeName.trim()}")` : "";
+  return (
+    `Subject: a single freshly-mixed cocktail${named} in ${glass}, ` +
+    `${garnish}, fine condensation on the glass, a clean pour with no spill. ` +
+    `Place it slightly right of centre on a warm walnut bar surface. ` +
+    `Background: softly out-of-focus bar setting with one spirits bottle (the base spirit) ` +
+    `partly visible, plus a few of the actual ingredients (citrus peel, herbs, berries) scattered around the base of the glass.`
+  );
+}
+
 /**
  * Build a prompt for the in-article BODY HERO image.
- * When `hasRefs` is true (real product photos supplied), instructs the model to
- * show those exact bottles; otherwise falls back to a generic selection scene.
+ * For recipe posts the subject is the finished cocktail; for roundup/guide
+ * posts it's a selection of bottles. When `hasRefs` is true (real product
+ * photos supplied), the bottles in the scene are anchored to those references.
  */
-export function buildBlogHeroPrompt(title: string, cluster: string | null, hasRefs = false): string {
+export function buildBlogHeroPrompt(
+  title: string,
+  cluster: string | null,
+  hasRefs = false,
+  opts: BlogImagePromptOpts = {},
+): string {
+  if (opts.postType === "recipe") {
+    const scene = recipeScene(cluster, opts.recipeGlass, opts.recipeName);
+    const refLine = hasRefs
+      ? `If a bottle is visible in the background, match the label and shape of the reference product image of the base spirit. `
+      : "";
+    return (
+      `Premium editorial cocktail photograph for a drinks magazine recipe: "${title}". ` +
+      scene +
+      ` ` +
+      refLine +
+      `Lighting: bright soft-box natural light from the left, glowing highlights through the liquid, even exposure, soft shadows — ` +
+      `BRIGHT and airy, not dark or moody. ` +
+      `Colour palette: warm gold, honey amber, fresh greens and citrus, soft whites — appetising and inviting. ` +
+      `Camera: 85mm equivalent, f/2.8, shallow depth of field on the glass; the cocktail is the hero, never a bottle. ` +
+      `Style: premium cocktail editorial photography, magazine quality. ` +
+      `Absolutely no text, no labels added by AI, no watermarks, no people, no faces, no hands.`
+    );
+  }
   const scene =
     (cluster && CLUSTER_SCENE[cluster.toLowerCase()]) ??
     "four premium spirits bottles arranged on a light marble surface with elegant glassware";
@@ -76,10 +143,32 @@ export function buildBlogHeroPrompt(title: string, cluster: string | null, hasRe
  * uncluttered to leave room for that overlay.
  */
 const CLEAN_PLATE =
-  `Leave the lower-left third of the frame relatively calm and uncluttered ` +
-  `(simpler background, gentle shadow) so a caption can be overlaid there later. ` +
+  `Composition: place the main subject on the RIGHT side of the frame and keep the ` +
+  `LEFT THIRD a calm, clean, softly-lit empty area (simple darker background, no objects, ` +
+  `gentle shadow) reserved for a title overlay. ` +
   `Absolutely no text, no letters, no words, no captions, no logos, no watermarks, no people. `;
-export function buildBlogThumbnailPrompt(title: string, cluster: string | null, hasRefs = false): string {
+export function buildBlogThumbnailPrompt(
+  title: string,
+  cluster: string | null,
+  hasRefs = false,
+  opts: BlogImagePromptOpts = {},
+): string {
+  if (opts.postType === "recipe") {
+    const scene = recipeScene(cluster, opts.recipeGlass, opts.recipeName);
+    const refLine = hasRefs
+      ? `If a bottle is visible in the background, match the label of the reference product image of the base spirit. `
+      : "";
+    return (
+      `Eye-catching thumbnail photograph for a premium drinks blog cocktail recipe: "${title}". ` +
+      scene +
+      ` ` +
+      refLine +
+      `Lighting: warm golden-hour side light, glowing highlights through the cocktail, rich but bright. ` +
+      `Colour palette: deep amber or fresh herbal green (matching the drink), warm gold, rich walnut, inviting. ` +
+      CLEAN_PLATE +
+      `Style: magazine cover quality cocktail editorial — the drink is the hero, never a bottle.`
+    );
+  }
   const bottleInstruction = hasRefs
     ? `Feature the exact bottles shown in the reference product images — render their labels, shapes, and colours faithfully. `
     : "";
@@ -363,17 +452,22 @@ export function buildPrompt(productName: string | null, caption: string | null):
   return subject + theme + STYLE;
 }
 
-/**
- * Submit a prompt and poll until the image is ready. Bounded to fit a 300s
- * serverless cap (48 × 5s = 240s of polling + submit). Returns {url} or {error}.
- */
-export async function generateImage(
-  prompt: string,
-  opts: { size?: string; refImageUrl?: string } = {},
-): Promise<ImageGenResult> {
-  const key = process.env.KIE_API_KEY;
-  if (!key) return { error: "KIE_API_KEY not configured" };
+// One poll every 5s. kie.ai gpt4o-image typically finishes in 30–90s.
+const KIE_POLL_MS = 5000;
 
+/**
+ * Submit a prompt and poll until the image is ready, or until `deadline`
+ * (epoch ms) passes. The deadline is shared across the submit + a possible
+ * retry (see generateImage) so the whole call is bounded under the 300s
+ * serverless cap no matter how many transient failures occur. Returns
+ * {url} or {error}.
+ */
+async function kieAttempt(
+  prompt: string,
+  opts: { size?: string; refImageUrl?: string },
+  key: string,
+  deadline: number,
+): Promise<ImageGenResult> {
   const payload: Record<string, unknown> = {
     size: opts.size ?? "3:2",
     nVariants: 1,
@@ -395,8 +489,8 @@ export async function generateImage(
     return { error: `kie submit error: ${(e as Error).message}` };
   }
 
-  for (let i = 0; i < 48; i++) {
-    await sleep(5000);
+  while (Date.now() + KIE_POLL_MS < deadline) {
+    await sleep(KIE_POLL_MS);
     try {
       const res = await fetch(
         `${KIE_BASE}/record-info?taskId=${encodeURIComponent(taskId)}`,
@@ -412,10 +506,44 @@ export async function generateImage(
       }
       if (flag === 2 || flag === 3) return { error: "kie generation failed" };
     } catch {
-      // transient poll error — keep trying within the bound
+      // transient poll error — keep trying within the deadline
     }
   }
   return { error: "kie generation timed out" };
+}
+
+// Whole-call budget (submit + poll + one retry), kept under the 300s Vercel cap
+// with margin for download/badge/upload afterwards. The clean & scene slides run
+// concurrently, so the route's wall-clock is ≈ this, not twice it.
+const KIE_TOTAL_BUDGET_MS = 230_000;
+// A retry only helps if there's time for a fresh generation to plausibly finish.
+const KIE_RETRY_MIN_REMAINING_MS = 70_000;
+
+export async function generateImage(
+  prompt: string,
+  opts: { size?: string; refImageUrl?: string } = {},
+): Promise<ImageGenResult> {
+  const key = process.env.KIE_API_KEY;
+  if (!key) return { error: "KIE_API_KEY not configured" };
+
+  // kie.ai's gpt4o-image fails ~10–15% of generations transiently (per Valentin's
+  // notes in drinkbring-product-catalog/scripts/image-generation/README.md). A
+  // single retry on a "generation failed" / "no image url" / "timed out" turns
+  // most of those into successes for ~$0.02 extra. The retry shares one deadline
+  // with the first attempt so the total can never overrun the serverless cap.
+  // Submit/network errors aren't retried — they're usually configuration.
+  const deadline = Date.now() + KIE_TOTAL_BUDGET_MS;
+  const first = await kieAttempt(prompt, opts, key, deadline);
+  if ("url" in first) return first;
+  const retryable =
+    first.error === "kie generation failed" ||
+    first.error === "kie returned no image url" ||
+    first.error === "kie generation timed out";
+  if (!retryable) return first;
+  if (Date.now() > deadline - KIE_RETRY_MIN_REMAINING_MS) return first;
+  const second = await kieAttempt(prompt, opts, key, deadline);
+  if ("url" in second) return second;
+  return { error: `${first.error} (retry: ${second.error})` };
 }
 
 function extFor(contentType: string): string {
@@ -423,6 +551,36 @@ function extFor(contentType: string): string {
   if (contentType.includes("webp")) return "webp";
   if (contentType.includes("gif")) return "gif";
   return "png";
+}
+
+/**
+ * Upload a locally-produced image buffer to the public `media` bucket and return
+ * a durable, cache-busted public URL. Unlike rehostImage there's no remote source
+ * to fetch — used by code-composited slides (e.g. the white-key clean studio).
+ * Returns null on failure so the caller can fall back to another method.
+ */
+export async function uploadImageBuffer(
+  buf: Buffer,
+  keyBase: string,
+  contentType = "image/png",
+): Promise<string | null> {
+  const sb = getSupabaseAdminClient();
+  if (!sb) return null;
+  try {
+    const key = `${keyBase}.${extFor(contentType)}`;
+    const { error } = await sb.storage
+      .from(MEDIA_BUCKET)
+      .upload(key, buf, { contentType, upsert: true });
+    if (error) {
+      console.error(`uploadImageBuffer failed (${key}): ${error.message}`);
+      return null;
+    }
+    const publicUrl = sb.storage.from(MEDIA_BUCKET).getPublicUrl(key).data.publicUrl;
+    return `${publicUrl}?v=${Date.now()}`;
+  } catch (e) {
+    console.error(`uploadImageBuffer error (${keyBase}): ${(e as Error).message}`);
+    return null;
+  }
 }
 
 /**
@@ -440,6 +598,7 @@ function extFor(contentType: string): string {
 export async function rehostImage(
   sourceUrl: string,
   keyBase: string,
+  opts: { transform?: (buf: Buffer) => Promise<Buffer> } = {},
 ): Promise<string> {
   const sb = getSupabaseAdminClient();
   if (!sb) return sourceUrl;
@@ -449,8 +608,21 @@ export async function rehostImage(
       console.error(`rehostImage: source fetch ${res.status} for ${sourceUrl}`);
       return sourceUrl;
     }
-    const contentType = res.headers.get("content-type") ?? "image/png";
-    const body = Buffer.from(await res.arrayBuffer());
+    let contentType = res.headers.get("content-type") ?? "image/png";
+    let body = Buffer.from(await res.arrayBuffer());
+    // Optional in-flight transform (e.g. composite a logo badge before upload).
+    // Fail-soft: if the transform throws, ship the untouched image rather than
+    // losing the (already paid for) generation.
+    if (opts.transform) {
+      try {
+        body = Buffer.from(await opts.transform(body));
+        // A transform always emits PNG bytes via canvas.toBuffer("image/png"),
+        // so override the source MIME so the upload + ext match the new bytes.
+        contentType = "image/png";
+      } catch (e) {
+        console.error(`rehostImage transform failed (${keyBase}): ${(e as Error).message}`);
+      }
+    }
     const key = `${keyBase}.${extFor(contentType)}`;
     const { error } = await sb.storage
       .from(MEDIA_BUCKET)
