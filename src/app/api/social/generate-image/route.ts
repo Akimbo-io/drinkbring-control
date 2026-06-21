@@ -18,6 +18,7 @@ import { NextResponse } from "next/server";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { buildPrompt, generateImage, rehostImage } from "@/lib/social-image";
 import { getAuthUser, unauthorized } from "@/lib/auth";
+import { logActivity } from "@/lib/activity-log";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -111,5 +112,12 @@ export async function POST(req: Request) {
     );
   }
 
+  await logActivity({
+    action: "social.image",
+    entityType: "social_post",
+    entityId: postId,
+    entityLabel: "Изображение за пост",
+    status: "generated",
+  });
   return NextResponse.json({ ok: true, url: assetUrl });
 }

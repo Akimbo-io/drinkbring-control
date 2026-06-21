@@ -22,6 +22,7 @@
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { generateAiDescription, mineProductKeywords } from "@/lib/ai-enrichment";
 import { getAuthUser, unauthorized } from "@/lib/auth";
+import { logActivity } from "@/lib/activity-log";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -132,6 +133,13 @@ export async function POST(req: Request) {
         }
       }
 
+      await logActivity({
+        action: "catalog.enrich",
+        entityType: "catalog",
+        entityLabel: urls ? `${ok} описания (регенерация)` : `${ok} нови описания`,
+        status: "generated",
+        metadata: { ok, failed, total: queue.length, mode: urls ? "regenerate" : "fill" },
+      });
       send({ event: "done", ok, failed });
       controller.close();
     },

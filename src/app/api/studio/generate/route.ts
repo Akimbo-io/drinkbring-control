@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startStudioJob, finishStudioJob, uploadStudioArtifacts } from "@/lib/studio";
 import { getAuthUser, unauthorized } from "@/lib/auth";
+import { logActivity } from "@/lib/activity-log";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -60,6 +61,18 @@ export async function POST(req: Request) {
     productName: product.name,
     beats,
   }).catch(() => {});
+
+  // Record the action against the worker who started it, in request scope where
+  // cookies are available (the deferred close handler below may not have them).
+  void logActivity({
+    action: "studio.generate",
+    entityType: "studio_job",
+    entityId: jobId,
+    entityLabel: product.name,
+    url: product.url ?? null,
+    status: "generated",
+    metadata: { beats },
+  });
 
   const pythonBin = process.platform === "win32" ? "python" : "python3";
   const child = spawn(

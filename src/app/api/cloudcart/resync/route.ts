@@ -10,6 +10,7 @@
  */
 import { runCloudcartSync } from "@/lib/cloudcart-sync";
 import { getAuthUser, unauthorized } from "@/lib/auth";
+import { logActivity } from "@/lib/activity-log";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,6 +35,12 @@ export async function POST(req: Request) {
         for await (const ev of runCloudcartSync({ limit })) {
           send(ev);
         }
+        await logActivity({
+          action: "catalog.resync",
+          entityType: "catalog",
+          entityLabel: "Ръчна синхронизация с CloudCart",
+          status: "synced",
+        });
       } catch (e) {
         send({ event: "error", message: (e as Error).message });
       }

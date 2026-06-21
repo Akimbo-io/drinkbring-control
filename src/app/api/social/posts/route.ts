@@ -8,6 +8,7 @@
 import { NextResponse } from "next/server";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getAuthUser, unauthorized } from "@/lib/auth";
+import { logActivity } from "@/lib/activity-log";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -96,5 +97,15 @@ export async function POST(req: Request) {
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
+
+  await logActivity({
+    action: "social.draft",
+    entityType: "social_post",
+    entityId: (data as { id: number }).id,
+    entityLabel: `Чернова за ${channel}`,
+    after: caption.slice(0, 140),
+    status: "created",
+    metadata: { channel },
+  });
   return NextResponse.json({ ok: true, post: data }, { status: 201 });
 }

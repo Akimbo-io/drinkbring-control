@@ -9,6 +9,7 @@ import { NextResponse } from "next/server";
 import { generateBlogPost } from "@/lib/blog-generate";
 import { POST_TYPES, type BlogBrief, type PostType } from "@/lib/blog-standard";
 import { getAuthUser, unauthorized } from "@/lib/auth";
+import { logActivity } from "@/lib/activity-log";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -69,5 +70,16 @@ export async function POST(req: Request) {
   };
 
   const result = await generateBlogPost(brief);
+  if (result.ok) {
+    await logActivity({
+      action: "blog.generate",
+      entityType: "blog_post",
+      entityId: result.id,
+      entityLabel: result.title ?? topic,
+      url: result.slug ? `https://drinkbring.com/article/${result.slug}` : null,
+      status: "generated",
+      metadata: { keyword, type, words: result.wordCount, products: result.productsUsed },
+    });
+  }
   return NextResponse.json(result, { status: result.ok ? 201 : 500 });
 }

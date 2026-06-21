@@ -8,6 +8,7 @@
 import { NextResponse } from "next/server";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getAuthUser, unauthorized } from "@/lib/auth";
+import { logActivity } from "@/lib/activity-log";
 import { MAX_BLOG_BODY_LENGTH, sanitizeBlogHtml } from "@/lib/blog";
 import { wordCount } from "@/lib/blog-generate";
 
@@ -156,6 +157,19 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
       { status: 409 },
     );
   }
+
+  // Log the review-workflow transitions (draft ⇄ in_review). Field-only edits
+  // (text/SEO) stay unlogged to keep the Дневник signal-rich.
+  if (body.status !== undefined) {
+    await logActivity({
+      action: "blog.review",
+      entityType: "blog_post",
+      entityId: postId,
+      entityLabel: `Статия №${postId}`,
+      summary: body.status === "in_review" ? "Изпратена за преглед" : "Върната в чернова",
+      status: "updated",
+    });
+  }
   return NextResponse.json({ ok: true, post: data });
 }
 
@@ -184,5 +198,13 @@ export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string 
       { status: 409 },
     );
   }
+
+  await logActivity({
+    action: "blog.delete",
+    entityType: "blog_post",
+    entityId: postId,
+    entityLabel: `Статия №${postId}`,
+    status: "deleted",
+  });
   return NextResponse.json({ ok: true, deleted: postId });
 }

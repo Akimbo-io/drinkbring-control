@@ -84,6 +84,11 @@ const STATUS_BADGE: Record<
   invited: { label: "поканен", tone: "success" },
   updated: { label: "променено", tone: "info" },
   login: { label: "вход", tone: "neutral" },
+  generated: { label: "генерирано", tone: "success" },
+  created: { label: "създадено", tone: "success" },
+  uploaded: { label: "качено", tone: "success" },
+  deleted: { label: "изтрито", tone: "neutral" },
+  synced: { label: "синхронизирано", tone: "info" },
 };
 
 /** Status icon paired with the badge text (status by icon+text, not color alone). */
@@ -100,6 +105,11 @@ const STATUS_ICON: Record<string, keyof typeof Icons> = {
   invited: "send",
   updated: "edit",
   login: "user",
+  generated: "sparkles",
+  created: "check",
+  uploaded: "check",
+  deleted: "x",
+  synced: "refresh",
 };
 
 const SYSTEM_FILTER = "__system__";

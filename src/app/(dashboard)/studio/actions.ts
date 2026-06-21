@@ -2,6 +2,7 @@
 
 import { getAuthUser } from "@/lib/auth";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
+import { logActivity } from "@/lib/activity-log";
 
 export async function deleteStudioJob(id: string): Promise<{ error?: string }> {
   if (!(await getAuthUser())) return { error: "Unauthorized" };
@@ -17,5 +18,13 @@ export async function deleteStudioJob(id: string): Promise<{ error?: string }> {
 
   const { error } = await sb.from("studio_jobs").delete().eq("id", id);
   if (error) return { error: error.message };
+
+  await logActivity({
+    action: "studio.delete",
+    entityType: "studio_job",
+    entityId: id,
+    entityLabel: `Видео ${id}`,
+    status: "deleted",
+  });
   return {};
 }

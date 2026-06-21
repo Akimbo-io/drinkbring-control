@@ -9,6 +9,7 @@
  */
 import { parseSheetBuffer } from "@/lib/sheet-parser";
 import { getAuthUser, unauthorized } from "@/lib/auth";
+import { logActivity } from "@/lib/activity-log";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -37,6 +38,13 @@ export async function POST(req: Request) {
   try {
     const buf = Buffer.from(await file.arrayBuffer());
     const parsed = parseSheetBuffer(buf);
+    await logActivity({
+      action: "catalog.upload",
+      entityType: "catalog",
+      entityLabel: file.name || "Файл с продукти",
+      status: "uploaded",
+      metadata: { rows: parsed.rows.length },
+    });
     return json({ rows: parsed.rows, mapping: parsed.mapping });
   } catch (e) {
     return json({ error: (e as Error).message }, 422);

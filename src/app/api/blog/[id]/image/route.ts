@@ -28,6 +28,7 @@ import { slugify } from "@/lib/blog-standard";
 import { rerenderPost } from "@/lib/blog-generate";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getAuthUser, unauthorized } from "@/lib/auth";
+import { logActivity } from "@/lib/activity-log";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -113,6 +114,15 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
   if (sb) {
     await sb.from("blog_posts").update({ cover_image_url: thumbnailUrl } as never).eq("id", postId);
   }
+
+  await logActivity({
+    action: "blog.image",
+    entityType: "blog_post",
+    entityId: postId,
+    entityLabel: title,
+    status: "generated",
+    metadata: { hasRefs, refs: refImageUrls.length },
+  });
 
   return NextResponse.json({ ok: true, hero_url: heroUrl, thumbnail_url: thumbnailUrl, warnings: rer.warnings });
 }

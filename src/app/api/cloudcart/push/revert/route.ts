@@ -13,6 +13,7 @@ import { NextResponse } from "next/server";
 import { patchProductDescription } from "@/lib/cloudcart";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getAuthUser, unauthorized } from "@/lib/auth";
+import { logActivity } from "@/lib/activity-log";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -116,6 +117,17 @@ export async function POST(req: Request) {
       console.error("products_mark_reverted failed:", markErr.message);
       markWarn = `Reverted on shop and logged, but cloudcart_pushed_at not cleared (${markErr.message}). Re-sync to refresh the pending list.`;
     }
+  }
+
+  if (ok) {
+    await logActivity({
+      action: "description.revert",
+      entityType: "product",
+      entityId: ccId,
+      mode: "на живо",
+      status: "reverted",
+      after: restoreText.slice(0, 140),
+    });
   }
 
   return NextResponse.json(

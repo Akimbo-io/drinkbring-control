@@ -18,6 +18,7 @@ import { generateAiDescription, mineProductKeywords } from "@/lib/ai-enrichment"
 import { createProduct, createVariant } from "@/lib/cloudcart";
 import { resolveCategoryId } from "@/lib/category-map";
 import { getAuthUser, unauthorized } from "@/lib/auth";
+import { logActivity } from "@/lib/activity-log";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -71,6 +72,12 @@ export async function POST(req: Request) {
         original_description: p.description ?? null,
         keywords,
       });
+      await logActivity({
+        action: "catalog.describe",
+        entityType: "product",
+        entityLabel: p.name,
+        status: "generated",
+      });
       return json({ description });
     } catch (e) {
       return json({ error: (e as Error).message }, 502);
@@ -108,6 +115,14 @@ export async function POST(req: Request) {
         }
       }
 
+      await logActivity({
+        action: "catalog.create",
+        entityType: "product",
+        entityId: result.productId,
+        entityLabel: p.name,
+        status: "created",
+        metadata: { warn: warn ?? null },
+      });
       return json({ productId: result.productId, warn });
     } catch (e) {
       return json({ error: (e as Error).message }, 502);

@@ -15,6 +15,7 @@
 import { NextResponse } from "next/server";
 import { getAuthUser, unauthorized } from "@/lib/auth";
 import { getReadyStudioJobs, insertUploadedVideo } from "@/lib/studio";
+import { logActivity } from "@/lib/activity-log";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -82,5 +83,13 @@ export async function POST(req: Request) {
       { status: 503 },
     );
   }
+
+  await logActivity({
+    action: "social.video",
+    entityType: "studio_job",
+    entityId: id,
+    entityLabel: (body.name ?? "Качено видео").slice(0, 200),
+    status: "uploaded",
+  });
   return NextResponse.json({ ok: true, id }, { status: 201 });
 }

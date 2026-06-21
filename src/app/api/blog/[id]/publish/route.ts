@@ -18,6 +18,7 @@ import { NextResponse } from "next/server";
 import { createBlogPost } from "@/lib/cloudcart";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getAuthUser, unauthorized } from "@/lib/auth";
+import { logActivity } from "@/lib/activity-log";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -181,6 +182,17 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       { status: 500 },
     );
   }
+
+  await logActivity({
+    action: "blog.publish",
+    entityType: "blog_post",
+    entityId: post.id,
+    entityLabel: post.title,
+    url: `https://drinkbring.com/article/${post.slug}`,
+    mode: "на живо",
+    status: "published",
+    metadata: { cloudcart_post_id: ccPostId },
+  });
 
   return NextResponse.json({ ok: true, dry_run: false, cloudcart_post_id: ccPostId, plan });
 }
