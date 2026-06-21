@@ -199,16 +199,21 @@ async function bingImage(query: string): Promise<string | null> {
   return hits[0]?.turl ? biggerBingTh(hits[0].turl) : (hits[0]?.murl ?? null);
 }
 
-/** Keyless Bing brand-logo lookup, validated over the wire. Prefers a fetchable
- *  transparent PNG/SVG original, falling back to the Bing-proxied thumbnail. */
+/** Keyless Bing brand-logo lookup. Prefers a fetchable transparent PNG/SVG
+ *  original (best quality, usually works from a home IP), and falls back to the
+ *  always-fetchable Bing-proxied thumbnail of the top hit — logo-host originals
+ *  (pluspng, citypng…) routinely block datacenter IPs like Vercel, but the Bing
+ *  proxy doesn't. The slide composer trims borders + picks a plate colour, and a
+ *  truly-broken URL just makes the cosmetic brand slide skip, so trusting the
+ *  proxy here can only help. */
 async function bingLogo(brand: string): Promise<string | null> {
   if (!brand) return null;
   const hits = await bingSearch(`${brand} logo png transparent`);
   for (const h of hits.slice(0, 6)) {
     if (h.murl && /\.(png|svg)(\?|$)/i.test(h.murl) && (await urlYieldsImage(h.murl))) return h.murl;
-    if (h.turl && (await urlYieldsImage(biggerBingTh(h.turl)))) return biggerBingTh(h.turl);
   }
-  return null;
+  const top = hits.find((h) => h.turl);
+  return top ? biggerBingTh(top.turl) : null;
 }
 
 /**
