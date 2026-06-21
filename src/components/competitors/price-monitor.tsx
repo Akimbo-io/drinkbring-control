@@ -21,7 +21,7 @@ import { Icons } from "@/components/ui/icons";
 import { Table, THead, Tr, Th, TBody, Td } from "@/components/ui/table";
 import { EmptyState } from "@/components/ui/empty";
 import { eur } from "@/lib/format";
-import { productInitials, productTint } from "@/lib/product-thumb";
+import { ProductThumb } from "@/components/ui/product-thumb";
 import type { CompetitorPriceRow } from "@/lib/competitors";
 import { SortableTh, sortRows, useTableSort } from "./sortable";
 import { TrendLine } from "./trend-line";
@@ -306,13 +306,7 @@ export function PriceMonitor({
                   >
                     <Td>
                       <div className="flex items-center gap-3">
-                        <span
-                          aria-hidden
-                          className="grid size-[34px] shrink-0 place-items-center rounded-lg text-[12px] font-semibold text-white"
-                          style={{ background: productTint(r.productName) }}
-                        >
-                          {productInitials(r.productName)}
-                        </span>
+                        <ProductThumb name={r.productName} image={r.productImage} />
                         <div className="min-w-0">
                           <div className="font-medium text-cream">
                             {r.productName}

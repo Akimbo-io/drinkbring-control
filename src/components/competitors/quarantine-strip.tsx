@@ -19,7 +19,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { Icons } from "@/components/ui/icons";
 import { eur } from "@/lib/format";
-import { productInitials, productTint } from "@/lib/product-thumb";
+import { ProductThumb } from "@/components/ui/product-thumb";
 import type { PriceOutlier } from "@/lib/competitors";
 
 const key = (o: PriceOutlier) => `${o.productId}:${o.shopId}`;
@@ -101,13 +101,7 @@ export function QuarantineStrip({ rows }: { rows: PriceOutlier[] }) {
               className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-warning/20 px-4 py-3 first:border-t-0 sm:px-5"
             >
               <div className="flex min-w-[200px] items-center gap-3">
-                <span
-                  aria-hidden
-                  className="grid size-[34px] shrink-0 place-items-center rounded-lg text-[12px] font-semibold text-white"
-                  style={{ background: productTint(o.productName) }}
-                >
-                  {productInitials(o.productName)}
-                </span>
+                <ProductThumb name={o.productName} image={o.productImage} />
                 <div className="min-w-0">
                   <div className="text-[13px] font-semibold text-cream">
                     {o.productUrl ? (

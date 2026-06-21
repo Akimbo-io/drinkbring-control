@@ -42,6 +42,7 @@ export type CompetitorPriceRow = {
   productName: string;
   productSku: string | null;
   productUrl: string | null;          // our drinkbring.com page
+  productImage: string | null;        // our catalog product photo (CloudCart), for the row thumbnail
   ourPrice: number | null;
   lowestPrice: number | null;
   lowestShopId: string | null;
@@ -233,6 +234,7 @@ export type PriceOutlier = {
   productName: string;
   productSku: string | null;
   productUrl: string | null;
+  productImage: string | null;
   ourPrice: number;
   compPrice: number;        // EUR-normalized
   shopId: string;           // for the quarantine "Пренебрегни" → dismiss API
@@ -272,7 +274,7 @@ export async function getPriceOutliers(): Promise<PriceOutlier[]> {
   const { data, error } = await sb
     .from("products")
     .select(
-      `id, name, sku, price, url,
+      `id, name, sku, price, url, image,
        competitor_prices_latest!inner (
          shop_id, price, currency, url, match_confidence,
          competitor_shops ( name )
@@ -286,6 +288,7 @@ export async function getPriceOutliers(): Promise<PriceOutlier[]> {
     sku: string | null;
     price: number | null;
     url: string | null;
+    image: string | null;
     competitor_prices_latest: Array<{
       shop_id: string;
       price: number | null;
@@ -310,6 +313,7 @@ export async function getPriceOutliers(): Promise<PriceOutlier[]> {
         productName: p.name,
         productSku: p.sku,
         productUrl: p.url,
+        productImage: p.image ?? null,
         ourPrice: our,
         compPrice: comp,
         shopId: c.shop_id,
@@ -403,6 +407,7 @@ export async function getCompetitorPriceData(
     price: number | null;
     url: string | null;
     cloudcart_id: number | null;
+    image: string | null;
     competitor_prices_latest: Array<{
       shop_id: string;
       price: number | null;
@@ -422,7 +427,7 @@ export async function getCompetitorPriceData(
     const { data, error } = await sb
       .from("products")
       .select(
-        `id, name, sku, price, url, cloudcart_id,
+        `id, name, sku, price, url, cloudcart_id, image,
          competitor_prices_latest!inner (
            shop_id, price, currency, url, match_confidence, scrape_date,
            competitor_shops ( name )
@@ -491,6 +496,7 @@ export async function getCompetitorPriceData(
       productName: p.name,
       productSku: p.sku,
       productUrl: p.url,
+      productImage: p.image ?? null,
       ourPrice,
       lowestPrice: lowest.price,
       lowestShopId: lowest.shop_id,
