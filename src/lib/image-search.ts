@@ -341,20 +341,14 @@ async function serpApiLogo(brand: string): Promise<string | null> {
 }
 
 /**
- * Find a brand logo URL when Clearbit doesn't have it. Returns a URL that is
- * actually fetchable and is the plainest available brand mark:
- *  - rejects edition variants (Tennessee Fire) and same-name businesses (JD
- *    Apartments) via caption + URL scanning,
- *  - rejects tall portraits (those are bottle shots, not wordmarks),
- *  - prefers vector SVGs, then larger rasters,
- *  - validates each candidate over the wire and falls through to the Bing-proxied
- *    thumbnail when the original is hotlink-blocked (logotypes101/pluspng serve a
- *    167-byte stub to hotlinkers — same trap as product source photos).
- * Returns null when nothing usable is found — the caller skips the brand slide.
+ * DuckDuckGo brand-logo search with brand-aware scoring (works from a home IP).
+ * Picks the plainest brand mark: rejects edition variants (Tennessee Fire) and
+ * same-name businesses (JD Apartments) via caption + URL scanning, rejects tall
+ * portraits (bottle shots, not wordmarks), prefers vector SVGs then larger
+ * rasters, and validates over the wire. Returns null on any failure (including
+ * the datacenter block, where getVqd yields nothing) so the caller falls through.
  */
-export async function findLogoImage(brand: string): Promise<string | null> {
-  const b = brand.trim();
-  if (!b) return null;
+async function ddgLogo(b: string): Promise<string | null> {
   const query = `${b} logo png transparent`;
   try {
     const vqd = await getVqd(query);
@@ -399,8 +393,21 @@ export async function findLogoImage(brand: string): Promise<string | null> {
       if (await urlYieldsImage(r.image)) return r.image;
       if (r.thumbnail && (await urlYieldsImage(r.thumbnail))) return r.thumbnail;
     }
-    return (await bingLogo(b)) ?? (await serpApiLogo(b)); // keyless Bing first, then paid
+    return null;
   } catch {
-    return (await bingLogo(brand.trim())) ?? (await serpApiLogo(brand.trim())); // DDG blocked (Vercel)
+    return null;
   }
+}
+
+/**
+ * Find a brand logo URL for the (cosmetic) brand slide. Order mirrors the
+ * product search: free DuckDuckGo (home IP) -> free Bing (datacenter/Vercel) ->
+ * paid SerpAPI (only if keyed). Returns null when nothing usable is found, and
+ * the caller skips the slide. Crucially this chains PAST DuckDuckGo when it is
+ * blocked, instead of bailing out, so the brand slide works on Vercel too.
+ */
+export async function findLogoImage(brand: string): Promise<string | null> {
+  const b = brand.trim();
+  if (!b) return null;
+  return (await ddgLogo(b)) ?? (await bingLogo(b)) ?? (await serpApiLogo(b));
 }
