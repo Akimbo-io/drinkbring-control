@@ -50,12 +50,14 @@ export default function LoginPage() {
 
         {/* brand lockup */}
         <div className="relative z-10 flex items-center gap-3">
-          <div
-            className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-oxblood text-surface shadow-[inset_0_1px_0_hsl(0_0%_100%/0.22),0_8px_24px_-10px_hsl(0_0%_0%/0.6)]"
-            aria-hidden
-          >
-            <span className="display text-2xl font-bold">D</span>
-          </div>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/brand/drinkbring-logo.png"
+            alt="DrinkBring"
+            width={56}
+            height={56}
+            className="size-14 shrink-0 rounded-full ring-1 ring-surface/15 shadow-[0_8px_24px_-10px_hsl(0_0%_0%/0.6)]"
+          />
           <div className="leading-none">
             <div className="display text-lg font-semibold text-surface">DrinkBring</div>
             <div className="mt-0.5 font-mono text-[10.5px] uppercase tracking-[0.24em] text-surface/55">
