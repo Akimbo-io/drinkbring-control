@@ -193,6 +193,23 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
     [state],
   );
 
+  /* --- edit the description by hand --- */
+  // The description is always editable: you can write it from scratch, or let AI
+  // draft one and tweak it. A manual edit on a still-"pending" row promotes it to
+  // "review" once there's text (same status the AI path sets), and back to
+  // "pending" if cleared, so the badge reflects "ready to create". Other states
+  // (describing / creating / error) are left untouched.
+  const editDescription = React.useCallback(
+    (id: string, v: string) => {
+      const row = getRow(id);
+      const patch: Partial<ReviewRow> = { description: v };
+      if (row?.status === "pending" && v.trim()) patch.status = "review";
+      else if (row?.status === "review" && !v.trim()) patch.status = "pending";
+      patchRow(id, patch);
+    },
+    [getRow, patchRow],
+  );
+
   /* --- approve (generate description) --- */
   const startApprove = React.useCallback(
     async (id: string) => {
@@ -479,7 +496,7 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
                           row={row}
                           onGenerate={() => startApprove(row.id)}
                           onGenerateImages={(src?: string) => startImages(row.id, src)}
-                          onChange={(v) => patchRow(row.id, { description: v })}
+                          onChange={(v) => editDescription(row.id, v)}
                           onConfirm={() => confirmCreate(row.id)}
                           onClose={() => collapse(row.id)}
                         />
@@ -624,7 +641,7 @@ function ProductPanel({
       <div className="space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-[11px] uppercase tracking-[0.12em] text-brass">
-            <Icons.sparkles className="size-3.5" /> AI описание
+            <Icons.sparkles className="size-3.5" /> Описание
           </div>
           {hasDesc && !busy ? (
             <button
@@ -647,28 +664,32 @@ function ProductPanel({
             <div className="h-3 w-4/5 animate-pulse rounded bg-surface-2" />
             <div className="h-3 w-2/3 animate-pulse rounded bg-surface-2" />
           </div>
-        ) : hasDesc ? (
+        ) : (
           <>
+            {/* Always editable: write it by hand, or generate with AI and tweak. */}
             <Textarea
               value={row.description}
               disabled={creating}
               onChange={(e) => onChange(e.target.value)}
+              placeholder="Напиши описание тук на ръка, или го генерирай с AI и го редактирай."
               className="min-h-40 bg-surface text-[13px] leading-relaxed"
             />
-            <span className="text-[11px] text-cream-faint tabular-nums">{words} думи</span>
-          </>
-        ) : (
-          <div className="flex flex-col items-start gap-3 rounded-md border border-dashed border-line bg-surface/60 px-4 py-5">
-            <p className="text-[12px] text-cream-muted">
-              AI ще напише описание на български от името и категорията. Прегледай и редактирай, преди да създадеш.
-            </p>
-            {row.status === "error" && row.error ? (
+            {hasDesc ? (
+              <span className="text-[11px] text-cream-faint tabular-nums">{words} думи</span>
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] text-cream-faint">
+                  Можеш да пишеш на ръка или да генерираш чернова с AI.
+                </span>
+                <Button variant="secondary" size="sm" onClick={onGenerate} disabled={creating}>
+                  <Icons.wand className="size-3.5" /> Генерирай с AI
+                </Button>
+              </div>
+            )}
+            {row.status === "error" && !hasDesc && row.error ? (
               <p className="text-[12px] text-danger">⚠ {row.error}</p>
             ) : null}
-            <Button variant="primary" size="sm" onClick={onGenerate}>
-              <Icons.wand className="size-3.5" /> Генерирай описание
-            </Button>
-          </div>
+          </>
         )}
       </div>
 
