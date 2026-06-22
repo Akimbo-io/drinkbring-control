@@ -52,8 +52,8 @@ try {
   await page.screenshot({ path: `${OUT}/1-review-autoopen.png`, fullPage: true });
   log("review page captured (first row auto-open)");
 
-  // 3. Generate the description for the first product
-  await page.locator('button:has-text("Генерирай описание")').first().click();
+  // 3. Generate the description for the first product (empty-state AI button)
+  await page.locator('button:has-text("Генерирай с AI")').first().click();
   await page.waitForTimeout(1500);
   await page.screenshot({ path: `${OUT}/2-generating.png`, fullPage: true });
   log("generating captured");
