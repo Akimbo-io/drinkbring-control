@@ -24,6 +24,8 @@
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { SEED_CALENDAR, type BlogBrief } from "@/lib/blog-standard";
 import { generateBlogPost } from "@/lib/blog-generate";
+import { generatePostImages } from "@/lib/blog-image";
+import type { Charge } from "@/lib/credits/pricing";
 
 export type AutoDraftSummary = {
   ok: boolean;
@@ -37,6 +39,11 @@ export type AutoDraftSummary = {
   productsUsed?: number;
   warnings?: string[];
   error?: string;
+  /** Cover + in-article hero step, run right after the draft is written so an
+   *  auto-draft is never born coverless. Fail-soft: a failure here still ships the
+   *  draft (text-only). `charge` is the real image spend the cron route meters as
+   *  system spend. */
+  image?: { ok: boolean; imagesOk?: number; charge?: Charge; error?: string };
 };
 
 function sofiaDate(): string {
@@ -140,6 +147,24 @@ export async function generateDailyDraft(
   };
 
   const result = await generateBlogPost(brief);
+
+  // Cover + in-article hero, the same step the one-click „Нова статия" button
+  // runs — so the daily draft is complete, not a placeholder-coverless stub.
+  // Fail-soft: the draft row is already saved, so any image error (or a near-cap
+  // timeout on Hobby) degrades to a text-only draft the operator can illustrate
+  // from the card. Spend is metered as SYSTEM spend by the cron route, not blocked.
+  let image: AutoDraftSummary["image"];
+  if (result.ok && result.id != null) {
+    try {
+      const img = await generatePostImages(result.id);
+      image = img.ok
+        ? { ok: true, imagesOk: img.meta.imagesOk, charge: img.charge }
+        : { ok: false, error: img.error };
+    } catch (e) {
+      image = { ok: false, error: (e as Error).message };
+    }
+  }
+
   return {
     ok: result.ok,
     enabled,
@@ -151,5 +176,6 @@ export async function generateDailyDraft(
     productsUsed: result.productsUsed,
     warnings: result.warnings,
     error: result.error,
+    image,
   };
 }
