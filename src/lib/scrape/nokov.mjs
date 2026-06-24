@@ -148,9 +148,17 @@ export async function* listProducts() {
         break;
       }
       if (batch.length === 0) break; // out-of-range offset → category done
-      const fresh = batch.filter((r) => !seen.has(r.url));
+      // Dedupe against everything seen so far AND within this page: a page can
+      // list the same product card twice, and two identical (shop_id, url) rows
+      // in one upsert batch trip Postgres' "ON CONFLICT ... cannot affect row a
+      // second time". Add to `seen` as we go so the in-page duplicate is dropped.
+      const fresh = [];
+      for (const r of batch) {
+        if (seen.has(r.url)) continue;
+        seen.add(r.url);
+        fresh.push(r);
+      }
       if (fresh.length === 0) break; // fully-repeated page → category done
-      for (const r of fresh) seen.add(r.url);
       log(`  ${id}/${slug} @${offset} → ${fresh.length} products`);
       yield* fresh;
     }
