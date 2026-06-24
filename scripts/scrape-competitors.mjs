@@ -18,8 +18,10 @@ import * as whiskeybrands from "./scrape/whiskeybrands.mjs";
 import * as whiskystore from "./scrape/whiskystore.mjs";
 import * as meik98 from "./scrape/meik98.mjs";
 import * as didico from "./scrape/didico.mjs";
+import * as nokov from "./scrape/nokov.mjs";
+import * as avanti from "./scrape/avanti.mjs";
 
-const ADAPTERS = [partydrinks, drinkstrade, sidshop, whiskeybrands, whiskystore, meik98, didico];
+const ADAPTERS = [partydrinks, drinkstrade, sidshop, whiskeybrands, whiskystore, meik98, didico, nokov, avanti];
 
 const argv = (() => {
   const a = process.argv.slice(2);

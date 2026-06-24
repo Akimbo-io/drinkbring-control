@@ -6,10 +6,12 @@
  *      belt-and-suspenders for events we may have missed (Vercel deploy
  *      window, CloudCart delivery failures, etc).
  *
- *   2. Competitor scrape — fire all 4 working shops in parallel. Wall-clock
- *      becomes the slowest single shop (~2–3 min) instead of their sum.
- *      Skipped shops: whiskystore + meik98 (CF-protected, require captured
- *      cookie state which the cron environment doesn't have).
+ *   2. Competitor scrape — fire all working shops in parallel. Wall-clock
+ *      becomes the slowest single shop instead of their sum. whiskystore is
+ *      now a plain-fetch CloudCart adapter (the old Cloudflare/Playwright
+ *      version is gone), and nokov (nokovandson.com) + avanti (avanti-bg.com)
+ *      are newly added. Still skipped: meik98 (Cloudflare-gated — needs a
+ *      browser the cron environment doesn't have).
  *
  *   3. Match — run the fuzzy matcher over the freshly-scraped raw rows.
  *
@@ -24,6 +26,9 @@ import * as drinkstrade from "@/lib/scrape/drinkstrade.mjs";
 import * as sid from "@/lib/scrape/sid-shop.mjs";
 import * as whiskeybrands from "@/lib/scrape/whiskeybrands.mjs";
 import * as didico from "@/lib/scrape/didico.mjs";
+import * as whiskystore from "@/lib/scrape/whiskystore.mjs";
+import * as nokov from "@/lib/scrape/nokov.mjs";
+import * as avanti from "@/lib/scrape/avanti.mjs";
 import { buildIndex, findMatches } from "@/lib/scrape/matcher.mjs";
 import { collectDiscounts } from "@/lib/scrape/drinkbring-discounts.mjs";
 import { getWrongMatchKeys, dismissalKey } from "@/lib/competitors";
@@ -39,6 +44,9 @@ const ADAPTERS: Adapter[] = [
   sid as unknown as Adapter,
   whiskeybrands as unknown as Adapter,
   didico as unknown as Adapter,
+  whiskystore as unknown as Adapter,
+  nokov as unknown as Adapter,
+  avanti as unknown as Adapter,
 ];
 
 export type CronStageResult = {
