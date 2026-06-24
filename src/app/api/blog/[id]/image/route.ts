@@ -2,10 +2,10 @@
  * POST /api/blog/[id]/image — generate AI images for a draft.
  *
  * Thin wrapper over lib/blog-image.generatePostImages (the shared image step,
- * also run by the daily auto-draft cron). This route owns the interactive bits:
- * auth, the pre-flight credit gate, activity logging and user-attributed
- * metering. The actual image pipeline (hero + cover, refs, compositing, storage,
- * body re-render) lives in the lib so both callers stay in lock-step.
+ * also run by the autonomous loop). This route owns the interactive bits: auth,
+ * the pre-flight credit gate, activity logging and user-attributed metering. The
+ * actual pipeline (hero + cover, refs, compositing, storage, body re-render)
+ * lives in the lib so both callers stay in lock-step.
  */
 import { NextResponse } from "next/server";
 import { generatePostImages } from "@/lib/blog-image";

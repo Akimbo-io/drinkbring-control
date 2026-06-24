@@ -107,6 +107,11 @@ type RawCompetitorProduct = {
   url: string | null;
   cloudcart_id: number | null;
   image: string | null;
+  // Storefront state from sync (cloudcart.ts toProductRow): "InStock" |
+  // "OutOfStock" | "Discontinued". "OutOfStock" means active:"no"/draft — the
+  // product is switched off and its public page 404s. "Discontinued" (is_hidden)
+  // is only hidden from browse; the direct product page still resolves (200).
+  availability: string | null;
   competitor_prices_latest: Array<{
     shop_id: string;
     price: number | null;
@@ -133,7 +138,7 @@ async function fetchCompetitorProducts(
     const { data, error } = await sb
       .from("products")
       .select(
-        `id, name, sku, price, url, cloudcart_id, image,
+        `id, name, sku, price, url, cloudcart_id, image, availability,
          competitor_prices_latest!inner (
            shop_id, price, currency, url, match_confidence, scrape_date,
            competitor_shops ( name )
@@ -163,7 +168,7 @@ const getCachedCompetitorProducts = unstable_cache(
       sb as unknown as NonNullable<Awaited<ReturnType<typeof client>>>,
     );
   },
-  ["competitor-products-raw-v1"],
+  ["competitor-products-raw-v2"],
   { tags: [COMPETITOR_PRICES_TAG], revalidate: 60 * 60 * 24 },
 );
 
@@ -346,9 +351,12 @@ export async function getCompetitorShops(): Promise<CompetitorShop[]> {
     for (const r of hit ?? []) scrapedIds.add(r.shop_id);
   }
 
+  // Only the active roster: retired shops (defunct domains, no live store) are
+  // flagged active=false so they stop showing as permanently "red" here.
   const { data, error } = await sb
     .from("competitor_shops")
     .select("id, name, domain, url, active")
+    .eq("active", true)
     .order("name", { ascending: true });
   if (error) return [];
   return (data ?? []).map((s) => ({ ...s, scraped: scrapedIds.has(s.id) })) as CompetitorShop[];
@@ -476,6 +484,10 @@ export async function getPriceOutliers(): Promise<PriceOutlier[]> {
 
   const out: PriceOutlier[] = [];
   for (const p of products) {
+    // Same as the comparison: switched-off products (active:"no") have no live
+    // storefront page (their links 404), so keep them out of the review strip
+    // too. "Discontinued" (is_hidden) pages still resolve, so they stay.
+    if (p.availability === "OutOfStock") continue;
     // Judge the outlier ratio on the effective (discounted) price too.
     const our = effectivePrice(p.price, discountMap.get(p.id)).price;
     if (our == null || our <= 0) continue;
@@ -615,6 +627,13 @@ export async function getCompetitorPriceData(
 
   const allRows: CompetitorPriceRow[] = [];
   for (const p of products) {
+    // Skip switched-off products. CloudCart still returns deactivated products
+    // over the API (active:"no" / draft, not yet deleted), so the sync ingests
+    // them and mints a /product/<handle> URL the public site 404s on. They
+    // aren't actionable here either (you can't re-price something off the
+    // shelf), so they don't belong in the monitor. "Discontinued" (is_hidden)
+    // is NOT skipped — those pages still resolve (200), only hidden from browse.
+    if (p.availability === "OutOfStock") continue;
     const comps = p.competitor_prices_latest
       .map((c) => ({ ...c, price: toEur(c.price, c.currency) }))
       .filter((c) => c.price != null)

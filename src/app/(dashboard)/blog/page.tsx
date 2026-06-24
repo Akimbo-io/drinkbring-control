@@ -3,8 +3,11 @@ import { ModeBanner } from "@/components/ui/mode-badge";
 import { NewArticleButton } from "@/components/blog/composer";
 import { BlogQueue } from "@/components/blog/blog-queue";
 import { CadenceRail } from "@/components/blog/cadence-rail";
+import { AutonomousToggle } from "@/components/blog/autonomous-toggle";
 import { getBlogPosts, getPublishedTimeline } from "@/lib/blog";
 import { computeCadence } from "@/lib/blog-cadence";
+import { isAutonomousBlogEnabled } from "@/lib/app-settings";
+import { getCurrentProfile } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -22,11 +25,14 @@ export default async function BlogPage() {
   // Master switch for live publishing — read server-side so the UI can show
   // the mode BEFORE anyone clicks publish (never leak the env name to users).
   const publishLive = process.env.BLOG_PUBLISH_ENABLED === "true";
-  const [posts, timeline] = await Promise.all([
+  const [posts, timeline, autonomousEnabled, profile] = await Promise.all([
     getBlogPosts(25),
     getPublishedTimeline(),
+    isAutonomousBlogEnabled(),
+    getCurrentProfile(),
   ]);
   const cadence = computeCadence(timeline, new Date());
+  const isOwner = profile?.role === "owner" && profile.active === true;
 
   return (
     <div className="mx-auto w-full max-w-6xl">
@@ -51,6 +57,16 @@ export default async function BlogPage() {
         {/* Brass rule under the masthead. */}
         <div className="mt-6 border-t border-brass/40" />
       </header>
+
+      {/* Autonomous mode toggle — sits above the work so its posture (off /
+          simulation / live) is the first thing seen. */}
+      <div className="mb-5">
+        <AutonomousToggle
+          initialEnabled={autonomousEnabled}
+          publishLive={publishLive}
+          canToggle={isOwner}
+        />
+      </div>
 
       {/* Training-mode warning stays unmissable, above the work. */}
       {!publishLive ? (

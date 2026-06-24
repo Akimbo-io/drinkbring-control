@@ -14,9 +14,9 @@
  * CloudCart as the post image.
  *
  * Extracted from the /api/blog/[id]/image route so BOTH the interactive route
- * (with auth + a credit gate) AND the daily auto-draft cron (system-metered,
- * fail-soft) run the exact same pipeline — a coverless cron draft was the gap
- * this closes. The pure image work lives here; callers own auth, the spend gate,
+ * (auth + a pre-flight credit gate) AND the autonomous loop (system-metered)
+ * run the exact same pipeline — an autonomous draft was born coverless without
+ * this. The pure image work lives here; callers own auth, the spend gate,
  * activity logging and metering (each attributes the charge to a user or system).
  */
 import {
@@ -39,31 +39,21 @@ export type PostImagesResult =
       title: string;
       heroUrl: string;
       thumbnailUrl: string;
-      warnings?: string[];
-      /** Real charge for what actually ran — callers record it (user or system). */
-      charge: Charge;
+      warnings: string[];
       meta: { imagesOk: number; hasRefs: boolean; refs: number };
+      charge: Charge;
     }
-  | {
-      ok: false;
-      error: string;
-      /** HTTP status hint so the route can map it; the cron just treats !ok as
-       *  "no cover this time" and ships the draft text-only. */
-      status: number;
-    };
+  | { ok: false; error: string; status: number };
 
 /**
- * Generate and attach the cover + in-article hero for one DRAFT post.
- *
- * Does NOT authenticate or gate on credits — that belongs to the caller (the
- * route gates interactive spend; the cron meters system spend without blocking).
- * Returns the computed charge so the caller records usage with the right actor.
+ * Generate + store the hero and cover for a draft, inject the hero into the
+ * body, and stamp cover_image_url. Returns the real image charge for the caller
+ * to meter. Does NOT gate on credits (the interactive route pre-flights that;
+ * the autonomous loop spends as system) and does NOT log activity.
  */
 export async function generatePostImages(postId: number): Promise<PostImagesResult> {
   const sb = getSupabaseAdminClient();
-  if (!sb) {
-    return { ok: false, error: "needs SUPABASE_SERVICE_ROLE_KEY configured", status: 503 };
-  }
+  if (!sb) return { ok: false, error: "needs SUPABASE_SERVICE_ROLE_KEY configured", status: 503 };
 
   const { data: row, error } = await sb
     .from("blog_posts")
@@ -85,25 +75,22 @@ export async function generatePostImages(postId: number): Promise<PostImagesResu
   const cluster = (row as { cluster: string | null }).cluster;
   const bodyHtml = (row as { body_html: string | null }).body_html ?? "";
 
-  // SEO-friendly object names from the post slug (transliterated Cyrillic→Latin),
-  // e.g. blog/42/top-uiskita-za-podaruk-cover.png instead of blog/42/thumbnail.png.
+  // SEO-friendly object names from the post slug (transliterated Cyrillic→Latin).
   const slugRaw = (row as { slug: string | null }).slug;
   const seoSlug = slugRaw && slugRaw.length > 0 ? slugRaw : slugify(title);
   const heroKey = `blog/${postId}/${seoSlug}`;
   const coverKey = `blog/${postId}/${seoSlug}-cover`;
 
-  // Extract product names from body and find real catalog images to use as references.
+  // Real catalog images as references so the actual bottles appear.
   const productNames = bodyHtml ? await extractBlogProducts(bodyHtml) : [];
   const refImageUrls = await findCatalogProductImages(productNames, cluster);
-
   const hasRefs = refImageUrls.length > 0;
+
   const heroPrompt = buildBlogHeroPrompt(title, cluster, hasRefs);
   const thumbPrompt = buildBlogThumbnailPrompt(title, cluster, hasRefs);
 
-  // Generate body hero + listing cover in parallel (gpt-image-2, b64 → Storage).
-  // If we have catalog product images, use the /edits endpoint so real bottles appear.
-  // The hero stays a clean photo; the cover gets the title + logo composited on
-  // before upload via the transform hook (lib/blog-cover).
+  // Hero (clean photo) + cover (title + logo composited on via the transform
+  // hook) in parallel. With refs, the /edits endpoint puts the real bottles in.
   const coverTransform = (buf: Buffer) => composeBlogCover(buf, title);
   const [heroResult, thumbResult] = await Promise.all([
     hasRefs
@@ -118,7 +105,7 @@ export async function generatePostImages(postId: number): Promise<PostImagesResu
     return { ok: false, error: heroResult.error, status: 502 };
   }
   const heroUrl = heroResult.url;
-  // Thumbnail failure is non-fatal — fall back to reusing the hero.
+  // Cover failure is non-fatal — fall back to reusing the hero.
   const thumbnailUrl = "error" in thumbResult ? heroUrl : thumbResult.url;
 
   const rer = await rerenderPost(postId, { heroUrl });
@@ -130,12 +117,11 @@ export async function generatePostImages(postId: number): Promise<PostImagesResu
     };
   }
 
-  // Store the thumbnail URL so the publish route can push it to CloudCart.
   await sb.from("blog_posts").update({ cover_image_url: thumbnailUrl } as never).eq("id", postId);
 
-  // Charge for what actually ran: 1 image if the cover fell back to the hero,
-  // 2 if both rendered; the /edits ref-input surcharge only when refs were used;
-  // plus the gpt-4o-mini product extraction whenever the body was scanned.
+  // Charge for what actually ran: 1 image if the cover fell back to the hero, 2
+  // if both rendered; the /edits ref surcharge only with refs; plus the
+  // gpt-4o-mini product extraction whenever the body was scanned.
   const imagesOk = 1 + ("error" in thumbResult ? 0 : 1);
   const perImage = UNIT_USD.gptImage + (hasRefs ? UNIT_USD.gptImageRefSurcharge : 0);
   const rawUsd = imagesOk * perImage + (bodyHtml ? UNIT_USD.extract : 0);
@@ -146,8 +132,8 @@ export async function generatePostImages(postId: number): Promise<PostImagesResu
     title,
     heroUrl,
     thumbnailUrl,
-    warnings: rer.warnings,
-    charge,
+    warnings: rer.warnings ?? [],
     meta: { imagesOk, hasRefs, refs: refImageUrls.length },
+    charge,
   };
 }

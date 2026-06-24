@@ -276,6 +276,20 @@ export const BRAND_ALIASES = new Map([
   ["ванилия",     "vanilla"],
   ["праскова",    "peach"],
   ["ананас",      "pineapple"],
+  // Competitor brand recoveries (data-driven, 2026-06-24). Top un-aliased
+  // Cyrillic brands among unmatched avanti/nokov rows whose Latin target is
+  // present in our catalog (count in parens). Spelling variants of existing
+  // entries plus a few real gin/champagne brands. Grapes and wine-styles
+  // (prosecco/chardonnay/merlot/…) are deliberately omitted — they are generic
+  // descriptors, not brand-distinctive, so aliasing them only adds false wine
+  // matches.
+  ["гордънс",      "gordon"],       // (15) Gordon's gin — "ъ" spelling (cf. гордонс)
+  ["моет",         "moet"],         // (15) Moët — full spelling (cf. "мое")
+  ["бифитър",      "beefeater"],    // (13) Beefeater gin
+  ["бийфитър",     "beefeater"],
+  ["гленморанж",   "glenmorangie"], // (7)  spelling variant of гленмор/гленморанджи
+  ["аперол",       "aperol"],       // (6)  Aperol
+  ["пълтни",       "pulteney"],     // (2)  Old Pulteney
 ]);
 
 /**
