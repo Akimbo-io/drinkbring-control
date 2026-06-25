@@ -22,6 +22,7 @@ import { isBufferConfigured, listChannels, createPost } from "@/lib/buffer";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getAuthUser, unauthorized } from "@/lib/auth";
 import { logActivity } from "@/lib/activity-log";
+import { isLiveMode } from "@/lib/app-settings";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -170,7 +171,7 @@ export async function POST(req: Request) {
   };
 
   const channelLabel = `Публикация в ${channelName ?? post.channel}`;
-  const liveEnabled = process.env.SOCIAL_PUBLISH_ENABLED === "true";
+  const liveEnabled = await isLiveMode();
   if (body.dry_run === true || !liveEnabled) {
     await logActivity({
       action: "social.publish",
@@ -185,7 +186,7 @@ export async function POST(req: Request) {
     return NextResponse.json({
       ok: true,
       dry_run: true,
-      reason: body.dry_run === true ? "requested" : "publish disabled by env (SOCIAL_PUBLISH_ENABLED)",
+      reason: body.dry_run === true ? "requested" : "тренировъчен режим (live_mode off)",
       plan,
     });
   }

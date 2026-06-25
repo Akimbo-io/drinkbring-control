@@ -6,6 +6,7 @@
  * - getPushCounts()     — cheap totals from the push log (live vs simulated)
  */
 import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { isLiveMode } from "@/lib/app-settings";
 
 export type PendingPushRow = {
   id: number;
@@ -141,6 +142,12 @@ export async function getRecentPushes(limit = 20): Promise<PushLogRow[]> {
   return (data ?? []) as PushLogRow[];
 }
 
-export function isLivePushEnabled(): boolean {
-  return process.env.CLOUDCART_PUSH_ENABLED === "true";
+/**
+ * Whether approved pushes write to the live shop. Now governed by the single
+ * master switch (app_settings.live_mode, db/042) instead of a per-surface env
+ * flag, so the catalog/competitors/log badges track the same toggle as the
+ * commit routes. Async because the switch is read from the DB.
+ */
+export async function isLivePushEnabled(): Promise<boolean> {
+  return isLiveMode();
 }

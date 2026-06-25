@@ -72,7 +72,7 @@ export default async function CompetitorsPage({
 
   const shopsCount = shops.length;
   const stale = anchorDate != null && anchorDate < todaySofia();
-  const liveEnabled = isLivePushEnabled();
+  const liveEnabled = await isLivePushEnabled();
 
   // Eligible apply queue for THIS page: run the pricing rules over the loaded
   // rows; only rows with a CloudCart id AND a credible undercut produce a

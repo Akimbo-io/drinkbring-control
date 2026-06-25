@@ -6,7 +6,7 @@ import { CadenceRail } from "@/components/blog/cadence-rail";
 import { AutonomousToggle } from "@/components/blog/autonomous-toggle";
 import { getBlogPosts, getPublishedTimeline } from "@/lib/blog";
 import { computeCadence } from "@/lib/blog-cadence";
-import { isAutonomousBlogEnabled } from "@/lib/app-settings";
+import { isAutonomousBlogEnabled, isLiveMode } from "@/lib/app-settings";
 import { getCurrentProfile } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
@@ -23,13 +23,13 @@ const HOW_STEPS = [
 
 export default async function BlogPage() {
   // Master switch for live publishing — read server-side so the UI can show
-  // the mode BEFORE anyone clicks publish (never leak the env name to users).
-  const publishLive = process.env.BLOG_PUBLISH_ENABLED === "true";
-  const [posts, timeline, autonomousEnabled, profile] = await Promise.all([
+  // the mode BEFORE anyone clicks publish.
+  const [posts, timeline, autonomousEnabled, profile, publishLive] = await Promise.all([
     getBlogPosts(25),
     getPublishedTimeline(),
     isAutonomousBlogEnabled(),
     getCurrentProfile(),
+    isLiveMode(),
   ]);
   const cadence = computeCadence(timeline, new Date());
   const isOwner = profile?.role === "owner" && profile.active === true;

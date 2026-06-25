@@ -23,6 +23,7 @@ import { getProductWithVariant, patchVariantPrice } from "@/lib/cloudcart";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getAuthUser, unauthorized } from "@/lib/auth";
 import { logActivity } from "@/lib/activity-log";
+import { isLiveMode } from "@/lib/app-settings";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -112,7 +113,7 @@ export async function POST(req: Request) {
     ? Number(body.lowest_competitor_eur)
     : null;
   const dryRun = body.dry_run === true;
-  const liveEnabled = process.env.CLOUDCART_PUSH_ENABLED === "true";
+  const liveEnabled = await isLiveMode();
   const sb = await getSupabaseServerClient();
 
   const writeLog = async (
@@ -156,7 +157,7 @@ export async function POST(req: Request) {
     const { data: logId, error: logErr } = await writeLog(
       "dry_run",
       null,
-      liveEnabled ? null : "CLOUDCART_PUSH_ENABLED=false",
+      liveEnabled ? null : "тренировъчен режим (live_mode off)",
     );
     if (logErr) console.error("price commit (dry-run) log insert failed:", logErr.message);
     await logEvent("проба", "dry_run");

@@ -9,10 +9,10 @@
  * Gates, in order:
  *   1. Post must exist, have body content, and no unfilled [ДАННИ:] placeholder.
  *   2. Already-published posts (cloudcart_post_id set) are rejected — 409.
- *   3. Master env switch BLOG_PUBLISH_ENABLED must be "true" for a live POST;
- *      otherwise (or with dryRun) it returns the plan it WOULD send and writes
- *      nothing to CloudCart. This is what keeps autonomous mode a SIMULATION
- *      until the team explicitly enables real publishing.
+ *   3. Master switch live mode (app_settings.live_mode, db/042) must be ON for a
+ *      live POST; otherwise (or with dryRun) it returns the plan it WOULD send
+ *      and writes nothing to CloudCart. This is what keeps autonomous mode a
+ *      SIMULATION until an owner flips the dashboard to live from Настройки.
  *
  * On a live publish it pushes to CloudCart, PATCHes the cover thumbnail
  * (fail-soft), marks the row published, and logs a blog.publish activity event
@@ -21,6 +21,7 @@
 import { createBlogPost } from "@/lib/cloudcart";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { logActivity } from "@/lib/activity-log";
+import { isLiveMode } from "@/lib/app-settings";
 
 export type PublishPlan = {
   post_id: number;
@@ -135,7 +136,7 @@ export async function publishBlogPost(
     open_warnings: post.warnings?.length ?? 0,
   };
 
-  const liveEnabled = process.env.BLOG_PUBLISH_ENABLED === "true";
+  const liveEnabled = await isLiveMode();
   if (opts.dryRun === true || !liveEnabled) {
     return {
       ok: true,
@@ -143,7 +144,7 @@ export async function publishBlogPost(
       reason:
         opts.dryRun === true
           ? "requested"
-          : "publish disabled by env (BLOG_PUBLISH_ENABLED)",
+          : "тренировъчен режим (live_mode off)",
       plan,
       status: 200,
     };
