@@ -358,7 +358,7 @@ function productCard(p: ShortlistProduct, bestFor: string, rank: number): string
   // bottle floats cleanly on the white card (no grey tile needed).
   const badge = `<span style="position:absolute;top:-6px;left:-6px;width:30px;height:30px;display:inline-flex;align-items:center;justify-content:center;background:${INK};color:${BRASS};font-family:${SERIF};font-size:15px;font-weight:700;border-radius:50%;box-shadow:0 2px 7px rgba(0,0,0,0.18);">${rank}</span>`;
   const tag = bestFor
-    ? `<span style="display:inline-block;background:#faf4e8;color:${BRASS_DK};border:1px solid #ecdcbf;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:5px 11px;border-radius:999px;white-space:nowrap;">&#9733;&nbsp;${esc(bestFor)}</span>`
+    ? `<span style="display:inline-block;background:#faf4e8;color:${BRASS_DK};border:1px solid #ecdcbf;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:5px 11px;border-radius:999px;flex:0 1 auto;max-width:100%;">&#9733;&nbsp;${esc(bestFor)}</span>`
     : "";
   return `  <div style="max-width:580px;margin:24px auto;border:1px solid #ededed;border-radius:16px;background:#ffffff;box-shadow:0 8px 26px rgba(20,20,30,0.07);">
     <div style="display:flex;gap:22px;align-items:center;padding:22px 26px;">
@@ -367,8 +367,8 @@ function productCard(p: ShortlistProduct, bestFor: string, rank: number): string
         <img src="${esc(p.image)}" alt="${esc(name)}" style="width:132px;height:auto;display:block;border-radius:6px;">
       </div>
       <div style="flex:1;min-width:0;">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:9px;">
-          <span style="font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:${MUTED};">${esc(p.category)}</span>
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px 10px;margin-bottom:9px;">
+          <span style="font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:${MUTED};white-space:nowrap;flex:0 0 auto;">${esc(p.category)}</span>
           ${tag}
         </div>
         <div style="font-family:${SERIF};font-size:22px;font-weight:700;line-height:1.22;color:#1a1a1a;margin-bottom:11px;">${esc(name)}</div>
