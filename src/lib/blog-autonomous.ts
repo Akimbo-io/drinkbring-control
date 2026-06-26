@@ -22,11 +22,9 @@
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getPublishedTimeline } from "@/lib/blog";
 import { computeCadence, type Cadence } from "@/lib/blog-cadence";
-import { generateDailyDraft } from "@/lib/blog-autodraft";
-import { generatePostImages } from "@/lib/blog-image";
+import { generateDailyDraft, type AutoDraftSummary } from "@/lib/blog-autodraft";
 import { publishBlogPost } from "@/lib/blog-publish";
 import { isAutonomousBlogEnabled } from "@/lib/app-settings";
-import type { Charge } from "@/lib/credits/pricing";
 
 export const AUTONOMOUS_CONFIG = {
   /** Min whole days between autonomous publishes — a steady rhythm beats bursts
@@ -142,7 +140,7 @@ export type AutonomousSummary = {
     ok: boolean;
     error?: string;
     wordCount?: number;
-    image?: { ok: boolean; imagesOk?: number; charge?: Charge; error?: string };
+    image?: AutoDraftSummary["image"];
   };
   error?: string;
 };
@@ -192,8 +190,20 @@ export async function runAutonomousBlog(
         reason: `${drafts.length} чернови чакат преглед — не генерирам нови`,
       };
     }
-    // Generate a draft (text), then add its cover + hero so it's publishable.
+    // generateDailyDraft produces a COMPLETE draft (text + cover/hero), so the
+    // loop just generates and checks it — no separate image step here (that
+    // would double-generate). The image spend rides along in gen.image for the
+    // cron route to meter; a coverless draft (image step failed) simply isn't
+    // auto-published this run and waits for a human.
     const gen = await generateDailyDraft({ force: true });
+    generated = {
+      id: gen.id ?? null,
+      title: gen.title,
+      ok: gen.ok,
+      error: gen.error,
+      wordCount: gen.wordCount,
+      image: gen.image,
+    };
     if (!gen.ok || gen.id == null) {
       return {
         ok: false,
@@ -201,31 +211,10 @@ export async function runAutonomousBlog(
         cadence: cadenceLite,
         decision,
         action: "generated_only",
-        generated: { id: gen.id ?? null, title: gen.title, ok: gen.ok, error: gen.error, wordCount: gen.wordCount },
+        generated,
         error: gen.error ?? "генерирането на чернова не успя",
       };
     }
-
-    // Cover + in-article hero (same pipeline as the „Добави снимки" button).
-    // Fail-soft: a draft with no cover simply isn't auto-published this run —
-    // it waits for a human rather than going live coverless.
-    let image: NonNullable<AutonomousSummary["generated"]>["image"];
-    try {
-      const img = await generatePostImages(gen.id);
-      image = img.ok
-        ? { ok: true, imagesOk: img.meta.imagesOk, charge: img.charge }
-        : { ok: false, error: img.error };
-    } catch (e) {
-      image = { ok: false, error: (e as Error).message };
-    }
-    generated = {
-      id: gen.id,
-      title: gen.title,
-      ok: gen.ok,
-      error: gen.error,
-      wordCount: gen.wordCount,
-      image,
-    };
 
     const fresh = await fetchUnpublishedDrafts(sb);
     target = fresh.find((d) => d.id === gen.id && isPublishable(d)) ?? null;
@@ -239,9 +228,9 @@ export async function runAutonomousBlog(
         decision,
         action: "generated_only",
         generated,
-        reason: image.ok
+        reason: generated.image?.ok
           ? "новата чернова се нуждае от преглед преди публикуване"
-          : `черновата е готова, но изображенията не успяха: ${image.error ?? "грешка"}`,
+          : `черновата е готова, но изображенията не успяха: ${generated.image?.error ?? "грешка"}`,
       };
     }
   }

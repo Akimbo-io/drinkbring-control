@@ -3,8 +3,9 @@
  *
  * Agent 03's daily auto-draft. Caller: Supabase pg_cron via pg_net.http_post at
  * 04:00 UTC (07:00 Sofia) — after the 03:00 sync, before the 05:00 digest, so a
- * fresh draft is waiting in „Чернови" each morning. Generates ONE draft from
- * SEED_CALENDAR; nothing is published (the publish route keeps its own gate).
+ * fresh draft is waiting in „Чернови" each morning. Generates ONE draft (article
+ * text + cover/hero images, same as the „Нова статия" button) from SEED_CALENDAR;
+ * nothing is published (the publish route keeps its own gate).
  *
  * Auth: X-Cron-Secret header matched constant-time against env.CRON_SECRET.
  * Enable: set BLOG_AUTODRAFT_ENABLED=true (default off so daily Claude spend is
@@ -25,7 +26,9 @@ import { costOf } from "@/lib/credits/pricing";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 300; // one Claude article: ~1–3 min
+export const maxDuration = 300; // Vercel Hobby cap. Article ~2min + cover/hero
+// ~1–2min run serially; the image step is fail-soft (see blog-autodraft), so a
+// near-cap timeout still ships the already-saved draft, just text-only.
 
 function safeSecretEq(a: string | null, b: string | undefined): boolean {
   if (!a || !b) return false;
@@ -76,6 +79,26 @@ export async function POST(req: Request) {
         entityId: summary.id ?? null,
         entityLabel: summary.title ?? "Авто-чернова",
         metadata: { auto: true, words: summary.wordCount },
+      },
+      { system: true },
+    );
+  }
+
+  // The cover/hero step now runs inline in the draft generator. Charge the real
+  // image cost (computed from how many images actually rendered) as system spend.
+  // A skipped or failed image step simply carries no charge — never blocked.
+  if (summary.image?.ok && summary.image.charge) {
+    const c = summary.image.charge;
+    await recordUsage(
+      {
+        action: "blog.image",
+        credits: c.credits,
+        rawUsd: c.rawUsd,
+        rawEur: c.rawEur,
+        entityType: "blog_post",
+        entityId: summary.id ?? null,
+        entityLabel: summary.title ?? "Авто-чернова",
+        metadata: { auto: true, images: summary.image.imagesOk },
       },
       { system: true },
     );
