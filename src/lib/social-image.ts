@@ -411,17 +411,31 @@ export async function findCatalogProductImages(
   type ProductRow = { image: string | null };
 
   for (const name of productNames.slice(0, 4)) {
-    const brand = name.split(/\s+/)[0];
-    const { data } = await (sb
-      .from("products")
-      .select("image")
-      .not("image", "is", null)
-      .ilike("name", `%${brand}%`)
-      .limit(1)
-      .maybeSingle() as unknown as Promise<{ data: ProductRow | null }>);
-    if (data?.image && !images.includes(data.image)) {
-      images.push(data.image);
+    // Match MOST-SPECIFIC first so a distinctive product never falls through to a
+    // different one that merely shares its first word: "Monkey 47 Gin" must hit
+    // "Monkey 47" (gin), NOT "Monkey Shoulder" (whisky). The bare first-word brand
+    // is ambiguous, so it's only the last resort — reached only when nothing more
+    // specific exists. order("name") keeps the pick deterministic, not arbitrary.
+    const tokens = name.trim().split(/\s+/).filter(Boolean);
+    const terms = [name.trim(), tokens.slice(0, 2).join(" "), tokens[0]]
+      .map((t) => t.trim())
+      .filter((t, i, a) => t.length > 1 && a.indexOf(t) === i);
+    let picked: string | null = null;
+    for (const term of terms) {
+      const { data } = await (sb
+        .from("products")
+        .select("image")
+        .not("image", "is", null)
+        .ilike("name", `%${term}%`)
+        .order("name", { ascending: true })
+        .limit(1)
+        .maybeSingle() as unknown as Promise<{ data: ProductRow | null }>);
+      if (data?.image) {
+        picked = data.image;
+        break;
+      }
     }
+    if (picked && !images.includes(picked)) images.push(picked);
   }
 
   // Back-fill up to 3 images from the cluster if we didn't find named products
