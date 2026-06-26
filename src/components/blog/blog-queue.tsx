@@ -73,6 +73,12 @@ export function BlogQueue({
   );
   const [query, setQuery] = React.useState("");
   const [warningsOnly, setWarningsOnly] = React.useState(false);
+  // Collapsed by default: show only the top 3 (featured + 2). Re-collapses
+  // whenever the tab / search / warnings filter changes.
+  const [expanded, setExpanded] = React.useState(false);
+  React.useEffect(() => {
+    setExpanded(false);
+  }, [segment, query, warningsOnly]);
 
   const filtered = React.useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -103,6 +109,12 @@ export function BlogQueue({
     () => (featured ? filtered.filter((p) => p.id !== featured.id) : filtered),
     [filtered, featured],
   );
+
+  // Top-3 default: the featured lead + 2 grid cards. The remainder hides behind
+  // a "Покажи още" toggle so the page opens compact instead of a long scroll.
+  const COLLAPSED_GRID = 2;
+  const visibleRest = expanded ? rest : rest.slice(0, COLLAPSED_GRID);
+  const hiddenCount = rest.length - visibleRest.length;
 
   const reset = () => {
     setSegment("all");
@@ -245,9 +257,9 @@ export function BlogQueue({
                 publishLive={publishLive}
                 variant="featured"
               />
-              {rest.length > 0 ? (
+              {visibleRest.length > 0 ? (
                 <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-                  {rest.map((p) => (
+                  {visibleRest.map((p) => (
                     <ArticleCard
                       key={p.id}
                       post={p}
@@ -255,6 +267,24 @@ export function BlogQueue({
                       variant="grid"
                     />
                   ))}
+                </div>
+              ) : null}
+              {rest.length > COLLAPSED_GRID ? (
+                <div className="flex justify-center pt-1">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setExpanded((v) => !v)}
+                    aria-expanded={expanded}
+                  >
+                    <Icons.chevronDown
+                      className={cn("transition-transform", expanded && "rotate-180")}
+                      aria-hidden
+                    />
+                    {expanded
+                      ? "Покажи по-малко"
+                      : `Покажи още ${hiddenCount} ${hiddenCount === 1 ? "статия" : "статии"}`}
+                  </Button>
                 </div>
               ) : null}
             </>
