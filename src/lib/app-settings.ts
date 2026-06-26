@@ -41,7 +41,7 @@ export async function setSetting(
 
 /* ── blog_autonomous: the fully-autonomous blog flag ────────────────────────
  * `enabled` only turns the cadence-driven generate→publish LOOP on. Real
- * publishing still requires BLOG_PUBLISH_ENABLED=true (env); while that is off
+ * publishing still requires live mode (see isLiveMode below); while that is off
  * the loop runs in simulation and writes nothing live. */
 export async function isAutonomousBlogEnabled(): Promise<boolean> {
   const v = await getSetting<{ enabled?: boolean }>("blog_autonomous");
@@ -53,4 +53,29 @@ export async function setAutonomousBlog(
   updatedBy?: string | null,
 ): Promise<{ ok: boolean; error?: string }> {
   return setSetting("blog_autonomous", { enabled }, updatedBy);
+}
+
+/* ── live_mode: the master test/live switch (db/042) ─────────────────────────
+ * The single gate that decides whether the dashboard's APPROVED actions WRITE
+ * to the real shop (live) or only SIMULATE (test). Replaces the per-surface env
+ * flags BLOG_PUBLISH_ENABLED / SOCIAL_PUBLISH_ENABLED / CLOUDCART_PUSH_ENABLED.
+ *
+ * The safe state is the fallback: a missing row, an unconfigured admin client,
+ * or the env break-glass LIVE_MODE_LOCKED=true all resolve to test. The
+ * break-glass can only ever RESTRICT (force test) — it can never turn live on —
+ * so a dev can hard-kill live writes without touching the DB or the UI.
+ *
+ * Owner-only to flip (enforced in /api/settings/live-mode). The switch itself
+ * pushes nothing; it only decides whether the next manual approval is real. */
+export async function isLiveMode(): Promise<boolean> {
+  if (process.env.LIVE_MODE_LOCKED === "true") return false;
+  const v = await getSetting<{ enabled?: boolean }>("live_mode");
+  return v?.enabled === true;
+}
+
+export async function setLiveMode(
+  enabled: boolean,
+  updatedBy?: string | null,
+): Promise<{ ok: boolean; error?: string }> {
+  return setSetting("live_mode", { enabled }, updatedBy);
 }

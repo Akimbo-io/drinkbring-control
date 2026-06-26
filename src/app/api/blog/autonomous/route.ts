@@ -11,19 +11,19 @@
  */
 import { NextResponse } from "next/server";
 import { getAuthUser, getCurrentProfile, unauthorized, forbidden } from "@/lib/auth";
-import { isAutonomousBlogEnabled, setAutonomousBlog } from "@/lib/app-settings";
+import { isAutonomousBlogEnabled, setAutonomousBlog, isLiveMode } from "@/lib/app-settings";
 import { logActivity } from "@/lib/activity-log";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-function state(enabled: boolean) {
-  return { enabled, publishLive: process.env.BLOG_PUBLISH_ENABLED === "true" };
+async function state(enabled: boolean) {
+  return { enabled, publishLive: await isLiveMode() };
 }
 
 export async function GET() {
   if (!(await getAuthUser())) return unauthorized();
-  return NextResponse.json(state(await isAutonomousBlogEnabled()));
+  return NextResponse.json(await state(await isAutonomousBlogEnabled()));
 }
 
 export async function POST(req: Request) {

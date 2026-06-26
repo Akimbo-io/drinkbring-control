@@ -17,6 +17,8 @@ import { ResyncButton } from "@/components/settings/resync-button";
 import { getCurrentProfile } from "@/lib/auth";
 import { getMembers, type Member } from "@/lib/members";
 import { MembersManager } from "@/components/settings/members-manager";
+import { LiveModeCard } from "@/components/settings/live-mode-card";
+import { isLiveMode, isAutonomousBlogEnabled } from "@/lib/app-settings";
 
 const statusMeta: Record<
   IntegrationStatus,
@@ -82,10 +84,12 @@ const integrations: {
 ];
 
 export default async function SettingsPage() {
-  const [statuses, profile, members] = await Promise.all([
+  const [statuses, profile, members, liveMode, autonomousBlog] = await Promise.all([
     getIntegrationStatuses(),
     getCurrentProfile(),
     getMembers(),
+    isLiveMode(),
+    isAutonomousBlogEnabled(),
   ]);
   const isOwner = profile?.role === "owner" && profile.active;
 
@@ -108,7 +112,14 @@ export default async function SettingsPage() {
         description="Състоянието на връзките на таблото (магазин, AI и социални канали) и кой има достъп. Ключовете се пазят само на сървъра."
       />
 
-      {/* ===================== HEALTH PANEL (first) ===================== */}
+      {/* ===================== MODE (test vs live) ===================== */}
+      <LiveModeCard
+        initialEnabled={liveMode}
+        canManage={!!isOwner}
+        autonomousBlogOn={autonomousBlog}
+      />
+
+      {/* ===================== HEALTH PANEL ===================== */}
       <Card
         className="overflow-hidden"
         aria-labelledby="health-h"

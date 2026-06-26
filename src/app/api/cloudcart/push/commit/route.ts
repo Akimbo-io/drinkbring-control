@@ -20,6 +20,7 @@ import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { sanitizeHtml, MAX_DESCRIPTION_LENGTH } from "@/lib/sanitize";
 import { getAuthUser, unauthorized } from "@/lib/auth";
 import { logActivity } from "@/lib/activity-log";
+import { isLiveMode } from "@/lib/app-settings";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -116,8 +117,8 @@ export async function POST(req: Request) {
     }
   };
 
-  // Master safety switch — refuse all live PATCH unless explicitly enabled.
-  const liveEnabled = process.env.CLOUDCART_PUSH_ENABLED === "true";
+  // Master safety switch — refuse all live PATCH unless live mode is on.
+  const liveEnabled = await isLiveMode();
 
   const logEvent = (mode: "проба" | "на живо", status: "dry_run" | "pushed" | "failed") =>
     logActivity({
@@ -144,7 +145,7 @@ export async function POST(req: Request) {
         p_previous_text: previousText,
         p_pushed_text: text,
         p_http_status: null,
-        p_error_message: liveEnabled ? null : "CLOUDCART_PUSH_ENABLED=false",
+        p_error_message: liveEnabled ? null : "тренировъчен режим (live_mode off)",
       },
     );
     if (logErr) console.error("push commit (dry-run) log insert failed:", logErr.message);

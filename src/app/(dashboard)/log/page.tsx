@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 export default async function LogPage() {
   const entries = await getActivityLog(200);
-  const liveEnabled = isLivePushEnabled();
+  const liveEnabled = await isLivePushEnabled();
 
   return (
     <>

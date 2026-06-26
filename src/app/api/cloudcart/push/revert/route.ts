@@ -14,6 +14,7 @@ import { patchProductDescription } from "@/lib/cloudcart";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getAuthUser, unauthorized } from "@/lib/auth";
 import { logActivity } from "@/lib/activity-log";
+import { isLiveMode } from "@/lib/app-settings";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -42,10 +43,10 @@ export async function POST(req: Request) {
     );
   }
 
-  const liveEnabled = process.env.CLOUDCART_PUSH_ENABLED === "true";
+  const liveEnabled = await isLiveMode();
   if (!liveEnabled) {
     return NextResponse.json(
-      { error: "CLOUDCART_PUSH_ENABLED=false — refusing to revert" },
+      { error: "Таблото е в тренировъчен режим — връщането не променя магазина" },
       { status: 403 },
     );
   }

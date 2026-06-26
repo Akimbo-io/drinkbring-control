@@ -13,6 +13,7 @@ import { NewPostButton } from "@/components/social/new-post-modal";
 import { VideoPostButton } from "@/components/social/video-compose-modal";
 import { EmptyState } from "@/components/ui/empty";
 import { getSocialPostsResult, type SocialPost } from "@/lib/social";
+import { isLiveMode } from "@/lib/app-settings";
 
 const CHANNEL_LABEL: Record<SocialPost["channel"], PostCardData["channel"]> = {
   facebook: "Facebook",
@@ -57,7 +58,7 @@ function toCard(p: SocialPost): PostCardData {
 }
 
 export default async function SocialPage() {
-  const liveEnabled = process.env.SOCIAL_PUBLISH_ENABLED === "true";
+  const liveEnabled = await isLiveMode();
   const { posts: dbPosts, error: loadError } = await getSocialPostsResult(30);
   const posts: PostCardData[] = dbPosts.map(toCard);
   const ready = posts.filter((p) => p.status === "scheduled").length;

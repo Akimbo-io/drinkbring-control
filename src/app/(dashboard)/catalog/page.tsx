@@ -89,7 +89,7 @@ export default async function CatalogPage({
       getPushCounts(),
     ]);
 
-  const liveEnabled = isLivePushEnabled();
+  const liveEnabled = await isLivePushEnabled();
   const pushedIsTraining =
     !liveEnabled && pushCounts.pushed === 0 && pushCounts.simulated > 0;
   const pushedCount = pushedIsTraining ? pushCounts.simulated : pushCounts.pushed;
