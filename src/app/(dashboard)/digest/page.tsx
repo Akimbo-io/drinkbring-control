@@ -106,7 +106,7 @@ export default async function DigestPage() {
           />
 
           {/* ── Lead with oxblood drop-cap ────────────────────────────── */}
-          <p className="display mt-7 text-[19px] leading-[1.62] text-cream-muted [&::first-letter]:float-left [&::first-letter]:mr-3 [&::first-letter]:mt-1.5 [&::first-letter]:font-bold [&::first-letter]:text-[64px] [&::first-letter]:leading-[0.78] [&::first-letter]:text-oxblood-strong">
+          <p className="display mt-7 text-[19px] leading-[1.62] text-cream-muted [&::first-letter]:float-left [&::first-letter]:mr-3 [&::first-letter]:mt-1.5 [&::first-letter]:font-bold [&::first-letter]:text-[64px] [&::first-letter]:leading-[0.78] [&::first-letter]:text-brass">
             {latest.lead_md}
           </p>
 
@@ -189,19 +189,15 @@ export default async function DigestPage() {
 
           {/* ── Editor's note: paper card, oxblood left rule ──────────── */}
           {editorNote ? (
-            <aside className="relative mt-10 overflow-hidden rounded-r-xl border border-line bg-surface-2 px-6 py-5 shadow-sm">
-              <span
-                aria-hidden
-                className="absolute inset-y-0 left-0 w-[3px] bg-oxblood"
-              />
-              <div className="flex items-center gap-2 font-mono text-[10.5px] font-semibold uppercase tracking-[0.2em] text-oxblood-strong">
+            <aside className="mt-10 overflow-hidden rounded-2xl bg-cream px-7 py-6 shadow-lg">
+              <div className="flex items-center gap-2 font-mono text-[10.5px] font-semibold uppercase tracking-[0.2em] text-brass-glow">
                 <Icons.newspaper className="size-3.5" aria-hidden />
                 Препоръка на редактора
               </div>
-              <blockquote className="display mt-3 text-[21px] italic leading-[1.5] text-cream">
+              <blockquote className="display mt-3 text-[21px] font-semibold leading-[1.5] text-ink">
                 {editorNote}
               </blockquote>
-              <p className="mt-3.5 font-mono text-xs text-cream-faint">
+              <p className="mt-3.5 font-mono text-xs text-white/45">
                 · редакторска бележка за деня
               </p>
             </aside>
