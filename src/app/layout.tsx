@@ -1,14 +1,19 @@
 import type { Metadata } from "next";
-import { Manrope, IBM_Plex_Mono, Alegreya } from "next/font/google";
+import { Unbounded, Onest, IBM_Plex_Mono } from "next/font/google";
 import { Toaster } from "sonner";
 import "./globals.css";
 
-// House typography. All three carry real BASIC-Cyrillic coverage (U+0410..), verified
-// by on-page render test. Manrope = body/UI, Alegreya = serif display, IBM Plex Mono =
-// labels/numbers. (Hanken Grotesk was rejected: it only ships cyrillic-ext, so basic
-// Bulgarian silently fell back.)
-const manrope = Manrope({
-  variable: "--font-manrope",
+// House typography (Студио skin). All three carry real BASIC-Cyrillic coverage
+// (U+0410..), verified by on-page render test, required since the UI is Bulgarian.
+// Onest = body/UI, Unbounded = bold geometric display (headings + numerals),
+// IBM Plex Mono = kickers / data / labels.
+const onest = Onest({
+  variable: "--font-onest",
+  subsets: ["latin", "cyrillic"],
+});
+
+const unbounded = Unbounded({
+  variable: "--font-unbounded",
   subsets: ["latin", "cyrillic"],
 });
 
@@ -16,12 +21,6 @@ const plexMono = IBM_Plex_Mono({
   variable: "--font-plex-mono",
   subsets: ["latin", "cyrillic"],
   weight: ["400", "500", "600"],
-});
-
-const alegreya = Alegreya({
-  variable: "--font-alegreya",
-  subsets: ["latin", "cyrillic"],
-  style: ["normal", "italic"],
 });
 
 export const metadata: Metadata = {
@@ -38,7 +37,7 @@ export default function RootLayout({
   return (
     <html
       lang="bg"
-      className={`${manrope.variable} ${plexMono.variable} ${alegreya.variable} h-full antialiased`}
+      className={`${onest.variable} ${unbounded.variable} ${plexMono.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col bg-ink text-cream">
         {children}

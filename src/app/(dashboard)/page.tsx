@@ -1,49 +1,32 @@
 import Link from "next/link";
-import { formatDistanceToNow } from "date-fns";
-import { bg } from "date-fns/locale";
-import { PageHeader } from "@/components/ui/sectiontitle";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Icons } from "@/components/ui/icons";
 import { eur } from "@/lib/format";
-import {
-  getProducts,
-  getProductDescriptionStatus,
-  getProductsLastSync,
-} from "@/lib/products";
+import { getProducts, getProductDescriptionStatus } from "@/lib/products";
 import { getBlogInReviewCount, getPulsePriceMetrics } from "@/lib/pulse-metrics";
 import { getSocialPosts } from "@/lib/social";
 import { getPendingPushCount } from "@/lib/push";
-import { getLatestDigest } from "@/lib/digest";
 import { getAuthUser } from "@/lib/auth";
 
 export default async function PulsePage() {
-  const [
-    productPage,
-    priceMetrics,
-    posts,
-    descStatus,
-    pendingPush,
-    blogInReview,
-    digest,
-    lastSync,
-    user,
-  ] = await Promise.all([
-    getProducts({ limit: 1 }),
-    getPulsePriceMetrics(),
-    getSocialPosts(4),
-    getProductDescriptionStatus(),
-    getPendingPushCount(),
-    getBlogInReviewCount(),
-    getLatestDigest(),
-    getProductsLastSync(),
-    getAuthUser(),
-  ]);
+  const [productPage, priceMetrics, posts, descStatus, pendingPush, blogInReview, user] =
+    await Promise.all([
+      getProducts({ limit: 1 }),
+      getPulsePriceMetrics(),
+      getSocialPosts(4),
+      getProductDescriptionStatus(),
+      getPendingPushCount(),
+      getBlogInReviewCount(),
+      getAuthUser(),
+    ]);
+
   const totalProducts = productPage.total;
   const enriched = descStatus.with_description;
   const enrichedTotal = descStatus.total || totalProducts || 1;
   const enrichedPct = Math.round((enriched / enrichedTotal) * 100);
+  const undercut = priceMetrics.undercutCount;
+  const tracked = priceMetrics.tracked;
 
   const metaName =
     typeof user?.user_metadata?.name === "string"
@@ -52,9 +35,12 @@ export default async function PulsePage() {
   const displayName = metaName || user?.email?.split("@")[0] || "";
   const greeting = displayName ? `Здравей, ${displayName}` : "Здравей";
 
-  const lastSyncRelative = lastSync
-    ? formatDistanceToNow(new Date(lastSync), { addSuffix: true, locale: bg })
-    : null;
+  // Localised "вторник, 27 юни" eyebrow date, computed at request time.
+  const dateLabel = new Date().toLocaleDateString("bg-BG", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  });
   const lastScrapeLabel = priceMetrics.lastScrapeDate
     ? new Date(priceMetrics.lastScrapeDate + "T00:00:00").toLocaleDateString(
         "bg-BG",
@@ -62,25 +48,12 @@ export default async function PulsePage() {
       )
     : null;
 
-  // ── How many queues genuinely need attention right now ──────────────────
+  // Queues that still need a human, in priority order. The price spotlight is
+  // the hero above; these three are the calm "след това" list.
   const socialPending = posts.filter(
     (p) => p.status === "draft" || p.status === "scheduled",
   ).length;
-  const waitingCount =
-    (priceMetrics.undercutCount > 0 ? 1 : 0) +
-    (pendingPush > 0 ? 1 : 0) +
-    (socialPending > 0 ? 1 : 0) +
-    (blogInReview > 0 ? 1 : 0);
-  const waitingWord =
-    waitingCount === 1 ? "Едно нещо чака" : `${waitingCount} неща чакат`;
-  const description =
-    waitingCount > 0
-      ? `${waitingWord} решението ти тази сутрин. Подредени по спешност, започни отгоре.`
-      : "Нищо спешно тази сутрин. Магазинът е подреден.";
 
-  const spot = priceMetrics.top5[0];
-
-  // Secondary queue rows. The spotlight above carries the top priority.
   const queueRows = [
     {
       href: "/catalog",
@@ -105,273 +78,197 @@ export default async function PulsePage() {
     },
   ];
 
+  const waitingCount =
+    (undercut > 0 ? 1 : 0) + queueRows.filter((q) => q.count > 0).length;
+  const description =
+    waitingCount > 0
+      ? "Започни с едно нещо. Останалите чакат отдолу, спокойно."
+      : "Нищо спешно тази сутрин. Магазинът е подреден.";
+
+  // Metric strip — a quick four-number pulse of the store.
+  const metrics = [
+    { v: totalProducts.toLocaleString("bg-BG"), l: "продукти" },
+    { v: `${enrichedPct}%`, l: "с AI текст" },
+    { v: undercut.toLocaleString("bg-BG"), l: "под цена", accent: true },
+    { v: tracked.toLocaleString("bg-BG"), l: "наблюдавани" },
+  ];
+
+  const spot = priceMetrics.top5[0];
+  const spotPct =
+    spot && spot.ourPrice > 0
+      ? Math.round((spot.diff / spot.ourPrice) * 100)
+      : 0;
+  const meterFill =
+    tracked > 0 ? Math.min(100, Math.max(6, Math.round((undercut / tracked) * 100))) : 6;
+
   return (
-    <>
-      <PageHeader eyebrow="Пулс" title={greeting} description={description} />
+    <div className="mx-auto max-w-[840px]">
+      {/* ── Greeting ─────────────────────────────────────────────────────── */}
+      <header className="text-center">
+        <p className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.18em] text-brass">
+          Пулс · {dateLabel}
+        </p>
+        <h1 className="display mt-3 text-[32px] sm:text-[38px] font-bold leading-none text-cream">
+          {greeting}
+        </h1>
+        <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-cream-muted">
+          {description}
+        </p>
+      </header>
 
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
-        {/* ── Work column: the morning queue ─────────────────────────────── */}
-        <section className="lg:col-span-2 space-y-4" aria-label="Чакат теб днес">
-          <h2 className="display flex items-baseline gap-3 text-lg font-medium text-cream">
-            Чакат теб днес
-            <span className="text-xs font-normal tabular-nums text-cream-faint">
-              {waitingCount} задачи
-            </span>
-          </h2>
-
-          {/* Priority spotlight — the single most urgent thing */}
-          {priceMetrics.undercutCount > 0 ? (
-            <Card className="relative overflow-hidden border-oxblood/30">
-              <span
-                aria-hidden
-                className="absolute inset-y-0 left-0 w-[3px] bg-oxblood"
-              />
-              <CardContent className="p-5 sm:p-6">
-                <div className="flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.14em] text-oxblood-strong">
-                  <span className="inline-block size-1.5 rounded-full bg-oxblood" />
-                  Най-спешно
-                </div>
-                <h3 className="display mt-2 text-xl font-medium text-cream">
-                  Ценови предложения
-                </h3>
-                <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-cream-muted">
-                  <span className="font-semibold text-cream tabular-nums">
-                    {priceMetrics.undercutCount.toLocaleString("bg-BG")}
-                  </span>{" "}
-                  продукта се продават под цената на конкурент. Прегледай и одобри
-                  корекциите една по една, нищо не тръгва без теб.
-                </p>
-
-                {spot ? (
-                  <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-line bg-surface-2/50 px-3.5 py-2.5">
-                    <Badge tone="oxblood" className="tabular-nums">
-                      -{spot.diff.toFixed(2)} €
-                    </Badge>
-                    <span className="text-sm font-medium text-cream">
-                      {spot.productName}
-                    </span>
-                    <span className="text-xs text-cream-faint tabular-nums">
-                      нашата {eur(spot.ourPrice)}
-                      {spot.lowestShopName ? ` · ${spot.lowestShopName} ` : " · "}
-                      {eur(spot.lowestPrice)}
-                    </span>
-                    {priceMetrics.undercutCount > 1 ? (
-                      <span className="ml-auto text-xs text-cream-faint tabular-nums">
-                        + още {(priceMetrics.undercutCount - 1).toLocaleString("bg-BG")}
-                      </span>
-                    ) : null}
-                  </div>
-                ) : null}
-
-                <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2">
-                  <Button asChild>
-                    <Link href="/competitors">
-                      Прегледай {priceMetrics.undercutCount.toLocaleString("bg-BG")}-те
-                      <Icons.arrowUpRight />
-                    </Link>
-                  </Button>
-                  <span className="text-[11px] text-cream-faint">
-                    {lastScrapeLabel
-                      ? `проверено ${lastScrapeLabel} · ${priceMetrics.tracked.toLocaleString("bg-BG")} наблюдавани`
-                      : `${priceMetrics.tracked.toLocaleString("bg-BG")} наблюдавани продукта`}
-                  </span>
-                </div>
-              </CardContent>
-            </Card>
-          ) : (
-            <Card className="border-success/30">
-              <CardContent className="flex items-center gap-3 p-5">
-                <span className="rounded-md border border-success/30 bg-success/10 p-2">
-                  <Icons.check className="size-4 text-success" />
-                </span>
-                <div>
-                  <h3 className="display text-base font-medium text-cream">
-                    Цените са прегледани
-                  </h3>
-                  <p className="text-sm text-cream-faint">
-                    Няма продукти под цената на конкурент тази сутрин.
-                  </p>
-                </div>
-              </CardContent>
-            </Card>
-          )}
-
-          {/* The rest of the queue */}
-          <Card>
-            <CardContent className="divide-y divide-line p-0">
-              {queueRows.map((q) => (
-                <Link
-                  key={q.href}
-                  href={q.href}
-                  className="group flex items-center gap-3.5 px-4 py-3.5 transition-colors hover:bg-surface-2/60 sm:px-5"
-                >
-                  <span className="rounded-md border border-line bg-surface-2/60 p-2 text-cream-faint transition-colors group-hover:text-brass">
-                    <q.Icon className="size-4" />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-medium text-cream">
-                      {q.label}
-                    </span>
-                    <span className="block truncate text-[11px] text-cream-faint">
-                      {q.sub}
-                    </span>
-                  </span>
-                  {q.count > 0 ? (
-                    <Badge tone="warning" className="tabular-nums">
-                      {q.count.toLocaleString("bg-BG")}
-                    </Badge>
-                  ) : (
-                    <span className="flex items-center gap-1 text-[11px] text-cream-faint">
-                      <Icons.check className="size-3.5 text-success" /> готово
-                    </span>
-                  )}
-                  <Icons.chevronRight
-                    aria-hidden
-                    className="size-4 text-cream-faint/70"
-                  />
-                </Link>
-              ))}
-              <Link
-                href="/studio"
-                className="group flex items-center gap-3.5 px-4 py-3.5 transition-colors hover:bg-surface-2/60 sm:px-5"
-              >
-                <span className="rounded-md border border-line bg-surface-2/60 p-2 text-cream-faint transition-colors group-hover:text-brass">
-                  <Icons.wand className="size-4" />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-medium text-cream">
-                    Видео студио
-                  </span>
-                  <span className="block truncate text-[11px] text-cream-faint">
-                    създай видео за Reels и TikTok
-                  </span>
-                </span>
-                <span className="text-[10px] uppercase tracking-wider text-brass">
-                  ново
-                </span>
-                <Icons.chevronRight aria-hidden className="size-4 text-cream-faint/70" />
-              </Link>
-            </CardContent>
-          </Card>
-        </section>
-
-        {/* ── Companion rail: quiet store state. Carries its own heading so the
-             two cards line up with the spotlight + queue in the work column. ─ */}
-        <aside className="space-y-4" aria-label="Накратко за магазина">
-          <h2 className="display flex items-baseline gap-3 text-lg font-medium text-cream">
-            Накратко
-            <span className="text-xs font-normal text-cream-faint">на живо</span>
-          </h2>
-
-          <Card>
-            <CardHeader className="pb-3">
-              <div>
-                <CardTitle className="text-base">Състояние на магазина</CardTitle>
-                <CardDescription>
-                  {productPage.source === "supabase"
-                    ? lastSyncRelative
-                      ? `данни на живо · обновено ${lastSyncRelative}`
-                      : "данни на живо от магазина"
-                    : productPage.source === "snapshot"
-                      ? "от локално копие (не на живо)"
-                      : "няма данни"}
-                </CardDescription>
-              </div>
-            </CardHeader>
-            <CardContent className="pt-0">
-              <dl className="divide-y divide-line">
-                <div className="flex items-baseline justify-between py-2.5">
-                  <dt className="text-sm text-cream-muted">Активни продукти</dt>
-                  <dd className="display text-lg font-medium tabular-nums text-cream">
-                    {totalProducts.toLocaleString("bg-BG")}
-                  </dd>
-                </div>
-                <div className="flex items-baseline justify-between py-2.5">
-                  <dt className="text-sm text-cream-muted">С AI описание</dt>
-                  <dd className="display text-lg font-medium tabular-nums text-cream">
-                    {enrichedPct}%
-                  </dd>
-                </div>
-                <div className="flex items-baseline justify-between py-2.5">
-                  <dt className="text-sm text-cream-muted">Под цената ни</dt>
-                  <dd className="display text-lg font-medium tabular-nums text-oxblood-strong">
-                    {priceMetrics.undercutCount.toLocaleString("bg-BG")}
-                  </dd>
-                </div>
-                <div className="flex items-baseline justify-between py-2.5">
-                  <dt className="text-sm text-cream-muted">Наблюдавани цени</dt>
-                  <dd className="display text-lg font-medium tabular-nums text-cream">
-                    {priceMetrics.tracked.toLocaleString("bg-BG")}
-                  </dd>
-                </div>
-              </dl>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="pb-3">
-              <div>
-                <CardTitle className="text-base">Днес дотук</CardTitle>
-              </div>
-              <Button variant="ghost" size="sm" asChild>
-                <Link href="/log">
-                  Дневник <Icons.arrowUpRight />
-                </Link>
-              </Button>
-            </CardHeader>
-            <CardContent className="space-y-3 pt-0 text-sm">
-              <div className="flex items-start gap-2.5">
-                <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-brass" />
-                <span className="text-cream-muted">
-                  Синхронизация с CloudCart
-                  <span className="block text-[11px] text-cream-faint">
-                    {lastSyncRelative ?? "няма данни"}
-                  </span>
-                </span>
-              </div>
-              <div className="flex items-start gap-2.5">
-                <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-oxblood" />
-                <span className="text-cream-muted">
-                  Проверка на конкурентни цени
-                  <span className="block text-[11px] text-cream-faint">
-                    {lastScrapeLabel
-                      ? `${lastScrapeLabel} · ${priceMetrics.tracked.toLocaleString("bg-BG")} продукта`
-                      : "няма данни"}
-                  </span>
-                </span>
-              </div>
-            </CardContent>
-          </Card>
-        </aside>
+      {/* ── Metric strip ─────────────────────────────────────────────────── */}
+      <div className="my-7 grid grid-cols-2 overflow-hidden rounded-xl border border-line bg-surface sm:grid-cols-4">
+        {metrics.map((m, i) => (
+          <div
+            key={m.l}
+            className={cn(
+              "px-4 py-3.5 text-center",
+              "border-line/70",
+              i % 2 === 0 ? "border-r" : "",
+              i < 2 ? "border-b sm:border-b-0" : "",
+              "sm:border-r sm:last:border-r-0",
+            )}
+          >
+            <div
+              className={cn(
+                "display text-[20px] font-bold tabular-nums",
+                m.accent ? "text-brass" : "text-cream",
+              )}
+            >
+              {m.v}
+            </div>
+            <div className="mt-1 font-mono text-[9px] font-semibold uppercase tracking-[0.1em] text-cream-faint">
+              {m.l}
+            </div>
+          </div>
+        ))}
       </div>
 
-      {/* ── Branch news digest ───────────────────────────────────────────── */}
-      {digest ? (
-        <Card>
-          <CardHeader>
-            <div>
-              <CardTitle>Новини от бранша</CardTitle>
-              <CardDescription>
-                {new Date(digest.digest_date + "T00:00:00").toLocaleDateString("bg-BG", {
-                  day: "numeric",
-                  month: "long",
-                })}{" "}
-                · {digest.items.length} избрани материала
-              </CardDescription>
+      {/* ── Priority "instrument" hero ───────────────────────────────────── */}
+      {undercut > 0 ? (
+        <article className="overflow-hidden rounded-2xl border border-line bg-surface shadow-[0_1px_2px_rgba(20,24,30,0.04),0_24px_50px_-38px_rgba(20,24,30,0.5)]">
+          <div className="flex items-center gap-2.5 bg-cream px-4 py-2 font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-white/90">
+            <span className="size-1.5 rounded-full bg-brass-glow motion-safe:animate-pulse" />
+            Сега · най-важното
+          </div>
+          <div className="p-5 sm:p-6">
+            <div className="flex items-start justify-between gap-5">
+              <div>
+                <h2 className="display text-[20px] sm:text-[22px] font-bold leading-tight text-cream">
+                  {undercut.toLocaleString("bg-BG")} продукта под конкурент
+                </h2>
+                <p className="mt-2 max-w-sm text-[13.5px] leading-relaxed text-cream-muted">
+                  Това е работата с най-голям ефект днес. Одобряваш една по една,
+                  нищо не тръгва без теб.
+                </p>
+              </div>
+              <div className="shrink-0 text-right">
+                <div className="display text-[40px] sm:text-[46px] font-bold leading-none text-brass tabular-nums">
+                  {undercut.toLocaleString("bg-BG")}
+                </div>
+                <div className="mt-1.5 font-mono text-[9.5px] font-semibold uppercase tracking-[0.1em] text-cream-faint">
+                  за преглед
+                </div>
+                <div className="mt-2 h-1.5 w-24 overflow-hidden rounded bg-surface-2 sm:w-28">
+                  <span
+                    className="block h-full rounded bg-gradient-to-r from-brass to-brass-strong"
+                    style={{ width: `${meterFill}%` }}
+                  />
+                </div>
+              </div>
             </div>
-            <Button variant="ghost" size="sm" asChild>
-              <Link href="/digest">
-                Целият дайджест <Icons.arrowUpRight />
-              </Link>
-            </Button>
-          </CardHeader>
-          <CardContent>
-            <p className="line-clamp-3 text-sm leading-relaxed text-cream-muted">
-              {digest.lead_md}
+
+            {spot ? (
+              <div className="mt-4 overflow-hidden rounded-lg border border-line">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 bg-ink px-3.5 py-3 text-[13px]">
+                  <span className="font-semibold text-cream">{spot.productName}</span>
+                  <span className="font-mono text-xs font-semibold text-cream tabular-nums">
+                    {eur(spot.ourPrice)}
+                  </span>
+                  <span className="font-mono text-xs text-oxblood tabular-nums">
+                    {eur(spot.lowestPrice)}
+                    {spot.lowestShopName ? ` · ${spot.lowestShopName}` : ""}
+                  </span>
+                  {spotPct > 0 ? (
+                    <span className="ml-auto rounded bg-oxblood px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-white tabular-nums">
+                      −{spotPct}%
+                    </span>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
+
+            <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2">
+              <Button asChild>
+                <Link href="/competitors">
+                  Започни прегледа
+                  <Icons.arrowUpRight />
+                </Link>
+              </Button>
+              <span className="font-mono text-[10.5px] text-cream-faint">
+                {lastScrapeLabel ? `проверено ${lastScrapeLabel} · ` : ""}
+                {tracked.toLocaleString("bg-BG")} наблюдавани
+              </span>
+            </div>
+          </div>
+        </article>
+      ) : (
+        <article className="flex items-center gap-3.5 rounded-2xl border border-success/30 bg-surface p-5 sm:p-6">
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl border border-success/30 bg-success/10 text-success">
+            <Icons.check className="size-5" />
+          </span>
+          <div>
+            <h2 className="display text-lg font-bold text-cream">Цените са прегледани</h2>
+            <p className="text-sm text-cream-faint">
+              Няма продукти под цената на конкурент тази сутрин.
             </p>
-          </CardContent>
-        </Card>
-      ) : null}
-    </>
+          </div>
+        </article>
+      )}
+
+      {/* ── "След това" — the calm secondary queue ───────────────────────── */}
+      <section className="mt-8" aria-label="След това">
+        <div className="mb-3 flex items-center justify-between px-0.5">
+          <h2 className="display text-base font-bold text-cream">След това</h2>
+          <span className="font-mono text-[10.5px] uppercase tracking-[0.06em] text-cream-faint">
+            {queueRows.length} задачи
+          </span>
+        </div>
+        <div className="space-y-2">
+          {queueRows.map((q) => (
+            <Link
+              key={q.href}
+              href={q.href}
+              className={cn(
+                "flex items-center gap-3.5 rounded-xl border border-line bg-surface px-4 py-3",
+                "transition-all hover:border-brass/40 hover:shadow-[0_8px_20px_-16px_var(--color-brass)]",
+              )}
+            >
+              <span className="grid size-9 shrink-0 place-items-center rounded-lg border border-brass/25 bg-brass/10 text-brass">
+                <q.Icon className="size-4" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-semibold text-cream">
+                  {q.label}
+                </span>
+                <span className="block truncate text-xs text-cream-faint">
+                  {q.sub}
+                </span>
+              </span>
+              {q.count > 0 ? (
+                <span className="rounded-md bg-brass/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-brass tabular-nums">
+                  {q.count.toLocaleString("bg-BG")}
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 rounded-md bg-success/10 px-2 py-0.5 text-[11px] font-medium text-success">
+                  <Icons.check className="size-3.5" /> готово
+                </span>
+              )}
+              <Icons.chevronRight aria-hidden className="size-4 text-cream-faint/70" />
+            </Link>
+          ))}
+        </div>
+      </section>
+    </div>
   );
 }

@@ -1,54 +1,55 @@
 @import "tailwindcss";
 
 /* ---------------------------------------------------------------------------
-   DrinkBring Control , "Хартия" (Paper)
-   Warm editorial light theme: warm paper background, near-white cards,
-   deep warm ink text, ink-red / oxblood accent, gold premium touches,
-   crimson danger and forest green for state. Alegreya serif for display.
+   DrinkBring Control , "Студио" (Studio)
+   Modern light "premium software" theme: warm cool-white panels on a warm-paper
+   page, a faint blueprint grid behind the shell, near-black warm ink text,
+   cognac / whisky-amber accent, gold premium touches, crimson danger and forest
+   green for state. Unbounded (display) + Onest (body) + IBM Plex Mono (data).
    All Tailwind utilities (bg-ink, text-cream, bg-brass, ...) generated below.
    Token NAMES are stable , components reference them; only values change.
 --------------------------------------------------------------------------- */
 
 @theme inline {
   /* fonts */
-  --font-sans: var(--font-manrope);
+  --font-sans: var(--font-onest);
   --font-mono: var(--font-plex-mono);
-  --font-display: var(--font-alegreya);
+  --font-display: var(--font-unbounded);
 
-  /* paper + surface scale (warm light) */
-  --color-ink:        oklch(0.965 0.01 85);   /* page background, warm paper */
-  --color-ink-2:      oklch(0.945 0.012 83);  /* sidebar / nested surface tint */
-  --color-surface:    oklch(0.985 0.006 85);  /* card body, warm near-white */
-  --color-surface-2:  oklch(0.955 0.01 83);   /* row hover, subtle fill */
-  --color-surface-3:  oklch(0.935 0.012 80);  /* slightly deeper hover */
+  /* page + surface scale (cool-white panels on warm paper) */
+  --color-ink:        #f6f5f2;   /* page background, warm paper */
+  --color-ink-2:      #ffffff;   /* sidebar / nested panel */
+  --color-surface:    #ffffff;   /* card body, cool white */
+  --color-surface-2:  #f0ece4;   /* row hover, subtle fill */
+  --color-surface-3:  #e9e4da;   /* slightly deeper hover */
 
   /* hairlines */
-  --color-line:        oklch(0.905 0.012 75);
-  --color-line-strong: oklch(0.85 0.018 70);
+  --color-line:        #e9e4da;
+  --color-line-strong: #d8d2c6;
 
-  /* ink / text (deep warm ink, brown-red-tinted neutral , never black) */
-  --color-cream:       oklch(0.245 0.015 30);  /* primary text */
-  --color-cream-muted: oklch(0.42 0.02 30);    /* body text */
-  --color-cream-faint: oklch(0.55 0.02 40);    /* tertiary / meta text */
+  /* ink / text (near-black warm ink) */
+  --color-cream:       #17140f;  /* primary text */
+  --color-cream-muted: #6a6256;  /* body text */
+  --color-cream-faint: #9a9184;  /* tertiary / meta text */
 
-  /* primary accent: ink-red / oxblood brick (CTAs, links, active states) */
-  --color-brass:        oklch(0.45 0.15 27);
-  --color-brass-strong: oklch(0.39 0.14 27);
-  --color-brass-glow:   oklch(0.55 0.13 30);
+  /* primary accent: cognac / whisky-amber (CTAs, links, active states) */
+  --color-brass:        #c2410c;
+  --color-brass-strong: #9a3412;
+  --color-brass-glow:   #e0623a;
 
-  /* warm gold (secondary accent: brand-mark, premium touches) */
-  --color-gold:         oklch(0.70 0.075 80);
-  --color-gold-strong:  oklch(0.62 0.08 78);
+  /* warm gold (secondary accent: brand-mark, premium touches, "чака преглед") */
+  --color-gold:         #a16207;
+  --color-gold-strong:  #854d0e;
 
-  /* crimson (danger with character , pinker and brighter than the brick accent) */
-  --color-oxblood:        oklch(0.50 0.19 16);
-  --color-oxblood-strong: oklch(0.42 0.16 16);
+  /* crimson (danger / "под конкурент" price tags) */
+  --color-oxblood:        #be123c;
+  --color-oxblood-strong: #9f1239;
 
   /* state colors */
-  --color-success: oklch(0.52 0.10 155);
-  --color-warning: oklch(0.53 0.115 75);
-  --color-danger:  oklch(0.50 0.19 16);
-  --color-info:    oklch(0.46 0.10 250);
+  --color-success: #15803d;
+  --color-warning: #a16207;
+  --color-danger:  #be123c;
+  --color-info:    #2b6cb0;
 
   /* alias used by Tailwind defaults */
   --color-background: var(--color-ink);
@@ -85,11 +86,11 @@ body {
   }
 }
 
-/* Editorial display class , used for headlines, numerals, brand */
+/* Display class , Unbounded for headlines, numerals, brand. Geometric + heavy,
+   so it carries a tight negative track like the Студио mockup. */
 .display {
-  font-family: var(--font-display), Georgia, "Times New Roman", serif;
-  font-feature-settings: "ss01", "lnum";
-  letter-spacing: -0.005em;
+  font-family: var(--font-display), system-ui, sans-serif;
+  letter-spacing: -0.03em;
 }
 
 /* Tabular numerals helper */
@@ -197,7 +198,7 @@ body {
    Selection
 --------------------------------------------------------------------------- */
 ::selection {
-  background: oklch(0.55 0.13 27 / 0.22);
+  background: oklch(0.59 0.18 42 / 0.22); /* cognac wash */
   color: var(--color-cream);
 }
 
@@ -205,7 +206,28 @@ body {
    Focus
 --------------------------------------------------------------------------- */
 :focus-visible {
-  outline: 2px solid oklch(0.45 0.15 27 / 0.6);
+  outline: 2px solid oklch(0.59 0.18 42 / 0.6); /* cognac */
   outline-offset: 2px;
   border-radius: 4px;
+}
+
+/* ---------------------------------------------------------------------------
+   Студио blueprint grid , a faint engineering grid painted behind the app
+   shell. Applied to the dashboard frame (relative); the sidebar + content sit
+   above it at z-index 1. Fades out toward the bottom so it never competes with
+   content. The grid lines use the deepest hairline so they stay barely-there.
+--------------------------------------------------------------------------- */
+.studio-grid::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(var(--color-surface-3) 1px, transparent 1px),
+    linear-gradient(90deg, var(--color-surface-3) 1px, transparent 1px);
+  background-size: 34px 34px;
+  opacity: 0.45;
+  -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0.05));
+  mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0.05));
 }

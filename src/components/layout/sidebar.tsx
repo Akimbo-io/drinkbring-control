@@ -23,10 +23,13 @@ function waitingLabel(count: number) {
 export function Sidebar({
   className,
   counts,
+  liveMode = false,
 }: {
   className?: string;
   /** Live approval-queue counts; items with a countKey show them as badges. */
   counts?: NavCounts;
+  /** Master test/live state (app_settings.live_mode), shown in the Режим chip. */
+  liveMode?: boolean;
 }) {
   const pathname = usePathname();
   const { t } = useLocale();
@@ -34,9 +37,8 @@ export function Sidebar({
   return (
     <aside
       className={cn(
-        "hidden lg:flex flex-col w-64 shrink-0 border-r border-line",
+        "hidden lg:flex flex-col w-64 shrink-0 border-r border-line bg-surface",
         "sticky top-0 h-screen",
-        "bg-ink-2/60 backdrop-blur",
         className,
       )}
     >
@@ -45,10 +47,55 @@ export function Sidebar({
           <BrandMark />
         </Link>
       </div>
+
+      {/* Режим — at-a-glance master test/live state. The real (owner-only,
+          confirmed) flip lives in Настройки, so this chip links there. */}
+      <div className="px-3 pt-4">
+        <Link
+          href="/settings"
+          aria-label={`Режим: ${liveMode ? "на живо" : "тренировка"}. Отвори настройки.`}
+          className={cn(
+            "block rounded-lg border bg-ink/60 p-3 transition-colors",
+            liveMode
+              ? "border-success/40 hover:border-success/60"
+              : "border-line hover:border-line-strong",
+          )}
+        >
+          <div className="mb-2 flex items-center justify-between">
+            <span className="font-mono text-[9px] font-semibold uppercase tracking-[0.2em] text-cream-faint">
+              Режим
+            </span>
+            <span
+              aria-hidden
+              className={cn(
+                "relative h-[18px] w-8 rounded-full transition-colors",
+                liveMode ? "bg-success" : "bg-line-strong",
+              )}
+            >
+              <span
+                className={cn(
+                  "absolute top-0.5 size-3.5 rounded-full bg-white shadow transition-all",
+                  liveMode ? "left-[18px]" : "left-0.5",
+                )}
+              />
+            </span>
+          </div>
+          <div
+            className={cn(
+              "flex items-center gap-2 text-[13px] font-semibold",
+              liveMode ? "text-success" : "text-brass",
+            )}
+          >
+            <span className="size-[7px] rounded-full bg-current" />
+            {liveMode ? "На живо" : "Тренировка"}
+          </div>
+        </Link>
+      </div>
+
       <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-6">
         {navSections.map((section) => (
           <div key={section.labelKey}>
-            <div className="px-2 mb-2 text-[10px] uppercase tracking-[0.18em] text-cream-faint">
+            <div className="px-2 mb-2 font-mono text-[9px] font-semibold uppercase tracking-[0.2em] text-cream-faint">
               {t(section.labelKey)}
             </div>
             <ul className="space-y-0.5">
@@ -68,23 +115,17 @@ export function Sidebar({
                           : undefined
                       }
                       className={cn(
-                        "group relative flex items-center gap-3 rounded-md pl-4 pr-3 py-2 text-sm",
+                        "group relative flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm",
                         "transition-colors duration-150 cursor-pointer",
                         active
-                          ? "bg-surface-2 text-cream ring-1 ring-line-strong/25"
-                          : "text-cream-muted hover:bg-surface/70 hover:text-cream",
+                          ? "bg-cream font-semibold text-white"
+                          : "text-cream-muted hover:bg-surface-2 hover:text-cream",
                       )}
                     >
-                      {active ? (
-                        <span
-                          aria-hidden
-                          className="absolute left-0 top-1 bottom-1 w-[3px] rounded-r-full bg-brass shadow-[0_0_10px_hsl(38_72%_60%/0.55)]"
-                        />
-                      ) : null}
                       <Icon
                         className={cn(
                           "size-4 shrink-0 transition-colors",
-                          active ? "text-brass" : "text-cream-faint group-hover:text-cream",
+                          active ? "text-white" : "text-cream-faint group-hover:text-cream",
                         )}
                       />
                       <span className="flex-1">{t(item.labelKey)}</span>
@@ -93,16 +134,23 @@ export function Sidebar({
                           <span
                             aria-hidden
                             className={cn(
-                              "min-w-5 rounded-full px-1.5 py-0.5 text-center",
-                              "text-[10px] font-medium tabular-nums",
-                              "bg-brass/15 text-brass ring-1 ring-brass/30",
+                              "min-w-5 rounded-md px-1.5 py-0.5 text-center",
+                              "font-mono text-[10.5px] font-semibold tabular-nums",
+                              active
+                                ? "bg-white/16 text-white"
+                                : "bg-brass/10 text-brass",
                             )}
                           >
                             {count.toLocaleString("bg-BG")}
                           </span>
                         ) : null
                       ) : item.badge ? (
-                        <span className="text-[10px] uppercase tracking-wider text-brass">
+                        <span
+                          className={cn(
+                            "font-mono text-[9px] font-semibold uppercase tracking-wider",
+                            active ? "text-white/80" : "text-brass",
+                          )}
+                        >
                           {item.badge}
                         </span>
                       ) : null}
@@ -114,18 +162,10 @@ export function Sidebar({
           </div>
         ))}
       </nav>
+
       <div className="border-t border-line p-4 space-y-3">
         <ActiveJobsPanel />
         <CreditsBadge />
-        <div className="rounded-md border border-brass/30 bg-brass/5 p-3">
-          <div className="flex items-center gap-2 text-xs text-brass">
-            <Icons.shield className="size-3.5" />
-            <span className="font-medium">Защитена сесия</span>
-          </div>
-          <p className="mt-1 text-[11px] leading-snug text-cream-faint">
-            Данните се виждат само от вашия екип.
-          </p>
-        </div>
       </div>
     </aside>
   );

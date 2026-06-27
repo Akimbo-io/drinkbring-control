@@ -7,20 +7,20 @@ import { cn } from "@/lib/cn";
  */
 export function BrandMark({ className }: { className?: string }) {
   return (
-    <div className={cn("flex items-center gap-2.5", className)}>
+    <div className={cn("flex items-center gap-3", className)}>
       <Image
         src="/brand/drinkbring-logo.png"
         alt="DrinkBring"
-        width={28}
-        height={28}
+        width={36}
+        height={36}
         priority
-        className="size-7 shrink-0 rounded-full"
+        className="size-9 shrink-0 rounded-full shadow-[0_2px_6px_rgba(0,0,0,0.18)]"
       />
       <div className="leading-none">
-        <div className="display text-[16px] font-semibold tracking-tight text-cream">
-          DrinkBring
+        <div className="display text-[15px] font-bold tracking-[-0.03em] text-cream">
+          DRINKBRING
         </div>
-        <div className="text-[10px] uppercase tracking-[0.22em] text-brass mt-0.5">
+        <div className="mt-1 font-mono text-[9px] font-semibold uppercase tracking-[0.26em] text-brass">
           Control
         </div>
       </div>
