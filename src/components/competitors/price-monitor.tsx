@@ -15,6 +15,7 @@
  */
 import * as React from "react";
 import { useRouter, usePathname } from "next/navigation";
+import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Icons } from "@/components/ui/icons";
@@ -87,6 +88,7 @@ export function PriceMonitor({
   even,
   aboveStrict,
   total,
+  avgDiffLabel,
   activeStage,
   outliersCount,
   liveEnabled,
@@ -102,6 +104,8 @@ export function PriceMonitor({
   even: number;
   aboveStrict: number;
   total: number;
+  /** Whole-set average gap vs the market, preformatted (e.g. "+1,80 €"). */
+  avgDiffLabel: string;
   /** Active stage from the URL (?stage=) — the server has ALREADY filtered `rows` to it. */
   activeStage: CompetitorStage;
   outliersCount: number;
@@ -246,6 +250,39 @@ export function PriceMonitor({
         </div>
       </header>
 
+      {/* ── metric strip (.st-strip): the price pulse at a glance ── */}
+      <div className="grid grid-cols-2 overflow-hidden rounded-xl border border-line bg-surface sm:grid-cols-4">
+        {[
+          { l: "Под нас", v: undercut.toLocaleString("bg-BG"), d: "за реакция", accent: true },
+          { l: "Наравно", v: even.toLocaleString("bg-BG"), d: "в крак" },
+          { l: "Над нас", v: aboveStrict.toLocaleString("bg-BG"), d: "по-скъпи" },
+          { l: "Средна разлика", v: avgDiffLabel, d: "спрямо пазара" },
+        ].map((cell, i) => (
+          <div
+            key={cell.l}
+            className={cn(
+              "px-5 py-4 border-line/70",
+              i % 2 === 0 ? "border-r" : "",
+              i < 2 ? "border-b sm:border-b-0" : "",
+              "sm:border-r sm:last:border-r-0",
+            )}
+          >
+            <div className="font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em] text-cream-faint">
+              {cell.l}
+            </div>
+            <div
+              className={cn(
+                "display mt-2 text-[26px] font-bold leading-none tabular-nums sm:text-[30px]",
+                cell.accent ? "text-brass" : "text-cream",
+              )}
+            >
+              {cell.v}
+            </div>
+            <div className="mt-1.5 text-[11px] text-cream-faint">{cell.d}</div>
+          </div>
+        ))}
+      </div>
+
       {/* ── toolbar: segmented stage filter + in-stage text filter ── */}
       <div className="flex flex-wrap items-center gap-3">
         <StageTabs
@@ -296,7 +333,7 @@ export function PriceMonitor({
           </div>
         ) : (
           <Table>
-            <THead>
+            <THead className="[&_th]:bg-ink">
               <Tr>
                 <SortableTh label="Продукт" sortKey="name" sort={sort} onToggle={toggle} />
                 <SortableTh label="Нашата цена" sortKey="our" align="right" sort={sort} onToggle={toggle} />
@@ -519,7 +556,7 @@ export function PriceMonitor({
                           {eligible ? (
                             <Button
                               size="sm"
-                              variant="danger"
+                              variant="primary"
                               onClick={() => openApply(r.productId)}
                               aria-label={`Приложи коригираната цена за ${r.productName}`}
                             >

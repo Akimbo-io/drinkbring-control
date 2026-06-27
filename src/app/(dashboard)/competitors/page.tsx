@@ -164,46 +164,37 @@ export default async function CompetitorsPage({
         even={even}
         aboveStrict={aboveStrict}
         total={total}
+        avgDiffLabel={avgDiffLabel}
         activeStage={stage}
         outliersCount={outliers.length}
         liveEnabled={liveEnabled}
       />
 
-      {/* ── Freshness ribbon: single horizontal bar with a left gold accent ── */}
+      {/* ── Freshness line: slim status (the metric strip now lives up top in
+          PriceMonitor). Surfaces the stale-scan warning when today's scan is
+          missing, else a quiet "Актуално". ── */}
       {anchorDate ? (
-        <div
-          className="flex flex-wrap items-center gap-x-5 gap-y-3 rounded-xl border border-line bg-surface-2 px-5 py-3.5 card-varnish"
-          style={{ borderLeftWidth: 3, borderLeftColor: "var(--color-gold)" }}
-        >
-          <div className="flex items-center gap-2.5 text-[13px] text-cream-muted">
-            <span
-              aria-hidden
-              className={`inline-block size-2 rounded-full ${stale ? "bg-warning" : "bg-success"}`}
-            />
-            <span>
-              {stale ? (
-                <>
-                  <span className="font-semibold text-warning">
-                    Днешното сканиране липсва
-                  </span>{" "}
-                  · последно {formatScrapeDate(anchorDate)}
-                </>
-              ) : (
-                <>
-                  <span className="font-semibold text-cream">Актуално</span> ·
-                  проверено {formatScrapeDate(anchorDate)}
-                </>
-              )}{" "}
-              · {shopsCount.toLocaleString("bg-BG")} магазина
-            </span>
-          </div>
-
-          <dl className="ms-auto flex flex-wrap items-stretch divide-x divide-line">
-            <RibbonCell k="Под нас" v={undercut.toLocaleString("bg-BG")} ox />
-            <RibbonCell k="Наравно" v={even.toLocaleString("bg-BG")} />
-            <RibbonCell k="Над нас" v={aboveStrict.toLocaleString("bg-BG")} />
-            <RibbonCell k="Средна разлика" v={avgDiffLabel} />
-          </dl>
+        <div className="flex items-center gap-2.5 px-1 text-[12.5px] text-cream-muted">
+          <span
+            aria-hidden
+            className={`inline-block size-2 rounded-full ${stale ? "bg-warning" : "bg-success"}`}
+          />
+          <span>
+            {stale ? (
+              <>
+                <span className="font-semibold text-warning">
+                  Днешното сканиране липсва
+                </span>{" "}
+                · последно {formatScrapeDate(anchorDate)}
+              </>
+            ) : (
+              <>
+                <span className="font-semibold text-cream">Актуално</span> ·
+                проверено {formatScrapeDate(anchorDate)}
+              </>
+            )}{" "}
+            · {shopsCount.toLocaleString("bg-BG")} магазина
+          </span>
         </div>
       ) : null}
 
@@ -306,23 +297,5 @@ export default async function CompetitorsPage({
         </Card>
       </section>
     </>
-  );
-}
-
-/** One divided numeric cell in the freshness ribbon. */
-function RibbonCell({ k, v, ox }: { k: string; v: string; ox?: boolean }) {
-  return (
-    <div className="flex flex-col gap-1 px-4 first:ps-0 last:pe-0">
-      <dt className="font-mono text-[9.5px] uppercase tracking-[0.13em] text-cream-faint">
-        {k}
-      </dt>
-      <dd
-        className={`text-[17px] font-semibold leading-none tabular-nums ${
-          ox ? "text-oxblood-strong" : "text-cream"
-        }`}
-      >
-        {v}
-      </dd>
-    </div>
   );
 }

@@ -83,7 +83,7 @@ export function StageTabs({
               "inline-flex min-h-[44px] items-center gap-2 rounded-[7px] px-3.5 text-[13px] transition-colors",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass/60",
               on
-                ? "bg-surface-2 font-semibold text-cream shadow-[0_1px_2px_rgba(0,0,0,0.15)]"
+                ? "bg-cream font-semibold text-white"
                 : "text-cream-muted hover:text-cream",
             )}
           >
@@ -92,7 +92,7 @@ export function StageTabs({
               className={cn(
                 "rounded-full px-1.5 py-px font-mono text-[11px] tabular-nums",
                 on
-                  ? "bg-oxblood/15 text-oxblood-strong"
+                  ? "bg-white/16 text-white"
                   : "bg-surface-3 text-cream-faint",
               )}
             >
