@@ -44,10 +44,10 @@ function AiBadge({ status }: { status: CatalogRow["aiStatus"] }) {
         </Badge>
       );
     case "pushed":
-      return <Badge tone="neutral">качено в магазина</Badge>;
+      return <Badge tone="brass">качено в магазина</Badge>;
     case "approve":
       return (
-        <Badge tone="brass">
+        <Badge tone="warning">
           <Icons.sparkles className="size-3" /> за одобрение
         </Badge>
       );
@@ -273,7 +273,7 @@ export function CatalogTable({
                   {selectable ? (
                     <th
                       scope="col"
-                      className="sticky top-0 z-10 w-11 border-b border-line bg-surface-3 px-3.5 py-3"
+                      className="sticky top-0 z-10 w-11 border-b border-line bg-ink px-3.5 py-3"
                     >
                       <CheckBox
                         state={headerState}
@@ -291,7 +291,7 @@ export function CatalogTable({
                   />
                   <th
                     scope="col"
-                    className="sticky top-0 z-10 border-b border-line bg-surface-3 px-3.5 py-3 text-left text-[10.5px] font-semibold uppercase tracking-[0.1em] text-cream-faint"
+                    className="sticky top-0 z-10 border-b border-line bg-ink px-3.5 py-3 text-left text-[10.5px] font-semibold uppercase tracking-[0.1em] text-cream-faint"
                   >
                     Категория
                   </th>
@@ -306,7 +306,7 @@ export function CatalogTable({
                   {selectable ? (
                     <th
                       scope="col"
-                      className="sticky top-0 z-10 border-b border-line bg-surface-3 px-3.5 py-3 text-left text-[10.5px] font-semibold uppercase tracking-[0.1em] text-cream-faint"
+                      className="sticky top-0 z-10 border-b border-line bg-ink px-3.5 py-3 text-left text-[10.5px] font-semibold uppercase tracking-[0.1em] text-cream-faint"
                     >
                       AI описание
                     </th>
@@ -321,7 +321,7 @@ export function CatalogTable({
                   {selectable || enrichable ? (
                     <th
                       scope="col"
-                      className="sticky top-0 z-10 border-b border-line bg-surface-3 px-3.5 py-3 text-right text-[10.5px] font-semibold uppercase tracking-[0.1em] text-cream-faint"
+                      className="sticky top-0 z-10 border-b border-line bg-ink px-3.5 py-3 text-right text-[10.5px] font-semibold uppercase tracking-[0.1em] text-cream-faint"
                     >
                       Действие
                     </th>
@@ -342,7 +342,7 @@ export function CatalogTable({
                       className={cn(
                         "border-b border-line/60 transition-colors last:border-b-0",
                         isSelected
-                          ? "bg-oxblood/10 hover:bg-oxblood/15"
+                          ? "bg-brass/8 hover:bg-brass/12"
                           : "hover:bg-surface-2",
                       )}
                     >
@@ -447,7 +447,7 @@ function SortableTh({
       scope="col"
       aria-sort={ariaSort}
       className={cn(
-        "sticky top-0 z-10 border-b border-line bg-surface-3 px-3.5 py-3 text-[10.5px] font-semibold uppercase tracking-[0.1em]",
+        "sticky top-0 z-10 border-b border-line bg-ink px-3.5 py-3 text-[10.5px] font-semibold uppercase tracking-[0.1em]",
         align === "right" ? "text-right" : "text-left",
         active ? "text-cream" : "text-cream-faint",
       )}
@@ -499,7 +499,7 @@ function CheckBox({
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass focus-visible:ring-offset-1",
         state === "empty"
           ? "border-line-strong bg-surface-2 hover:border-cream-faint"
-          : "border-oxblood bg-oxblood text-white",
+          : "border-brass bg-brass text-white",
       )}
     >
       {state === "checked" ? (

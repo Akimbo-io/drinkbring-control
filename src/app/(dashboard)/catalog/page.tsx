@@ -318,7 +318,7 @@ function CoverageBar({ total, enriched }: { total: number; enriched: number }) {
         aria-valuemax={total}
         aria-valuenow={enriched}
         aria-valuetext={`${num(enriched)} от ${num(total)} продукта (${pct}%)`}
-        className="h-1.5 flex-1 overflow-hidden rounded-full border border-line/60 bg-ink-2"
+        className="h-1.5 flex-1 overflow-hidden rounded-full border border-line/60 bg-surface-2"
       >
         <div
           className="h-full rounded-full bg-brass"

@@ -41,7 +41,7 @@ export function StageTabs({
     <div
       role="tablist"
       aria-label="Етап"
-      className="inline-flex gap-0.5 rounded-[10px] border border-line bg-surface-2 p-[3px]"
+      className="inline-flex gap-0.5 rounded-[10px] border border-line bg-surface p-[3px]"
     >
       {STAGE_ORDER.map((stage) => {
         const on = stage === active;
@@ -56,7 +56,7 @@ export function StageTabs({
               "inline-flex min-h-11 items-center gap-2 rounded-[7px] px-3 text-[13px] font-medium",
               "transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass",
               on
-                ? "bg-surface text-cream font-semibold shadow-[0_1px_2px_rgba(70,45,20,0.10)]"
+                ? "bg-cream text-white font-semibold"
                 : "text-cream-muted hover:text-cream",
             )}
           >
@@ -65,7 +65,7 @@ export function StageTabs({
               className={cn(
                 "rounded-full px-1.5 py-px font-mono text-[11px] font-semibold tabular-nums",
                 on
-                  ? "bg-oxblood/15 text-oxblood-strong"
+                  ? "bg-white/16 text-white"
                   : "bg-surface-3 text-cream-faint",
               )}
             >
