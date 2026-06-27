@@ -231,7 +231,7 @@ export function LogFeed({
       {/* Toolbar: segmented kind filter + the "кой" worker picker. */}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <div
-          className="inline-flex flex-wrap gap-1 rounded-xl border border-line bg-surface-2/50 p-1"
+          className="inline-flex flex-wrap gap-0.5 rounded-[10px] border border-line bg-surface p-[3px]"
           role="group"
           aria-label="Филтър по вид промяна"
         >
@@ -242,9 +242,9 @@ export function LogFeed({
               onClick={() => setFilter(f.value)}
               aria-pressed={filter === f.value}
               className={cn(
-                "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer",
+                "inline-flex items-center gap-1.5 rounded-[7px] px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer",
                 filter === f.value
-                  ? "bg-surface text-cream shadow-sm"
+                  ? "bg-cream font-semibold text-white"
                   : "text-cream-muted hover:text-cream",
               )}
             >
@@ -252,7 +252,7 @@ export function LogFeed({
               <span
                 className={cn(
                   "font-mono text-[10px] tabular-nums",
-                  filter === f.value ? "text-brass" : "text-cream-faint",
+                  filter === f.value ? "text-white/65" : "text-cream-faint",
                 )}
               >
                 {counts[f.value]}
@@ -399,8 +399,8 @@ export function LogFeed({
                           <p className="text-sm leading-snug text-cream">
                             <span
                               className={cn(
-                                "font-medium",
-                                isSystem ? "text-cream-muted" : "text-oxblood-strong",
+                                "font-semibold",
+                                isSystem ? "text-cream-muted" : "text-brass",
                               )}
                             >
                               {entry.actorName}
@@ -460,7 +460,7 @@ export function LogFeed({
                                 href={entry.url}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 font-medium text-oxblood-strong underline-offset-2 hover:underline"
+                                className="inline-flex items-center gap-1 font-medium text-brass underline-offset-2 hover:underline"
                               >
                                 Виж детайли
                                 <Icons.chevronRight className="size-3" aria-hidden />
