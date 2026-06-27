@@ -1,0 +1,173 @@
+{
+  "tab": "Дайджест",
+  "route": "/digest",
+  "overallFidelity": 52,
+  "verdict": "partial",
+  "summary": "The live build keeps the editorial 'newspaper' shell (centered masthead, drop-cap lead, gold section kickers, editor pull-quote, brass-rule footer) but its content model diverged: the mockup is an internal ops digest with hand-written summary sections and softcall links into the app, while the live page is an external industry-news feed of clickable article headlines, plus a top PageHeader and two appendix sections the mockup never had.",
+  "themeMatch": "Strong: same Хартия palette (gold kickers, oxblood drop-cap/left-rule, brass gradient hairlines), serif display headings, mono kickers and reading-column width all carry over faithfully.",
+  "sections": [
+    {
+      "name": "Page header (above masthead)",
+      "inMockup": false,
+      "inReal": true,
+      "fidelity": "extra",
+      "severity": "high",
+      "differences": [
+        "Live renders a full left-aligned PageHeader (eyebrow 'Дайджест', h1 'Новини от бранша', a description line, and a 'Генерирай сега' action button) before the content",
+        "Mockup goes straight into the centered masthead with no separate page header or visible action button",
+        "Live h1 'Новини от бранша' competes with the masthead h1 'Сутрешен преглед', giving two headings/two titles stacked",
+        "The bottom border under the PageHeader breaks the clean single-column editorial feel of the mockup"
+      ],
+      "recommendation": "redesign-to-mockup",
+      "note": "The mockup's whole point is a single centered masthead. Drop the duplicate PageHeader; relocate the 'Генерирай сега' action into the topbar or a quiet inline control so the masthead reads as the page title."
+    },
+    {
+      "name": "Topbar (search + mode pill)",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "match",
+      "severity": "low",
+      "differences": [
+        "Both show the 'Търси в предишни издания…' search field on the left and a 'Тренировка' mode pill on the right",
+        "Right side of live topbar also shows an avatar/account chip (shell chrome), consistent with other live tabs"
+      ],
+      "recommendation": "keep",
+      "note": "Shell chrome matches the mockup; differences are app-wide layout, not digest-specific."
+    },
+    {
+      "name": "Masthead (kicker, title, date line)",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "minor",
+      "severity": "medium",
+      "differences": [
+        "Kicker: mockup 'Дайджест · Издание 142' (includes an edition number); live shows only 'Дайджест'",
+        "Date-line middle token: mockup 'за Мая' (audience); live '<N> от <M> прегледани' (scan count)",
+        "Title 'Сутрешен преглед' and 'N мин четене' reading-time token match",
+        "Owner name in mockup is 'Мая'; live copy elsewhere targets 'Пламен' (data/persona, not a design issue)"
+      ],
+      "recommendation": "tweak",
+      "note": "Add an edition number to the kicker and decide on the date-line tokens. The 'N от M прегледани' is acceptable info but the missing edition number is a visible copy gap from the mockup."
+    },
+    {
+      "name": "Lead paragraph with oxblood drop-cap",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "match",
+      "severity": "low",
+      "differences": [
+        "Both render a 19px serif lead with a large oxblood drop-cap on the first letter",
+        "Live pulls lead text from data (latest.lead_md); copy specifics differ but that is data, not design"
+      ],
+      "recommendation": "keep",
+      "note": "Drop-cap styling, size, color and column width faithfully match the mockup."
+    },
+    {
+      "name": "Editorial sections (concept and content model)",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "major",
+      "severity": "high",
+      "differences": [
+        "Mockup sections are internal ops summaries (Цени, Каталог, Конкуренти, Социални, Система): each is an h2 headline + a written paragraph about the dashboard's own state",
+        "Live sections are external-news categories (Пазар и тенденции, Конкуренция и търговия, Регулации и акцизи, Продукти и брандове): each is a list of clickable industry-article headlines with title + summary + source/date",
+        "No headline-per-section h2 in live; the section is just the kicker label + a list, so the mockup's editorial-essay rhythm is lost",
+        "Live items open external URLs in a new tab; mockup items are read-in-place summaries that point back into the app"
+      ],
+      "recommendation": "redesign-fresh",
+      "note": "This is the core divergence: an ops digest vs a press digest. Reconcile intent with the client. If the ops digest is the approved target, the live news-feed model needs rebuilding; if news is the real product, the mockup's section copy/structure should be re-approved."
+    },
+    {
+      "name": "Section labels (gold kicker + brass line)",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "minor",
+      "severity": "low",
+      "differences": [
+        "Mockup section kicker is text-only ('Цени' + gradient hairline)",
+        "Live section kicker prepends a small category icon (trendUp/radar/flag/wine) before the text"
+      ],
+      "recommendation": "tweak",
+      "note": "Gold mono kicker + fading brass line match well; the added icon is a minor, defensible enhancement. Drop the icon only if strict mockup parity is required."
+    },
+    {
+      "name": "Inline editorial list with markers/tail (ed-list)",
+      "inMockup": true,
+      "inReal": false,
+      "fidelity": "missing",
+      "severity": "medium",
+      "differences": [
+        "Mockup 'Цени' section has a bordered list with colored dot markers (oxblood=down, green=up) and a right-aligned mono '% change' tail",
+        "Live has no equivalent metric list; its lists are news headlines with source labels instead of up/down delta rows"
+      ],
+      "recommendation": "add-from-mockup",
+      "note": "The marker+delta-tail list is a distinctive Хартия component carrying signal at a glance; if ops data is shown, reuse it for price movers."
+    },
+    {
+      "name": "Softcall links (in-app section links)",
+      "inMockup": true,
+      "inReal": false,
+      "fidelity": "missing",
+      "severity": "medium",
+      "differences": [
+        "Mockup ends most sections with an oxblood 'softcall' link + arrow ('Преглед в Конкуренти →', 'Отвори Каталог →', 'Сравни цените →', 'Виж черновата →')",
+        "Live has no in-app section links; navigation is only out to external article URLs"
+      ],
+      "recommendation": "add-from-mockup",
+      "note": "Softcalls are what make the mockup a control-center digest (each section routes you to the relevant tab). Their absence removes the actionable bridge back into the app."
+    },
+    {
+      "name": "Editor pull-quote (Препоръка на редактора)",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "minor",
+      "severity": "low",
+      "differences": [
+        "Both render the paper card with oxblood left rule, mono 'Препоръка на редактора' header, large italic serif quote, and '· редакторска бележка за деня' byline",
+        "Mockup header icon is a quote glyph (#i-quote); live uses a newspaper icon",
+        "Live quote text is auto-derived (first sentence of the lead) rather than a bespoke recommendation"
+      ],
+      "recommendation": "tweak",
+      "note": "Styling matches closely. Swap the newspaper icon for the quote glyph; consider a purpose-written recommendation instead of echoing the lead's first sentence."
+    },
+    {
+      "name": "Sources reviewed appendix (Прегледани източници)",
+      "inMockup": false,
+      "inReal": true,
+      "fidelity": "extra",
+      "severity": "low",
+      "differences": [
+        "Live adds a 'Прегледани източници' section listing each feed with language tag and a '<N> заглавия' count (or a 'грешка' badge)",
+        "Mockup has no sources/appendix section"
+      ],
+      "recommendation": "keep",
+      "note": "Reasonable transparency appendix that fits the editorial tone and reuses the kicker+list pattern; styled consistently, so it can stay even though it is not in the mockup."
+    },
+    {
+      "name": "Previous editions archive (Предишни издания)",
+      "inMockup": false,
+      "inReal": true,
+      "fidelity": "extra",
+      "severity": "low",
+      "differences": [
+        "Live adds an expandable 'Предишни издания' archive of past digests (collapsible <details> with lead + item links)",
+        "Mockup exposes history only via the topbar search ('Търси в предишни издания…'), not an on-page archive list"
+      ],
+      "recommendation": "keep",
+      "note": "Useful and on-theme; matches the search field's intent. Keep, but verify the collapsed cards do not visually crowd the footer."
+    },
+    {
+      "name": "Footer (next digest line)",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "match",
+      "severity": "low",
+      "differences": [
+        "Both render a centered brass-rule hairline above a mono uppercase 'Следващ дайджест · утре <time>' line with a clock icon",
+        "Time differs: mockup 06:30, live 08:00 (data/schedule, not design)"
+      ],
+      "recommendation": "keep",
+      "note": "Footer structure, rule, icon, tracking and copy faithfully match the mockup."
+    }
+  ]
+}

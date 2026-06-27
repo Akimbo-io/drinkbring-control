@@ -1,0 +1,125 @@
+{
+  "tab": "Премиум посоки (типографски deck — не е таб)",
+  "route": "n/a (no dedicated route; closest shipped surface is the dashboard home '/', NOT '/competitors')",
+  "overallFidelity": 55,
+  "verdict": "partial",
+  "summary": "'Премиум посоки' is not a shippable tab — it is a design-exploration deck presenting the same dashboard content in three typographic characters (A Editorial Cellar / B Maison Noir / C Quiet Luxe) for the client to pick one. No /premium-directions route exists. The chosen direction (A, warm-light + oxblood) was shipped as the live 'Хартия' theme on the dashboard home page; the deck's other two directions and its specific serif (Fraunces) were intentionally never built.",
+  "themeMatch": "Direction A's warm paper background, oxblood accent, mono eyebrows and tabular numerals match the live theme closely; but the deck's display serif is Fraunces (no Cyrillic) while the shipped house serif is Alegreya, and B's dark luxe / C's giant Instrument-Serif characters do not exist anywhere live.",
+  "sections": [
+    {
+      "name": "Page intro / deck header ('Една и съща страница, три премиум характера')",
+      "inMockup": true,
+      "inReal": false,
+      "fidelity": "missing",
+      "severity": "low",
+      "differences": [
+        "Mockup opens with a deck-level intro (mono kick 'DrinkBring Control · премиум посоки', 40px serif H1, explanatory paragraph about choosing a 'feel') that exists only to frame a design pitch",
+        "No equivalent in the live app — this is a presentation artifact, not a product screen",
+        "Compared shot 'real-competitors.png' is the dense /competitors price table, which is the wrong live surface for this content entirely"
+      ],
+      "recommendation": "remove",
+      "note": "Pitch-deck chrome; never meant to ship. Not a divergence to fix — it is correctly absent from the product."
+    },
+    {
+      "name": "Direction A — Editorial Cellar (warm light, Fraunces)",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "minor",
+      "severity": "medium",
+      "differences": [
+        "This is the direction that WAS chosen and shipped, but as the dashboard home ('/'), not as /competitors",
+        "Live faithfully reproduces the character: warm paper card, oxblood left-rule + 'Най-спешно' mono eyebrow, 'Ценови предложения' serif title, real price-preview chip (Glenfiddich / нашата / Vinprom / −15%), oxblood primary CTA, freshness note, and a stats panel",
+        "Display serif differs: mockup uses Fraunces (which has no Cyrillic and silently falls back to Georgia); live correctly uses Alegreya for Cyrillic safety",
+        "Layout reflow: mockup is a single full-width card with a giant right-aligned '274 / под цената' bignum and a 4-up bottom stats strip; live splits into a 2/3 queue column + 1/3 companion rail and moves the four numbers into a calm 'Състояние на магазина' panel (an intentional, documented improvement over the sketch)",
+        "Big oxblood '274' display numeral from the mockup is not reproduced as a hero number on the live card"
+      ],
+      "recommendation": "keep",
+      "note": "Live is a deliberate, higher-quality evolution of this direction (Cyrillic-safe font, fixed desktop width, calmer stats). Honor the character, not the literal pixels; no rework needed."
+    },
+    {
+      "name": "Direction B — Maison Noir (dark luxe, Bodoni Moda + gold)",
+      "inMockup": true,
+      "inReal": false,
+      "fidelity": "missing",
+      "severity": "low",
+      "differences": [
+        "Dark espresso radial background, cream ink, gold hairlines, gold pill CTA, high-contrast Bodoni Moda display — a completely different (dark) palette",
+        "Card-on-dark spot block with gold top-border, gold quick-row cards, gold-bordered stats bar",
+        "This entire dark direction was a rejected alternative; nothing in the live build is dark or uses gold/Bodoni"
+      ],
+      "recommendation": "remove",
+      "note": "Unselected design alternative. Correctly absent; flag only so the auditor knows it was never a product target."
+    },
+    {
+      "name": "Direction C — Quiet Luxe (minimal, Instrument Serif)",
+      "inMockup": true,
+      "inReal": false,
+      "fidelity": "missing",
+      "severity": "low",
+      "differences": [
+        "Near-monochrome warm palette, very large 58px Instrument Serif headline, lots of whitespace, outlined uppercase ghost CTA (no filled oxblood button), italic-serif '−15%'",
+        "Numbers-first quick rows (big serif number above label) and a widely-spaced 3-up stats row with no card chrome",
+        "No live surface uses Instrument Serif, an outlined ghost primary CTA, or this minimal numbers-first layout"
+      ],
+      "recommendation": "remove",
+      "note": "Unselected design alternative. Correctly absent from the product."
+    },
+    {
+      "name": "Greeting header ('Здравей, Мая' + 'Пулс' eyebrow + sub)",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "match",
+      "severity": "low",
+      "differences": [
+        "All three directions share this header; the live dashboard home implements it via <PageHeader eyebrow='Пулс' title={greeting} description=…>",
+        "Mockup hardcodes 'Здравей, Мая' and 'Четири неща чакат…'; live derives the name from the auth user and the count from real queue metrics — this is data/state, not a design divergence",
+        "Eyebrow text matches ('Пулс · …' vs live 'Пулс'); the date suffix in the mockup eyebrow is data, not design"
+      ],
+      "recommendation": "keep",
+      "note": "Structure and copy match the chosen direction; differences are live data only."
+    },
+    {
+      "name": "Urgent spotlight card ('Най-спешно' / 'Ценови предложения')",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "match",
+      "severity": "low",
+      "differences": [
+        "Live home reproduces direction A's spotlight: oxblood left accent rule, dot + 'Най-спешно' uppercase mono eyebrow, serif 'Ценови предложения' title, body copy with the undercut count, an inline price-preview chip, oxblood 'Прегледай N-те' CTA with arrow, and a freshness note",
+        "Mockup chip shows '−15%' percentage at far right; live chip leads with an oxblood '-X.XX €' badge and a '+ още N' tail instead — a minor component-detail difference",
+        "Mockup freshness note reads 'проверено 06:30 · 12 магазина · ±50% защита'; live reads 'проверено {date} · {N} наблюдавани' (drops the '±50% защита' phrase) — minor copy difference"
+      ],
+      "recommendation": "tweak",
+      "note": "Very close to direction A. Optionally restore the '±50% защита' safety phrasing and a percentage indicator in the preview chip to fully match the chosen mockup."
+    },
+    {
+      "name": "Quick-row queue (AI описания / Социални / Блог counts)",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "minor",
+      "severity": "low",
+      "differences": [
+        "Mockup shows three minimal quick rows (label + sub + big count) with no icons; live renders them as a single card with divided rows that ADD a leading icon, a chevron, and a warning-toned count badge / 'готово' state",
+        "Live also appends an extra 'Видео студио · ново' row not present in the mockup",
+        "Mockup A places counts as large serif numerals at the row right; live uses small badge pills"
+      ],
+      "recommendation": "keep",
+      "note": "Live is a richer, more navigable version of the deck's quick rows (icons, affordances, an added studio entry). Acceptable enhancement of the chosen direction."
+    },
+    {
+      "name": "Stats strip / 'Състояние на магазина' (Активни / Описани / Под цената / Износ)",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "minor",
+      "severity": "low",
+      "differences": [
+        "Mockup A is a 4-up horizontal strip with hairline dividers and big serif values directly under the card; live moves the same four metrics into a labeled 'Състояние на магазина' card in the right rail as a vertical definition list",
+        "Live relabels 'Под цената' → 'Под цената ни' and 'С AI описание' kept; 'Износ' replaced by 'Наблюдавани цени' — copy/metric-set drift from the mockup",
+        "'Под цената' value keeps the oxblood color in both — good carry-over",
+        "Live adds a second rail card ('Днес дотук' activity) and a 'Новини от бранша' digest block with no mockup equivalent"
+      ],
+      "recommendation": "keep",
+      "note": "Documented improvement: the cramped 4-number strip became a calmer rail panel. Keep, but be aware the metric labels were changed from the chosen mockup."
+    }
+  ]
+}

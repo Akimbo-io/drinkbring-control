@@ -1,0 +1,154 @@
+{
+  "tab": "Каталог",
+  "route": "/catalog",
+  "overallFidelity": 82,
+  "verdict": "close",
+  "summary": "The live catalog faithfully reproduces the mockup's header, stage seg-tabs, dense product table, dark selection bar and pager; the main divergences are two extra below-the-fold cards (sheet upload + AI enrichment) and a couple of extra strips (sync-status line, AI-coverage bar) that the mockup never showed.",
+  "themeMatch": "Yes — the warm Хартия paper/ink palette, oxblood accents, brass primary, serif H1 and mono SKUs all match the mockup; the live build uses the themed token system rather than the literal mockup hexes, which is the intended approach.",
+  "sections": [
+    {
+      "name": "Page header",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "match",
+      "severity": "low",
+      "differences": [
+        "Eyebrow 'Каталог', serif 'Продукти' H1 and the '3 059 продукта · синхронизирани с CloudCart · обновено …' sub-line all reproduced",
+        "Two header actions match: secondary 'Внеси ценови лист' (upload icon) + brass primary 'Обработи всички (N)' (wand/zap icon)",
+        "Mockup hard-codes 'обновено днес 06:12' / count 3 009; live uses a real relativeTime label and live pending count — data-dependent, not a design divergence",
+        "Live primary uses a zap icon, mockup uses a wand icon — same intent, near-identical glyph"
+      ],
+      "recommendation": "keep",
+      "note": "Structure, copy, button order and styling all line up with the mockup; only live data and one near-identical icon differ."
+    },
+    {
+      "name": "Sync-status sub-line",
+      "inMockup": false,
+      "inReal": true,
+      "fidelity": "extra",
+      "severity": "low",
+      "differences": [
+        "Live adds a small strip under the header: 'Последна синхронизация: …', optional 'N изчерпани', and 'ръчно обновяване от Настройки' link",
+        "Mockup folds the sync timestamp into the header sub-line only and shows no second strip"
+      ],
+      "recommendation": "keep",
+      "note": "Useful real status the mockup didn't anticipate; low visual cost. Optionally fold the 'изчерпани'/Настройки info into the header sub to match the mockup's tighter top."
+    },
+    {
+      "name": "Stage toolbar (seg-tabs + filter + sort)",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "minor",
+      "severity": "low",
+      "differences": [
+        "Seg-tabs reproduced: Всички / Чака описание / За одобрение / За качване, each with a count pill; active tab gets oxblood-tinted count, white card bg and shadow — matches mockup",
+        "Live tab labels match mockup exactly ('Чака описание', 'За качване')",
+        "Right side: 'Филтрирай в етапа…' search input + 'Подреди' sort button match the mockup's tb-search + tb-btn",
+        "Live adds a ModeBadge ('Тренировка'/live) on the tab row that the mockup does not place here (mockup only shows the mode pill in the topbar)",
+        "Mockup tabs are styled as buttons; live uses real <Link>s for shareable ?stage= URLs — visually identical"
+      ],
+      "recommendation": "tweak",
+      "note": "Faithful; only the extra inline ModeBadge is unplanned. Consider dropping it from the tab row since the topbar already carries the mode pill."
+    },
+    {
+      "name": "AI-coverage progress bar",
+      "inMockup": false,
+      "inReal": true,
+      "fidelity": "extra",
+      "severity": "low",
+      "differences": [
+        "Live renders a brass progress bar with 'N с AI описание · P%' just under the toolbar",
+        "Mockup has no coverage bar anywhere on the catalog page"
+      ],
+      "recommendation": "keep",
+      "note": "Carried over from the old PipelineStrip and genuinely informative; it is on-theme (brass on ink track). Low risk, but it is a deviation from the approved layout — keep only if the coverage metric is wanted here."
+    },
+    {
+      "name": "Selection bar (bulk actions)",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "minor",
+      "severity": "medium",
+      "differences": [
+        "Mockup selbar is dark ink (#2a1c18) with amber/brass accents; live deliberately inverts it to cream-bg / ink-text so it reskins from globals.css — a chosen theme decision, not a bug, but the visual feel differs from the dark mockup bar",
+        "Copy matches intent: 'N избрани на тази страница' + 'Избери всички N за одобрение' link + 'Одобри избраните' (brass) + 'Отхвърли' (ghost) + close X",
+        "Live appends '(тренировка)' to the primary CTA and shows progress/'Готово · N одобрени' status the mockup omits — honest live behaviour",
+        "Bar only appears once rows are selected (selectable stages) — state-dependent, correctly absent in the live 'Всички'-stage screenshot, not a divergence"
+      ],
+      "recommendation": "tweak",
+      "note": "Functionally and structurally faithful, but the light-on-paper bar reads softer than the mockup's bold dark bar. If matching the mockup's emphasis matters, restore the dark-ink background (still token-driven)."
+    },
+    {
+      "name": "Product table",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "match",
+      "severity": "low",
+      "differences": [
+        "Columns match exactly in order: [checkbox] Продукт · Категория · Цена (right) · AI описание · Обновено · Действие (right)",
+        "Dense .dt styling reproduced: uppercase tracked thead on surface-3, sticky header, hover/selected row tints, tabular-nums prices, mono SKU under name, 34px initials thumb (or real photo)",
+        "Custom tri-state oxblood checkbox (.ck) with check / dash reproduced",
+        "AI badges match: brass 'за одобрение' (sparkle), green 'одобрено' (check), neutral 'качено в магазина'",
+        "Row 'Прегледай' button matches the .rowbtn (live adds an eye icon; mockup has none — trivial)",
+        "Live 'Обновено' uses relative time ('преди N ч'); mockup shows absolute 'днес 08:40' — data/format, low impact",
+        "Checkbox column only shows on selectable stages; absent on 'Всички'/'Чака описание' — correct behaviour"
+      ],
+      "recommendation": "keep",
+      "note": "The table is the strongest match — layout, density, components and badges all track the 02 · Таблица mockup."
+    },
+    {
+      "name": "Empty state",
+      "inMockup": false,
+      "inReal": true,
+      "fidelity": "extra",
+      "severity": "low",
+      "differences": [
+        "Live shows an EmptyState ('Нищо в този етап' + check icon) when a stage has no rows",
+        "Mockup has no empty-state design (it always shows populated rows)"
+      ],
+      "recommendation": "keep",
+      "note": "Sensible addition the mockup didn't cover; on-theme and only shown when truly empty."
+    },
+    {
+      "name": "Footer / pagination",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "match",
+      "severity": "low",
+      "differences": [
+        "Pager copy matches: 'Показваме 1–50 от N <stage> · общо N в каталога' with bold counts",
+        "Page controls match: prev/next chevrons + numbered pages with active state and … ellipsis for long ranges",
+        "Live count/range values differ (real data) — not a divergence"
+      ],
+      "recommendation": "keep",
+      "note": "Reproduces the mockup .pager structure, copy and styling closely."
+    },
+    {
+      "name": "Bottom cards (sheet upload + AI enrichment)",
+      "inMockup": false,
+      "inReal": true,
+      "fidelity": "extra",
+      "severity": "medium",
+      "differences": [
+        "Live adds a two-column grid of cards below the pager: 'Качване на продукти от файл' (dropzone) and 'AI обогатяване' (Claude rules + Обработи/EnrichButton)",
+        "Mockup ends at the pager — no upload card, no enrichment card",
+        "These are the real targets the header buttons scroll to (import) and surface the enrichment flow, so they carry genuine functionality"
+      ],
+      "recommendation": "keep",
+      "note": "Largest structural deviation from the mockup but they back real flows the mockup only hinted at via header buttons. They sit below the fold and stay on-theme; acceptable, but note they were not in the approved layout."
+    },
+    {
+      "name": "Left sidebar / rail",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "match",
+      "severity": "low",
+      "differences": [
+        "Brand mark, mode switch, sectioned nav (Операции / Растеж / Инструменти) with Каталог active + count badge, and account footer all match the mockup rail",
+        "Nav badge counts are live data — not a divergence"
+      ],
+      "recommendation": "keep",
+      "note": "Shared app shell; consistent with the mockup, no catalog-specific divergence."
+    }
+  ]
+}

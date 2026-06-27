@@ -1,0 +1,174 @@
+{
+  "tab": "Login",
+  "route": "/login",
+  "overallFidelity": 58,
+  "verdict": "partial",
+  "summary": "The two-pane structure (oxblood showcase + floating form) is faithfully reproduced, but the right form stage and card render in a dark palette instead of the mockup's warm light Хартия paper, and several form components (remember-me row, 'или' divider, Google sign-in) plus the footer/trust copy are missing or changed.",
+  "themeMatch": "Left showcase matches well (oxblood/gold gradient, brand lockup, faint bottle silhouettes), but the right form stage and card are dark in the live build whereas the mockup uses a light cream paper stage with an ink-on-cream card, so the overall feel diverges from the Хартия theme on the right half.",
+  "sections": [
+    {
+      "name": "Left showcase brand lockup",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "match",
+      "severity": "low",
+      "differences": [
+        "Oxblood rounded 'D' mark + 'DrinkBring' serif word + 'CONTROL' mono kicker present in both",
+        "Spacing, color (cream), and tracking on the CONTROL kicker match"
+      ],
+      "recommendation": "keep",
+      "note": "Brand lockup is an accurate reproduction of the mockup."
+    },
+    {
+      "name": "Left showcase editorial headline",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "minor",
+      "severity": "low",
+      "differences": [
+        "Brass rule, serif headline 'Командният център за твоя магазин.' and subhead 'Цени, каталог и съдържание, под един покрив.' all present",
+        "Live headline/subhead render dimmer/lower-contrast than the mockup (mockup text is clearly brighter against the gradient)"
+      ],
+      "recommendation": "tweak",
+      "note": "Structure and copy match; nudge text brightness/contrast on the gradient to match the mockup's legibility."
+    },
+    {
+      "name": "Left showcase decoration (bottle silhouettes + glows + grain)",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "minor",
+      "severity": "low",
+      "differences": [
+        "Faint gold bottle silhouettes and gold/oxblood radial glows reproduced",
+        "Mockup adds an SVG paper-grain overlay (.grain feTurbulence noise); live build omits the grain texture",
+        "Live bottle silhouettes read slightly more prominent/lighter than the mockup's barely-there opacity"
+      ],
+      "recommendation": "tweak",
+      "note": "Add the paper-grain overlay and lower silhouette prominence to match the mockup's subtler decoration."
+    },
+    {
+      "name": "Left showcase trust row",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "major",
+      "severity": "medium",
+      "differences": [
+        "Mockup copy: '3 059 продукта · 12 следени магазина · по график всеки ден' with gold tabular numerals",
+        "Live copy: 'сесия защитена · по график всеки ден · drinkbring.com' with a green dot",
+        "Live deliberately drops the product/store counts and replaces them with non-numeric trust statements"
+      ],
+      "recommendation": "tweak",
+      "note": "Wording was intentionally changed to avoid fabricated stats, but it now diverges from the approved mockup; reconcile copy (either restore real counts or formally bless the new trust line)."
+    },
+    {
+      "name": "Right form stage background",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "major",
+      "severity": "high",
+      "differences": [
+        "Mockup stage is a warm light paper background (var(--paper) with a soft radial paper-2 glow)",
+        "Live stage uses a dark ink background (radial hsl(14 22% 11%) over hsl(14 24% 9%))",
+        "This flips the right half from light Хартия to dark, breaking the paper/ink theme"
+      ],
+      "recommendation": "redesign-to-mockup",
+      "note": "Switch the form stage back to the light paper background and paper-2 radial glow as specified in the mockup CSS (.formstage)."
+    },
+    {
+      "name": "Form card surface",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "major",
+      "severity": "high",
+      "differences": [
+        "Mockup card is a light cream card (var(--card-2)) with ink-colored heading/labels and 1px line border",
+        "Live card resolves dark (bg-surface-2) with cream text, inverting the card's light-on-dark vs dark-on-light treatment",
+        "Gold top hairline is present in both; live card shadow is heavier",
+        "Live heading/labels use cream text on a dark card instead of dark ink on a cream card"
+      ],
+      "recommendation": "redesign-to-mockup",
+      "note": "Recolor the card to the light card-2 surface with ink text/labels so it matches the mockup's paper card."
+    },
+    {
+      "name": "Form heading + subhead",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "match",
+      "severity": "low",
+      "differences": [
+        "Serif 'Вход' heading + 'Влез в командния център.' subhead present in both with matching size/weight",
+        "Only the text color differs as a consequence of the dark-vs-light card (covered under Form card surface)"
+      ],
+      "recommendation": "keep",
+      "note": "Copy and typographic treatment match; color follows the card fix."
+    },
+    {
+      "name": "Email + password fields",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "minor",
+      "severity": "low",
+      "differences": [
+        "Both have labeled fields with leading icons and a password reveal (eye) toggle",
+        "Mockup password icon is a lock (#i-lock); live build uses a shield icon (Icons.shield)",
+        "Mockup email placeholder is 'maya@drinkbring.com'; live uses 'frina@drinkbring.com'",
+        "Field input colors are dark-on-light in mockup vs light-on-dark in live (follows card fix)"
+      ],
+      "recommendation": "tweak",
+      "note": "Swap the password leading icon to a lock to match the mockup; placeholder name difference is data-flavored and low priority."
+    },
+    {
+      "name": "Remember-me + forgot-password row",
+      "inMockup": true,
+      "inReal": false,
+      "fidelity": "missing",
+      "severity": "medium",
+      "differences": [
+        "Mockup has a 'Запомни ме' checkbox on the left and a 'Забравена парола?' oxblood link on the right",
+        "Live build omits this entire row"
+      ],
+      "recommendation": "add-from-mockup",
+      "note": "Add the remember-me checkbox and forgot-password link row to match the approved mockup."
+    },
+    {
+      "name": "Primary submit button",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "match",
+      "severity": "low",
+      "differences": [
+        "Full-width oxblood 'Влез' button with trailing arrow icon in both",
+        "Live adds a loading spinner state which is acceptable transient state"
+      ],
+      "recommendation": "keep",
+      "note": "Submit button matches the mockup; loader is state, not a divergence."
+    },
+    {
+      "name": "'или' divider + Google sign-in button",
+      "inMockup": true,
+      "inReal": false,
+      "fidelity": "missing",
+      "severity": "high",
+      "differences": [
+        "Mockup has an 'или' centered divider followed by a full-width secondary 'Влез с Google' button with the Google G logo",
+        "Live build has neither the divider nor the Google sign-in option"
+      ],
+      "recommendation": "add-from-mockup",
+      "note": "Add the 'или' divider and 'Влез с Google' secondary button (or formally drop them from the design if OAuth is out of scope)."
+    },
+    {
+      "name": "Footer note inside card",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "major",
+      "severity": "medium",
+      "differences": [
+        "Mockup footer: amber status dot + 'Средата е в режим Тренировка'",
+        "Live footer: shield icon + 'Защитен достъп само за екипа на DrinkBring.'",
+        "Different icon (amber dot vs shield) and entirely different copy/meaning"
+      ],
+      "recommendation": "tweak",
+      "note": "Reconcile the footer note copy and indicator with the mockup (amber dot + training-mode text), or confirm the security-access wording as the intended final."
+    }
+  ]
+}

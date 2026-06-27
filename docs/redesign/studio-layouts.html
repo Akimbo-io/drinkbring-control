@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Студио · оформления · DrinkBring Control</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@400;500;600;700;800&family=Onest:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;}
+html,body{margin:0;padding:0;}
+body{font-family:'Onest',system-ui,sans-serif;background:#0e0f12;color:#e9e6df;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;}
+a{color:inherit;text-decoration:none;}
+
+/* gallery chrome */
+.gallery{max-width:1240px;margin:0 auto;padding:58px 40px 8px;}
+.g-kick{font:600 12px/1 'IBM Plex Mono',monospace;letter-spacing:.22em;text-transform:uppercase;color:#c98a4b;}
+.gallery h1{font:700 38px/1.07 'Unbounded';letter-spacing:-.03em;color:#f6f2e9;margin:16px 0 12px;}
+.gallery .lede{font:400 16px/1.7 'Onest';color:#a8a399;max-width:760px;margin:0;}
+.tabs{position:sticky;top:0;z-index:60;background:rgba(14,15,18,.85);backdrop-filter:blur(12px);border-bottom:1px solid #222228;margin-top:28px;}
+.tabs-in{max-width:1240px;margin:0 auto;padding:13px 40px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
+.tab{display:inline-flex;flex-direction:column;gap:1px;padding:8px 16px;border-radius:11px;border:1px solid #2a2a31;background:#17181d;cursor:pointer;transition:.18s;}
+.tab:hover{border-color:#3a3a44;}
+.tab.on{border-color:#c2410c;background:#1f1611;box-shadow:0 0 0 3px rgba(194,65,12,.18);}
+.tab .t{font:600 13.5px 'Onest';color:#e9e6df;}
+.tab .s{font:500 10px 'IBM Plex Mono',monospace;letter-spacing:.08em;text-transform:uppercase;color:#8a857a;}
+.tabs .hint{margin-left:auto;font:500 12.5px 'Onest';color:#73706a;}
+.stagewrap{max-width:1240px;margin:0 auto;padding:30px 40px 24px;}
+.stage{border-radius:20px;overflow:hidden;border:1px solid #2a2a31;box-shadow:0 4px 10px rgba(0,0,0,.4),0 50px 100px -50px rgba(0,0,0,.9);}
+.note{max-width:1240px;margin:0 auto;padding:4px 40px 70px;font:400 14px/1.7 'Onest';color:#a8a399;}
+.note b{color:#e9e6df;}
+svg.sprite{position:absolute;width:0;height:0;}
+
+/* =========================================================================
+   STUDIO skin (LOCKED) — cognac + Unbounded/Onest. Layouts swap below.
+========================================================================= */
+.studio{
+  --bg:#f6f5f2;--panel:#ffffff;--ink:#17140f;--ink-2:#3a352c;--muted:#6a6256;--faint:#9a9184;
+  --line:#e9e4da;--line-2:#f0ece4;--grid:#eeeae2;
+  --accent:#c2410c;--accent-2:#9a3412;--accent-soft:#fdeae0;--accent-line:#f4c9b3;
+  --ok:#15803d;--ok-soft:#dcf4e3;--danger:#be123c;--danger-soft:#fbe2e8;
+  font-family:'Onest',system-ui,sans-serif;background:var(--bg);color:var(--ink-2);position:relative;min-height:740px;}
+.studio::before{content:"";position:absolute;inset:0;pointer-events:none;z-index:0;
+  background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);
+  background-size:34px 34px;opacity:.55;mask-image:linear-gradient(180deg,rgba(0,0,0,.7),rgba(0,0,0,.12));}
+.studio .shell{display:flex;min-height:740px;position:relative;z-index:1;}
+.ic{flex:none;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;width:18px;height:18px;}
+.ic-sm{width:15px;height:15px;}
+
+/* sidebar (constant) */
+.st-rail{width:234px;flex:none;background:var(--panel);border-right:1px solid var(--line);padding:18px 13px;display:flex;flex-direction:column;}
+.st-brand{display:flex;align-items:center;gap:12px;padding:4px 6px 20px;}
+.st-mark{width:38px;height:38px;border-radius:10px;background:var(--ink);color:#fff;display:flex;align-items:center;justify-content:center;font:700 17px 'Unbounded';flex:none;}
+.st-wm{font:700 15.5px 'Unbounded';letter-spacing:-.03em;color:var(--ink);line-height:1;}
+.st-wm .sb{display:block;font:600 9px 'IBM Plex Mono',monospace;letter-spacing:.26em;color:var(--accent);margin-top:5px;}
+.st-mode{cursor:pointer;border:1px solid var(--line);border-radius:10px;padding:11px 12px;margin-bottom:18px;background:var(--bg);width:100%;text-align:left;}
+.st-mode .r1{display:flex;align-items:center;justify-content:space-between;margin-bottom:9px;}
+.st-mode .lab{font:600 9px 'IBM Plex Mono',monospace;letter-spacing:.2em;text-transform:uppercase;color:var(--faint);}
+.st-tg{width:32px;height:18px;border-radius:20px;background:var(--accent-line);position:relative;flex:none;}
+.st-tg i{position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.2);}
+.st-mode .v{display:flex;align-items:center;gap:8px;font:600 13px 'Onest';color:var(--accent);}
+.st-d{width:7px;height:7px;border-radius:50%;background:currentColor;flex:none;}
+.st-sec{margin-bottom:16px;}
+.st-sec .lab{font:600 9px 'IBM Plex Mono',monospace;letter-spacing:.2em;text-transform:uppercase;color:var(--faint);padding:0 9px;margin-bottom:7px;display:block;}
+.st-nav{display:flex;align-items:center;gap:11px;padding:9px 10px;border-radius:8px;color:var(--ink-2);font:500 13.5px 'Onest';cursor:pointer;position:relative;}
+.st-nav:hover{background:var(--line-2);}
+.st-nav.on{background:var(--ink);color:#fff;font-weight:600;}
+.st-nav.on .ic{color:#fff;}
+.st-nav .n{margin-left:auto;font:600 10.5px 'IBM Plex Mono',monospace;color:var(--accent);background:var(--accent-soft);border-radius:6px;padding:1px 7px;}
+.st-nav.on .n{background:rgba(255,255,255,.16);color:#fff;}
+.st-nav .n.warn{color:var(--danger);background:var(--danger-soft);}
+.st-acct{display:flex;align-items:center;gap:11px;margin-top:auto;padding-top:13px;border-top:1px solid var(--line);}
+.st-av{width:33px;height:33px;border-radius:9px;background:var(--ink);color:#fff;display:flex;align-items:center;justify-content:center;font:700 13px 'Unbounded';flex:none;}
+.st-ib{background:none;border:none;color:var(--faint);padding:6px;border-radius:7px;cursor:pointer;display:flex;}
+.st-ib:hover{background:var(--line-2);color:var(--ink);}
+
+.st-main{flex:1;min-width:0;display:flex;flex-direction:column;}
+.st-top{display:flex;align-items:center;gap:16px;padding:16px 28px;border-bottom:1px solid var(--line);background:rgba(255,255,255,.55);}
+.st-search{flex:1;max-width:440px;background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:10px 14px;color:var(--faint);font:400 13px 'Onest';display:flex;align-items:center;gap:9px;}
+.st-pill{font:600 11px 'IBM Plex Mono',monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);border:1px solid var(--accent-line);background:var(--accent-soft);border-radius:7px;padding:6px 12px;display:inline-flex;align-items:center;gap:8px;}
+.st-content{padding:28px;}
+
+/* greeting */
+.st-greet{display:flex;align-items:flex-start;justify-content:space-between;gap:24px;flex-wrap:wrap;}
+.st-eye{font:600 10.5px 'IBM Plex Mono',monospace;letter-spacing:.18em;text-transform:uppercase;color:var(--accent);}
+.st-h1{font:700 32px/1.0 'Unbounded';letter-spacing:-.03em;color:var(--ink);margin:11px 0 0;}
+.st-sub{font:400 14px/1.6 'Onest';color:var(--muted);margin-top:10px;max-width:520px;}
+.st-sech{display:flex;align-items:center;justify-content:space-between;margin:0 2px 13px;}
+.st-sech h2{font:700 16px 'Unbounded';letter-spacing:-.03em;color:var(--ink);}
+.st-sech .m{font:500 10.5px 'IBM Plex Mono',monospace;letter-spacing:.06em;color:var(--faint);}
+
+/* metric strip */
+.st-strip{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--panel);}
+.st-cell{padding:16px 18px;border-right:1px solid var(--line-2);}
+.st-cell:last-child{border-right:none;}
+.st-cell .l{font:600 9.5px 'IBM Plex Mono',monospace;letter-spacing:.12em;text-transform:uppercase;color:var(--faint);display:flex;align-items:center;gap:6px;}
+.st-cell .v{font:700 30px 'Unbounded';color:var(--ink);letter-spacing:-.03em;margin-top:9px;font-variant-numeric:tabular-nums;line-height:1;}
+.st-cell .v.accent{color:var(--accent);}
+.st-cell .d{font:500 11px 'Onest';color:var(--faint);margin-top:6px;}
+
+/* hero */
+.st-hero{background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:0 1px 2px rgba(20,24,30,.04),0 24px 50px -38px rgba(20,24,30,.5);}
+.st-hero-top{background:var(--ink);color:#fff;padding:8px 18px;display:flex;align-items:center;gap:10px;font:600 10px 'IBM Plex Mono',monospace;letter-spacing:.16em;text-transform:uppercase;}
+.st-hero-top .pulse{width:7px;height:7px;border-radius:50%;background:var(--accent);animation:pp 2s infinite;}
+@keyframes pp{0%{box-shadow:0 0 0 0 rgba(194,65,12,.5);}70%{box-shadow:0 0 0 7px rgba(194,65,12,0);}100%{box-shadow:0 0 0 0 rgba(194,65,12,0);}}
+.st-hero-body{padding:22px 24px;}
+.st-hero-row{display:flex;align-items:center;justify-content:space-between;gap:20px;}
+.st-hero h3{font:700 21px 'Unbounded';letter-spacing:-.03em;color:var(--ink);}
+.st-hero .lede{font:400 13.5px/1.6 'Onest';color:var(--muted);margin-top:8px;max-width:400px;}
+.st-meter{flex:none;width:128px;text-align:right;}
+.st-meter .v{font:700 46px 'Unbounded';color:var(--accent);letter-spacing:-.04em;line-height:.9;font-variant-numeric:tabular-nums;}
+.st-meter .l{font:600 9.5px 'IBM Plex Mono',monospace;letter-spacing:.1em;text-transform:uppercase;color:var(--faint);margin-top:7px;}
+.st-bar{height:6px;border-radius:6px;background:var(--line-2);margin-top:9px;overflow:hidden;}
+.st-bar i{display:block;height:100%;width:62%;background:linear-gradient(90deg,var(--accent),var(--accent-2));}
+.st-data{margin-top:18px;border:1px solid var(--line);border-radius:10px;overflow:hidden;}
+.st-data-r{display:flex;align-items:center;gap:14px;padding:11px 14px;background:var(--bg);font:500 13px 'Onest';}
+.st-data-r+.st-data-r{border-top:1px solid var(--line);}
+.st-data-r .nm{font-weight:600;color:var(--ink);flex:1;}
+.st-data-r .mn{font:500 12px 'IBM Plex Mono',monospace;color:var(--muted);}
+.st-data-r .mn.us{color:var(--ink);font-weight:600;}
+.st-data-r .mn.them{color:var(--danger);}
+.st-tag{font:600 10.5px 'IBM Plex Mono',monospace;color:#fff;background:var(--danger);border-radius:5px;padding:3px 7px;}
+.st-actions{display:flex;align-items:center;gap:14px;margin-top:20px;flex-wrap:wrap;}
+.st-btn{display:inline-flex;align-items:center;gap:9px;border-radius:9px;padding:12px 20px;font:600 13.5px 'Onest';cursor:pointer;border:1px solid transparent;}
+.st-btn.primary{background:var(--accent);color:#fff;box-shadow:0 10px 22px -12px var(--accent);}
+.st-btn.primary:hover{background:var(--accent-2);}
+.st-btn.ghost{background:var(--panel);color:var(--ink);border-color:var(--line);}
+.st-actions .meta{font:500 10.5px 'IBM Plex Mono',monospace;color:var(--faint);}
+
+/* queue rows */
+.st-queue{display:flex;flex-direction:column;gap:8px;}
+.st-qr{display:flex;align-items:center;gap:14px;padding:13px 15px;border:1px solid var(--line);border-radius:11px;background:var(--panel);cursor:pointer;transition:.15s;}
+.st-qr:hover{border-color:var(--accent-line);box-shadow:0 8px 20px -16px var(--accent);}
+.st-qico{width:38px;height:38px;border-radius:9px;display:flex;align-items:center;justify-content:center;flex:none;border:1px solid var(--accent-line);background:var(--accent-soft);color:var(--accent);}
+.st-qico.done{border-color:#bfe3c9;background:var(--ok-soft);color:var(--ok);}
+.st-qt{font:600 14px 'Onest';color:var(--ink);}
+.st-qs{font:400 12px 'Onest';color:var(--faint);margin-top:2px;}
+.st-qn{font:600 11px 'IBM Plex Mono',monospace;border-radius:6px;padding:3px 9px;background:var(--accent-soft);color:var(--accent);}
+.st-qn.green{background:var(--ok-soft);color:var(--ok);}
+.st-qr.done{opacity:.55;cursor:default;}
+.st-qr.done:hover{border-color:var(--line);box-shadow:none;}
+
+/* panels */
+.st-panel{background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:18px;}
+.st-panel h3{font:600 10px 'IBM Plex Mono',monospace;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin:0 0 4px;}
+.st-srow{display:flex;align-items:center;justify-content:space-between;padding:10px 0;}
+.st-srow+.st-srow{border-top:1px solid var(--line-2);}
+.st-srow .lab{font:400 13px 'Onest';color:var(--muted);}
+.st-link{font:600 10px 'IBM Plex Mono',monospace;letter-spacing:.06em;color:var(--accent);}
+.st-foot{display:flex;align-items:center;gap:8px;margin-top:12px;font:500 11.5px 'Onest';color:var(--ok);}
+.st-act{display:flex;gap:11px;padding:9px 0;}
+.st-act+.st-act{border-top:1px solid var(--line-2);}
+.st-act .w{font:500 10px 'IBM Plex Mono',monospace;color:var(--faint);width:42px;flex:none;padding-top:2px;}
+.st-act .x{font:400 12px/1.45 'Onest';color:var(--muted);}
+.st-act .x b{color:var(--ink);font-weight:600;}
+
+/* =========================================================================
+   LAYOUT SWITCHING + per-layout composition
+========================================================================= */
+.lay{display:none;}
+.lay.show{display:block;}
+
+/* — Командна — */
+.cmd-grid{display:flex;align-items:flex-start;gap:24px;margin-top:22px;}
+.cmd-work{flex:1.7;min-width:0;}
+.cmd-side{flex:1;min-width:258px;display:flex;flex-direction:column;gap:16px;}
+.cmd-work .st-queue{margin-top:18px;}
+@media(max-width:1000px){.cmd-grid{flex-direction:column;}.cmd-side{width:100%;}}
+
+/* — Фокус — */
+.focus{max-width:820px;margin:0 auto;}
+.focus .st-greet{justify-content:center;text-align:center;flex-direction:column;align-items:center;}
+.focus .st-h1{font-size:40px;}
+.focus .st-sub{margin-left:auto;margin-right:auto;}
+.focus-metrics{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid var(--line);border-radius:11px;overflow:hidden;background:var(--panel);margin:22px 0 24px;}
+.fm{padding:12px 16px;border-right:1px solid var(--line-2);text-align:center;}
+.fm:last-child{border-right:none;}
+.fm .v{font:700 20px 'Unbounded';color:var(--ink);letter-spacing:-.03em;font-variant-numeric:tabular-nums;}
+.fm .v.accent{color:var(--accent);}
+.fm .l{font:600 9px 'IBM Plex Mono',monospace;letter-spacing:.1em;text-transform:uppercase;color:var(--faint);margin-top:5px;}
+.focus-next{margin-top:26px;}
+.focus-next .st-sech{justify-content:center;}
+
+/* — Бенто — */
+.bento{display:grid;grid-template-columns:repeat(4,1fr);grid-template-rows:auto auto auto;gap:14px;margin-top:22px;}
+.ba-hero{grid-area:1/1/3/3;}
+.ba-m1{grid-area:1/3/2/4;}.ba-m2{grid-area:1/4/2/5;}.ba-m3{grid-area:2/3/3/4;}.ba-m4{grid-area:2/4/3/5;}
+.ba-queue{grid-area:3/1/4/3;}
+.ba-log{grid-area:3/3/4/5;}
+.bmet{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px;display:flex;flex-direction:column;justify-content:center;}
+.bmet .l{font:600 9px 'IBM Plex Mono',monospace;letter-spacing:.1em;text-transform:uppercase;color:var(--faint);display:flex;align-items:center;gap:6px;}
+.bmet .v{font:700 27px 'Unbounded';color:var(--ink);letter-spacing:-.03em;margin-top:7px;font-variant-numeric:tabular-nums;line-height:1;}
+.bmet .v.accent{color:var(--accent);}
+.bmet .d{font:500 10.5px 'Onest';color:var(--faint);margin-top:5px;}
+.btile{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;}
+.btile h3{font:600 10px 'IBM Plex Mono',monospace;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin:0 0 12px;}
+.ba-hero.st-hero{padding:0;}
+
+/* — Табло — */
+.board{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;align-items:start;margin-top:22px;}
+.bcol{background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:12px;}
+.bcol-h{display:flex;align-items:center;justify-content:space-between;padding:4px 6px 12px;}
+.bcol-h .t{font:700 12.5px 'Unbounded';letter-spacing:-.02em;color:var(--ink);display:flex;align-items:center;gap:8px;}
+.bcol-h .c{font:600 10px 'IBM Plex Mono',monospace;color:var(--faint);background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:2px 9px;}
+.bcard{background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:14px;}
+.bcard+.bcard{margin-top:10px;}
+.bcard .ct{display:flex;align-items:center;gap:10px;}
+.bcard .cico{width:34px;height:34px;border-radius:9px;display:flex;align-items:center;justify-content:center;flex:none;border:1px solid var(--accent-line);background:var(--accent-soft);color:var(--accent);}
+.bcard .cico.done{border-color:#bfe3c9;background:var(--ok-soft);color:var(--ok);}
+.bcard .cname{font:600 13.5px 'Onest';color:var(--ink);}
+.bcard .csub{font:400 11.5px 'Onest';color:var(--faint);margin-top:2px;}
+.bcard .cn{margin-left:auto;font:600 10.5px 'IBM Plex Mono',monospace;background:var(--accent-soft);color:var(--accent);border-radius:6px;padding:2px 8px;}
+.bcard .cn.green{background:var(--ok-soft);color:var(--ok);}
+.bcard .cbig{font:700 30px 'Unbounded';color:var(--accent);letter-spacing:-.03em;margin-top:12px;font-variant-numeric:tabular-nums;}
+.bcard .cmini{font:500 11px 'IBM Plex Mono',monospace;color:var(--muted);margin-top:8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.bcard .cbtn{margin-top:13px;width:100%;justify-content:center;}
+.bcol.done-col{background:var(--ink);border-color:var(--ink);}
+.bcol.done-col .bcol-h .t{color:#fff;}
+.bcol.done-col .bcol-h .c{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.16);color:#d8d2c6;}
+.bcol.done-col .bcard{background:rgba(255,255,255,.05);border-color:rgba(255,255,255,.1);}
+.bcol.done-col .bcard .cname{color:#fff;}
+.bcol.done-col .dact{display:flex;gap:11px;padding:9px 4px;}
+.bcol.done-col .dact+.dact{border-top:1px solid rgba(255,255,255,.08);}
+.bcol.done-col .dact .w{font:500 10px 'IBM Plex Mono',monospace;color:#b8b0a2;width:42px;flex:none;padding-top:2px;}
+.bcol.done-col .dact .x{font:400 12px/1.45 'Onest';color:#d8d2c6;}
+.bcol.done-col .dact .x b{color:#fff;font-weight:600;}
+</style>
+</head>
+<body>
+
+<svg class="sprite" aria-hidden="true">
+  <symbol id="i-gauge" viewBox="0 0 24 24"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></symbol>
+  <symbol id="i-trend" viewBox="0 0 24 24"><path d="M16 17h6v-6"/><path d="m22 17-8.5-8.5-5 5L2 7"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M9.94 14.06 12 21l2.06-6.94L21 12l-6.94-2.06L12 3 9.94 9.94 3 12z"/></symbol>
+  <symbol id="i-pen" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><polygon points="6 3 20 12 6 21 6 3"/></symbol>
+  <symbol id="i-news" viewBox="0 0 24 24"><path d="M4 22a2 2 0 0 1-2-2V11a2 2 0 0 1 2-2h2"/><path d="M18 2H8a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V6Z"/><path d="M16 14h-6"/><path d="M16 18h-6"/><path d="M10 6h6v4h-6Z"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-cog" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v5h5"/><path d="M16 13H8"/><path d="M16 17H8"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></symbol>
+</svg>
+
+<div class="gallery">
+  <div class="g-kick">Студио · едно и също настроение, четири подредби</div>
+  <h1>Студио, но подреден по 4 различни начина</h1>
+  <p class="lede">Цветът, шрифтът и компонентите са точно като Студио (B), който хареса.
+     Това, което се сменя тук, е <b>оформлението</b>, как е подредена работата на
+     страницата. Натисни таб горе и виж коя структура ти седи най-добре.</p>
+</div>
+
+<div class="tabs">
+  <div class="tabs-in">
+    <button class="tab on" data-l="command"><span class="t">1 · Командна</span><span class="s">command center</span></button>
+    <button class="tab" data-l="focus"><span class="t">2 · Фокус</span><span class="s">one thing first</span></button>
+    <button class="tab" data-l="bento"><span class="t">3 · Бенто</span><span class="s">tile grid</span></button>
+    <button class="tab" data-l="board"><span class="t">4 · Табло</span><span class="s">by type</span></button>
+    <span class="hint">сменя се само подредбата</span>
+  </div>
+</div>
+
+<div class="stagewrap">
+  <div class="stage">
+    <div class="studio"><div class="shell">
+      <aside class="st-rail">
+        <div class="st-brand"><div class="st-mark">D</div><div class="st-wm">DRINKBRING<span class="sb">CONTROL</span></div></div>
+        <button class="st-mode">
+          <div class="r1"><span class="lab">Режим</span><span class="st-tg"><i></i></span></div>
+          <div class="v"><span class="st-d"></span>Тренировка</div>
+        </button>
+        <div class="st-sec"><span class="lab">Операции</span>
+          <a class="st-nav on"><svg class="ic"><use href="#i-gauge"/></svg>Пулс</a>
+          <a class="st-nav"><svg class="ic"><use href="#i-grid"/></svg>Каталог<span class="n">63</span></a>
+          <a class="st-nav"><svg class="ic"><use href="#i-trend"/></svg>Конкуренти<span class="n warn">274</span></a></div>
+        <div class="st-sec"><span class="lab">Растеж</span>
+          <a class="st-nav"><svg class="ic"><use href="#i-spark"/></svg>Социални</a>
+          <a class="st-nav"><svg class="ic"><use href="#i-pen"/></svg>Блог<span class="n">1</span></a>
+          <a class="st-nav"><svg class="ic"><use href="#i-play"/></svg>Видео студио</a></div>
+        <div class="st-sec"><span class="lab">Инструменти</span>
+          <a class="st-nav"><svg class="ic"><use href="#i-news"/></svg>Дайджест</a>
+          <a class="st-nav"><svg class="ic"><use href="#i-clock"/></svg>Дневник</a>
+          <a class="st-nav"><svg class="ic"><use href="#i-cog"/></svg>Настройки</a></div>
+        <div class="st-acct"><div class="st-av">М</div><div style="flex:1"><div style="font:600 13px 'Onest';color:var(--ink)">Мая</div><div style="font:500 10px 'IBM Plex Mono',monospace;color:var(--faint)">собственик</div></div>
+          <button class="st-ib"><svg class="ic ic-sm"><use href="#i-logout"/></svg></button></div>
+      </aside>
+      <main class="st-main">
+        <header class="st-top">
+          <div class="st-search"><svg class="ic ic-sm"><use href="#i-search"/></svg> Търси продукт, цена…</div>
+          <div style="flex:1"></div>
+          <span class="st-pill"><span class="st-d"></span>Тренировка</span>
+        </header>
+        <div class="st-content">
+
+          <!-- ========== 1 · КОМАНДНА ========== -->
+          <div class="lay show" id="lay-command">
+            <div class="st-greet">
+              <div>
+                <div class="st-eye">Пулс · вторник, 20 юни</div>
+                <h1 class="st-h1">Здравей, Мая</h1>
+                <p class="st-sub">Четири неща чакат решението ти тази сутрин. Подредени по спешност, започни отгоре.</p>
+              </div>
+            </div>
+            <div class="st-strip" style="margin-top:22px;">
+              <div class="st-cell"><div class="l"><svg class="ic ic-sm"><use href="#i-box"/></svg>Активни продукти</div><div class="v">3 059</div><div class="d">в магазина</div></div>
+              <div class="st-cell"><div class="l"><svg class="ic ic-sm"><use href="#i-file"/></svg>С AI описание</div><div class="v">98%</div><div class="d">+1 240 днес</div></div>
+              <div class="st-cell"><div class="l"><svg class="ic ic-sm"><use href="#i-trend"/></svg>Под цената ни</div><div class="v accent">274</div><div class="d">за преглед</div></div>
+              <div class="st-cell"><div class="l"><svg class="ic ic-sm"><use href="#i-news"/></svg>Запитвания износ</div><div class="v">4</div><div class="d">нови</div></div>
+            </div>
+            <div class="cmd-grid">
+              <section class="cmd-work">
+                <div class="st-sech"><h2>Чакат теб днес</h2><span class="m">04 ЗАДАЧИ · ~329 ЗА ПРЕГЛЕД</span></div>
+                <article class="st-hero">
+                  <div class="st-hero-top"><span class="pulse"></span>Най-спешно · ценови предложения</div>
+                  <div class="st-hero-body">
+                    <div class="st-hero-row">
+                      <div><h3>274 под конкурент</h3><p class="lede">Продукти, които се продават под цената на конкурент. Одобряваш една по една, нищо не тръгва без теб.</p></div>
+                      <div class="st-meter"><div class="v">274</div><div class="l">за преглед</div><div class="st-bar"><i></i></div></div>
+                    </div>
+                    <div class="st-data"><div class="st-data-r"><span class="nm">Glenfiddich 12 г.</span><span class="mn us">41,90 €</span><span class="mn them">35,40 € · Vinprom</span><span class="st-tag">−15%</span></div></div>
+                    <div class="st-actions"><button class="st-btn primary">Прегледай 274-те <svg class="ic ic-sm"><use href="#i-arrow"/></svg></button><span class="meta">06:30 · 12 магазина · защита ±50%</span></div>
+                  </div>
+                </article>
+                <div class="st-queue">
+                  <div class="st-qr"><span class="st-qico"><svg class="ic"><use href="#i-file"/></svg></span><span style="flex:1"><div class="st-qt">AI описания на продукти</div><div class="st-qs">63 чернови, готови за одобрение и качване</div></span><span class="st-qn">63</span><svg class="ic ic-sm" style="color:var(--faint)"><use href="#i-chev"/></svg></div>
+                  <div class="st-qr"><span class="st-qico"><svg class="ic"><use href="#i-spark"/></svg></span><span style="flex:1"><div class="st-qt">Социални публикации</div><div class="st-qs">3 поста, насрочени за преглед</div></span><span class="st-qn">3</span><svg class="ic ic-sm" style="color:var(--faint)"><use href="#i-chev"/></svg></div>
+                  <div class="st-qr"><span class="st-qico"><svg class="ic"><use href="#i-pen"/></svg></span><span style="flex:1"><div class="st-qt">Блог статии</div><div class="st-qs">1 SEO чернова, готова за публикуване</div></span><span class="st-qn">1</span><svg class="ic ic-sm" style="color:var(--faint)"><use href="#i-chev"/></svg></div>
+                  <div class="st-qr done"><span class="st-qico done"><svg class="ic"><use href="#i-play"/></svg></span><span style="flex:1"><div class="st-qt">Видео студио</div><div class="st-qs">няма нищо за преглед в момента</div></span><span class="st-qn green"><svg class="ic ic-sm"><use href="#i-check"/></svg> готово</span></div>
+                </div>
+              </section>
+              <aside class="cmd-side">
+                <div class="st-panel"><h3>Дневник · днес</h3>
+                  <div class="st-act"><span class="w">08:40</span><span class="x">Асистентът генерира <b>1 240</b> описания</span></div>
+                  <div class="st-act"><span class="w">08:12</span><span class="x">Мая одобри и публикува цена · Glenfiddich 12</span></div>
+                  <div class="st-act"><span class="w">07:30</span><span class="x">Сутрешна проверка · 12 магазина</span></div>
+                  <div class="st-foot"><span class="st-d" style="color:var(--ok)"></span>всичко работи · на живо</div>
+                </div>
+                <div class="st-panel"><h3>Бързи действия</h3>
+                  <div class="st-srow"><span class="lab">Включи на живо</span><span class="st-link">НАСТРОЙКИ →</span></div>
+                  <div class="st-srow"><span class="lab">Качи нов каталог</span><span class="st-link">КАТАЛОГ →</span></div>
+                  <div class="st-srow"><span class="lab">Виж конкуренти</span><span class="st-link">274 →</span></div>
+                </div>
+              </aside>
+            </div>
+          </div>
+
+          <!-- ========== 2 · ФОКУС ========== -->
+          <div class="lay" id="lay-focus">
+            <div class="focus">
+              <div class="st-greet">
+                <div>
+                  <div class="st-eye">Пулс · вторник, 20 юни</div>
+                  <h1 class="st-h1">Здравей, Мая</h1>
+                  <p class="st-sub">Започни с едно нещо. Останалите чакат отдолу, спокойно.</p>
+                </div>
+              </div>
+              <div class="focus-metrics">
+                <div class="fm"><div class="v">3 059</div><div class="l">продукти</div></div>
+                <div class="fm"><div class="v">98%</div><div class="l">с AI текст</div></div>
+                <div class="fm"><div class="v accent">274</div><div class="l">под цена</div></div>
+                <div class="fm"><div class="v">4</div><div class="l">износ</div></div>
+              </div>
+              <article class="st-hero">
+                <div class="st-hero-top"><span class="pulse"></span>Сега · най-важното</div>
+                <div class="st-hero-body">
+                  <div class="st-hero-row">
+                    <div><h3>274 продукта под конкурент</h3><p class="lede">Това е работата с най-голям ефект днес. Одобряваш една по една, нищо не тръгва без теб.</p></div>
+                    <div class="st-meter"><div class="v">274</div><div class="l">за преглед</div><div class="st-bar"><i></i></div></div>
+                  </div>
+                  <div class="st-data"><div class="st-data-r"><span class="nm">Glenfiddich 12 г.</span><span class="mn us">41,90 €</span><span class="mn them">35,40 € · Vinprom</span><span class="st-tag">−15%</span></div></div>
+                  <div class="st-actions"><button class="st-btn primary">Започни прегледа <svg class="ic ic-sm"><use href="#i-arrow"/></svg></button><span class="meta">06:30 · 12 магазина · защита ±50%</span></div>
+                </div>
+              </article>
+              <div class="focus-next">
+                <div class="st-sech"><h2>След това</h2><span class="m">ОЩЕ 3 ЗАДАЧИ</span></div>
+                <div class="st-queue">
+                  <div class="st-qr"><span class="st-qico"><svg class="ic"><use href="#i-file"/></svg></span><span style="flex:1"><div class="st-qt">AI описания на продукти</div><div class="st-qs">63 чернови, готови за одобрение и качване</div></span><span class="st-qn">63</span><svg class="ic ic-sm" style="color:var(--faint)"><use href="#i-chev"/></svg></div>
+                  <div class="st-qr"><span class="st-qico"><svg class="ic"><use href="#i-spark"/></svg></span><span style="flex:1"><div class="st-qt">Социални публикации</div><div class="st-qs">3 поста, насрочени за преглед</div></span><span class="st-qn">3</span><svg class="ic ic-sm" style="color:var(--faint)"><use href="#i-chev"/></svg></div>
+                  <div class="st-qr"><span class="st-qico"><svg class="ic"><use href="#i-pen"/></svg></span><span style="flex:1"><div class="st-qt">Блог статии</div><div class="st-qs">1 SEO чернова, готова за публикуване</div></span><span class="st-qn">1</span><svg class="ic ic-sm" style="color:var(--faint)"><use href="#i-chev"/></svg></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ========== 3 · БЕНТО ========== -->
+          <div class="lay" id="lay-bento">
+            <div class="st-greet">
+              <div>
+                <div class="st-eye">Пулс · вторник, 20 юни</div>
+                <h1 class="st-h1">Здравей, Мая</h1>
+                <p class="st-sub">Всичко на едно око, подредено на плочки.</p>
+              </div>
+            </div>
+            <div class="bento">
+              <article class="st-hero ba-hero">
+                <div class="st-hero-top"><span class="pulse"></span>Най-спешно · ценови предложения</div>
+                <div class="st-hero-body">
+                  <div class="st-hero-row">
+                    <div><h3>274 под конкурент</h3><p class="lede">Продукти, които се продават под цената на конкурент. Одобряваш една по една, нищо не тръгва без теб.</p></div>
+                    <div class="st-meter"><div class="v">274</div><div class="l">за преглед</div><div class="st-bar"><i></i></div></div>
+                  </div>
+                  <div class="st-data"><div class="st-data-r"><span class="nm">Glenfiddich 12 г.</span><span class="mn us">41,90 €</span><span class="mn them">35,40 € · Vinprom</span><span class="st-tag">−15%</span></div></div>
+                  <div class="st-actions"><button class="st-btn primary">Прегледай 274-те <svg class="ic ic-sm"><use href="#i-arrow"/></svg></button></div>
+                </div>
+              </article>
+              <div class="bmet ba-m1"><div class="l"><svg class="ic ic-sm"><use href="#i-box"/></svg>Продукти</div><div class="v">3 059</div><div class="d">в магазина</div></div>
+              <div class="bmet ba-m2"><div class="l"><svg class="ic ic-sm"><use href="#i-file"/></svg>С AI текст</div><div class="v">98%</div><div class="d">+1 240 днес</div></div>
+              <div class="bmet ba-m3"><div class="l"><svg class="ic ic-sm"><use href="#i-spark"/></svg>За преглед</div><div class="v accent">4</div><div class="d">съдържание</div></div>
+              <div class="bmet ba-m4"><div class="l"><svg class="ic ic-sm"><use href="#i-news"/></svg>Износ</div><div class="v">4</div><div class="d">запитвания</div></div>
+              <div class="btile ba-queue"><h3>Чакат теб · съдържание</h3>
+                <div class="st-queue">
+                  <div class="st-qr"><span class="st-qico"><svg class="ic"><use href="#i-file"/></svg></span><span style="flex:1"><div class="st-qt">AI описания</div><div class="st-qs">63 чернови за качване</div></span><span class="st-qn">63</span></div>
+                  <div class="st-qr"><span class="st-qico"><svg class="ic"><use href="#i-spark"/></svg></span><span style="flex:1"><div class="st-qt">Социални публикации</div><div class="st-qs">3 поста за преглед</div></span><span class="st-qn">3</span></div>
+                  <div class="st-qr"><span class="st-qico"><svg class="ic"><use href="#i-pen"/></svg></span><span style="flex:1"><div class="st-qt">Блог статии</div><div class="st-qs">1 чернова готова</div></span><span class="st-qn">1</span></div>
+                </div>
+              </div>
+              <div class="btile ba-log"><h3>Дневник · днес</h3>
+                <div class="st-act"><span class="w">08:40</span><span class="x">Асистентът генерира <b>1 240</b> описания</span></div>
+                <div class="st-act"><span class="w">08:12</span><span class="x">Мая публикува цена · Glenfiddich 12</span></div>
+                <div class="st-act"><span class="w">07:30</span><span class="x">Сутрешна проверка · 12 магазина</span></div>
+                <div class="st-foot"><span class="st-d" style="color:var(--ok)"></span>всичко работи · на живо</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ========== 4 · ТАБЛО ========== -->
+          <div class="lay" id="lay-board">
+            <div class="st-greet">
+              <div>
+                <div class="st-eye">Пулс · вторник, 20 юни</div>
+                <h1 class="st-h1">Здравей, Мая</h1>
+                <p class="st-sub">Работата, групирана по вид, цени, съдържание и готово за днес.</p>
+              </div>
+            </div>
+            <div class="board">
+              <div class="bcol">
+                <div class="bcol-h"><span class="t"><span class="st-d" style="color:var(--accent)"></span>Цени · спешно</span><span class="c">1</span></div>
+                <div class="bcard">
+                  <div class="ct"><span class="cico"><svg class="ic"><use href="#i-trend"/></svg></span><div><div class="cname">Под конкурент</div><div class="csub">проверка 06:30 · 12 магазина</div></div></div>
+                  <div class="cbig">274</div>
+                  <div class="cmini"><span style="color:var(--ink);font-weight:600">Glenfiddich 12</span> · 41,90 € <span class="st-tag">−15%</span></div>
+                  <button class="st-btn primary cbtn">Прегледай 274-те <svg class="ic ic-sm"><use href="#i-arrow"/></svg></button>
+                </div>
+              </div>
+              <div class="bcol">
+                <div class="bcol-h"><span class="t"><span class="st-d" style="color:var(--accent)"></span>Съдържание</span><span class="c">3</span></div>
+                <div class="bcard"><div class="ct"><span class="cico"><svg class="ic"><use href="#i-file"/></svg></span><div><div class="cname">AI описания</div><div class="csub">63 чернови за качване</div></div><span class="cn">63</span></div></div>
+                <div class="bcard"><div class="ct"><span class="cico"><svg class="ic"><use href="#i-spark"/></svg></span><div><div class="cname">Социални публикации</div><div class="csub">3 поста, насрочени</div></div><span class="cn">3</span></div></div>
+                <div class="bcard"><div class="ct"><span class="cico"><svg class="ic"><use href="#i-pen"/></svg></span><div><div class="cname">Блог статии</div><div class="csub">1 SEO чернова готова</div></div><span class="cn">1</span></div></div>
+              </div>
+              <div class="bcol done-col">
+                <div class="bcol-h"><span class="t">Готово днес</span><span class="c">✓</span></div>
+                <div class="bcard"><div class="ct"><span class="cico done"><svg class="ic"><use href="#i-play"/></svg></span><div><div class="cname">Видео студио</div><div class="csub" style="color:#b8b0a2">няма за преглед</div></div><span class="cn green">готово</span></div></div>
+                <div style="padding:6px 4px 0">
+                  <div class="dact"><span class="w">08:40</span><span class="x">Асистентът генерира <b>1 240</b> описания</span></div>
+                  <div class="dact"><span class="w">08:12</span><span class="x">Мая публикува цена · Glenfiddich 12</span></div>
+                  <div class="dact"><span class="w">07:30</span><span class="x">Сутрешна проверка · 12 магазина</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </main>
+    </div></div>
+  </div>
+</div>
+
+<div class="note">
+  <b>Командна</b> = пулт с лента показатели и две колони. &nbsp;·&nbsp;
+  <b>Фокус</b> = едно голямо нещо в средата, останалото отдолу. &nbsp;·&nbsp;
+  <b>Бенто</b> = всичко на плочки, на едно око. &nbsp;·&nbsp;
+  <b>Табло</b> = работата по колони (цени / съдържание / готово).
+  Кажи коя подредба ти седи и тръгваме с нея за целия панел.
+</div>
+
+<script>
+  const tabs=[...document.querySelectorAll('.tab')];
+  const lays=[...document.querySelectorAll('.lay')];
+  tabs.forEach(t=>t.addEventListener('click',()=>{
+    tabs.forEach(x=>x.classList.toggle('on',x===t));
+    lays.forEach(l=>l.classList.toggle('show', l.id==='lay-'+t.dataset.l));
+  }));
+</script>
+</body>
+</html>

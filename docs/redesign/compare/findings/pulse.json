@@ -1,0 +1,147 @@
+{
+  "tab": "Пулс",
+  "route": "/",
+  "overallFidelity": 74,
+  "verdict": "partial",
+  "summary": "The core structure (greeting header, priority spotlight, secondary queue, companion rail with store-state + activity cards) is faithfully reproduced on the same Хартия theme, but the live build drops the training banner, the header timestamp and the keyboard-hint row, renames/relabels the companion rail, and adds a bottom 'Новини от бранша' digest card that is not in the mockup.",
+  "themeMatch": "Strong match: warm paper/ink Хартия palette, serif display headings, oxblood spotlight accent, brass eyebrow and amber/gold/green badge tones all carry over from kit.css to the live Tailwind tokens.",
+  "sections": [
+    {
+      "name": "Topbar (search + mode pill)",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "minor",
+      "severity": "low",
+      "differences": [
+        "Mockup top-right shows an amber 'Тренировка' status pill; live shows the account avatar/menu instead (the mode pill is absent here)",
+        "Mockup search is a static cue 'Търси продукт, цена…'; live renders a CommandPalette trigger (functional, same slot)",
+        "Live topbar also carries a mobile-nav toggle not shown in the desktop mockup"
+      ],
+      "recommendation": "tweak",
+      "note": "Search slot matches in spirit; consider surfacing the amber 'Тренировка' mode pill in the topbar to match the mockup's at-a-glance state indicator."
+    },
+    {
+      "name": "Page header (greeting)",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "minor",
+      "severity": "medium",
+      "differences": [
+        "Eyebrow: mockup 'Пулс · вторник, 20 юни' includes the weekday/date; live passes eyebrow='Пулс' only, no date",
+        "Right-aligned 'обновено днес 06:12' timestamp from the mockup header is not rendered in the live PageHeader",
+        "Greeting/sub copy otherwise match ('Здравей, {name}' + 'N неща чакат решението ти…')"
+      ],
+      "recommendation": "redesign-to-mockup",
+      "note": "Add the date to the eyebrow and restore the right-aligned 'обновено' timestamp; both are small, data-available additions (lastSync is already loaded)."
+    },
+    {
+      "name": "Training-mode banner",
+      "inMockup": true,
+      "inReal": false,
+      "fidelity": "missing",
+      "severity": "high",
+      "differences": [
+        "Mockup has a full-width amber banner under the header: 'Тренировъчен режим. Пробвай спокойно, нищо тук не променя магазина.' with an 'Включи на живо' secondary button",
+        "Live PulsePage renders no banner at all (a ModeBanner component exists in src/components/ui/mode-badge.tsx but is not used on this page)"
+      ],
+      "recommendation": "add-from-mockup",
+      "note": "Reinstate the training banner on Пулс; the ModeBanner component already exists, so it is mostly wiring + the 'Включи на живо' action."
+    },
+    {
+      "name": "Queue section heading",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "minor",
+      "severity": "low",
+      "differences": [
+        "Mockup meta reads '4 задачи · ~329 за преглед' (task count plus total items-to-review); live shows only '{waitingCount} задачи' with no '~N за преглед' total"
+      ],
+      "recommendation": "tweak",
+      "note": "Append the aggregate '~N за преглед' to the heading meta to match the mockup's sense of overall workload."
+    },
+    {
+      "name": "Priority spotlight (Ценови предложения)",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "minor",
+      "severity": "low",
+      "differences": [
+        "Faithful: oxblood left-border card, 'Най-спешно' flag, serif title, lede, inline product preview, primary 'Прегледай N-те' button with arrow",
+        "Preview badge: mockup shows a percentage '−15%' with a trend icon; live shows an absolute '-{diff} €' amount and no trend icon in the badge",
+        "Footer caption: mockup '...12 магазина · ±50% защита активна'; live '...{tracked} наблюдавани' (drops the store-count and the '±50% защита активна' phrase)",
+        "Has a built-in empty state ('Цените са прегледани') when undercutCount is 0 — not in the mockup but a sound addition"
+      ],
+      "recommendation": "tweak",
+      "note": "Align the footer caption wording (магазина count + защита note) and consider a percentage badge to match; differences are copy-level, not structural."
+    },
+    {
+      "name": "Secondary queue rows",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "minor",
+      "severity": "low",
+      "differences": [
+        "Same three rows (AI описания, Социални публикации, Блог статии) plus the Видео студио row, same icon-chip + title + sub + count-badge + chevron layout",
+        "Видео студио row: mockup is a disabled 'готово' state ('няма нищо за преглед в момента'); live is an active link with sub 'създай видео за Reels и TikTok' and a 'ново' tag instead of the green готово pill",
+        "Icon chips: live uses uniform neutral line-bordered chips; mockup color-codes them (chip-amber / chip-gold / chip-green)"
+      ],
+      "recommendation": "tweak",
+      "note": "Minor; the colored icon chips add scannability per row type — worth restoring. The Видео студио state difference is partly data/state-dependent."
+    },
+    {
+      "name": "Keyboard hint row",
+      "inMockup": true,
+      "inReal": false,
+      "fidelity": "missing",
+      "severity": "low",
+      "differences": [
+        "Mockup shows a kbd-hint line under the queue: '↑ ↓ навигация · Enter отвори · A одобри и следващ'",
+        "Live build omits this affordance entirely"
+      ],
+      "recommendation": "add-from-mockup",
+      "note": "Add the keyboard-hint row to communicate the keyboard-first review flow promised by the mockup (cosmetic unless the shortcuts are actually wired)."
+    },
+    {
+      "name": "Companion rail — Състояние на магазина",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "minor",
+      "severity": "medium",
+      "differences": [
+        "Live adds an extra 'Накратко · на живо' section heading above the rail that the mockup does not have (mockup rail starts directly with the card)",
+        "Card gains a CardDescription subline (data-source/last-sync) absent from the mockup's quiet card",
+        "Fourth stat differs: mockup 'Запитвания за износ' (4) vs live 'Наблюдавани цени'; live drops the export-inquiries stat",
+        "Footer: mockup green 'всичко работи · на живо от магазина' pill is moved into the card description in the live build (no standalone green status footer)"
+      ],
+      "recommendation": "redesign-to-mockup",
+      "note": "Drop the extra 'Накратко' heading, restore the 'Запитвания за износ' stat and the green status footer to keep the rail as the quiet, label-free companion the mockup intends."
+    },
+    {
+      "name": "Companion rail — Днес дотук (activity)",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "major",
+      "severity": "medium",
+      "differences": [
+        "Mockup uses a time-stamped log format ('08:40 — Асистентът генерира 1 240 описания', three rows with a mono time gutter and 'Дневник →' link)",
+        "Live replaces it with two bullet-dot items ('Синхронизация с CloudCart', 'Проверка на конкурентни цени') with relative-time sublines — different layout, copy and item set",
+        "Live keeps the 'Дневник →' link (as a ghost button) — that part matches"
+      ],
+      "recommendation": "redesign-to-mockup",
+      "note": "Re-adopt the time-gutter activity rows from the mockup (mono HH:MM + event text) for a denser, log-like feel; the current two-bullet version reads thinner and loses the timestamp column."
+    },
+    {
+      "name": "Новини от бранша digest card",
+      "inMockup": false,
+      "inReal": true,
+      "fidelity": "extra",
+      "severity": "low",
+      "differences": [
+        "Live renders a full-width 'Новини от бранша' digest card (date + item count, 3-line lead, 'Целият дайджест →' link) below the two-column layout",
+        "The mockup ends at the layout split with no bottom digest section"
+      ],
+      "recommendation": "keep",
+      "note": "Useful product addition and gated on digest data, but it diverges from the mockup; if strict fidelity is the goal, move it behind a toggle or document it as an intentional extension."
+    }
+  ]
+}

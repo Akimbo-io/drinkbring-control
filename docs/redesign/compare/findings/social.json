@@ -1,0 +1,174 @@
+{
+  "tab": "Социални (Social)",
+  "route": "/social",
+  "overallFidelity": 28,
+  "verdict": "diverged",
+  "summary": "The mockup is an inline two-column Composer page (writing surface + sticky live phone preview), but the live build is a stats-and-queue dashboard with the composer demoted into a 'Нов пост' modal — the page's defining layout and most of its components are absent from the main view.",
+  "themeMatch": "The warm light Хартия palette, serif headings and oxblood accents match well; the divergence is structural and component-level, not theme or typography.",
+  "sections": [
+    {
+      "name": "Page header",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "minor",
+      "severity": "medium",
+      "differences": [
+        "Eyebrow 'Социални' + h1 'Композитор' match",
+        "Mockup subline reads 'Напиши веднъж, виж как изглежда, насрочи за всички канали. Чернова · обновена днес 06:30' (draft-status freshness); live reads '...Тон, който пасва на бранда.' with no draft/freshness meta",
+        "Mockup actions: 'Чернови (3)' secondary + 'Насрочи' primary (calendar icon); live actions: 'Публикувай видео' secondary + 'Нов пост' primary (sparkles icon) — different labels, icons and intent",
+        "Live introduces a 'Публикувай видео' action that has no mockup counterpart"
+      ],
+      "recommendation": "tweak",
+      "note": "Same header shell, but reconcile subline copy and the action buttons to the mockup's 'Чернови (N)' + 'Насрочи' pair (video posting can stay as an extra)."
+    },
+    {
+      "name": "Two-column composer layout (page body)",
+      "inMockup": true,
+      "inReal": false,
+      "fidelity": "missing",
+      "severity": "high",
+      "differences": [
+        "Mockup's entire page body is a 1.65fr/1fr composer grid: a writing-surface card on the left and a sticky phone-preview column on the right",
+        "Live page body is instead two StatTiles + a 3-column queue/side-panel grid; the inline composer does not exist on the page",
+        "The composer (channels, caption, preview) only appears inside a modal opened by 'Нов пост' (src/components/social/new-post-modal.tsx), not on the page surface"
+      ],
+      "recommendation": "redesign-to-mockup",
+      "note": "This is the core divergence. The mockup makes composing the page; the live build hides it behind a modal. Promote the modal's two-pane composer to the main page layout to match the design intent."
+    },
+    {
+      "name": "Composer card — channel pills",
+      "inMockup": true,
+      "inReal": false,
+      "fidelity": "missing",
+      "severity": "high",
+      "differences": [
+        "Mockup: a 'Нова публикация' card with 'Канали' multi-select pills (Instagram + Facebook ON, TikTok off) using branded colored glyphs and check marks, allowing multiple channels at once",
+        "Live page has no channel selector at all; the modal offers single-channel radio-style selection (FB/IG/TikTok/YouTube) with plain icons, not the multi-select branded pills",
+        "Mockup pills use channel-tinted glyph chips (gl-ig pink, gl-fb blue, gl-tt dark); modal uses monochrome generic icons"
+      ],
+      "recommendation": "add-from-mockup",
+      "note": "Bring the multi-select branded channel pills onto the page and adopt the colored glyph treatment from the mockup."
+    },
+    {
+      "name": "Attached product chip",
+      "inMockup": true,
+      "inReal": false,
+      "fidelity": "missing",
+      "severity": "medium",
+      "differences": [
+        "Mockup has a 'Прикачен продукт' field: a product chip (gradient bottle thumb 'GL', name 'Glenfiddich 12 г.', meta '0.7л · 41,90 € · наличен') with 'Смени' and remove (x) buttons",
+        "Neither the live page nor the modal has any attach-a-product affordance",
+        "Topbar search hint 'Търси продукт за публикация…' in mockup implies product attach is central; live topbar is generic 'Търси…'"
+      ],
+      "recommendation": "add-from-mockup",
+      "note": "Add the attached-product field; it is the link between the catalog and a post and drives the editorial preview card."
+    },
+    {
+      "name": "Caption textarea + AI rewrite + counter",
+      "inMockup": true,
+      "inReal": false,
+      "fidelity": "missing",
+      "severity": "high",
+      "differences": [
+        "Mockup: large caption textarea on the page with footer row 'Пренапиши с ИИ' ghost link (wand icon) on the left and char counter '248 / 2 200' on the right",
+        "Live page has no caption field; the modal has a textarea + counter but NO 'Пренапиши с ИИ' AI-rewrite action",
+        "Mockup textarea ships with real seeded copy; modal uses placeholder only (data difference, not penalized) but the missing AI-rewrite control is a design gap"
+      ],
+      "recommendation": "add-from-mockup",
+      "note": "Surface the caption editor on the page and add the 'Пренапиши с ИИ' rewrite control shown in the mockup footer."
+    },
+    {
+      "name": "Suggested hashtags",
+      "inMockup": true,
+      "inReal": false,
+      "fidelity": "missing",
+      "severity": "medium",
+      "differences": [
+        "Mockup has a 'Предложени хаштагове' field with rounded tag chips: added ones (#уиски, #glenfiddich) styled oxblood with checks, suggested ones (#подарък, #сингълмолт, #скоч) as add (+) chips",
+        "No hashtag suggestion UI exists in the live page or the modal"
+      ],
+      "recommendation": "add-from-mockup",
+      "note": "Add the hashtag-suggestion chip row; it is a distinct compose-assist section in the mockup."
+    },
+    {
+      "name": "Schedule control",
+      "inMockup": true,
+      "inReal": false,
+      "fidelity": "missing",
+      "severity": "medium",
+      "differences": [
+        "Mockup 'По график' is a card with a gold-calendar slot pill ('Петък, 21 юни · 18:00') and a radio group 'По график' / 'Публикувай сега'",
+        "Live page has no schedule control; the modal uses a bare datetime-local input labeled 'По график (по избор · празно = следващ слот)' — no slot pill, no now-vs-scheduled radios"
+      ],
+      "recommendation": "add-from-mockup",
+      "note": "Replace the plain datetime input with the mockup's slot pill + 'По график / Публикувай сега' radio pattern, and bring it onto the page."
+    },
+    {
+      "name": "Live phone preview (sticky right column)",
+      "inMockup": true,
+      "inReal": false,
+      "fidelity": "missing",
+      "severity": "high",
+      "differences": [
+        "Mockup: sticky right column with channel preview tabs (IG/FB/TikTok) above a phone mockup showing an editorial dark product card (eyebrow 'Single Malt · Speyside', serif product name, gold rule, price), action row, caption ('drinkbring ...'), and 'преди малко' timestamp; footer note 'Прегледът се обновява, докато пишеш.'",
+        "The live page has nothing equivalent; the modal contains a near-identical phone preview but uses a single 'active channel' label instead of the three-tab switcher and a dark-on-dark card rather than the page-surface treatment",
+        "Because the preview lives in a modal, the mockup's signature sticky side-by-side write/preview experience is absent from the page"
+      ],
+      "recommendation": "redesign-to-mockup",
+      "note": "Promote the phone preview to a sticky page column and add the IG/FB/TikTok preview tab switcher from the mockup."
+    },
+    {
+      "name": "Stat tiles (Готови за публикуване / Чернови)",
+      "inMockup": false,
+      "inReal": true,
+      "fidelity": "extra",
+      "severity": "low",
+      "differences": [
+        "Live build shows two big StatTiles (counts of scheduled-ready and drafts) directly under the header",
+        "The mockup has no stat tiles; counts appear only as inline meta (e.g. 'Чернови (3)' in the header button)"
+      ],
+      "recommendation": "remove",
+      "note": "Not in the mockup design. If composing becomes the page, these large count tiles are redundant; fold the counts into the header/queue instead."
+    },
+    {
+      "name": "Publishing queue card (Опашка за публикуване) + empty state",
+      "inMockup": false,
+      "inReal": true,
+      "fidelity": "extra",
+      "severity": "medium",
+      "differences": [
+        "Live build's main column is an 'Опашка за публикуване' card listing PostCards, with an EmptyState ('Все още няма публикации') and a data-error banner",
+        "The mockup has no queue/list on this page; the empty state is live-state-dependent (no data), but the queue card itself is a structural section absent from the mockup"
+      ],
+      "recommendation": "redesign-fresh",
+      "note": "The queue is genuinely useful but is not in the approved Composer mockup. Decide product-side whether to keep it as a secondary section below a promoted composer, or move it to its own view."
+    },
+    {
+      "name": "Side panels — Тон на бранда / Хук тест",
+      "inMockup": false,
+      "inReal": true,
+      "fidelity": "extra",
+      "severity": "low",
+      "differences": [
+        "Live build adds two right-rail cards: 'Тон на бранда' (brand voice checklist) and 'Хук тест' (first-3-seconds stats placeholder)",
+        "Neither exists in the mockup; the mockup's right column is exclusively the live preview"
+      ],
+      "recommendation": "redesign-fresh",
+      "note": "Useful guidance content but not in the mockup. If kept, relocate so the mockup's preview owns the right column; otherwise move brand-voice into a settings/help surface."
+    },
+    {
+      "name": "Left sidebar / topbar",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "minor",
+      "severity": "low",
+      "differences": [
+        "Sidebar nav, sections and active 'Социални' state match; live shows real badges (Каталог 51) vs mockup placeholders (63 / Конкуренти 274) — data difference, not penalized",
+        "Mockup topbar search placeholder is task-specific 'Търси продукт за публикация…'; live is generic 'Търси…'",
+        "Mockup account is 'Мая / собственик' with a training-mode pill; live is 'nicky@drinkbring.dev / ЕКИП' — data/identity difference, not penalized"
+      ],
+      "recommendation": "tweak",
+      "note": "Sidebar is faithful; only minor copy alignment (context-specific search placeholder) is worth matching."
+    }
+  ]
+}

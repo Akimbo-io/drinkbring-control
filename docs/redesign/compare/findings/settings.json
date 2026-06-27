@@ -1,0 +1,152 @@
+{
+  "tab": "Настройки",
+  "route": "/settings",
+  "overallFidelity": 48,
+  "verdict": "partial",
+  "summary": "The live build faithfully reproduces the two sections it ships (page header and the system-health hero) on the correct Хартия theme, but it drops the entire bottom half of the mockup: the Режим, Автоматизация, Известия, Опасна зона cards and the save footer are all missing, and the page collapses to just Health + a single Екип card.",
+  "themeMatch": "Yes, the warm paper/ink Хартия palette, serif headings, brass connection-chips, soft card borders and badge styling all match the mockup closely.",
+  "sections": [
+    {
+      "name": "Page header",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "minor",
+      "severity": "low",
+      "differences": [
+        "Eyebrow 'Настройки' + serif title 'Състояние и настройки' match.",
+        "Mockup subtitle is a short live-status line ('Всичко свързано и работещо · обновено преди минута.'); live uses a longer two-line static description ('Състоянието на връзките... Ключовете се пазят само на сървъра.').",
+        "Mockup has a 'Провери връзките' secondary button with arrow icon in the top-right; live has no header action button at all."
+      ],
+      "recommendation": "tweak",
+      "note": "Header structure is right; add the missing 'Провери връзките' action and tighten the subtitle toward the mockup's status-line tone."
+    },
+    {
+      "name": "Health hero band",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "minor",
+      "severity": "low",
+      "differences": [
+        "Both have the gauge icon chip, 'Състояние на системата' serif title and an X-от-Y roll-up; structure matches.",
+        "Mockup roll-up is two-state ('5 от 6 услуги наред · 1 изисква внимание' with amber alert); live shows '5 от 5 връзки наред' (all-green path), which is correct data-dependent behaviour, not a design gap.",
+        "Mockup right-side meta is a mono timestamp ('проверено днес 06:30'); live shows plain text 'Проверено при отварянето на страницата' (not mono, less precise).",
+        "Wording differs: mockup says 'услуги', live says 'връзки'."
+      ],
+      "recommendation": "tweak",
+      "note": "Visually faithful; align the right-aligned meta to the mono timestamp style and keep the warn branch the mockup proves out."
+    },
+    {
+      "name": "Connection grid (health cells)",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "minor",
+      "severity": "medium",
+      "differences": [
+        "Both render a 2-column divided grid of connection rows with status dot + icon chip + name/detail + status badge; layout matches well.",
+        "Mockup lists 6 services: CloudCart, Supabase (База данни), Claude (ИИ), Buffer (warning), Скенер на конкуренти, По график (cron). Live lists 5: CloudCart, Supabase, Anthropic, OpenAI, Buffer.",
+        "Live ADDS OpenAI ('Резерв за бързи задачи') which is not in the mockup; live OMITS the 'Скенер на конкуренти' and 'По график (cron)' health rows from the mockup.",
+        "Mockup uses per-service tinted chips (chip-ox, chip-green, chip-gold, chip-amber) so each service reads distinctly; live uses a single uniform brass chip for every service.",
+        "Mockup names the AI row 'ИИ · Claude'; live names it 'Anthropic'. Mockup labels Supabase row 'База данни · Supabase'; live shows 'Supabase · вътрешна база данни'.",
+        "Mockup Buffer is an amber 'Внимание' warning state with token-expiry detail; live Buffer is green 'Свързан' (data/state-dependent, not a design fault).",
+        "Live keeps the in-row ResyncButton under CloudCart, which is a reasonable functional addition over the mockup's static state."
+      ],
+      "recommendation": "redesign-to-mockup",
+      "note": "Add the missing cron and competitor-scanner health rows and restore per-service chip tints so services read distinctly; reconcile the OpenAI addition vs the mockup's six-service set."
+    },
+    {
+      "name": "Section heading (Настройки / Достъп)",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "major",
+      "severity": "medium",
+      "differences": [
+        "Mockup subheading is 'Настройки' with meta 'режим, автоматизация, известия и екип', introducing four setting groups.",
+        "Live subheading is 'Достъп' with meta 'кой работи по таблото', introducing only the team card.",
+        "The heading was reframed because all settings groups below it were dropped, so the page is now an access page rather than a settings page."
+      ],
+      "recommendation": "redesign-to-mockup",
+      "note": "Once the missing settings cards are restored, return this to 'Настройки' with the four-group meta line as designed."
+    },
+    {
+      "name": "Режим card (Тренировка / На живо)",
+      "inMockup": true,
+      "inReal": false,
+      "fidelity": "missing",
+      "severity": "high",
+      "differences": [
+        "Mockup has a prominent amber mode card with a Тренировка/На живо segmented toggle, eye icon, safe-mode copy and an amber 'Тренировка' badge.",
+        "Live build has no mode control on the settings page at all (mode only appears as a static pill in the topbar/sidebar elsewhere)."
+      ],
+      "recommendation": "add-from-mockup",
+      "note": "This is the most load-bearing settings control in the mockup (training vs live publishing) and is entirely absent; add it."
+    },
+    {
+      "name": "Автоматизация card",
+      "inMockup": true,
+      "inReal": false,
+      "fidelity": "missing",
+      "severity": "high",
+      "differences": [
+        "Mockup has an Автоматизация card with 4 labelled toggle rows (Авто-описания, Авто-публикуване, Авто-преоценка на цени, Дневен дайджест 06:30), each with a tinted icon chip, вкл/изкл state label and an accessible switch.",
+        "Live build has no automation section and no toggle switches anywhere on the page."
+      ],
+      "recommendation": "add-from-mockup",
+      "note": "Entire approved automation-control surface is missing; rebuild with the switch component and the four rows."
+    },
+    {
+      "name": "Известия card",
+      "inMockup": true,
+      "inReal": false,
+      "fidelity": "missing",
+      "severity": "high",
+      "differences": [
+        "Mockup has an Известия card: Email row with toggle, Telegram row with 'Свържи' button (not yet connected), and a notification-rule row with a 'само важното' badge.",
+        "Live build has no notifications section."
+      ],
+      "recommendation": "add-from-mockup",
+      "note": "Approved notifications controls are absent; add the email toggle, Telegram connect and the quiet-rule row."
+    },
+    {
+      "name": "Екип card",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "minor",
+      "severity": "low",
+      "differences": [
+        "Both render an Екип card with a users icon and a member list of avatar/name/email/role-badge rows; structure matches.",
+        "Mockup is a static 2-row roster (Мая собственик, Валентин каталог) with circular gradient avatars and a small 'Покани' ghost button in the header.",
+        "Live is fully functional: owners get a MembersManager (invite form + a 5-column table with role/status/last-login and action buttons), workers get a read-only roster; this is a richer, real implementation rather than the mockup's static rows.",
+        "Live roster rows have no avatar circle (mockup shows gradient initials avatars); live uses plain name/email text.",
+        "Live header uses a non-interactive users icon rather than the mockup's 'Покани' button (invite lives inside the owner form instead)."
+      ],
+      "recommendation": "tweak",
+      "note": "Functionally ahead of the mockup and acceptable; optionally restore the initials avatars and surface a header-level Покани affordance to match the mockup's visual."
+    },
+    {
+      "name": "Опасна зона (danger card)",
+      "inMockup": true,
+      "inReal": false,
+      "fidelity": "missing",
+      "severity": "medium",
+      "differences": [
+        "Mockup has a red-tinted Опасна зона card with alert icon and two destructive rows: 'Прекъсни CloudCart' and 'Нулирай настройките', each with a danger-ghost button.",
+        "Live build has no danger zone."
+      ],
+      "recommendation": "add-from-mockup",
+      "note": "Approved destructive-actions section is missing; add it (or consciously drop it if these actions are intentionally out of scope for non-technical owners)."
+    },
+    {
+      "name": "Footer save bar",
+      "inMockup": true,
+      "inReal": false,
+      "fidelity": "missing",
+      "severity": "medium",
+      "differences": [
+        "Mockup ends with a footer row: a 'Запази промените' primary button on the right and a 'Промените се пазят само на сървъра · последно записано днес 06:30' note on the left.",
+        "Live build has no save footer (consistent with it having no editable settings to save)."
+      ],
+      "recommendation": "add-from-mockup",
+      "note": "Needed once the editable settings cards return; without them there is nothing to save, so this depends on restoring the sections above."
+    }
+  ]
+}

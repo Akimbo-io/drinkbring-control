@@ -1,0 +1,153 @@
+{
+  "tab": "Видео студио",
+  "route": "/studio",
+  "overallFidelity": 90,
+  "verdict": "close",
+  "summary": "The live build faithfully reproduces the mockup's search-forward 3-step flow (bottle search, style chooser, preview + render with recent renders), with the warm Хартия theme, step rail, and component anatomy all intact. The only divergences are small copy/hint wording changes and a couple of honesty-driven additions (style/feature 'скоро' labels), plus real product photos replacing the mockup's initials tiles.",
+  "themeMatch": "Strong match: same warm paper/ink palette, oxblood/brass accents, serif display headings for h1/step titles, mono kbd/chips, and rounded card surfaces with soft shadows all carry over from the mockup.",
+  "sections": [
+    {
+      "name": "Page header",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "match",
+      "severity": "low",
+      "differences": [
+        "Eyebrow 'Видео студио', serif h1 'Създай видео', and subtitle with bold 9:16 are identical in copy and hierarchy",
+        "Right-side secondary button 'Моите видеа (N)' with film icon present on both; live wires it to scroll to the recents card (mockup is static)"
+      ],
+      "recommendation": "keep",
+      "note": "Header is a faithful 1:1 reproduction of the mockup; the scroll behaviour is an upgrade over the static mock."
+    },
+    {
+      "name": "Step 1 header + rail (Избери бутилка)",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "minor",
+      "severity": "low",
+      "differences": [
+        "Step mark, vertical connector rail, serif step title and right-aligned hint all match",
+        "Mockup hint reads 'Glenfiddich 12 е избрана' (a populated state); live default hint is 'потърси или избери от витрината' until a bottle is picked, then becomes '<name> е избрана' — this is correct state-dependent behaviour, not a divergence",
+        "Mockup step-1 mark is shown in the green 'done' state; live only turns green once a bottle is actually selected (data/state dependent)"
+      ],
+      "recommendation": "keep",
+      "note": "Differences are state-driven (mockup froze a selected state); live logic matches the intended design."
+    },
+    {
+      "name": "Bottle search bar",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "match",
+      "severity": "low",
+      "differences": [
+        "Same big rounded search field with leading search icon, surface-2 fill, line-strong border and shadow",
+        "Same trailing ↵ kbd chip; live swaps it for a spinner while searching and a clear (x) button when there is a query — both transient-state niceties absent from the static mock",
+        "Placeholder 'Търси сред N продукта…' matches (live uses real catalog total instead of the hardcoded 3 059)"
+      ],
+      "recommendation": "keep",
+      "note": "Pixel-faithful; the spinner/clear affordances are functional enhancements over the static mock."
+    },
+    {
+      "name": "Product result grid + cards",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "minor",
+      "severity": "low",
+      "differences": [
+        "3-column card grid, 46px thumbnail, name + category subtitle, price + Избери pill, and the selected card's oxblood/brass ring plus floating 'Избрана' flag all match",
+        "Mockup thumbnails are 2-letter initials on solid color tiles; live shows real product photos on the productTint background — this is a data difference (mockup had no photos), not a design divergence",
+        "Mockup category subtitle is richer (e.g. 'Уиски · Single Malt'); live shows whatever single category field exists — data dependent",
+        "Live adds an optional 'видео готово' brass badge next to the pick button once a clip exists this session (extra affordance, not in mockup)"
+      ],
+      "recommendation": "keep",
+      "note": "Card anatomy matches the mockup exactly; remaining differences are live data (photos, category text) plus a helpful extra badge."
+    },
+    {
+      "name": "Step 1 result-count caption",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "minor",
+      "severity": "low",
+      "differences": [
+        "Mockup caption: 'Показваме 6 от 14 резултата за „Glenfiddich“ · сред 3 059 продукта' (a filtered state)",
+        "Live unfiltered caption: 'Витрина с най-ценните бутилки · търси сред N продукта'; live filtered caption matches the mockup pattern 'Показваме N резултата за „…“ · сред N продукта'",
+        "Live correctly singular/plural-izes 'резултат/резултата'"
+      ],
+      "recommendation": "keep",
+      "note": "Live caption is a superset: it matches the mockup when filtered and adds a sensible default-state line when unfiltered."
+    },
+    {
+      "name": "Step 2 style chooser (Избери стил)",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "minor",
+      "severity": "low",
+      "differences": [
+        "Four 9:16 gradient tiles with identical labels and descriptions (Капки и лед, Минимал, Луксозен фон, Коктейл рецепта) and the exact same gradient values from the mockup",
+        "Selected card uses the brass ring + circular check pin in the tile corner, matching the mockup",
+        "Live ADDS an honesty caption below the row: 'Стиловете са визуални предложения · засега не променят готовото видео.' — not present in the mockup",
+        "Mockup hint 'Капки и лед е избран' matches the live '<style> е избран' hint pattern"
+      ],
+      "recommendation": "keep",
+      "note": "Faithful reproduction; the added caption is a deliberate honesty note (style is cosmetic) and is low-risk to keep."
+    },
+    {
+      "name": "Step 3 preview frame (9:16 phone)",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "match",
+      "severity": "low",
+      "differences": [
+        "236px bezelled phone frame, gradient screen matching the selected style, top chips '9:16 · 15с' and style label, center play button, and bottom caption (eyebrow / serif name / price · volume) all match",
+        "Live drives the frame from the actually selected bottle/style/duration so chips and caption stay in sync (mockup is static Glenfiddich)"
+      ],
+      "recommendation": "keep",
+      "note": "High-fidelity reproduction of the mockup preview, now data-bound."
+    },
+    {
+      "name": "Step 3 render settings (duration / music / watermark)",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "minor",
+      "severity": "low",
+      "differences": [
+        "Three setting rows with bottom dividers, 15с/30с segmented duration toggle, and pill toggles for Музика (off) and Воден знак (on) match the mockup exactly, including default on/off states",
+        "Music sub-copy differs: mockup 'Лек фонов трак без авторски права.' vs live 'Лек фонов трак · скоро.'",
+        "Watermark sub-copy differs: mockup 'Логото DrinkBring долу вдясно.' vs live 'Логото DrinkBring долу вдясно · скоро.'",
+        "The '· скоро' suffixes are honesty markers since these toggles are cosmetic (not sent to the pipeline)"
+      ],
+      "recommendation": "keep",
+      "note": "Layout and toggles match; the 'скоро' copy edits are intentional honesty about non-functional toggles."
+    },
+    {
+      "name": "Step 3 render summary + CTAs + training note",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "match",
+      "severity": "low",
+      "differences": [
+        "Wand-icon summary line '<bottle> · стил <style> · Nс видео' matches (mockup said '~40 сек за рендиране'; live shows the chosen duration instead, which is more accurate)",
+        "Primary 'Рендирай видеото' (wand) + ghost 'Преглед' (eye) buttons match; live disables them until a bottle is selected (state)",
+        "Amber-flag training note 'В режим Тренировка видеата се рендират в чернови, нищо не се публикува автоматично.' matches the mockup wording"
+      ],
+      "recommendation": "keep",
+      "note": "Faithful; the summary's duration phrasing is a small, sensible accuracy improvement over the mockup's fixed '~40 сек'."
+    },
+    {
+      "name": "Последни рендирания (recent renders strip)",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "minor",
+      "severity": "low",
+      "differences": [
+        "Sub-card with film-icon title 'Последни рендирания', 3-column grid of items each with a 34x54 poster thumb, name, mono duration · time line and status badge — all match the mockup",
+        "Right-side meta differs: mockup shows 'обновено днес 06:30'; live shows 'N общо' (a count)",
+        "Live status badges cover more states (готово/в процес/в опашка/грешка/прекратено/прекъснато) vs the mockup's готово/в процес — superset of the mockup",
+        "Live ready items add Виж / Свали / delete actions under the badge (functional affordances absent from the static mock)",
+        "Live includes an empty state ('Все още няма генерирани видеа') when there are no jobs — not depicted in the mockup but a needed real-world state"
+      ],
+      "recommendation": "tweak",
+      "note": "Mostly faithful; consider matching the mockup's 'обновено …' freshness label (or keep 'N общо' if a count is preferred) — minor copy alignment only."
+    }
+  ]
+}

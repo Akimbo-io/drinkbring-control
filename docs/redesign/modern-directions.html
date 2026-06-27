@@ -1,0 +1,767 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>По-светъл, по-модерен · 3 посоки · DrinkBring Control</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Manrope:wght@400;500;600;700;800&family=Nunito:wght@400;600;700;800;900&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* ===========================================================================
+   DrinkBring Control — три по-светли, по-модерни посоки
+   ---------------------------------------------------------------------------
+   Frina: „малко по-модерна атмосфера и светлина и цветове, не толкова бежово
+   сиво и носталгично." Затова всяка посока е по-светла, с повече цвят и
+   модерен шрифт. Една и съща страница (Пулс), претеглена в три различни
+   палитри. Структурата е една, сменят се само токъните (цветове + шрифт),
+   точно както в истинското приложение, така че избраната посока е малка смяна.
+=========================================================================== */
+
+*{box-sizing:border-box;}
+html,body{margin:0;padding:0;}
+body{font-family:'Inter',system-ui,sans-serif;background:#eef0f4;color:#1a1c2e;
+  -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;}
+a{color:inherit;text-decoration:none;}
+
+/* ---- shared mini-utilities ------------------------------------------------ */
+.row{display:flex;align-items:center;} .col{display:flex;flex-direction:column;}
+.between{justify-content:space-between;} .end{justify-content:flex-end;}
+.grow{flex:1;min-width:0;} .wrap{flex-wrap:wrap;} .nowrap{white-space:nowrap;}
+.g4{gap:4px;}.g6{gap:6px;}.g8{gap:8px;}.g10{gap:10px;}.g12{gap:12px;}.g14{gap:14px;}.g16{gap:16px;}
+.mt6{margin-top:6px;}.mt8{margin-top:8px;}.mt12{margin-top:12px;}.mb8{margin-bottom:8px;}
+.tnum{font-variant-numeric:tabular-nums;}
+.faint{color:var(--faint);} .muted{color:var(--muted);}
+.f11{font-size:11px;}.f12{font-size:12px;}.f13{font-size:13px;}.f14{font-size:14px;}
+.w600{font-weight:600;}.w700{font-weight:700;}
+
+/* ---- page chrome (the comparison shell itself) ---------------------------- */
+.page-head{max-width:1180px;margin:0 auto;padding:54px 40px 8px;}
+.page-head .kick{font:700 12px/1 'IBM Plex Mono',monospace;letter-spacing:.18em;
+  text-transform:uppercase;color:#7c6df0;}
+.page-head h1{font:800 38px/1.08 'Inter';letter-spacing:-.02em;color:#171826;margin:14px 0 12px;}
+.page-head p{font:400 16px/1.65 'Inter';color:#54586b;max-width:760px;margin:0;}
+.page-head .quote{margin-top:18px;padding:14px 18px;border-radius:14px;background:#fff;
+  border:1px solid #e3e5ee;box-shadow:0 12px 30px -22px rgba(40,30,90,.4);
+  font:500 15px/1.55 'Inter';color:#3a3d52;max-width:760px;}
+.page-head .quote b{color:#7c6df0;}
+
+/* sticky direction tabs */
+.tabs{position:sticky;top:0;z-index:50;background:rgba(238,240,244,.86);
+  backdrop-filter:blur(10px);border-bottom:1px solid #e2e4ec;margin-top:24px;}
+.tabs-in{max-width:1180px;margin:0 auto;padding:12px 40px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
+.tab{display:inline-flex;align-items:center;gap:9px;padding:9px 15px;border-radius:11px;
+  border:1px solid #dfe1ea;background:#fff;font:600 13.5px 'Inter';color:#3a3d52;cursor:pointer;}
+.tab:hover{border-color:#c7c2f2;}
+.tab.on{border-color:#7c6df0;box-shadow:0 0 0 3px rgba(124,109,240,.16);color:#4b3fd0;}
+.tab .sw{width:12px;height:12px;border-radius:4px;flex:none;}
+.tabs .ref{margin-left:auto;font:500 12.5px 'Inter';color:#8589a0;}
+
+/* per-direction intro block */
+.dir-block{max-width:1180px;margin:0 auto;padding:40px;}
+.dir-intro{display:grid;grid-template-columns:1.3fr 1fr;gap:26px;align-items:start;margin-bottom:24px;}
+@media(max-width:900px){.dir-intro{grid-template-columns:1fr;}}
+.dir-name{display:flex;align-items:center;gap:12px;}
+.dir-name .n{width:30px;height:30px;border-radius:9px;display:flex;align-items:center;justify-content:center;
+  font:800 15px 'Inter';color:#fff;flex:none;}
+.dir-name h2{font:800 26px 'Inter';letter-spacing:-.01em;color:#171826;margin:0;}
+.dir-name .en{font:600 12px 'IBM Plex Mono',monospace;letter-spacing:.12em;text-transform:uppercase;color:#9498ad;}
+.dir-why{font:400 14.5px/1.65 'Inter';color:#54586b;margin:14px 0 0;}
+.dir-why b{color:#171826;font-weight:600;}
+.facts{display:flex;flex-direction:column;gap:10px;background:#fff;border:1px solid #e6e8f0;
+  border-radius:16px;padding:18px 20px;box-shadow:0 14px 34px -26px rgba(40,30,90,.5);}
+.fact{display:flex;gap:10px;font:400 13px/1.5 'Inter';color:#54586b;}
+.fact b{color:#171826;font-weight:600;min-width:96px;flex:none;}
+.swatch-row{display:flex;gap:7px;margin-top:4px;flex-wrap:wrap;}
+.swatch{width:30px;height:30px;border-radius:8px;border:1px solid rgba(0,0,0,.06);}
+
+/* the device frame that holds each themed app */
+.frame{border-radius:22px;overflow:hidden;border:1px solid #d9dbe6;
+  box-shadow:0 4px 8px rgba(40,30,90,.05),0 40px 90px -50px rgba(40,30,90,.55);background:#fff;}
+
+/* ===========================================================================
+   THEME SCOPES — only token values differ. Structure below reads only var()s.
+=========================================================================== */
+/* A · Свежо — cool violet, crisp white, Inter */
+.t-fresh{
+  --font:'Inter';--mono:'IBM Plex Mono';
+  --bg:#f6f7fb;--bg-side:#ffffff;--card:#ffffff;--card-2:#fbfbfe;--card-3:#f3f4fb;
+  --ink:#1a1c2e;--muted:#565a73;--faint:#8a8fa8;
+  --line:#eaebf3;--line-2:#f1f2f8;--line-strong:#dcdeed;
+  --primary:#6d28d9;--primary-2:#5b21b6;--primary-soft:#f1ebfe;--on-primary:#ffffff;
+  --accent:#0ea5e9;--accent-soft:#e6f5fe;
+  --success:#0f9d6e;--success-soft:#e3f7ef;--warning:#bf7611;--warning-soft:#fcefda;
+  --danger:#e11d48;--danger-soft:#fde7ec;--info:#2563eb;--info-soft:#e7efff;
+  --gold:#b08a2e;--gold-soft:#f6efda;
+  --r:14px;--r-sm:9px;--r-lg:18px;
+  --shadow:0 1px 2px rgba(20,20,50,.04),0 14px 30px -20px rgba(60,40,120,.24);
+  --shadow-lg:0 2px 6px rgba(20,20,50,.06),0 28px 56px -26px rgba(60,40,120,.34);
+  --ring:rgba(109,40,217,.45);
+  --brand-grad:linear-gradient(135deg,#7c3aed,#5b21b6);
+  --spot-bg:#ffffff;--spot-ink:var(--ink);--spot-muted:var(--muted);
+  --spot-borderL:var(--primary);--spot-flag:var(--primary);
+  --spot-prev-bg:var(--card-3);--spot-prev-ink:var(--ink);
+  --spot-cta-bg:var(--primary);--spot-cta-ink:#fff;
+}
+/* B · Живо — warm berry+coral, rounded, Nunito */
+.t-vibrant{
+  --font:'Nunito';--mono:'IBM Plex Mono';
+  --bg:#fff8f5;--bg-side:#fffdfc;--card:#ffffff;--card-2:#fff7f3;--card-3:#fdf0e9;
+  --ink:#2a1f2d;--muted:#6e5d68;--faint:#a78f9b;
+  --line:#f4e4db;--line-2:#f9ede6;--line-strong:#edd3c6;
+  --primary:#e11d74;--primary-2:#be185d;--primary-soft:#fde6f1;--on-primary:#ffffff;
+  --accent:#f97316;--accent-soft:#ffeede;
+  --success:#0fae7c;--success-soft:#d9faee;--warning:#e2870a;--warning-soft:#fdeccd;
+  --danger:#ef4444;--danger-soft:#fde2e1;--info:#3b82f6;--info-soft:#e4edff;
+  --gold:#d4901f;--gold-soft:#fbeecb;
+  --r:18px;--r-sm:12px;--r-lg:24px;
+  --shadow:0 2px 4px rgba(190,60,110,.06),0 18px 40px -22px rgba(225,29,116,.30);
+  --shadow-lg:0 3px 8px rgba(190,60,110,.08),0 30px 60px -26px rgba(225,29,116,.40);
+  --ring:rgba(225,29,116,.40);
+  --brand-grad:linear-gradient(135deg,#e11d74,#f97316);
+  --spot-bg:linear-gradient(135deg,#e11d74 0%,#f4467f 45%,#f97316 120%);
+  --spot-ink:#ffffff;--spot-muted:rgba(255,255,255,.88);
+  --spot-borderL:transparent;--spot-flag:rgba(255,255,255,.92);
+  --spot-prev-bg:rgba(255,255,255,.16);--spot-prev-ink:#fff;
+  --spot-cta-bg:#ffffff;--spot-cta-ink:#be185d;
+}
+/* C · Чисто премиум — emerald jewel + gold touch, crisp, Manrope */
+.t-clean{
+  --font:'Manrope';--mono:'IBM Plex Mono';
+  --bg:#f6f9f8;--bg-side:#ffffff;--card:#ffffff;--card-2:#f8faf9;--card-3:#eff4f2;
+  --ink:#14211d;--muted:#4c5a55;--faint:#85938d;
+  --line:#e7ecea;--line-2:#eff3f1;--line-strong:#d6ddda;
+  --primary:#0f766e;--primary-2:#115e56;--primary-soft:#dbf2ed;--on-primary:#ffffff;
+  --accent:#a37b27;--accent-soft:#f6edd6;
+  --success:#0f9d6e;--success-soft:#e0f5ee;--warning:#b4790c;--warning-soft:#f7edd2;
+  --danger:#be123c;--danger-soft:#fbe4ea;--info:#0e7490;--info-soft:#ddf0f5;
+  --gold:#a37b27;--gold-soft:#f5ecd5;
+  --r:12px;--r-sm:8px;--r-lg:16px;
+  --shadow:0 1px 2px rgba(20,40,35,.05),0 16px 34px -22px rgba(15,80,70,.22);
+  --shadow-lg:0 2px 6px rgba(20,40,35,.07),0 28px 56px -28px rgba(15,80,70,.32);
+  --ring:rgba(15,118,110,.40);
+  --brand-grad:linear-gradient(135deg,#0f766e,#115e56);
+  --spot-bg:linear-gradient(180deg,#f3faf8,#ffffff 60%);
+  --spot-ink:var(--ink);--spot-muted:var(--muted);
+  --spot-borderL:var(--primary);--spot-flag:var(--primary);
+  --spot-prev-bg:var(--card-3);--spot-prev-ink:var(--ink);
+  --spot-cta-bg:var(--primary);--spot-cta-ink:#fff;
+}
+
+/* ===========================================================================
+   APP STRUCTURE — token-driven, identical markup for all three
+=========================================================================== */
+.app{font-family:var(--font),system-ui,sans-serif;background:var(--bg);color:var(--ink);}
+.shell{display:flex;min-height:700px;}
+.ic{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;}
+.ic-sm{width:15px;height:15px;}
+
+/* sidebar */
+.rail{width:226px;flex:none;background:var(--bg-side);border-right:1px solid var(--line);
+  padding:16px 12px;display:flex;flex-direction:column;}
+.brand{display:flex;align-items:center;gap:11px;padding:4px 8px 16px;}
+.brand-mark{width:36px;height:36px;border-radius:11px;background:var(--brand-grad);display:flex;
+  align-items:center;justify-content:center;color:#fff;font:800 18px var(--font);flex:none;
+  box-shadow:0 6px 14px -6px var(--primary);}
+.brand-name{font:700 15px var(--font);color:var(--ink);line-height:1.1;}
+.brand-sub{font:600 10px var(--mono);color:var(--faint);letter-spacing:.14em;}
+.mode-switch{cursor:pointer;border-radius:13px;padding:11px 13px;margin-bottom:16px;
+  background:var(--warning-soft);border:1px solid color-mix(in oklab,var(--warning) 35%,transparent);
+  display:block;width:100%;text-align:left;}
+.kicker{font:600 10px var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--faint);}
+.tg{width:32px;height:18px;border-radius:20px;background:color-mix(in oklab,var(--warning) 55%,#fff);
+  position:relative;flex:none;}
+.tg i{position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);}
+.nav-sec{margin-bottom:15px;}
+.nav-sec>.kicker{padding:0 10px;margin-bottom:7px;display:block;}
+.nav-item{display:flex;align-items:center;gap:11px;padding:9px 11px;border-radius:10px;
+  cursor:pointer;position:relative;color:var(--muted);font:600 13.5px var(--font);}
+.nav-item:hover{background:var(--card-3);color:var(--ink);}
+.nav-item.active{background:var(--primary-soft);color:var(--primary);font-weight:700;}
+.nav-item.active::before{content:"";position:absolute;left:-12px;top:9px;bottom:9px;width:3px;
+  border-radius:3px;background:var(--primary);}
+.nav-badge{margin-left:auto;font:700 11px var(--mono);color:var(--primary);background:var(--primary-soft);
+  border-radius:20px;padding:1px 8px;min-width:22px;text-align:center;}
+.nav-badge.dot{background:var(--danger-soft);color:var(--danger);}
+.acct{display:flex;align-items:center;gap:11px;padding:12px 8px 2px;margin-top:auto;border-top:1px solid var(--line);}
+.avatar{width:32px;height:32px;border-radius:50%;background:var(--brand-grad);display:flex;
+  align-items:center;justify-content:center;color:#fff;font:700 13px var(--font);flex:none;}
+.icobtn{background:none;border:none;padding:6px;border-radius:8px;color:var(--faint);cursor:pointer;display:flex;}
+.icobtn:hover{background:var(--card-3);color:var(--ink);}
+
+/* main */
+.main{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--bg);}
+.topbar{display:flex;align-items:center;gap:16px;padding:15px 26px;border-bottom:1px solid var(--line-2);}
+.search{flex:1;max-width:420px;background:var(--card);border:1px solid var(--line);border-radius:11px;
+  padding:10px 14px;color:var(--faint);font:400 13px var(--font);display:flex;align-items:center;gap:9px;}
+.pill{display:inline-flex;align-items:center;gap:8px;font:600 12.5px var(--font);border-radius:20px;
+  padding:6px 13px;border:1px solid color-mix(in oklab,var(--warning) 35%,transparent);
+  background:var(--warning-soft);color:var(--warning);}
+.content{padding:24px 26px 40px;display:flex;flex-direction:column;gap:18px;}
+
+/* page header */
+.eyebrow{font:700 11px var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--accent);}
+.phead h1{font:800 30px var(--font);color:var(--ink);letter-spacing:-.02em;line-height:1.05;margin:7px 0 0;}
+.phead .sub{font:400 14.5px/1.55 var(--font);color:var(--muted);margin-top:7px;max-width:560px;}
+
+/* banner */
+.banner{display:flex;align-items:center;gap:12px;border-radius:14px;padding:13px 16px;
+  background:var(--warning-soft);border:1px solid color-mix(in oklab,var(--warning) 32%,transparent);}
+.banner-txt{font:500 13px/1.4 var(--font);color:var(--warning);}
+.banner-txt b{font-weight:700;}
+
+/* dots */
+.dot{width:9px;height:9px;border-radius:50%;flex:none;}
+.dot-amber{background:var(--warning);box-shadow:0 0 0 4px color-mix(in oklab,var(--warning) 18%,transparent);}
+.dot-green{background:var(--success);box-shadow:0 0 0 4px color-mix(in oklab,var(--success) 18%,transparent);}
+.dot-ox{background:var(--primary);box-shadow:0 0 0 4px color-mix(in oklab,var(--primary) 18%,transparent);}
+
+/* buttons */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:var(--r-sm);
+  padding:10px 16px;font:700 13.5px var(--font);cursor:pointer;border:1px solid transparent;white-space:nowrap;}
+.btn-primary{background:var(--primary);color:var(--on-primary);box-shadow:0 8px 18px -8px var(--primary);}
+.btn-secondary{background:var(--card);color:var(--ink);border-color:var(--line-strong);}
+.btn-sm{padding:7px 12px;font-size:12.5px;}
+.btn-spot{background:var(--spot-cta-bg);color:var(--spot-cta-ink);box-shadow:0 8px 18px -10px rgba(0,0,0,.35);}
+
+/* layout split */
+.layout{display:flex;align-items:flex-start;gap:22px;}
+.work{flex:1.7;min-width:0;display:flex;flex-direction:column;gap:13px;}
+.ctx{flex:1;min-width:262px;display:flex;flex-direction:column;gap:15px;}
+@media(max-width:980px){.layout{flex-direction:column;}.ctx{width:100%;}}
+.sec-h{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:6px 2px 2px;}
+.sec-h h2{font:700 18px var(--font);color:var(--ink);}
+.sec-h .meta{font:500 12px var(--font);color:var(--faint);}
+
+/* spotlight hero */
+.spot{position:relative;background:var(--spot-bg);color:var(--spot-ink);
+  border:1px solid var(--line);border-left:3px solid var(--spot-borderL);
+  border-radius:var(--r-lg);padding:20px 22px;box-shadow:var(--shadow);overflow:hidden;}
+.spot.grad{border-color:transparent;}
+.spot .flag{font:700 10px var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--spot-flag);
+  display:inline-flex;align-items:center;gap:7px;}
+.spot h3{font:800 20px var(--font);color:var(--spot-ink);margin:9px 0 0;}
+.spot .lede{font:400 13.5px/1.55 var(--font);color:var(--spot-muted);margin-top:5px;}
+.spot-preview{margin-top:15px;border-radius:11px;background:var(--spot-prev-bg);color:var(--spot-prev-ink);
+  padding:11px 14px;display:flex;align-items:center;gap:12px;font-size:12.5px;}
+.spot-preview b{color:var(--spot-prev-ink);}
+.spot-actions{display:flex;align-items:center;gap:12px;margin-top:17px;flex-wrap:wrap;}
+.spot-actions .note{font:500 11px var(--font);color:var(--spot-muted);}
+
+/* queue rows */
+.queue{display:flex;flex-direction:column;gap:9px;}
+.qr{display:flex;align-items:center;gap:14px;padding:13px 15px;border:1px solid var(--line);
+  border-radius:var(--r);background:var(--card);cursor:pointer;}
+.qr:hover{border-color:var(--line-strong);box-shadow:var(--shadow);}
+.qr-ico{width:40px;height:40px;border-radius:11px;display:flex;align-items:center;justify-content:center;flex:none;}
+.qr-tt{display:block;font:700 14px var(--font);color:var(--ink);}
+.qr-sub{display:block;font:400 12px var(--font);color:var(--faint);margin-top:3px;}
+.qr-done{opacity:.6;cursor:default;}
+.chip-amber{background:var(--warning-soft);color:var(--warning);}
+.chip-gold{background:var(--gold-soft);color:var(--gold);}
+.chip-green{background:var(--success-soft);color:var(--success);}
+.chip-violet{background:var(--primary-soft);color:var(--primary);}
+
+/* badges */
+.badge{display:inline-flex;align-items:center;gap:5px;font:700 11.5px var(--font);border-radius:20px;
+  padding:3px 10px;white-space:nowrap;}
+.b-amber{background:var(--warning-soft);color:var(--warning);}
+.b-gold{background:var(--gold-soft);color:var(--gold);}
+.b-green{background:var(--success-soft);color:var(--success);}
+.b-danger{background:var(--danger-soft);color:var(--danger);}
+
+/* context cards */
+.ctx-card{background:var(--card);border:1px solid var(--line);border-radius:var(--r-lg);padding:17px 19px;box-shadow:var(--shadow);}
+.ctx-card h3{font:700 11.5px var(--font);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:0;}
+.ctx-stat{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:10px 0;}
+.ctx-stat+.ctx-stat{border-top:1px solid var(--line-2);}
+.ctx-stat .lab{font:400 13px var(--font);color:var(--muted);}
+.ctx-stat .val{font:800 17px var(--font);color:var(--ink);font-variant-numeric:tabular-nums;}
+.ctx-stat .val.ox{color:var(--primary);}
+.ctx-foot{display:flex;align-items:center;gap:8px;margin-top:13px;font:600 12px var(--font);color:var(--success);}
+.act{display:flex;gap:11px;padding:9px 0;}
+.act+.act{border-top:1px solid var(--line-2);}
+.act .when{font:600 11px var(--mono);color:var(--faint);flex:none;width:50px;}
+.act .what{font:400 12.5px/1.4 var(--font);color:var(--muted);}
+.act .what b{color:var(--ink);font-weight:600;}
+.linklike{font:700 11px var(--font);color:var(--primary);}
+</style>
+</head>
+<body>
+
+<!-- ===== Lucide icon sprite (shared) ===== -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-gauge" viewBox="0 0 24 24"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></symbol>
+  <symbol id="i-trend" viewBox="0 0 24 24"><path d="M16 17h6v-6"/><path d="m22 17-8.5-8.5-5 5L2 7"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M9.94 14.06 12 21l2.06-6.94L21 12l-6.94-2.06L12 3 9.94 9.94 3 12z"/></symbol>
+  <symbol id="i-pen" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><polygon points="6 3 20 12 6 21 6 3"/></symbol>
+  <symbol id="i-news" viewBox="0 0 24 24"><path d="M4 22a2 2 0 0 1-2-2V11a2 2 0 0 1 2-2h2"/><path d="M18 2H8a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V6Z"/><path d="M16 14h-6"/><path d="M16 18h-6"/><path d="M10 6h6v4h-6Z"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-cog" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v5h5"/><path d="M16 13H8"/><path d="M16 17H8"/></symbol>
+</svg>
+
+<!-- ===== intro ===== -->
+<div class="page-head">
+  <div class="kick">DrinkBring Control · посоки за дизайн</div>
+  <h1>По-светло, по-модерно, с повече цвят</h1>
+  <p>Същата страница (Пулс), претеглена в три по-свежи посоки. Гледай ги, кажи коя
+     ти допада най-много, и тогава пренасяме целия панел в тази посока. Цветовете и
+     шрифтът са единственото, което се сменя, структурата остава същата.</p>
+  <div class="quote">Тръгваме от това, което каза: <b>„малко по-модерна атмосфера и
+     светлина и цветове, не толкова бежово сиво и носталгично."</b> И трите посоки
+     са по-светли и по-цветни от сегашния панел.</div>
+</div>
+
+<!-- ===== sticky tabs ===== -->
+<div class="tabs">
+  <div class="tabs-in">
+    <button class="tab on" data-go="fresh"><span class="sw" style="background:#6d28d9"></span>1 · Свежо</button>
+    <button class="tab" data-go="vibrant"><span class="sw" style="background:linear-gradient(135deg,#e11d74,#f97316)"></span>2 · Живо</button>
+    <button class="tab" data-go="clean"><span class="sw" style="background:#0f766e"></span>3 · Чисто премиум</button>
+    <span class="ref">избери една и продължаваме с нея</span>
+  </div>
+</div>
+
+<!-- ======================================================================= -->
+<!-- DIRECTION 1 · Свежо -->
+<!-- ======================================================================= -->
+<section class="dir-block" id="fresh">
+  <div class="dir-intro">
+    <div>
+      <div class="dir-name">
+        <span class="n" style="background:#6d28d9">1</span>
+        <div><h2>Свежо</h2><div class="en">Fresh · clean &amp; modern</div></div>
+      </div>
+      <p class="dir-why">Чисто бяло вместо бежово, един уверен <b>лилаво-гроздов</b>
+        цвят и въздух между елементите. Това е „приложение от 2026", спокойно и
+        ясно, в стил Stripe / Linear. Шрифт <b>Inter</b>, без серифи, нула носталгия.</p>
+      <div class="swatch-row">
+        <div class="swatch" style="background:#6d28d9"></div>
+        <div class="swatch" style="background:#0ea5e9"></div>
+        <div class="swatch" style="background:#0f9d6e"></div>
+        <div class="swatch" style="background:#e11d48"></div>
+        <div class="swatch" style="background:#ffffff"></div>
+        <div class="swatch" style="background:#f6f7fb"></div>
+      </div>
+    </div>
+    <div class="facts">
+      <div class="fact"><b>Атмосфера</b><span>светло, спокойно, технологично</span></div>
+      <div class="fact"><b>Цвят</b><span>лилаво-гроздово + небесно синьо като акцент</span></div>
+      <div class="fact"><b>Шрифт</b><span>Inter (модерен, геометричен)</span></div>
+      <div class="fact"><b>Усещане</b><span>модерен SaaS панел, лек и подреден</span></div>
+    </div>
+  </div>
+  <div class="frame">
+    <!--PULSE--><div class="app t-fresh"><div class="shell">
+      <aside class="rail">
+        <div class="brand"><div class="brand-mark">D</div><div><div class="brand-name">DrinkBring</div><div class="brand-sub">CONTROL</div></div></div>
+        <button class="mode-switch">
+          <div class="row between mb8"><span class="kicker">Режим</span><span class="tg"><i></i></span></div>
+          <div class="row g8"><span class="dot dot-amber"></span><span class="w700 f14" style="color:var(--warning)">Тренировка</span></div>
+        </button>
+        <nav class="grow">
+          <div class="nav-sec"><span class="kicker">Операции</span>
+            <a class="nav-item active"><svg class="ic"><use href="#i-gauge"/></svg>Пулс</a>
+            <a class="nav-item"><svg class="ic"><use href="#i-grid"/></svg>Каталог<span class="nav-badge">63</span></a>
+            <a class="nav-item"><svg class="ic"><use href="#i-trend"/></svg>Конкуренти<span class="nav-badge dot">274</span></a></div>
+          <div class="nav-sec"><span class="kicker">Растеж</span>
+            <a class="nav-item"><svg class="ic"><use href="#i-spark"/></svg>Социални</a>
+            <a class="nav-item"><svg class="ic"><use href="#i-pen"/></svg>Блог<span class="nav-badge">1</span></a>
+            <a class="nav-item"><svg class="ic"><use href="#i-play"/></svg>Видео студио</a></div>
+          <div class="nav-sec"><span class="kicker">Инструменти</span>
+            <a class="nav-item"><svg class="ic"><use href="#i-news"/></svg>Дайджест</a>
+            <a class="nav-item"><svg class="ic"><use href="#i-clock"/></svg>Дневник</a>
+            <a class="nav-item"><svg class="ic"><use href="#i-cog"/></svg>Настройки</a></div>
+        </nav>
+        <div class="acct"><div class="avatar">М</div><div class="grow"><div class="w700 f13" style="color:var(--ink)">Мая</div><div class="f11 faint">собственик</div></div>
+          <button class="icobtn"><svg class="ic ic-sm"><use href="#i-logout"/></svg></button></div>
+      </aside>
+      <main class="main">
+        <header class="topbar">
+          <div class="search"><svg class="ic ic-sm"><use href="#i-search"/></svg> Търси продукт, цена…</div>
+          <div class="grow"></div>
+          <span class="pill"><span class="dot dot-amber"></span>Тренировка</span>
+        </header>
+        <div class="content">
+          <div class="phead">
+            <div class="eyebrow">Пулс · вторник, 20 юни</div>
+            <h1>Здравей, Мая</h1>
+            <p class="sub">Четири неща чакат решението ти тази сутрин. Подредени по спешност, започни отгоре.</p>
+          </div>
+          <div class="banner">
+            <span class="dot dot-amber"></span>
+            <div class="banner-txt"><b>Тренировъчен режим.</b> Пробвай спокойно, нищо тук не променя магазина.</div>
+            <div class="grow"></div><button class="btn btn-secondary btn-sm">Включи на живо</button>
+          </div>
+          <div class="layout">
+            <section class="work">
+              <div class="sec-h"><h2>Чакат теб днес</h2><span class="meta">4 задачи · ~329 за преглед</span></div>
+              <article class="spot">
+                <span class="flag"><span class="dot dot-ox" style="width:7px;height:7px;box-shadow:none"></span>Най-спешно</span>
+                <h3>Ценови предложения</h3>
+                <p class="lede">274 продукта се продават под цената на конкурент. Прегледай и одобри корекциите една по една, нищо не тръгва без теб.</p>
+                <div class="spot-preview">
+                  <span class="badge b-danger tnum"><svg class="ic ic-sm"><use href="#i-trend"/></svg>−15%</span>
+                  <span class="grow"><b>Glenfiddich 12 г.</b> <span style="opacity:.7">· нашата</span> <span class="tnum">41,90 €</span> <span style="opacity:.7">· Vinprom.bg</span> <span class="tnum w700">35,40 €</span></span>
+                </div>
+                <div class="spot-actions">
+                  <button class="btn btn-spot">Прегледай 274-те <svg class="ic ic-sm"><use href="#i-arrow"/></svg></button>
+                  <span class="note">проверено днес 06:30 · 12 магазина</span>
+                </div>
+              </article>
+              <div class="queue">
+                <a class="qr">
+                  <span class="qr-ico chip-amber"><svg class="ic"><use href="#i-file"/></svg></span>
+                  <span class="grow"><span class="qr-tt">AI описания на продукти</span><span class="qr-sub">63 чернови, готови за одобрение и качване</span></span>
+                  <span class="badge b-amber tnum">63</span><svg class="ic ic-sm faint"><use href="#i-chev"/></svg>
+                </a>
+                <a class="qr">
+                  <span class="qr-ico chip-gold"><svg class="ic"><use href="#i-spark"/></svg></span>
+                  <span class="grow"><span class="qr-tt">Социални публикации</span><span class="qr-sub">3 поста, насрочени за преглед</span></span>
+                  <span class="badge b-gold tnum">3</span><svg class="ic ic-sm faint"><use href="#i-chev"/></svg>
+                </a>
+                <a class="qr">
+                  <span class="qr-ico chip-violet"><svg class="ic"><use href="#i-pen"/></svg></span>
+                  <span class="grow"><span class="qr-tt">Блог статии</span><span class="qr-sub">1 SEO чернова, готова за публикуване</span></span>
+                  <span class="badge b-gold tnum">1</span><svg class="ic ic-sm faint"><use href="#i-chev"/></svg>
+                </a>
+                <div class="qr qr-done">
+                  <span class="qr-ico chip-green"><svg class="ic"><use href="#i-play"/></svg></span>
+                  <span class="grow"><span class="qr-tt">Видео студио</span><span class="qr-sub">няма нищо за преглед в момента</span></span>
+                  <span class="badge b-green"><svg class="ic ic-sm"><use href="#i-check"/></svg>готово</span>
+                </div>
+              </div>
+            </section>
+            <aside class="ctx">
+              <div class="ctx-card">
+                <h3>Състояние на магазина</h3>
+                <div class="mt8">
+                  <div class="ctx-stat"><span class="lab">Активни продукти</span><span class="val">3 059</span></div>
+                  <div class="ctx-stat"><span class="lab">С AI описание</span><span class="val">98%</span></div>
+                  <div class="ctx-stat"><span class="lab">Под цената ни</span><span class="val ox">274</span></div>
+                  <div class="ctx-stat"><span class="lab">Запитвания за износ</span><span class="val">4</span></div>
+                </div>
+                <div class="ctx-foot"><span class="dot dot-green"></span>всичко работи · на живо от магазина</div>
+              </div>
+              <div class="ctx-card">
+                <div class="row between"><h3>Днес дотук</h3><a class="linklike">Дневник →</a></div>
+                <div class="mt8">
+                  <div class="act"><span class="when">08:40</span><span class="what">Асистентът генерира <b>1 240</b> описания</span></div>
+                  <div class="act"><span class="when">08:12</span><span class="what">Мая одобри и публикува цена · Glenfiddich 12</span></div>
+                  <div class="act"><span class="when">07:30</span><span class="what">Сутрешна проверка на цени · 12 магазина</span></div>
+                </div>
+              </div>
+            </aside>
+          </div>
+        </div>
+      </main>
+    </div></div><!--/PULSE-->
+  </div>
+</section>
+
+<!-- ======================================================================= -->
+<!-- DIRECTION 2 · Живо -->
+<!-- ======================================================================= -->
+<section class="dir-block" id="vibrant">
+  <div class="dir-intro">
+    <div>
+      <div class="dir-name">
+        <span class="n" style="background:linear-gradient(135deg,#e11d74,#f97316)">2</span>
+        <div><h2>Живо</h2><div class="en">Vibrant · warm &amp; colourful</div></div>
+      </div>
+      <p class="dir-why">Най-цветната посока. Топло бяло, <b>малинено и коралово</b> с
+        преливане, по-заоблени форми. Енергично и приятелско, усеща се като жива
+        търговска марка. Шрифт <b>Nunito</b> (мек, заоблен, симпатичен).</p>
+      <div class="swatch-row">
+        <div class="swatch" style="background:#e11d74"></div>
+        <div class="swatch" style="background:#f97316"></div>
+        <div class="swatch" style="background:#8b5cf6"></div>
+        <div class="swatch" style="background:#10b981"></div>
+        <div class="swatch" style="background:#3b82f6"></div>
+        <div class="swatch" style="background:#fff8f5"></div>
+      </div>
+    </div>
+    <div class="facts">
+      <div class="fact"><b>Атмосфера</b><span>топло, енергично, приятелско</span></div>
+      <div class="fact"><b>Цвят</b><span>малиново-коралово преливане + цветни акценти</span></div>
+      <div class="fact"><b>Шрифт</b><span>Nunito (заоблен, мек)</span></div>
+      <div class="fact"><b>Усещане</b><span>жива марка, най-много цвят и настроение</span></div>
+    </div>
+  </div>
+  <div class="frame">
+    <!--PULSE--><div class="app t-vibrant"><div class="shell">
+      <aside class="rail">
+        <div class="brand"><div class="brand-mark">D</div><div><div class="brand-name">DrinkBring</div><div class="brand-sub">CONTROL</div></div></div>
+        <button class="mode-switch">
+          <div class="row between mb8"><span class="kicker">Режим</span><span class="tg"><i></i></span></div>
+          <div class="row g8"><span class="dot dot-amber"></span><span class="w700 f14" style="color:var(--warning)">Тренировка</span></div>
+        </button>
+        <nav class="grow">
+          <div class="nav-sec"><span class="kicker">Операции</span>
+            <a class="nav-item active"><svg class="ic"><use href="#i-gauge"/></svg>Пулс</a>
+            <a class="nav-item"><svg class="ic"><use href="#i-grid"/></svg>Каталог<span class="nav-badge">63</span></a>
+            <a class="nav-item"><svg class="ic"><use href="#i-trend"/></svg>Конкуренти<span class="nav-badge dot">274</span></a></div>
+          <div class="nav-sec"><span class="kicker">Растеж</span>
+            <a class="nav-item"><svg class="ic"><use href="#i-spark"/></svg>Социални</a>
+            <a class="nav-item"><svg class="ic"><use href="#i-pen"/></svg>Блог<span class="nav-badge">1</span></a>
+            <a class="nav-item"><svg class="ic"><use href="#i-play"/></svg>Видео студио</a></div>
+          <div class="nav-sec"><span class="kicker">Инструменти</span>
+            <a class="nav-item"><svg class="ic"><use href="#i-news"/></svg>Дайджест</a>
+            <a class="nav-item"><svg class="ic"><use href="#i-clock"/></svg>Дневник</a>
+            <a class="nav-item"><svg class="ic"><use href="#i-cog"/></svg>Настройки</a></div>
+        </nav>
+        <div class="acct"><div class="avatar">М</div><div class="grow"><div class="w700 f13" style="color:var(--ink)">Мая</div><div class="f11 faint">собственик</div></div>
+          <button class="icobtn"><svg class="ic ic-sm"><use href="#i-logout"/></svg></button></div>
+      </aside>
+      <main class="main">
+        <header class="topbar">
+          <div class="search"><svg class="ic ic-sm"><use href="#i-search"/></svg> Търси продукт, цена…</div>
+          <div class="grow"></div>
+          <span class="pill"><span class="dot dot-amber"></span>Тренировка</span>
+        </header>
+        <div class="content">
+          <div class="phead">
+            <div class="eyebrow">Пулс · вторник, 20 юни</div>
+            <h1>Здравей, Мая</h1>
+            <p class="sub">Четири неща чакат решението ти тази сутрин. Подредени по спешност, започни отгоре.</p>
+          </div>
+          <div class="banner">
+            <span class="dot dot-amber"></span>
+            <div class="banner-txt"><b>Тренировъчен режим.</b> Пробвай спокойно, нищо тук не променя магазина.</div>
+            <div class="grow"></div><button class="btn btn-secondary btn-sm">Включи на живо</button>
+          </div>
+          <div class="layout">
+            <section class="work">
+              <div class="sec-h"><h2>Чакат теб днес</h2><span class="meta">4 задачи · ~329 за преглед</span></div>
+              <article class="spot grad">
+                <span class="flag"><span class="dot" style="width:7px;height:7px;background:#fff;box-shadow:none"></span>Най-спешно</span>
+                <h3>Ценови предложения</h3>
+                <p class="lede">274 продукта се продават под цената на конкурент. Прегледай и одобри корекциите една по една, нищо не тръгва без теб.</p>
+                <div class="spot-preview">
+                  <span class="badge tnum" style="background:rgba(255,255,255,.22);color:#fff"><svg class="ic ic-sm"><use href="#i-trend"/></svg>−15%</span>
+                  <span class="grow"><b>Glenfiddich 12 г.</b> <span style="opacity:.8">· нашата</span> <span class="tnum">41,90 €</span> <span style="opacity:.8">· Vinprom.bg</span> <span class="tnum w700">35,40 €</span></span>
+                </div>
+                <div class="spot-actions">
+                  <button class="btn btn-spot">Прегледай 274-те <svg class="ic ic-sm"><use href="#i-arrow"/></svg></button>
+                  <span class="note">проверено днес 06:30 · 12 магазина</span>
+                </div>
+              </article>
+              <div class="queue">
+                <a class="qr">
+                  <span class="qr-ico chip-amber"><svg class="ic"><use href="#i-file"/></svg></span>
+                  <span class="grow"><span class="qr-tt">AI описания на продукти</span><span class="qr-sub">63 чернови, готови за одобрение и качване</span></span>
+                  <span class="badge b-amber tnum">63</span><svg class="ic ic-sm faint"><use href="#i-chev"/></svg>
+                </a>
+                <a class="qr">
+                  <span class="qr-ico chip-gold"><svg class="ic"><use href="#i-spark"/></svg></span>
+                  <span class="grow"><span class="qr-tt">Социални публикации</span><span class="qr-sub">3 поста, насрочени за преглед</span></span>
+                  <span class="badge b-gold tnum">3</span><svg class="ic ic-sm faint"><use href="#i-chev"/></svg>
+                </a>
+                <a class="qr">
+                  <span class="qr-ico chip-violet"><svg class="ic"><use href="#i-pen"/></svg></span>
+                  <span class="grow"><span class="qr-tt">Блог статии</span><span class="qr-sub">1 SEO чернова, готова за публикуване</span></span>
+                  <span class="badge b-gold tnum">1</span><svg class="ic ic-sm faint"><use href="#i-chev"/></svg>
+                </a>
+                <div class="qr qr-done">
+                  <span class="qr-ico chip-green"><svg class="ic"><use href="#i-play"/></svg></span>
+                  <span class="grow"><span class="qr-tt">Видео студио</span><span class="qr-sub">няма нищо за преглед в момента</span></span>
+                  <span class="badge b-green"><svg class="ic ic-sm"><use href="#i-check"/></svg>готово</span>
+                </div>
+              </div>
+            </section>
+            <aside class="ctx">
+              <div class="ctx-card">
+                <h3>Състояние на магазина</h3>
+                <div class="mt8">
+                  <div class="ctx-stat"><span class="lab">Активни продукти</span><span class="val">3 059</span></div>
+                  <div class="ctx-stat"><span class="lab">С AI описание</span><span class="val">98%</span></div>
+                  <div class="ctx-stat"><span class="lab">Под цената ни</span><span class="val ox">274</span></div>
+                  <div class="ctx-stat"><span class="lab">Запитвания за износ</span><span class="val">4</span></div>
+                </div>
+                <div class="ctx-foot"><span class="dot dot-green"></span>всичко работи · на живо от магазина</div>
+              </div>
+              <div class="ctx-card">
+                <div class="row between"><h3>Днес дотук</h3><a class="linklike">Дневник →</a></div>
+                <div class="mt8">
+                  <div class="act"><span class="when">08:40</span><span class="what">Асистентът генерира <b>1 240</b> описания</span></div>
+                  <div class="act"><span class="when">08:12</span><span class="what">Мая одобри и публикува цена · Glenfiddich 12</span></div>
+                  <div class="act"><span class="when">07:30</span><span class="what">Сутрешна проверка на цени · 12 магазина</span></div>
+                </div>
+              </div>
+            </aside>
+          </div>
+        </div>
+      </main>
+    </div></div><!--/PULSE-->
+  </div>
+</section>
+
+<!-- ======================================================================= -->
+<!-- DIRECTION 3 · Чисто премиум -->
+<!-- ======================================================================= -->
+<section class="dir-block" id="clean">
+  <div class="dir-intro">
+    <div>
+      <div class="dir-name">
+        <span class="n" style="background:#0f766e">3</span>
+        <div><h2>Чисто премиум</h2><div class="en">Clean premium · refined &amp; light</div></div>
+      </div>
+      <p class="dir-why">Мостът: запазва малко класа (важно за марка за алкохол), но
+        светъл и модерен. Един <b>смарагдов</b> цвят, дискретни златни детайли, повече
+        бяло и по-стегнати ъгли. Изискано, но без носталгия. Шрифт <b>Manrope</b>.</p>
+      <div class="swatch-row">
+        <div class="swatch" style="background:#0f766e"></div>
+        <div class="swatch" style="background:#a37b27"></div>
+        <div class="swatch" style="background:#0f9d6e"></div>
+        <div class="swatch" style="background:#be123c"></div>
+        <div class="swatch" style="background:#ffffff"></div>
+        <div class="swatch" style="background:#f6f9f8"></div>
+      </div>
+    </div>
+    <div class="facts">
+      <div class="fact"><b>Атмосфера</b><span>светло, изискано, спокойно премиум</span></div>
+      <div class="fact"><b>Цвят</b><span>смарагдово зелено + дискретно злато</span></div>
+      <div class="fact"><b>Шрифт</b><span>Manrope (чист, премиум-геометричен)</span></div>
+      <div class="fact"><b>Усещане</b><span>марка с класа, но модерна и лека</span></div>
+    </div>
+  </div>
+  <div class="frame">
+    <!--PULSE--><div class="app t-clean"><div class="shell">
+      <aside class="rail">
+        <div class="brand"><div class="brand-mark">D</div><div><div class="brand-name">DrinkBring</div><div class="brand-sub">CONTROL</div></div></div>
+        <button class="mode-switch">
+          <div class="row between mb8"><span class="kicker">Режим</span><span class="tg"><i></i></span></div>
+          <div class="row g8"><span class="dot dot-amber"></span><span class="w700 f14" style="color:var(--warning)">Тренировка</span></div>
+        </button>
+        <nav class="grow">
+          <div class="nav-sec"><span class="kicker">Операции</span>
+            <a class="nav-item active"><svg class="ic"><use href="#i-gauge"/></svg>Пулс</a>
+            <a class="nav-item"><svg class="ic"><use href="#i-grid"/></svg>Каталог<span class="nav-badge">63</span></a>
+            <a class="nav-item"><svg class="ic"><use href="#i-trend"/></svg>Конкуренти<span class="nav-badge dot">274</span></a></div>
+          <div class="nav-sec"><span class="kicker">Растеж</span>
+            <a class="nav-item"><svg class="ic"><use href="#i-spark"/></svg>Социални</a>
+            <a class="nav-item"><svg class="ic"><use href="#i-pen"/></svg>Блог<span class="nav-badge">1</span></a>
+            <a class="nav-item"><svg class="ic"><use href="#i-play"/></svg>Видео студио</a></div>
+          <div class="nav-sec"><span class="kicker">Инструменти</span>
+            <a class="nav-item"><svg class="ic"><use href="#i-news"/></svg>Дайджест</a>
+            <a class="nav-item"><svg class="ic"><use href="#i-clock"/></svg>Дневник</a>
+            <a class="nav-item"><svg class="ic"><use href="#i-cog"/></svg>Настройки</a></div>
+        </nav>
+        <div class="acct"><div class="avatar">М</div><div class="grow"><div class="w700 f13" style="color:var(--ink)">Мая</div><div class="f11 faint">собственик</div></div>
+          <button class="icobtn"><svg class="ic ic-sm"><use href="#i-logout"/></svg></button></div>
+      </aside>
+      <main class="main">
+        <header class="topbar">
+          <div class="search"><svg class="ic ic-sm"><use href="#i-search"/></svg> Търси продукт, цена…</div>
+          <div class="grow"></div>
+          <span class="pill"><span class="dot dot-amber"></span>Тренировка</span>
+        </header>
+        <div class="content">
+          <div class="phead">
+            <div class="eyebrow">Пулс · вторник, 20 юни</div>
+            <h1>Здравей, Мая</h1>
+            <p class="sub">Четири неща чакат решението ти тази сутрин. Подредени по спешност, започни отгоре.</p>
+          </div>
+          <div class="banner">
+            <span class="dot dot-amber"></span>
+            <div class="banner-txt"><b>Тренировъчен режим.</b> Пробвай спокойно, нищо тук не променя магазина.</div>
+            <div class="grow"></div><button class="btn btn-secondary btn-sm">Включи на живо</button>
+          </div>
+          <div class="layout">
+            <section class="work">
+              <div class="sec-h"><h2>Чакат теб днес</h2><span class="meta">4 задачи · ~329 за преглед</span></div>
+              <article class="spot">
+                <span class="flag"><span class="dot dot-ox" style="width:7px;height:7px;box-shadow:none"></span>Най-спешно</span>
+                <h3>Ценови предложения</h3>
+                <p class="lede">274 продукта се продават под цената на конкурент. Прегледай и одобри корекциите една по една, нищо не тръгва без теб.</p>
+                <div class="spot-preview">
+                  <span class="badge b-danger tnum"><svg class="ic ic-sm"><use href="#i-trend"/></svg>−15%</span>
+                  <span class="grow"><b>Glenfiddich 12 г.</b> <span style="opacity:.7">· нашата</span> <span class="tnum">41,90 €</span> <span style="opacity:.7">· Vinprom.bg</span> <span class="tnum w700">35,40 €</span></span>
+                </div>
+                <div class="spot-actions">
+                  <button class="btn btn-spot">Прегледай 274-те <svg class="ic ic-sm"><use href="#i-arrow"/></svg></button>
+                  <span class="note">проверено днес 06:30 · 12 магазина</span>
+                </div>
+              </article>
+              <div class="queue">
+                <a class="qr">
+                  <span class="qr-ico chip-amber"><svg class="ic"><use href="#i-file"/></svg></span>
+                  <span class="grow"><span class="qr-tt">AI описания на продукти</span><span class="qr-sub">63 чернови, готови за одобрение и качване</span></span>
+                  <span class="badge b-amber tnum">63</span><svg class="ic ic-sm faint"><use href="#i-chev"/></svg>
+                </a>
+                <a class="qr">
+                  <span class="qr-ico chip-gold"><svg class="ic"><use href="#i-spark"/></svg></span>
+                  <span class="grow"><span class="qr-tt">Социални публикации</span><span class="qr-sub">3 поста, насрочени за преглед</span></span>
+                  <span class="badge b-gold tnum">3</span><svg class="ic ic-sm faint"><use href="#i-chev"/></svg>
+                </a>
+                <a class="qr">
+                  <span class="qr-ico chip-violet"><svg class="ic"><use href="#i-pen"/></svg></span>
+                  <span class="grow"><span class="qr-tt">Блог статии</span><span class="qr-sub">1 SEO чернова, готова за публикуване</span></span>
+                  <span class="badge b-gold tnum">1</span><svg class="ic ic-sm faint"><use href="#i-chev"/></svg>
+                </a>
+                <div class="qr qr-done">
+                  <span class="qr-ico chip-green"><svg class="ic"><use href="#i-play"/></svg></span>
+                  <span class="grow"><span class="qr-tt">Видео студио</span><span class="qr-sub">няма нищо за преглед в момента</span></span>
+                  <span class="badge b-green"><svg class="ic ic-sm"><use href="#i-check"/></svg>готово</span>
+                </div>
+              </div>
+            </section>
+            <aside class="ctx">
+              <div class="ctx-card">
+                <h3>Състояние на магазина</h3>
+                <div class="mt8">
+                  <div class="ctx-stat"><span class="lab">Активни продукти</span><span class="val">3 059</span></div>
+                  <div class="ctx-stat"><span class="lab">С AI описание</span><span class="val">98%</span></div>
+                  <div class="ctx-stat"><span class="lab">Под цената ни</span><span class="val ox">274</span></div>
+                  <div class="ctx-stat"><span class="lab">Запитвания за износ</span><span class="val">4</span></div>
+                </div>
+                <div class="ctx-foot"><span class="dot dot-green"></span>всичко работи · на живо от магазина</div>
+              </div>
+              <div class="ctx-card">
+                <div class="row between"><h3>Днес дотук</h3><a class="linklike">Дневник →</a></div>
+                <div class="mt8">
+                  <div class="act"><span class="when">08:40</span><span class="what">Асистентът генерира <b>1 240</b> описания</span></div>
+                  <div class="act"><span class="when">08:12</span><span class="what">Мая одобри и публикува цена · Glenfiddich 12</span></div>
+                  <div class="act"><span class="when">07:30</span><span class="what">Сутрешна проверка на цени · 12 магазина</span></div>
+                </div>
+              </div>
+            </aside>
+          </div>
+        </div>
+      </main>
+    </div></div><!--/PULSE-->
+  </div>
+</section>
+
+<div class="page-head" style="padding-top:8px;padding-bottom:70px">
+  <div class="quote" style="max-width:760px">
+    <b>Кажи кой номер ти допада (1, 2 или 3)</b>, или комбинация (примерно „цветовете на
+    2, но по-спокойно като 1"). Тогава пренасям избраната посока в целия панел, страница
+    по страница. Това тук е само за да видим накъде да тръгнем.
+  </div>
+</div>
+
+<script>
+  // sticky-tab smooth scroll + active highlight
+  const tabs=[...document.querySelectorAll('.tab')];
+  tabs.forEach(t=>t.addEventListener('click',()=>{
+    document.getElementById(t.dataset.go).scrollIntoView({behavior:'smooth',block:'start'});
+  }));
+  const blocks=[...document.querySelectorAll('.dir-block')];
+  const io=new IntersectionObserver(es=>{
+    es.forEach(e=>{if(e.isIntersecting){
+      tabs.forEach(t=>t.classList.toggle('on',t.dataset.go===e.target.id));
+    }});
+  },{rootMargin:'-45% 0px -45% 0px'});
+  blocks.forEach(b=>io.observe(b));
+</script>
+</body>
+</html>

@@ -1,0 +1,183 @@
+{
+  "tab": "Дневник (Log)",
+  "route": "/log",
+  "overallFidelity": 78,
+  "verdict": "close",
+  "summary": "The live Дневник faithfully reproduces the mockup's day-grouped serif-headed timeline with mono time rail, colored node dots, narrated actor lines and status badges; the structure and theme are a strong match. The main divergences are the page header copy (eyebrow/title swapped, no 'обновено днес' timestamp), a different filter set (7 kind segments instead of 5, no 'Каталог'), and the toolbar's right action (a 'кой' person dropdown live vs an 'Изнеси' export button in the mockup), plus the missing 'Покажи по-стари дни' footer.",
+  "themeMatch": "Strong match: same warm Хартия paper background, serif day headings, oxblood actor accents, brass/gold details, mono tabular timestamps and pill-style badges; palette and typography read as the same kit.",
+  "sections": [
+    {
+      "name": "Page header",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "minor",
+      "severity": "medium",
+      "differences": [
+        "Eyebrow and title are swapped: mockup eyebrow='Дневник' / H1='Хронология'; live eyebrow='История' / H1='Дневник'",
+        "Description copy differs: mockup 'Всичко, което агентите свършиха · последните 7 дни.' vs live 'Какво се промени, кога и от кого. Всяко действие е записано срещу човека, който го е направил.'",
+        "Mockup has a right-aligned faint meta line 'обновено днес 06:30'; live header has no right-side actions/timestamp",
+        "Header structure (eyebrow / serif H1 / muted sub, bottom border) otherwise matches"
+      ],
+      "recommendation": "tweak",
+      "note": "Structure is right; align the eyebrow/title to the mockup (or consciously keep 'Дневник' as H1) and add the right-side 'обновено …' meta to restore the two-column header balance."
+    },
+    {
+      "name": "Toolbar — segmented kind filter",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "minor",
+      "severity": "medium",
+      "differences": [
+        "Segment set differs: mockup = Всички / Цени / Каталог / Социални / Система (5); live = Всички / Цени / Описания / Блог / Социални / Екип / Система (7)",
+        "Mockup's 'Каталог' segment is split in live into 'Описания' + 'Блог'; live adds an 'Екип' (member) segment not in the mockup",
+        "Both render the same pill-group styling (rounded border, active chip with shadow, mono count after each label) — count chip color (brass on active) matches",
+        "Per-segment counts present in both"
+      ],
+      "recommendation": "tweak",
+      "note": "Styling is faithful; the segment list legitimately reflects real event kinds, but consider whether to consolidate 'Описания'+'Блог' under a 'Каталог' label and whether 7 chips wrap awkwardly vs the mockup's 5 on the same row."
+    },
+    {
+      "name": "Toolbar — right-side action",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "major",
+      "severity": "medium",
+      "differences": [
+        "Mockup right action is an 'Изнеси' secondary button with a download icon (export the log)",
+        "Live right action is instead a 'кой' worker dropdown (user icon + select 'Всички хора' / per-person / 'Система (автоматично)')",
+        "The export affordance from the mockup is absent in the live build",
+        "The person-filter dropdown is an extra control not present in the mockup"
+      ],
+      "recommendation": "redesign-to-mockup",
+      "note": "The multi-user 'кой' filter is a useful real feature, but the mockup's 'Изнеси' export is missing. Decide: add Изнеси back (ideally keep both, export + person filter) so the toolbar matches the approved design."
+    },
+    {
+      "name": "Day group header",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "match",
+      "severity": "low",
+      "differences": [
+        "Both use a serif lead ('Днес' / 'Вчера' / weekday-capitalised date) with a muted '· <spelled-out date>' tail",
+        "Both append a faint summary 'N действия' with an oxblood '· N чакат теб' clause when items await the owner",
+        "Live correctly pluralises действие/действия and чака/чакат теб; matches mockup intent",
+        "Mockup day header is sticky (CSS) — minor: not verified as sticky in live, low impact"
+      ],
+      "recommendation": "keep",
+      "note": "Faithful reproduction of the serif day heading + summary line. Optionally confirm the sticky-on-scroll behavior from the mockup CSS."
+    },
+    {
+      "name": "Timeline spine + node dots",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "match",
+      "severity": "low",
+      "differences": [
+        "Both render a left vertical line with circular node dots ringed in the paper color",
+        "Dot color is kind-coded in both (oxblood for prices, success/green for system, brass for catalog/content)",
+        "Live dot size 11px with ring-4 matches the mockup's 11px dot + 4px paper halo",
+        "Spine indent/padding comparable"
+      ],
+      "recommendation": "keep",
+      "note": "Timeline rail and colored node dots are a close match to the kit .tl styling."
+    },
+    {
+      "name": "Timeline entry — time rail + narrated line",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "match",
+      "severity": "low",
+      "differences": [
+        "Both show a fixed-width mono HH:MM time on the left and a one-line narrated action on the right",
+        "Actor name is accent-colored in both (oxblood for people); live additionally tags 'собственик'/'автоматично' inline as a small note",
+        "Mockup styles the agent name only as '.who' oxblood with the action as plain ink; live matches and adds a small kind icon before the linked title",
+        "Live links the entry title when a URL exists (hover→brass underline), consistent with mockup's link affordances"
+      ],
+      "recommendation": "keep",
+      "note": "Narrated actor + action line is faithful; the inline role tag is a sensible, on-theme addition."
+    },
+    {
+      "name": "Timeline entry — detail sub-line (badge + change + link)",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "minor",
+      "severity": "low",
+      "differences": [
+        "Both show a status Badge (icon + text), a faint detail string, and a 'Виж детайли' chevron link",
+        "Both render the before→after price form with a struck-through old price, gold arrow, and emphasized new price",
+        "Live inserts an extra faint kind label (e.g. 'Цена'/'Описание') between the badge and detail that the mockup does not show",
+        "Live shows a ModeBadge (на живо/проба) chip not present in the mockup sub-line",
+        "Mockup sub-line carries a richer free-text narration ('270 в рамките на правилата, 4 надхвърлят ±15%…'); live detail is the after-snippet/title, generally terser (data-dependent, not penalized)"
+      ],
+      "recommendation": "tweak",
+      "note": "Core composition matches. Consider dropping or de-emphasizing the redundant kind label (kind is already implied by the icon and badge) to match the cleaner mockup sub-line; the ModeBadge is a justified live addition."
+    },
+    {
+      "name": "Row action — price revert button",
+      "inMockup": false,
+      "inReal": true,
+      "fidelity": "extra",
+      "severity": "low",
+      "differences": [
+        "Live adds an outline 'Върни <price> €' button on revertable price entries (opens RevertPriceDialog)",
+        "Mockup has no inline revert action in the timeline; its actions are limited to 'Виж детайли' / 'Прегледай' / 'Отвори отчета' links"
+      ],
+      "recommendation": "keep",
+      "note": "Functional, on-brand addition (outline btn-sm with refresh icon) that fits the row; no design conflict with the mockup."
+    },
+    {
+      "name": "Status badges & iconography",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "match",
+      "severity": "low",
+      "differences": [
+        "Both pair a status icon with a label and tone color (green=готово/публикувано, amber=warning, ox=внимание, info=прието)",
+        "Live status vocabulary is broader (приложено/проба/върнато/грешка/отказано/синхронизирано…) to cover real events; mockup shows a representative subset",
+        "Mockup amber 'N чакат теб' count badge is not reproduced as a per-row badge in live (the 'чакат теб' count lives in the day summary instead)"
+      ],
+      "recommendation": "tweak",
+      "note": "Badge styling and icon+text pattern match. Optionally surface the mockup's per-row amber 'N чакат теб' badge for entries that block the owner, in addition to the day-level count."
+    },
+    {
+      "name": "Footer — 'Покажи по-стари дни'",
+      "inMockup": true,
+      "inReal": false,
+      "fidelity": "missing",
+      "severity": "medium",
+      "differences": [
+        "Mockup ends with a centered ghost button 'Покажи по-стари дни' (load older days) with a down-chevron icon",
+        "Live loads up to 200 entries at once and has no load-more / pagination footer"
+      ],
+      "recommendation": "add-from-mockup",
+      "note": "Add the centered 'Покажи по-стари дни' ghost button (or equivalent pagination) so the timeline has a clear end-of-list affordance matching the mockup."
+    },
+    {
+      "name": "Empty state",
+      "inMockup": false,
+      "inReal": true,
+      "fidelity": "extra",
+      "severity": "low",
+      "differences": [
+        "Live includes an EmptyState (clock icon + 'Все още няма записани действия' / filter-specific 'Няма действия за този филтър') inside a Card",
+        "Mockup has no empty state (it always shows populated days)"
+      ],
+      "recommendation": "keep",
+      "note": "Necessary real-world state the mockup omits; on-theme and helpful — keep it."
+    },
+    {
+      "name": "Left sidebar / nav",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "match",
+      "severity": "low",
+      "differences": [
+        "Same rail: DrinkBring/CONTROL brand mark, mode switch, grouped nav (Операции / Растеж / Инструменти), account footer",
+        "Active item is 'Дневник' (clock icon) in both",
+        "Differences are data/state only (badge counts, training-mode pill, avatar initial)"
+      ],
+      "recommendation": "keep",
+      "note": "Shared shell renders consistently with the mockup; no log-specific divergence."
+    }
+  ]
+}

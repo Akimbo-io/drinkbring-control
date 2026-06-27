@@ -1,0 +1,166 @@
+{
+  "tab": "Конкуренти",
+  "route": "/competitors",
+  "overallFidelity": 74,
+  "verdict": "partial",
+  "summary": "The live build reproduces the mockup's core ценови-монитор pieces (header, freshness ribbon, segmented stage tabs, comparison table, pager, amber quarantine strip) on the right Хартия theme, but it reorders the ribbon below the table, adds an extra confidence column plus a third Обнови button and per-row flag action, and appends three sections the mockup never had (Скрити предложения, Следени магазини, Правила за реакция).",
+  "themeMatch": "Yes — warm paper background, oxblood/green/amber diff accents, serif display headings, mono SKU/numeric, and the gold-accented ribbon all match the Хартия palette and typography of the mockup.",
+  "sections": [
+    {
+      "name": "Page header (eyebrow, title, subtitle, CTAs)",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "minor",
+      "severity": "low",
+      "differences": [
+        "Live adds a third button 'Обнови' (re-scrape) between 'Изнеси CSV' and the primary 'Приложи препоръките'; mockup has only two buttons",
+        "Live header carries a bottom hairline border (border-b border-line/70 pb-5); mockup phead has no divider",
+        "Eyebrow/title/subtitle copy and the single oxblood primary CTA match the mockup exactly"
+      ],
+      "recommendation": "keep",
+      "note": "The extra 'Обнови' button is a real, useful action and fits the secondary-button row; keep it but ensure it reads as secondary so the single primary CTA stays dominant per the mockup."
+    },
+    {
+      "name": "Freshness ribbon (лента свежест)",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "major",
+      "severity": "high",
+      "differences": [
+        "ORDERING: in the live DOM the ribbon renders AFTER the PriceMonitor block, so it appears below the table near the pager; in the mockup it sits directly under the header, above the toolbar",
+        "Mockup ribbon shows next-check time ('следваща проверка 18:30') and trailing '12 магазина'; live shows only 'Актуално · проверено {date} · {N} магазина' with no next-check",
+        "Styling (card-2 bg, 3px gold left accent, divided numeric cells, oxblood 'Под нас') matches well",
+        "Data values (counts) differ but that is live data, not a design divergence"
+      ],
+      "recommendation": "redesign-to-mockup",
+      "note": "Move the ribbon back to between the header and the toolbar so the page leads with freshness + KPIs exactly like the mockup; optionally add the 'следваща проверка' time when the next cron slot is known."
+    },
+    {
+      "name": "Stage toolbar (segmented tabs + filter + sort)",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "minor",
+      "severity": "medium",
+      "differences": [
+        "Mockup toolbar has a trailing 'Подреди' (sort) button; live drops it and relies on clickable column headers instead",
+        "Mockup 'За проверка' is a 5th tab inside the segmented control over the same dataset; live keeps it inside the segmented group but treats it as a jump-to-quarantine button (different warning-tinted count chip, disabled when 0)",
+        "Segmented control styling, the in-stage search field, counts in mono chips, and the active-tab oxblood chip all match",
+        "Live tab hit targets are 44px tall (a11y improvement over the mockup's denser buttons)"
+      ],
+      "recommendation": "tweak",
+      "note": "Acceptable functional reinterpretation; if matching the mockup matters, add a visible 'Подреди' control, otherwise document that sorting lives in the headers."
+    },
+    {
+      "name": "Comparison table (columns, rows, diff/spark/rank cells)",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "minor",
+      "severity": "medium",
+      "differences": [
+        "EXTRA COLUMN: live inserts a 'Съвпадение' (match-confidence %) column between Магазин and Пазар ср·макс; the mockup has no such column",
+        "Action column: mockup shows one button per row (filled 'Приложи' or ghost 'Прегледай'); live adds a small flag icon button beside it for marking a wrong match",
+        "Product thumb: mockup uses 2-letter colored initials chips; live uses ProductThumb (real product photo with initials fallback) — intentional per project notes",
+        "Mockup product/price cells are static text; live wraps 'Нашата цена', 'Най-ниска', and 'Магазин' as external links with a small external-link glyph",
+        "Applied-row green state, oxblood/green/even diff pills with up/down chevrons, sparkline bars, and 'N-ти от M' rank styling all match the mockup",
+        "Header sort affordances (down/sort glyphs) and sticky uppercase column headers match"
+      ],
+      "recommendation": "tweak",
+      "note": "The confidence column and flag action add genuine signal; keep them but verify the table still reads at the mockup's density and doesn't wrap on narrow widths. If strict fidelity is required, fold confidence into a tooltip/badge rather than a full column."
+    },
+    {
+      "name": "Pager (показваме N–M · pages)",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "match",
+      "severity": "low",
+      "differences": [
+        "Info copy ('Показваме 1–50 от … следени · … под нашата цена'), numbered pages with dots, prev/next chevrons, and active-page styling all match",
+        "Live numbers are real (computed last page) vs the mockup's static '…43'; that is data, not design",
+        "Position relative to other blocks shifts because the ribbon now sits near here (see ribbon ordering finding)"
+      ],
+      "recommendation": "keep",
+      "note": "Faithful reproduction; the only concern is the surrounding block order, addressed under the ribbon finding."
+    },
+    {
+      "name": "Quarantine strip (За проверка)",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "minor",
+      "severity": "medium",
+      "differences": [
+        "Header icon differs: mockup uses a warning triangle (#i-alert) in an amber chip; live uses a flag icon (Icons.flag) in a warning chip",
+        "Per-row actions: mockup has two ('Потвърди', 'Пренебрегни'); live has three — adds 'Грешно съвпадение' (wrong-match) between them",
+        "Subtitle wording: mockup 'докато не ги потвърдиш ти'; live 'докато не ги провериш ти'",
+        "Live rows include a ProductThumb image and link the price out to the competitor offer; mockup rows are text-only with a mono price",
+        "Amber border/background, serif title, SKU line, oxblood price, and ms-auto action cluster otherwise match"
+      ],
+      "recommendation": "tweak",
+      "note": "Keep the richer 3-action row (wrong-match is a real, valuable destructive action), but switch the header icon to the warning triangle to match the mockup's quarantine semantics."
+    },
+    {
+      "name": "Table empty state",
+      "inMockup": false,
+      "inReal": true,
+      "fidelity": "extra",
+      "severity": "low",
+      "differences": [
+        "Live renders an EmptyState (radar icon, 'Няма редове в този етап') inside the table card when a stage/filter yields no rows; the mockup has no empty state",
+        "This is a real, transient state not depicted in the static mockup"
+      ],
+      "recommendation": "keep",
+      "note": "Necessary real-state coverage the static mockup couldn't show; on-brand and harmless."
+    },
+    {
+      "name": "Скрити предложения (dismissed list)",
+      "inMockup": false,
+      "inReal": true,
+      "fidelity": "extra",
+      "severity": "low",
+      "differences": [
+        "Collapsible card 'Скрити предложения (N)' listing dismissed product–shop pairs with date/reason and a 'Върни' action; entirely absent from the mockup",
+        "Only renders when there is at least one dismissed pair (db/030)"
+      ],
+      "recommendation": "keep",
+      "note": "Sound 'nothing disappears silently' pattern that complements the quarantine actions; out of scope for the mockup but worth keeping. Confirm it is collapsed by default so it doesn't compete with the table."
+    },
+    {
+      "name": "Следени магазини (tracked shops card)",
+      "inMockup": false,
+      "inReal": true,
+      "fidelity": "extra",
+      "severity": "medium",
+      "differences": [
+        "A two-thirds-width card listing every monitored shop with status dots; the mockup conveys shop count only via the header/ribbon and never lists shops",
+        "Lives in a 3-column grid alongside the 'Правила за реакция' card at the bottom of the page"
+      ],
+      "recommendation": "keep",
+      "note": "Useful operational detail not in the mockup; keep, but ensure it sits clearly below the core monitor so the page still opens on the mockup's table-first hierarchy."
+    },
+    {
+      "name": "Правила за реакция (reaction rules card)",
+      "inMockup": false,
+      "inReal": true,
+      "fidelity": "extra",
+      "severity": "low",
+      "differences": [
+        "One-third-width card summarizing active pricing rules (round to .99, min confidence, max-drop guard, margin threshold pending); no equivalent in the mockup",
+        "Pairs with the shops card in the bottom grid"
+      ],
+      "recommendation": "keep",
+      "note": "Adds helpful transparency about how 'Приложи' decides; on-brand and non-disruptive as a footer card."
+    },
+    {
+      "name": "Left sidebar (rail)",
+      "inMockup": true,
+      "inReal": true,
+      "fidelity": "match",
+      "severity": "low",
+      "differences": [
+        "Brand mark, training-mode switch, grouped nav (Операции/Растеж/Инструменти) with Конкуренти active and a 274 dot badge, and the Мая/собственик account footer all match the mockup",
+        "Any badge counts differ only by live data"
+      ],
+      "recommendation": "keep",
+      "note": "Shared shell renders faithfully; no competitors-specific divergence."
+    }
+  ]
+}
