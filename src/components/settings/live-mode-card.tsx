@@ -86,7 +86,11 @@ export function LiveModeCard({
   }
 
   return (
-    <Card aria-labelledby="mode-h">
+    <Card
+      varnish={false}
+      aria-labelledby="mode-h"
+      className="border-brass/30 bg-gradient-to-b from-brass/[0.07] to-surface"
+    >
       <CardHeader>
         <div className="flex items-start gap-3.5">
           <span
