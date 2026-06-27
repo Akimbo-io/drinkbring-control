@@ -158,7 +158,7 @@ function NewPostModal({ onClose }: { onClose: () => void }) {
                       key={c.value}
                       onClick={() => setChannel(c.value)}
                       aria-pressed={on}
-                      className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                      className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
                         on
                           ? "border-brass/60 bg-brass/10 text-brass"
                           : "border-line bg-surface/40 text-cream-muted hover:border-line-strong hover:text-cream"
@@ -243,7 +243,7 @@ function NewPostModal({ onClose }: { onClose: () => void }) {
             <div className="w-full max-w-[248px] overflow-hidden rounded-2xl border border-line-strong bg-surface shadow-xl">
               {/* header bar */}
               <div className="flex items-center gap-2.5 border-b border-line px-3 py-2.5">
-                <span className="grid size-7 place-items-center rounded-full bg-oxblood text-[13px] font-medium text-cream display">
+                <span className="grid size-7 place-items-center rounded-full bg-brass text-[13px] font-medium text-white display">
                   D
                 </span>
                 <div className="min-w-0">
