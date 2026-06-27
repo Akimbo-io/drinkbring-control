@@ -559,7 +559,7 @@ export function VideoStudio({
                   <div
                     role="group"
                     aria-label="Продължителност"
-                    className="inline-flex gap-0.5 rounded-lg border border-line bg-surface-2 p-0.5"
+                    className="inline-flex gap-0.5 rounded-lg border border-line bg-surface p-0.5"
                   >
                     {([15, 30] as const).map((d) => (
                       <button
@@ -571,7 +571,7 @@ export function VideoStudio({
                           "min-h-[36px] cursor-pointer rounded-md px-3 py-1.5 text-[12.5px] font-semibold transition-colors",
                           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass",
                           duration === d
-                            ? "bg-surface text-cream shadow-sm"
+                            ? "bg-cream text-white"
                             : "text-cream-muted hover:text-cream",
                         )}
                       >
@@ -813,16 +813,14 @@ function StepHead({
     <div className="flex items-center gap-3 sm:-ml-11">
       <span
         className={cn(
-          "grid size-[30px] shrink-0 place-items-center rounded-[9px] border",
-          done
-            ? "border-success/40 bg-success/10 text-success"
-            : "border-brass/40 bg-brass/10 text-brass",
+          "grid size-[30px] shrink-0 place-items-center rounded-full text-white",
+          done ? "bg-success" : "bg-cream",
         )}
       >
         {done ? (
           <Icons.check className="size-4" />
         ) : (
-          <span className="display text-[15px] font-semibold tabular-nums">
+          <span className="display text-[14px] font-bold tabular-nums">
             {n}
           </span>
         )}
