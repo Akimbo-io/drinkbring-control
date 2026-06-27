@@ -43,8 +43,8 @@ export default async function BlogPage() {
           <NewArticleButton />
         </div>
         <div className="mx-auto max-w-2xl pt-1 text-center sm:pt-0">
-          <p className="text-[11px] uppercase tracking-[0.2em] text-brass">
-            SEO Блог · Хартия
+          <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.2em] text-brass">
+            SEO Блог
           </p>
           <h1 className="display mt-2 text-3xl font-medium leading-[1.1] text-cream sm:text-[34px]">
             Блог статии
@@ -97,7 +97,7 @@ export default async function BlogPage() {
               key={label}
               className="flex w-24 flex-col items-center gap-1.5 text-center"
             >
-              <span className="display text-2xl font-medium text-oxblood-strong tabular-nums">
+              <span className="display text-2xl font-bold text-brass tabular-nums">
                 {i + 1}
               </span>
               <span className="text-[11px] leading-snug text-cream-muted">

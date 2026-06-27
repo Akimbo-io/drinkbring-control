@@ -155,7 +155,7 @@ export function BlogQueue({
         <div
           role="tablist"
           aria-label="Филтър по статус"
-          className="-mx-1 flex flex-1 gap-1 overflow-x-auto px-1"
+          className="inline-flex flex-wrap items-center gap-0.5 rounded-[10px] border border-line bg-surface p-[3px]"
         >
           {TABS.map((t, i) => {
             const active = segment === t.value;
@@ -171,17 +171,17 @@ export function BlogQueue({
                 onClick={() => setSegment(t.value)}
                 onKeyDown={(e) => onTabKeyDown(e, i)}
                 className={cn(
-                  "inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 px-2.5 pb-2 pt-1 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass/60",
+                  "inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[7px] px-3 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass/60",
                   active
-                    ? "border-brass text-brass"
-                    : "border-transparent text-cream-muted hover:text-cream",
+                    ? "bg-cream font-semibold text-white"
+                    : "text-cream-muted hover:text-cream",
                 )}
               >
                 {t.label}
                 <span
                   className={cn(
-                    "mono-num tabular-nums text-[11px]",
-                    active ? "text-brass" : "text-cream-faint",
+                    "rounded-full px-1.5 py-px font-mono text-[11px] tabular-nums",
+                    active ? "bg-white/16 text-white" : "bg-surface-3 text-cream-faint",
                   )}
                 >
                   {counts[t.value]}
@@ -197,7 +197,7 @@ export function BlogQueue({
           })}
         </div>
 
-        <div className="relative w-full sm:w-64">
+        <div className="relative w-full sm:ml-auto sm:w-64">
           <Icons.search
             className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-cream-faint"
             aria-hidden
