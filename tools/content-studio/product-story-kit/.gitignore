@@ -1,0 +1,11 @@
+# Python
+__pycache__/
+*.pyc
+
+# Local secrets
+.env
+
+# Generated per-video assets (project folders keep their own outputs)
+*.mp4
+clips/
+captions.ass

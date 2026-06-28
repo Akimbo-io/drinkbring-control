@@ -1,0 +1,95 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Product Story Video project",
+  "type": "object",
+  "required": ["name", "image", "audio", "beats"],
+  "properties": {
+    "name": { "type": "string", "description": "Slug used for output filenames (<name>-final.mp4, <name>-captioned.mp4)." },
+    "note": { "type": "string", "description": "Free-text note about the creative." },
+    "image": {
+      "type": "object",
+      "required": ["shots"],
+      "properties": {
+        "size": { "type": "string", "default": "2:3", "description": "kie.ai aspect ratio for stills." },
+        "style_suffix": { "type": "string", "description": "Cinematic style string appended to every shot prompt for consistency." },
+        "shots": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id"],
+            "properties": {
+              "id": { "type": "string", "description": "Stem of the still file, e.g. shot-03 -> shot-03.png." },
+              "prompt": { "type": "string", "description": "Generation prompt. Omit for an externally supplied still you drop in yourself." },
+              "ref_image_url": { "type": "string", "description": "Optional image-to-image reference (use for a faithful product reveal)." },
+              "motion": { "type": "string", "description": "Optional per-shot motion prompt for the animation stage; defaults to animation.default_motion." },
+              "animate_image_url": { "type": "string", "description": "Optional public image URL for animation when the still was supplied externally (no manifest URL)." }
+            }
+          }
+        }
+      }
+    },
+    "animation": {
+      "type": "object",
+      "description": "Optional. Animate stills into motion clips via kie.ai Veo image-to-video. When enabled, build_video uses each shot's <id>-anim.mp4 instead of Ken Burns.",
+      "properties": {
+        "enabled": { "type": "boolean", "default": false },
+        "model": { "type": "string", "default": "veo3_fast", "description": "veo3, veo3_fast, or veo3_lite." },
+        "resolution": { "type": "string", "default": "1080p", "enum": ["720p", "1080p", "4k"] },
+        "duration": { "type": "integer", "default": 4, "enum": [4, 6, 8], "description": "Clip length in seconds." },
+        "default_motion": { "type": "string", "description": "Motion prompt applied to every animated shot unless the shot overrides it." },
+        "animate": { "type": "array", "items": { "type": "string" }, "description": "Shot ids to animate. Omit to animate every shot that has a prompt." }
+      }
+    },
+    "audio": {
+      "type": "object",
+      "required": ["voice_id"],
+      "properties": {
+        "voice_id": { "type": "string", "description": "ElevenLabs voice id for the narrator." },
+        "model": { "type": "string", "default": "eleven_multilingual_v2" },
+        "voice_settings": { "type": "object", "description": "ElevenLabs voice_settings (stability, similarity_boost, style, use_speaker_boost, speed)." },
+        "music": {
+          "type": "object",
+          "description": "Optional copyright-free music bed. Omit to skip music.",
+          "properties": {
+            "prompt": { "type": "string" },
+            "length_ms": { "type": "integer", "default": 32000 }
+          }
+        }
+      }
+    },
+    "video": {
+      "type": "object",
+      "properties": {
+        "width": { "type": "integer", "default": 1080 },
+        "height": { "type": "integer", "default": 1920 },
+        "fps": { "type": "integer", "default": 30 },
+        "crossfade": { "type": "number", "default": 0.4 },
+        "lead": { "type": "number", "default": 0.3, "description": "Silence before a beat's VO starts." },
+        "tail": { "type": "number", "default": 0.5, "description": "Silence after a beat's VO ends." },
+        "music_volume": { "type": "number", "default": 0.10 }
+      }
+    },
+    "captions": {
+      "type": "object",
+      "properties": {
+        "font": { "type": "string", "default": "Lora" },
+        "fontsize": { "type": "integer", "default": 58 },
+        "max_chars": { "type": "integer", "default": 34, "description": "Max characters per on-screen caption chunk." }
+      }
+    },
+    "beats": {
+      "type": "array",
+      "description": "Ordered narration beats - the spine of the video.",
+      "items": {
+        "type": "object",
+        "required": ["id", "vo", "images"],
+        "properties": {
+          "id": { "type": "integer", "description": "1-based beat number; VO saved as vo-<id:02d>.mp3." },
+          "vo": { "type": "string", "description": "Spoken narration line for this beat." },
+          "images": { "type": "array", "items": { "type": "string" }, "description": "Shot ids shown while this line plays." },
+          "caption": { "type": "string", "description": "Written caption (may differ from vo). Use \\N for a hard line break. Defaults to vo if omitted." }
+        }
+      }
+    }
+  }
+}
