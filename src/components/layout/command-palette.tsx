@@ -11,6 +11,7 @@
  */
 
 import * as React from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { cn } from "@/lib/cn";
 import { Icons } from "@/components/ui/icons";
@@ -310,7 +311,10 @@ export function CommandPalette() {
         <Icons.search aria-hidden className="size-4" />
       </button>
 
-      {open ? (
+      {/* Portal to <body>: the topbar has `backdrop-blur-lg`, which makes it the
+          containing block for position:fixed, trapping this overlay inside the
+          64px header. Rendering on <body> lets `fixed inset-0` fill the viewport. */}
+      {open ? createPortal(
         <div
           className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm overflow-y-auto"
           onClick={close}
@@ -427,7 +431,8 @@ export function CommandPalette() {
               <span className="ml-auto whitespace-nowrap">Esc — затваряне</span>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       ) : null}
     </>
   );
