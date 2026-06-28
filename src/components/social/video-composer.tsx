@@ -9,6 +9,12 @@
  * from here. The lighter text-only composer lives behind the header button
  * (SocialComposeButton in social-composer.tsx).
  *
+ * Layout = the "Library list" direction: the clip library is a compact 2-column
+ * list of product rows (small poster + product name + price + duration), the
+ * selected row gets a brass spotlight, and the chosen product folds into a slim
+ * confirmation strip. The whole page is sized to fit the viewport without page
+ * scroll on lg+ screens; the long lists (clips, queue) scroll internally.
+ *
  * Wires to existing endpoints only — no schema change:
  *   - GET  /api/social/videos                          video library
  *   - POST /api/social/videos/upload-url + /videos     upload a new clip
@@ -137,7 +143,7 @@ const BG_DATETIME = new Intl.DateTimeFormat("bg-BG", {
 function scheduleSummary(s: string): string {
   if (!s) return "в следващия свободен слот (опашката на Buffer)";
   const d = new Date(s);
-  if (Number.isNaN(d.getTime())) return "—";
+  if (Number.isNaN(d.getTime())) return "няма избран час";
   return BG_DATETIME.format(d);
 }
 function defaultCustom(): string {
@@ -165,6 +171,39 @@ function humanizeError(raw: string | null | undefined): string {
     return "Избраният час вече е минал, избери бъдещ.";
   }
   return "Нещо се обърка. Провери връзката и опитай пак.";
+}
+
+/** Card section eyebrow with the V3 numbered badge. */
+function SectionHead({
+  num,
+  label,
+  htmlFor,
+  children,
+}: {
+  num: string;
+  label: string;
+  /** When set, the label is a real <label> tied to that control (a11y). */
+  htmlFor?: string;
+  children?: React.ReactNode;
+}) {
+  const labelClass = "text-[11px] font-semibold uppercase tracking-[0.14em] text-cream-faint";
+  return (
+    <div className="mb-3 flex items-center justify-between gap-3">
+      <div className="flex items-center gap-2">
+        <span className="rounded border border-brass/25 px-1.5 py-px font-mono text-[10px] text-brass">
+          {num}
+        </span>
+        {htmlFor ? (
+          <label htmlFor={htmlFor} className={cn(labelClass, "cursor-pointer")}>
+            {label}
+          </label>
+        ) : (
+          <span className={labelClass}>{label}</span>
+        )}
+      </div>
+      {children}
+    </div>
+  );
 }
 
 export function VideoComposer({
@@ -411,15 +450,13 @@ export function VideoComposer({
   const canSubmit = !busy && !!selected?.video_url && caption.trim().length > 0 && !isPast;
 
   return (
-    <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+    <div className="grid grid-cols-1 gap-5 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
       {/* ── LEFT · build the post ────────────────────────────────────────── */}
-      <section className="space-y-4">
+      <section className="flex flex-col gap-3 lg:h-full lg:min-h-0">
+        <div className="space-y-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-1">
         {/* 1. Video library */}
-        <div className="rounded-xl border border-line bg-surface p-4">
-          <div className="mb-3 flex items-center justify-between gap-3">
-            <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-cream-faint">
-              Избери видео
-            </span>
+        <div className="rounded-xl border border-line bg-surface p-3.5">
+          <SectionHead num="01" label="Избери видео">
             <Button
               size="sm"
               variant="ghost"
@@ -429,18 +466,18 @@ export function VideoComposer({
               {uploading ? <Icons.loader className="animate-spin" /> : <Icons.upload />}
               {uploading ? "Качва се…" : "Качи видео"}
             </Button>
-            <input
-              ref={fileRef}
-              type="file"
-              accept="video/mp4,video/quicktime,video/webm,video/x-m4v"
-              className="hidden"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) void handleUpload(f);
-                e.target.value = "";
-              }}
-            />
-          </div>
+          </SectionHead>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="video/mp4,video/quicktime,video/webm,video/x-m4v"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) void handleUpload(f);
+              e.target.value = "";
+            }}
+          />
 
           {uploadError ? (
             <p role="alert" className="mb-2 text-[11px] text-danger">
@@ -459,9 +496,9 @@ export function VideoComposer({
                 : "Още няма видеа. Генерирай във Видео студио или качи файл горе."}
             </div>
           ) : (
-            <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4">
+            <div className="grid max-h-[150px] grid-cols-1 gap-2 overflow-y-auto pr-0.5 sm:grid-cols-2">
               {videos.map((v) => (
-                <VideoTile
+                <VideoRow
                   key={v.id}
                   video={v}
                   selected={v.id === selectedId}
@@ -470,17 +507,13 @@ export function VideoComposer({
               ))}
             </div>
           )}
-        </div>
 
-        {/* 2. Product — which product this clip is for */}
-        {selected ? (
-          <div className="rounded-xl border border-line bg-surface p-4">
-            <span className="mb-3 block text-[11px] font-semibold uppercase tracking-[0.14em] text-cream-faint">
-              Продукт
-            </span>
-            {effectiveProduct ? (
-              <ProductCard
+          {/* Folded product confirmation / attach */}
+          {selected ? (
+            effectiveProduct ? (
+              <PickedStrip
                 product={effectiveProduct}
+                duration={selected.duration_sec}
                 onChange={
                   selected.product
                     ? undefined
@@ -491,30 +524,30 @@ export function VideoComposer({
                 }
               />
             ) : attachOpen ? (
-              <ProductAttachSearch
-                onPick={(p) => {
-                  setAttachedProduct(p);
-                  setAttachOpen(false);
-                }}
-                onCancel={() => setAttachOpen(false)}
-              />
+              <div className="mt-2.5">
+                <ProductAttachSearch
+                  onPick={(p) => {
+                    setAttachedProduct(p);
+                    setAttachOpen(false);
+                  }}
+                  onCancel={() => setAttachOpen(false)}
+                />
+              </div>
             ) : (
               <button
                 type="button"
                 onClick={() => setAttachOpen(true)}
-                className="flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-line-strong bg-surface px-3 py-3 text-xs text-cream-muted transition-colors hover:border-brass hover:text-brass-strong cursor-pointer"
+                className="mt-2.5 flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-line-strong bg-surface px-3 py-2.5 text-xs text-cream-muted transition-colors hover:border-brass hover:text-brass-strong cursor-pointer"
               >
                 <Icons.tag className="size-3.5" /> Свържи продукт към това видео
               </button>
-            )}
-          </div>
-        ) : null}
+            )
+          ) : null}
+        </div>
 
-        {/* 3. Channel */}
-        <div className="rounded-xl border border-line bg-surface p-4">
-          <span className="mb-3 block text-[11px] font-semibold uppercase tracking-[0.14em] text-cream-faint">
-            Канал
-          </span>
+        {/* 2. Channel */}
+        <div className="rounded-xl border border-line bg-surface p-3.5">
+          <SectionHead num="02" label="Канал" />
           <div className="flex flex-wrap gap-2" role="group">
             {CHANNELS.map((c) => {
               const on = channel === c.value;
@@ -526,7 +559,7 @@ export function VideoComposer({
                   onClick={() => setChannel(c.value)}
                   aria-pressed={on}
                   className={cn(
-                    "inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer",
+                    "inline-flex flex-1 items-center justify-center gap-2 rounded-full border px-3.5 py-2 text-xs font-medium transition-colors cursor-pointer",
                     on
                       ? "border-brass/50 bg-brass/10 text-brass-strong"
                       : "border-line-strong bg-surface text-cream-muted hover:border-brass hover:text-brass-strong",
@@ -539,20 +572,14 @@ export function VideoComposer({
               );
             })}
           </div>
-          <p className="mt-2.5 text-[11px] text-cream-faint">
+          <p className="mt-2 text-[11px] text-cream-faint">
             Постът отива само в канал, който е свързан в Buffer.
           </p>
         </div>
 
-        {/* 4. Caption (+ AI) */}
-        <div className="rounded-xl border border-line bg-surface p-4">
-          <div className="mb-2.5 flex items-center justify-between gap-3">
-            <label
-              htmlFor="video-caption"
-              className="text-[11px] font-semibold uppercase tracking-[0.14em] text-cream-faint"
-            >
-              Текст на поста
-            </label>
+        {/* 3. Caption (+ AI) */}
+        <div className="rounded-xl border border-line bg-surface p-3.5">
+          <SectionHead num="03" label="Текст на поста" htmlFor="video-caption">
             <button
               type="button"
               onClick={generateCaption}
@@ -567,14 +594,14 @@ export function VideoComposer({
               )}
               {captionBusy ? "Пише…" : caption.trim() ? "Пренапиши с AI" : "Напиши с AI"}
             </button>
-          </div>
+          </SectionHead>
           <textarea
             id="video-caption"
             value={caption}
             onChange={(e) => setCaption(e.target.value)}
             placeholder={"Първият ред става заглавие.\nОстаналото е текстът на поста… или натисни „Напиши с AI“."}
-            className="min-h-32 w-full resize-y rounded-lg border border-line-strong bg-surface p-3.5 text-sm leading-relaxed text-cream focus:border-brass focus:outline-none focus-visible:ring-2 focus-visible:ring-brass/30"
-            rows={6}
+            className="min-h-[68px] w-full resize-y rounded-lg border border-line-strong bg-surface p-3 text-sm leading-relaxed text-cream focus:border-brass focus:outline-none focus-visible:ring-2 focus-visible:ring-brass/30"
+            rows={2}
           />
           <div className="mt-1.5 flex items-center justify-between gap-2">
             <span className="text-[11px] text-cream-faint">
@@ -591,11 +618,9 @@ export function VideoComposer({
           ) : null}
         </div>
 
-        {/* 5. Schedule */}
-        <div className="rounded-xl border border-line bg-surface p-4">
-          <label className="mb-2.5 block text-[11px] font-semibold uppercase tracking-[0.14em] text-cream-faint">
-            Кога да излезе?
-          </label>
+        {/* 4. Schedule */}
+        <div className="rounded-xl border border-line bg-surface p-3.5">
+          <SectionHead num="04" label="Кога да излезе?" />
           <div className="flex flex-wrap gap-2">
             <ChipButton active={!customTimeOpen && scheduledAt === ""} onClick={pickNextSlot}>
               Следващ слот
@@ -623,8 +648,8 @@ export function VideoComposer({
             />
           ) : null}
 
-          <div className="mt-2.5 flex items-center gap-2 rounded-md border border-line bg-ink px-3 py-2 text-[11px] text-cream-muted">
-            <Icons.calendar className="size-3.5 shrink-0 text-brass" />
+          <div className="mt-2.5 flex items-center gap-2 text-[11px] text-cream-muted">
+            <span className="size-1.5 rounded-full bg-brass" />
             <span>
               Излиза: <span className="text-cream">{scheduleSummary(scheduledAt)}</span>
             </span>
@@ -636,6 +661,10 @@ export function VideoComposer({
           ) : null}
         </div>
 
+        </div>
+
+        {/* Pinned footer — the primary CTA + status stay visible without scrolling. */}
+        <div className="shrink-0 space-y-3">
         {notice ? (
           <div
             role="status"
@@ -656,7 +685,7 @@ export function VideoComposer({
         ) : null}
 
         {/* Action bar */}
-        <div className="flex flex-wrap items-center gap-3 border-t border-line pt-4">
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface p-3.5">
           <Button onClick={submit} disabled={!canSubmit}>
             {busy ? (
               <Icons.loader className="animate-spin" />
@@ -667,23 +696,25 @@ export function VideoComposer({
             )}
             {scheduledAt ? "Насрочи" : "Създай чернова"}
           </Button>
-          <span className="text-[11px] text-cream-faint">
+          <span className="flex items-center gap-2 text-[11px] text-cream-faint">
+            <span className="size-1.5 rounded-full bg-brass" />
             {live
-              ? "На живо · публикуването пак минава през „Одобри“ на картата."
-              : "Тренировка · нищо не излиза. Публикуването минава през „Одобри“."}
+              ? "На живо · публикуването пак минава през „Одобри“."
+              : "Тренировка · нищо не излиза на живо."}
           </span>
+        </div>
         </div>
       </section>
 
       {/* ── RIGHT · preview + queue ──────────────────────────────────────── */}
-      <aside className="space-y-5">
+      <aside className="space-y-3 lg:min-h-0 lg:overflow-y-auto">
         {/* Live preview */}
-        <div className="rounded-xl border border-line bg-surface p-4">
+        <div className="rounded-xl border border-line bg-surface p-3.5">
           <div className="mb-3 flex items-center justify-center gap-2 text-[11px] uppercase tracking-[0.12em] text-cream-faint">
             <activeChannel.icon className="size-3.5" />
             {activeChannel.label}
           </div>
-          <div className="mx-auto w-full max-w-[248px] overflow-hidden rounded-2xl border border-line-strong bg-surface shadow-xl">
+          <div className="mx-auto w-full max-w-[208px] overflow-hidden rounded-2xl border border-line-strong bg-surface shadow-xl">
             <div className="flex items-center gap-2.5 border-b border-line px-3 py-2.5">
               <span className="display grid size-7 place-items-center rounded-full bg-brass text-[13px] font-medium text-white">
                 D
@@ -696,7 +727,7 @@ export function VideoComposer({
               </div>
             </div>
 
-            <div className="relative aspect-[9/16] overflow-hidden bg-ink">
+            <div className="relative h-[284px] overflow-hidden bg-ink">
               {selected?.poster_url ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
@@ -733,7 +764,7 @@ export function VideoComposer({
             </div>
 
             <div className="px-3 pb-3 pt-1">
-              <p className="line-clamp-4 text-[11px] leading-relaxed text-cream-muted">
+              <p className="line-clamp-3 text-[11px] leading-relaxed text-cream-muted">
                 <span className="font-semibold text-cream">drinkbring</span>{" "}
                 {previewBody || previewTitle || "Текстът на публикацията се появява тук."}
               </p>
@@ -745,7 +776,7 @@ export function VideoComposer({
         </div>
 
         {/* Queue */}
-        <div className="rounded-xl border border-line bg-surface p-4">
+        <div className="rounded-xl border border-line bg-surface p-3.5">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="display text-sm font-medium text-cream">Опашка</h2>
             <span className="font-mono text-[11px] tabular-nums text-cream-faint">
@@ -759,7 +790,7 @@ export function VideoComposer({
               description="Избери видео вляво и създай чернова, ще се появи тук."
             />
           ) : (
-            <div className="max-h-[560px] space-y-3 overflow-y-auto pr-1">
+            <div className="max-h-[320px] space-y-3 overflow-y-auto pr-1">
               {posts.map((post) => (
                 <PostCard key={post.id} post={post} live={live} />
               ))}
@@ -799,55 +830,151 @@ function ChipButton({
   );
 }
 
-function ProductThumb({ product }: { product: LibProduct }) {
-  const label = product.name || "··";
-  if (product.image) {
-    return (
-      // eslint-disable-next-line @next/next/no-img-element
-      <img
-        src={product.image}
-        alt={label}
-        className="size-12 shrink-0 rounded-lg border border-line object-cover"
-      />
-    );
-  }
+/** Small poster thumbnail for a clip row (poster image, else video, else glyph). */
+function PosterThumb({ video, big }: { video: LibVideo; big?: boolean }) {
   return (
     <div
-      className="grid size-12 shrink-0 place-items-center rounded-lg border border-line text-xs font-medium text-cream/90"
-      style={{ backgroundColor: productTint(label) }}
+      className={cn(
+        "relative shrink-0 overflow-hidden rounded-md bg-ink shadow-[inset_0_0_0_1px_rgba(0,0,0,0.06)]",
+        big ? "h-14 w-[34px]" : "h-[50px] w-[30px]",
+      )}
     >
-      {productInitials(label)}
+      {video.poster_url ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={video.poster_url} alt="" className="size-full object-cover" />
+      ) : video.video_url ? (
+        <video src={video.video_url} muted preload="metadata" className="size-full object-cover" />
+      ) : (
+        <div className="grid size-full place-items-center">
+          <Icons.playCircle className="size-4 text-cream-faint" />
+        </div>
+      )}
+      {video.duration_sec ? (
+        <span className="absolute inset-x-0 bottom-0.5 mx-auto w-fit rounded bg-ink/80 px-1 py-px font-mono text-[8px] font-semibold text-cream backdrop-blur">
+          {Math.round(video.duration_sec)}с
+        </span>
+      ) : null}
     </div>
   );
 }
 
-function ProductCard({
+/** One clip in the library list — a product row with a small poster. */
+function VideoRow({
+  video,
+  selected,
+  onSelect,
+}: {
+  video: LibVideo;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  const p = video.product;
+  const name = p?.name || video.name;
+  const sub = p
+    ? [p.brand_name, p.category].filter(Boolean).join(" · ").toUpperCase() || "ПРОДУКТ"
+    : "БЕЗ ПРОДУКТ";
+
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      aria-pressed={selected}
+      className={cn(
+        "group relative flex items-center gap-2.5 rounded-xl border p-2 pl-2 text-left transition-colors cursor-pointer",
+        selected
+          ? "border-brass/45 bg-brass/[0.06] shadow-[inset_3px_0_0_var(--color-brass)]"
+          : "border-line bg-surface hover:bg-surface-2",
+      )}
+    >
+      <PosterThumb video={video} big={selected} />
+      <div className="min-w-0 flex-1">
+        <div
+          className={cn(
+            "truncate text-[12.5px] font-semibold leading-tight",
+            selected ? "text-brass-strong" : video.product ? "text-cream" : "text-cream-muted",
+          )}
+        >
+          {name}
+        </div>
+        <div className="mt-0.5 truncate font-mono text-[9.5px] tracking-[0.02em] text-cream-faint">
+          {sub}
+        </div>
+      </div>
+      {p ? (
+        <span
+          className={cn(
+            "shrink-0 font-mono text-[12px] font-semibold tabular-nums",
+            selected ? "pr-4 text-brass-strong" : "text-cream",
+          )}
+        >
+          {eur(p.price)}
+        </span>
+      ) : video.uploaded ? (
+        <span className="shrink-0 font-mono text-[9px] uppercase tracking-[0.08em] text-success">
+          качено
+        </span>
+      ) : null}
+      {selected ? (
+        <span className="absolute right-1.5 top-1.5 grid size-[17px] place-items-center rounded-full bg-brass text-white">
+          <Icons.check className="size-2.5" />
+        </span>
+      ) : null}
+    </button>
+  );
+}
+
+/** Folded "Избран продукт" confirmation strip below the clip list. */
+function PickedStrip({
   product,
+  duration,
   onChange,
 }: {
   product: LibProduct;
+  duration: number | null;
   onChange?: () => void;
 }) {
-  const meta = [product.brand_name, product.category].filter(Boolean).join(" · ");
+  const meta = [product.category, duration ? `${Math.round(duration)}с` : null]
+    .filter(Boolean)
+    .join(" · ");
   return (
-    <div className="flex items-center gap-3 rounded-lg border border-line bg-surface p-2.5">
-      <ProductThumb product={product} />
+    <div className="mt-2.5 flex items-center gap-2.5 rounded-lg border border-brass/20 bg-brass/[0.05] p-2.5">
+      {product.image ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={product.image}
+          alt=""
+          className="size-8 shrink-0 rounded-md border border-brass/20 object-cover"
+        />
+      ) : (
+        <span
+          className="grid size-8 shrink-0 place-items-center rounded-md text-[10px] font-semibold text-white"
+          style={{ background: productTint(product.name || "··") }}
+        >
+          {productInitials(product.name || "··")}
+        </span>
+      )}
       <div className="min-w-0 flex-1">
-        <div className="truncate text-sm text-cream">{product.name || "Продукт"}</div>
-        <div className="truncate text-[11px] text-cream-faint">{meta || "—"}</div>
+        <div className="font-mono text-[9px] uppercase tracking-[0.12em] text-brass">
+          Избран продукт
+        </div>
+        <div className="truncate text-[12px] font-medium text-cream">
+          {[product.name, meta].filter(Boolean).join(" · ")}
+        </div>
       </div>
-      <div className="shrink-0 text-right">
-        <div className="font-mono text-sm text-brass tabular-nums">{eur(product.price)}</div>
+      <span className="shrink-0 text-right">
+        <span className="block font-mono text-[12px] font-semibold tabular-nums text-brass-strong">
+          {eur(product.price)}
+        </span>
         {onChange ? (
           <button
             type="button"
             onClick={onChange}
-            className="text-[10.5px] text-cream-faint underline hover:text-cream cursor-pointer"
+            className="text-[10px] text-cream-faint underline hover:text-cream cursor-pointer"
           >
             смени
           </button>
         ) : null}
-      </div>
+      </span>
     </div>
   );
 }
@@ -918,7 +1045,7 @@ function ProductAttachSearch({
       </div>
 
       {results && results.length > 0 ? (
-        <ul className="mt-2 max-h-52 space-y-1 overflow-y-auto">
+        <ul className="mt-2 max-h-44 space-y-1 overflow-y-auto">
           {results.map((p) => (
             <li key={`${p.sku ?? ""}-${p.name}`}>
               <button
@@ -926,7 +1053,21 @@ function ProductAttachSearch({
                 onClick={() => onPick(p)}
                 className="flex w-full items-center gap-2.5 rounded-md border border-transparent p-1.5 text-left transition-colors hover:border-line hover:bg-surface-2 cursor-pointer"
               >
-                <ProductThumb product={p} />
+                {p.image ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={p.image}
+                    alt=""
+                    className="size-9 shrink-0 rounded border border-line object-cover"
+                  />
+                ) : (
+                  <span
+                    className="grid size-9 shrink-0 place-items-center rounded text-[10px] font-semibold text-white"
+                    style={{ background: productTint(p.name || "··") }}
+                  >
+                    {productInitials(p.name || "··")}
+                  </span>
+                )}
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-xs text-cream">{p.name}</div>
                   <div className="truncate text-[10.5px] text-cream-faint">
@@ -946,55 +1087,5 @@ function ProductAttachSearch({
         </p>
       ) : null}
     </div>
-  );
-}
-
-function VideoTile({
-  video,
-  selected,
-  onSelect,
-}: {
-  video: LibVideo;
-  selected: boolean;
-  onSelect: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onSelect}
-      aria-pressed={selected}
-      className={cn(
-        "group relative aspect-[9/16] overflow-hidden rounded-md border bg-ink text-left transition-colors",
-        selected ? "border-brass ring-2 ring-brass/50" : "border-line hover:border-brass",
-      )}
-    >
-      {video.poster_url ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={video.poster_url} alt={video.name} className="size-full object-cover" />
-      ) : video.video_url ? (
-        <video src={video.video_url} muted preload="metadata" className="size-full object-cover" />
-      ) : (
-        <div className="grid size-full place-items-center">
-          <Icons.playCircle className="size-6 text-cream-faint" />
-        </div>
-      )}
-
-      {selected ? (
-        <span className="absolute right-1.5 top-1.5 grid size-5 place-items-center rounded-full bg-brass text-white">
-          <Icons.check className="size-3.5" />
-        </span>
-      ) : null}
-
-      {video.uploaded ? (
-        <span className="absolute left-1.5 top-1.5 rounded-full bg-ink/80 px-1.5 py-0.5 text-[9px] uppercase tracking-wider text-cream backdrop-blur">
-          качено
-        </span>
-      ) : null}
-
-      <span className="absolute inset-x-0 bottom-0 line-clamp-2 bg-gradient-to-t from-ink/90 to-transparent px-2 py-1.5 text-[10px] leading-tight text-cream">
-        {video.name}
-        {video.duration_sec ? ` · ${Math.round(video.duration_sec)}с` : ""}
-      </span>
-    </button>
   );
 }

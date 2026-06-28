@@ -54,11 +54,11 @@ export default async function SocialPage() {
   const posts: PostCardData[] = dbPosts.map(toCard);
 
   return (
-    <>
+    <div className="flex flex-col gap-5 lg:h-[calc(100dvh-8rem)] lg:overflow-hidden">
       <PageHeader
         eyebrow="Социални"
         title="Публикувай видео"
-        description="Избери от готовите видеа, добави текст и насрочи за всички канали. За пост само с текст или снимка използвай „Текстова публикация“."
+        description="Избери готов клип, добави текст и насрочи кога да излезе. За пост само с текст или снимка използвай „Текстова публикация“."
         actions={<SocialComposeButton live={liveEnabled} />}
       />
 
@@ -72,6 +72,6 @@ export default async function SocialPage() {
       ) : null}
 
       <VideoComposer posts={posts} live={liveEnabled} />
-    </>
+    </div>
   );
 }
