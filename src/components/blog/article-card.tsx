@@ -2,15 +2,16 @@
 
 /**
  * One generated article. The collapsed card (row / featured / grid) opens a
- * master-detail EDIT MODAL: a left config rail (Бриф + SEO) and a right live
- * preview + action row.
+ * master-detail EDIT MODAL: a left config rail (Бриф + SEO, as two cards) and a
+ * right live preview, with a persistent action bar across the bottom.
  *
  *  - „Регенерирай" (primary) re-writes the article AND the cover image from the
  *    edited brief. Locked until the brief is actually changed, so a typo fix
  *    never burns a full re-generation.
  *  - „Запази" (secondary) persists SEO/HTML edits instantly — no regeneration.
- *  - The action row keeps the image step, the review flip, the publish gate
- *    (confirmed + master env switch), delete and copy-HTML.
+ *  - The bottom action bar keeps the image step, the review flip, the publish
+ *    gate (confirmed + master env switch), delete and copy-HTML — always reachable
+ *    without scrolling the preview.
  *
  * The publish mode (live vs test) is read server-side in the blog page and
  * passed down as `publishLive` — visible BEFORE the click, never as an env name.
@@ -69,9 +70,10 @@ function previewDoc(body: string): string {
   );
 }
 
-// Shared input idiom (same as the composer modal fields).
+// Shared input idiom (same as the composer modal fields). On the white config
+// cards, a strong hairline keeps the field visible against the card surface.
 const INPUT_CLS =
-  "w-full rounded-md border border-line bg-surface/40 px-3 py-2 text-xs text-cream focus:border-brass focus:outline-none focus-visible:ring-2 focus-visible:ring-brass/60";
+  "w-full rounded-md border border-line-strong bg-surface px-3 py-2 text-[13px] text-cream focus:border-brass focus:outline-none focus-visible:ring-2 focus-visible:ring-brass/30";
 
 const LABEL_CLS = "text-[11px] uppercase tracking-wider text-cream-faint block mb-1.5";
 
@@ -444,14 +446,20 @@ export function ArticleCard({
     }
   };
 
-  // The badge cluster shared by every variant's collapsed header.
+  // The badge cluster shared by every variant's collapsed header. „визуал" =
+  // the post already has a cover image (gold tag with an image glyph, on-theme).
   const headerBadges = (
     <>
       <Badge tone={status.tone}>{status.label}</Badge>
       {warnings.length > 0 && post.status !== "published" ? (
         <Badge tone="warning">{warnings.length} предупр.</Badge>
       ) : null}
-      {post.cover_image_url ? <Badge tone="info">визуал</Badge> : null}
+      {post.cover_image_url ? (
+        <Badge tone="warning">
+          <Icons.image className="size-3" aria-hidden />
+          визуал
+        </Badge>
+      ) : null}
     </>
   );
 
@@ -573,7 +581,7 @@ export function ArticleCard({
       )}
 
       {/* ----------------------------------------------------------------- */}
-      {/* Edit modal: master (config) / detail (preview) */}
+      {/* Edit modal: master (config) / detail (preview) + bottom action bar */}
       {/* ----------------------------------------------------------------- */}
       <Dialog.Root open={open} onOpenChange={(o) => !busy && setOpen(o)}>
         <Dialog.Portal>
@@ -583,14 +591,15 @@ export function ArticleCard({
             onInteractOutside={(e) => busy && e.preventDefault()}
             onEscapeKeyDown={(e) => busy && e.preventDefault()}
           >
-            <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-line px-5">
-              <div className="flex min-w-0 items-center gap-2">
-                <Icons.pen className="size-4 shrink-0 text-brass" />
-                <Dialog.Title className="truncate text-sm text-cream">
-                  {post.title}
-                </Dialog.Title>
-                <div className="hidden shrink-0 items-center gap-2 sm:flex">{headerBadges}</div>
-              </div>
+            {/* ── Header ──────────────────────────────────────────────── */}
+            <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-5">
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-brass/10 text-brass">
+                <Icons.pen className="size-4" />
+              </span>
+              <Dialog.Title className="min-w-0 flex-1 truncate text-[15px] font-medium text-cream">
+                {post.title}
+              </Dialog.Title>
+              <div className="hidden shrink-0 items-center gap-2 sm:flex">{headerBadges}</div>
               <Dialog.Close asChild>
                 <button
                   aria-label="Затвори"
@@ -602,14 +611,15 @@ export function ArticleCard({
               </Dialog.Close>
             </header>
 
+            {/* ── Body: config rail (left) + live preview (right) ─────── */}
             <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-              {/* LEFT — config rail */}
-              <div className="w-full shrink-0 space-y-5 overflow-y-auto border-b border-line p-5 lg:w-[348px] lg:border-b-0 lg:border-r">
+              {/* LEFT — config rail (two cards) */}
+              <div className="w-full shrink-0 space-y-4 overflow-y-auto border-b border-line bg-ink p-4 lg:w-[360px] lg:border-b-0 lg:border-r">
                 {editable ? (
                   <>
-                    {/* Бриф — the regeneration inputs */}
-                    <section className="space-y-3">
-                      <p className="text-[11px] uppercase tracking-[0.16em] text-brass">
+                    {/* Бриф card — the regeneration inputs */}
+                    <section className="space-y-3 rounded-xl border border-line bg-surface p-4 shadow-[0_1px_2px_rgba(40,30,20,0.04)]">
+                      <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-brass">
                         Бриф
                       </p>
                       <div>
@@ -647,8 +657,8 @@ export function ArticleCard({
                               aria-pressed={briefType === t.value}
                               className={`rounded-md border px-2.5 py-1.5 text-xs transition-colors cursor-pointer ${
                                 briefType === t.value
-                                  ? "border-brass/60 bg-brass/10 text-brass"
-                                  : "border-line bg-surface/40 text-cream-muted hover:border-line-strong"
+                                  ? "border-brass bg-brass text-white"
+                                  : "border-line-strong bg-surface text-cream-muted hover:border-brass hover:text-brass-strong"
                               }`}
                             >
                               {t.label}
@@ -687,8 +697,8 @@ export function ArticleCard({
                               aria-pressed={typesFilter.includes(g)}
                               className={`rounded-full border px-2.5 py-1 text-[11px] transition-colors cursor-pointer ${
                                 typesFilter.includes(g)
-                                  ? "border-brass/60 bg-brass/10 text-brass"
-                                  : "border-line bg-surface/40 text-cream-muted hover:border-line-strong"
+                                  ? "border-brass/40 bg-brass/10 text-brass-strong"
+                                  : "border-line-strong bg-surface text-cream-muted hover:border-brass hover:text-brass-strong"
                               }`}
                             >
                               {g}
@@ -716,9 +726,9 @@ export function ArticleCard({
                       </p>
                     </section>
 
-                    {/* SEO — instant save, no regeneration */}
-                    <section className="space-y-3 border-t border-line pt-5">
-                      <p className="text-[11px] uppercase tracking-[0.16em] text-brass">
+                    {/* SEO card — instant save, no regeneration */}
+                    <section className="space-y-3 rounded-xl border border-line bg-surface p-4 shadow-[0_1px_2px_rgba(40,30,20,0.04)]">
+                      <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-brass">
                         SEO
                       </p>
                       <div>
@@ -794,8 +804,8 @@ export function ArticleCard({
                     </section>
                   </>
                 ) : (
-                  <section className="space-y-2 text-[11px]">
-                    <p className="text-[11px] uppercase tracking-[0.16em] text-brass">
+                  <section className="space-y-2 rounded-xl border border-line bg-surface p-4 text-[11px]">
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-brass">
                       Детайли
                     </p>
                     <Field label="Уеб адрес" value={post.slug} />
@@ -810,7 +820,7 @@ export function ArticleCard({
                 )}
               </div>
 
-              {/* RIGHT — review state, preview, advanced HTML, actions */}
+              {/* RIGHT — review state, preview, advanced HTML */}
               <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-5">
                 {warnings.length > 0 ? (
                   <div className="space-y-1.5">
@@ -824,7 +834,10 @@ export function ArticleCard({
                     ))}
                   </div>
                 ) : (
-                  <p className="text-[11px] text-success">✓ Преминава прегледа по стандарта.</p>
+                  <div className="flex items-center gap-2 rounded-lg border border-success/30 bg-success/5 px-3.5 py-2.5 text-xs font-medium text-success">
+                    <Icons.check className="size-4 shrink-0" aria-hidden />
+                    Преминава прегледа по стандарта
+                  </div>
                 )}
 
                 {editable && danniTokens.length > 0 ? (
@@ -848,11 +861,11 @@ export function ArticleCard({
                   srcDoc={previewDoc(post.body_html)}
                   sandbox=""
                   title={`Преглед: ${post.title}`}
-                  className="min-h-[420px] w-full flex-1 rounded-md border border-line bg-white"
+                  className="min-h-[420px] w-full flex-1 rounded-lg border border-line bg-white"
                 />
 
                 {editable ? (
-                  <details className="rounded-md border border-line bg-surface/30">
+                  <details className="rounded-lg border border-line bg-surface/30">
                     <summary className="cursor-pointer select-none px-3 py-2 text-[11px] text-cream-muted">
                       Разширено: HTML на статията
                     </summary>
@@ -895,41 +908,53 @@ export function ArticleCard({
                     {error}
                   </div>
                 ) : null}
-
-                <div className="flex flex-wrap items-center gap-2 border-t border-line pt-4">
-                  {post.status !== "published" ? (
-                    <>
-                      {!post.cover_image_url ? (
-                        <Button variant="ghost" size="sm" onClick={generateHero} disabled={!!busy}>
-                          {busy === "hero" ? <Icons.loader className="animate-spin" /> : <Icons.image />}
-                          Заглавно изображение
-                        </Button>
-                      ) : null}
-                      {post.status === "draft" ? (
-                        <Button variant="ghost" size="sm" onClick={() => flipStatus("in_review")} disabled={!!busy}>
-                          <Icons.eye /> За преглед
-                        </Button>
-                      ) : (
-                        <Button variant="ghost" size="sm" onClick={() => flipStatus("draft")} disabled={!!busy}>
-                          <Icons.pen /> Обратно в чернова
-                        </Button>
-                      )}
-                      <Button size="sm" onClick={openPublishDialog} disabled={!!busy}>
-                        {busy === "publish" ? <Icons.loader className="animate-spin" /> : <Icons.upload />}
-                        {publishLive ? "Публикувай в CloudCart" : "Тестово публикуване"}
-                      </Button>
-                      <Button variant="ghost" size="sm" onClick={discard} disabled={!!busy}>
-                        <Icons.trash /> Изтрий
-                      </Button>
-                    </>
-                  ) : null}
-                  <Button variant="ghost" size="sm" onClick={copyHtml}>
-                    {copied ? <Icons.check /> : <Icons.copy />}
-                    {copied ? "Копирано" : "Копирай HTML"}
-                  </Button>
-                </div>
               </div>
             </div>
+
+            {/* ── Persistent action bar ───────────────────────────────── */}
+            <footer className="flex shrink-0 flex-wrap items-center gap-2 border-t border-line bg-ink-2 px-5 py-3">
+              {post.status !== "published" ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={discard}
+                  disabled={!!busy}
+                  className="text-danger hover:bg-danger/10 hover:text-danger"
+                >
+                  {busy === "delete" ? <Icons.loader className="animate-spin" /> : <Icons.trash />}
+                  Изтрий
+                </Button>
+              ) : null}
+              <div className="ml-auto flex flex-wrap items-center gap-2">
+                {post.status !== "published" && !post.cover_image_url ? (
+                  <Button variant="ghost" size="sm" onClick={generateHero} disabled={!!busy}>
+                    {busy === "hero" ? <Icons.loader className="animate-spin" /> : <Icons.image />}
+                    Заглавно изображение
+                  </Button>
+                ) : null}
+                {post.status !== "published" ? (
+                  post.status === "draft" ? (
+                    <Button variant="ghost" size="sm" onClick={() => flipStatus("in_review")} disabled={!!busy}>
+                      <Icons.eye /> За преглед
+                    </Button>
+                  ) : (
+                    <Button variant="ghost" size="sm" onClick={() => flipStatus("draft")} disabled={!!busy}>
+                      <Icons.pen /> Обратно в чернова
+                    </Button>
+                  )
+                ) : null}
+                <Button variant="ghost" size="sm" onClick={copyHtml}>
+                  {copied ? <Icons.check /> : <Icons.copy />}
+                  {copied ? "Копирано" : "Копирай HTML"}
+                </Button>
+                {post.status !== "published" ? (
+                  <Button size="sm" onClick={openPublishDialog} disabled={!!busy}>
+                    {busy === "publish" ? <Icons.loader className="animate-spin" /> : <Icons.upload />}
+                    {publishLive ? "Публикувай в CloudCart" : "Тестово публикуване"}
+                  </Button>
+                ) : null}
+              </div>
+            </footer>
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
