@@ -1,8 +1,8 @@
 import { PageHeader } from "@/components/ui/sectiontitle";
 import { Icons } from "@/components/ui/icons";
 import { type PostCardData } from "@/components/social/post-card";
-import { SocialComposer } from "@/components/social/social-composer";
-import { VideoPostButton } from "@/components/social/video-compose-modal";
+import { VideoComposer } from "@/components/social/video-composer";
+import { SocialComposeButton } from "@/components/social/social-composer";
 import { getSocialPostsResult, type SocialPost } from "@/lib/social";
 import { isLiveMode } from "@/lib/app-settings";
 
@@ -57,21 +57,21 @@ export default async function SocialPage() {
     <>
       <PageHeader
         eyebrow="Социални"
-        title="Композитор"
-        description="Напиши веднъж, виж как изглежда, насрочи за всички канали. Тон, който пасва на бранда."
-        actions={<VideoPostButton />}
+        title="Публикувай видео"
+        description="Избери от готовите видеа, добави текст и насрочи за всички канали. За пост само с текст или снимка използвай „Текстова публикация“."
+        actions={<SocialComposeButton live={liveEnabled} />}
       />
 
       {loadError ? (
         <div className="flex items-start gap-2 rounded-md border border-warning/30 bg-warning/5 p-3 text-xs text-cream-muted">
           <Icons.info className="mt-0.5 size-3.5 shrink-0 text-warning" />
           <span>
-            Връзката с данните не работи. Опашката вдясно може да не е актуална.
+            Връзката с данните не работи. Опашката може да не е актуална.
           </span>
         </div>
       ) : null}
 
-      <SocialComposer posts={posts} live={liveEnabled} />
+      <VideoComposer posts={posts} live={liveEnabled} />
     </>
   );
 }
