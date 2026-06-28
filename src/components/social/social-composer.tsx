@@ -20,11 +20,12 @@ import { Button } from "@/components/ui/button";
 import { Icons } from "@/components/ui/icons";
 import { EmptyState } from "@/components/ui/empty";
 import { PostCard, type PostCardData } from "@/components/social/post-card";
+import { InstagramIcon, FacebookIcon, TikTokIcon } from "@/components/ui/brand-icons";
 
 const CHANNELS = [
-  { value: "instagram", label: "Instagram", icon: Icons.image },
-  { value: "facebook", label: "Facebook", icon: Icons.users },
-  { value: "tiktok", label: "TikTok", icon: Icons.playCircle },
+  { value: "instagram", label: "Instagram", icon: InstagramIcon },
+  { value: "facebook", label: "Facebook", icon: FacebookIcon },
+  { value: "tiktok", label: "TikTok", icon: TikTokIcon },
 ] as const;
 
 type ChannelValue = (typeof CHANNELS)[number]["value"];

@@ -9,6 +9,7 @@ import { ModeBanner } from "@/components/ui/mode-badge";
 import { useDialogA11y } from "@/components/ui/use-dialog-a11y";
 import { useJob } from "@/hooks/use-job";
 import { cn } from "@/lib/cn";
+import { InstagramIcon, FacebookIcon, TikTokIcon } from "@/components/ui/brand-icons";
 
 /** Same rule the publish route uses to decide video vs image from the asset URL. */
 const VIDEO_EXT = /\.(mp4|mov|m4v|webm)(\?|$)/i;
@@ -23,11 +24,11 @@ export type PostStatus =
 
 const channelMeta: Record<
   Channel,
-  { icon: keyof typeof Icons; label: string }
+  { icon: React.ComponentType<{ className?: string }>; label: string }
 > = {
-  Instagram: { icon: "image", label: "Instagram" },
-  Facebook: { icon: "users", label: "Facebook" },
-  TikTok: { icon: "playCircle", label: "TikTok" },
+  Instagram: { icon: InstagramIcon, label: "Instagram" },
+  Facebook: { icon: FacebookIcon, label: "Facebook" },
+  TikTok: { icon: TikTokIcon, label: "TikTok" },
 };
 
 const statusMeta: Record<
@@ -87,7 +88,7 @@ export function PostCard({
   live: boolean;
 }) {
   const router = useRouter();
-  const ChannelIcon = Icons[channelMeta[post.channel].icon];
+  const ChannelIcon = channelMeta[post.channel].icon;
   const status = statusMeta[post.status];
 
   const [creativeUrl, setCreativeUrl] = React.useState<string | undefined>(post.creativeUrl);
@@ -417,7 +418,7 @@ function PublishConfirmModal({
   // and focus handling stay active the whole time the dialog is open.
   const { panelRef, panelProps } = useDialogA11y({ onClose, titleId });
 
-  const ChannelIcon = Icons[channelMeta[post.channel].icon];
+  const ChannelIcon = channelMeta[post.channel].icon;
   const isVideo = creativeUrl ? VIDEO_EXT.test(creativeUrl) : false;
   const fullText =
     post.fullText ?? [post.title, post.body].filter(Boolean).join("\n");
