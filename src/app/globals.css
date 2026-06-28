@@ -211,6 +211,17 @@ body {
   border-radius: 4px;
 }
 
+/* Text fields already render their own brass focus border (see Input/Textarea
+   and the search-pill wrappers). The global offset outline above is unlayered,
+   so it wins over their `focus:outline-none` utility and stacks on top as a
+   second, detached ring , the double border. Drop it for text inputs; keep it
+   on buttons, links, and checkboxes/radios that rely on it for focus. */
+input:focus-visible:not([type="checkbox"]):not([type="radio"]),
+textarea:focus-visible,
+select:focus-visible {
+  outline: none;
+}
+
 /* ---------------------------------------------------------------------------
    Студио blueprint grid , a faint engineering grid painted behind the app
    shell. Applied to the dashboard frame (relative); the sidebar + content sit
