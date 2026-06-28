@@ -36,6 +36,10 @@ export function QuarantineStrip({ rows }: { rows: PriceOutlier[] }) {
   const [hidden, setHidden] = React.useState<Set<string>>(new Set());
   const [busy, setBusy] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
+  // Collapsed hides the list; the header stays visible so the count is always
+  // readable. Defaults collapsed — the strip can run long and these rows never
+  // drive automatic corrections, so it folds away until you choose to review.
+  const [collapsed, setCollapsed] = React.useState(true);
 
   const visible = rows.filter((o) => !hidden.has(key(o)));
   if (rows.length === 0) return null;
@@ -92,7 +96,15 @@ export function QuarantineStrip({ rows }: { rows: PriceOutlier[] }) {
       aria-labelledby="quar-title"
       className="overflow-hidden rounded-xl border border-warning/40 bg-warning/[0.06]"
     >
-      <header className="flex items-center gap-3 border-b border-warning/30 px-4 py-3.5 sm:px-5">
+      <button
+        type="button"
+        onClick={() => setCollapsed((c) => !c)}
+        aria-expanded={!collapsed}
+        aria-controls="quar-body"
+        className={`flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors hover:bg-warning/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-warning/60 sm:px-5 ${
+          collapsed ? "" : "border-b border-warning/30"
+        }`}
+      >
         <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-warning/15 text-warning">
           <Icons.flag className="size-4" aria-hidden />
         </span>
@@ -106,8 +118,15 @@ export function QuarantineStrip({ rows }: { rows: PriceOutlier[] }) {
             провериш ти.
           </p>
         </div>
-      </header>
+        <Icons.chevronDown
+          className={`ms-auto size-4 shrink-0 text-cream-muted transition-transform ${
+            collapsed ? "-rotate-90" : ""
+          }`}
+          aria-hidden
+        />
+      </button>
 
+      <div id="quar-body" hidden={collapsed}>
       <ul role="list">
         {visible.map((o) => {
           const k = key(o);
@@ -216,6 +235,7 @@ export function QuarantineStrip({ rows }: { rows: PriceOutlier[] }) {
           {error}
         </p>
       ) : null}
+      </div>
     </section>
   );
 }
