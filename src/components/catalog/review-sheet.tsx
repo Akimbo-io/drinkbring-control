@@ -120,8 +120,9 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
           name: r.name,
           sku: r.sku,
           category: r.category,
-          categoryId: resolveCategoryId(r.category),
+          categoryId: resolveCategoryId(r.category, r.country),
           price: r.price,
+          specs: r.specs,
           status: "pending" as const,
           description: "",
         })),
@@ -222,7 +223,7 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
             action: "describe",
-            product: { name: row.name, sku: row.sku, category: row.category },
+            product: { name: row.name, sku: row.sku, category: row.category, specs: row.specs ?? null },
           }),
         });
         const data = (await res.json().catch(() => ({}))) as { description?: string; error?: string };

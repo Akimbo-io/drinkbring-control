@@ -35,6 +35,9 @@ export type ReviewRow = {
   /** Chosen CloudCart category id (prefilled by the auto-resolver). */
   categoryId: number;
   price: number | null;
+  /** Sheet attributes (region, grape, vintage, volume, ABV) as a fact line for
+   *  the description AI. Carried from the parsed row; absent on older states. */
+  specs?: string | null;
   status: RowStatus;
   /** AI description, editable before push. */
   description: string;
