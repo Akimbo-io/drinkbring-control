@@ -16,17 +16,42 @@ export type SheetRow = {
   price: number | null;
   /** Original description from sheet (if any). */
   description: string | null;
+  /** Country of origin (e.g. "Франция") when the sheet carries it. Feeds the
+   *  category resolver (Френско бяло вино) and is listed in `specs`. */
+  country: string | null;
+  /** Bottle volume token exactly as written ("0.750", "1.500", "6х0.750").
+   *  Used to disambiguate duplicate names (magnum vs standard bottle). */
+  volume: string | null;
+  /** Extra sheet attributes (region, country, grape, vintage, volume, ABV)
+   *  folded into one human-readable line and handed to the description AI as its
+   *  fact source, so the copy stays accurate. Null when the sheet carries none. */
+  specs: string | null;
 };
 
 // Header keyword lists — partial match, case-insensitive
 const NAME_KEYS = ["наименование", "продукт", "стока", "артикул", "name", "product", "title"];
 const SKU_KEYS = ["sku", "баркод", "barcode", "код", "арт", "ref"];
-const CATEGORY_KEYS = ["категория", "category", "кат", "група", "group"];
+// "вид"/"тип" added so a wine offer's type column (Бяло / Червено / Розе /
+// Спуманте…) is read as the category, which drives the wine-aware resolver.
+const CATEGORY_KEYS = ["категория", "category", "кат", "група", "group", "вид", "тип"];
 const BRAND_KEYS = ["марка", "производител", "бранд", "vendor", "brand"];
 const PRICE_KEYS = ["цена", "price", "цена без", "цена с"];
 const DESC_KEYS = ["описание", "description", "текст", "text"];
 
-const ALL_KEYS = [...NAME_KEYS, ...SKU_KEYS, ...CATEGORY_KEYS, ...BRAND_KEYS, ...PRICE_KEYS, ...DESC_KEYS];
+// Optional wine/attribute columns. Never required and never block a parse — when
+// present they're folded into `specs` (the AI fact source); `country` also feeds
+// the category resolver. Kept apart from the 6 primary fields above.
+const REGION_KEYS = ["регион", "аос", "aoc", "aop", "appellation", "район"];
+const COUNTRY_KEYS = ["държава", "страна", "country", "произход"];
+const GRAPE_KEYS = ["сорт", "грозде", "grape", "сепаж"];
+const VINTAGE_KEYS = ["реколта", "рек", "vintage", "годин"];
+const VOLUME_KEYS = ["обем", "разфасовка", "volume", "капацитет"];
+const ABV_KEYS = ["алк", "градус", "abv"];
+
+const ALL_KEYS = [
+  ...NAME_KEYS, ...SKU_KEYS, ...CATEGORY_KEYS, ...BRAND_KEYS, ...PRICE_KEYS, ...DESC_KEYS,
+  ...REGION_KEYS, ...COUNTRY_KEYS, ...GRAPE_KEYS, ...VINTAGE_KEYS, ...VOLUME_KEYS, ...ABV_KEYS,
+];
 
 function match(header: string, keys: string[]): boolean {
   const h = header.toLowerCase().trim();
@@ -41,6 +66,21 @@ function parsePrice(raw: unknown): number | null {
   if (raw == null || raw === "") return null;
   const n = parseFloat(String(raw).replace(",", ".").replace(/[^0-9.]/g, ""));
   return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+/**
+ * Render a sheet volume token as a tidy Bulgarian label:
+ *   "0.750" → "0,75 л" · "1.500" → "1,5 л" · "6х0.750" → "6 × 0,75 л".
+ * Non-numeric values are returned trimmed so odd entries still read sensibly.
+ */
+function formatVolume(raw: string): string {
+  const v = String(raw).trim();
+  if (!v) return "";
+  const pack = v.match(/^(\d+)\s*[хx*]\s*(.+)$/i); // case-pack like "6х0.750"
+  if (pack) return `${pack[1]} × ${formatVolume(pack[2])}`;
+  const n = parseFloat(v.replace(",", "."));
+  if (!Number.isFinite(n)) return v;
+  return `${n.toString().replace(".", ",")} л`;
 }
 
 export type ParseResult = {
@@ -103,27 +143,77 @@ export function parseSheetBuffer(buf: Buffer): ParseResult {
   const priceCol = findCol(headers, PRICE_KEYS);
   const descCol = findCol(headers, DESC_KEYS);
 
+  // Optional wine columns — folded into `specs`/`country`, never required.
+  const regionCol = findCol(headers, REGION_KEYS);
+  const countryCol = findCol(headers, COUNTRY_KEYS);
+  const grapeCol = findCol(headers, GRAPE_KEYS);
+  const vintageCol = findCol(headers, VINTAGE_KEYS);
+  const volumeCol = findCol(headers, VOLUME_KEYS);
+  const abvCol = findCol(headers, ABV_KEYS);
+
   if (!nameCol) {
     throw new Error(
       `Не намерих колона с наименование. Намерени колони: ${headers.slice(0, 8).join(", ")}`,
     );
   }
 
+  const cell = (r: Record<string, unknown>, col: string | null): string =>
+    col ? String(r[col] ?? "").trim() : "";
+
   const rows: SheetRow[] = [];
   for (const r of raw) {
-    const name = String(r[nameCol] ?? "").trim();
+    const name = cell(r, nameCol);
     if (!name) continue;
+
+    const country = cell(r, countryCol) || null;
+    const volume = cell(r, volumeCol) || null;
+    // ABV cells often store the number with a display-only "%" (raw read drops
+    // it), so re-add "%" for a numeric value that doesn't already carry one.
+    const abvRaw = cell(r, abvCol);
+    const abv = abvRaw && !abvRaw.includes("%") && Number.isFinite(parseFloat(abvRaw.replace(",", ".")))
+      ? `${abvRaw}%`
+      : abvRaw;
+
+    // One human-readable fact line for the description AI — only the attributes
+    // the sheet actually carries, in reading order. The wine type travels
+    // separately as `category`, so it is deliberately not repeated here.
+    const specPairs: Array<[string, string]> = [
+      ["Регион", cell(r, regionCol)],
+      ["Държава", country ?? ""],
+      ["Сорт грозде", cell(r, grapeCol)],
+      ["Реколта", cell(r, vintageCol)],
+      ["Обем", volume ? formatVolume(volume) : ""],
+      ["Алкохол", abv],
+    ];
+    const specs = specPairs.filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join(" · ") || null;
+
     rows.push({
       name,
-      sku: skuCol ? String(r[skuCol] ?? "").trim() || null : null,
-      category: categoryCol ? String(r[categoryCol] ?? "").trim() || null : null,
-      brand: brandCol ? String(r[brandCol] ?? "").trim() || null : null,
+      sku: skuCol ? cell(r, skuCol) || null : null,
+      category: categoryCol ? cell(r, categoryCol) || null : null,
+      brand: brandCol ? cell(r, brandCol) || null : null,
       price: priceCol ? parsePrice(r[priceCol]) : null,
-      description: descCol ? String(r[descCol] ?? "").trim() || null : null,
+      description: descCol ? cell(r, descCol) || null : null,
+      country,
+      volume,
+      specs,
     });
   }
 
   if (rows.length === 0) throw new Error("Не намерих нито един ред с продукт.");
+
+  // Wine offers list the same wine in several bottle sizes under ONE name
+  // (standard, magnum, jeroboam…). Left alone they collapse into indistinguish-
+  // able products, so append the formatted volume to every member of a colliding
+  // name group. Unique products keep their clean name (kinder to image search).
+  const nameCounts = new Map<string, number>();
+  for (const r of rows) nameCounts.set(r.name, (nameCounts.get(r.name) ?? 0) + 1);
+  for (const r of rows) {
+    if ((nameCounts.get(r.name) ?? 0) > 1 && r.volume) {
+      const vol = formatVolume(r.volume);
+      if (vol) r.name = `${r.name} (${vol})`;
+    }
+  }
 
   return {
     rows,

@@ -523,14 +523,22 @@ async function kieAttempt(
         { headers: { Authorization: `Bearer ${key}` } },
       );
       const d = (await res.json()) as {
-        data?: { successFlag?: number; response?: { resultUrls?: string[] } };
+        data?: { successFlag?: number; errorMessage?: string; response?: { resultUrls?: string[] } };
       };
       const flag = d?.data?.successFlag;
       if (flag === 1) {
         const url = d?.data?.response?.resultUrls?.[0];
         return url ? { url } : { error: "kie returned no image url" };
       }
-      if (flag === 2 || flag === 3) return { error: "kie generation failed" };
+      // Carry kie's own reason (e.g. "Image fetch failed") so the operator sees
+      // why it failed, instead of a blind generic "generation failed".
+      if (flag === 2 || flag === 3) {
+        return {
+          error: d.data?.errorMessage
+            ? `kie generation failed: ${d.data.errorMessage}`
+            : "kie generation failed",
+        };
+      }
     } catch {
       // transient poll error — keep trying within the deadline
     }
@@ -561,10 +569,15 @@ export async function generateImage(
   const deadline = Date.now() + KIE_TOTAL_BUDGET_MS;
   const first = await kieAttempt(prompt, opts, key, deadline);
   if ("url" in first) return first;
+  // Retry transient failures (kie's gpt4o-image flakes ~10–15%), but never a
+  // fetch failure — the ref won't become reachable on a second try, so retrying
+  // just burns credits. `startsWith` keeps matching now that the error may carry
+  // kie's appended reason.
   const retryable =
-    first.error === "kie generation failed" ||
-    first.error === "kie returned no image url" ||
-    first.error === "kie generation timed out";
+    !/fetch/i.test(first.error) &&
+    (first.error.startsWith("kie generation failed") ||
+      first.error.startsWith("kie returned no image url") ||
+      first.error.startsWith("kie generation timed out"));
   if (!retryable) return first;
   if (Date.now() > deadline - KIE_RETRY_MIN_REMAINING_MS) return first;
   const second = await kieAttempt(prompt, opts, key, deadline);

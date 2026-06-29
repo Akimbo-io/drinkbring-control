@@ -11,6 +11,7 @@ import { Table, THead, TBody, Tr, Th, Td } from "@/components/ui/table";
 import { eur } from "@/lib/format";
 import { resolveCategoryId } from "@/lib/category-map";
 import type { CcCategory } from "@/lib/cloudcart";
+import type { DuplicateMatch } from "@/lib/catalog-dedup";
 import { CategorySelect } from "@/components/catalog/category-select";
 import {
   readStored,
@@ -103,6 +104,8 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
   const [pendingDelete, setPendingDelete] = React.useState<string | null>(null);
   // Which rows have their description+images panel open (independent of status).
   const [expanded, setExpanded] = React.useState<Set<string>>(() => new Set());
+  // Row awaiting a "create anyway?" confirm because it looks like a duplicate.
+  const [dupConfirmId, setDupConfirmId] = React.useState<string | null>(null);
 
   // Load from the browser store once, on mount. sessionStorage isn't available
   // during SSR, so this one-time read into state must happen post-mount (doing
@@ -120,8 +123,11 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
           name: r.name,
           sku: r.sku,
           category: r.category,
-          categoryId: resolveCategoryId(r.category),
+          categoryId: resolveCategoryId(r.category, r.country),
           price: r.price,
+          specs: r.specs,
+          duplicate: r.duplicate ?? null,
+          alternatives: r.alternatives ?? [],
           status: "pending" as const,
           description: "",
         })),
@@ -222,7 +228,7 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
             action: "describe",
-            product: { name: row.name, sku: row.sku, category: row.category },
+            product: { name: row.name, sku: row.sku, category: row.category, specs: row.specs ?? null },
           }),
         });
         const data = (await res.json().catch(() => ({}))) as { description?: string; error?: string };
@@ -333,12 +339,30 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
         };
         if (!res.ok || !data.productId) throw new Error(data.error || `HTTP ${res.status}`);
         patchRow(id, { status: "created", productId: data.productId, warn: data.warn, error: undefined });
+        setDupConfirmId((cur) => (cur === id ? null : cur));
         collapse(id); // done — fold the panel away, row goes green
       } catch (e) {
         patchRow(id, { status: "error", error: (e as Error).message });
       }
     },
     [getRow, patchRow, collapse],
+  );
+
+  /* --- create, with a gentle guard on likely-duplicate rows --- */
+  // First click on a row that looks like it already exists asks for confirmation
+  // (sets dupConfirmId); the confirm button then creates. Rows with no likely
+  // match create straight away. Never hard-blocks.
+  const requestCreate = React.useCallback(
+    (id: string) => {
+      const row = getRow(id);
+      if (row?.duplicate?.tier === "likely" && dupConfirmId !== id) {
+        setDupConfirmId(id);
+        return;
+      }
+      setDupConfirmId(null);
+      confirmCreate(id);
+    },
+    [getRow, dupConfirmId, confirmCreate],
   );
 
   const newFile = () => {
@@ -373,6 +397,7 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
   const created = state.rows.filter((r) => r.status === "created").length;
   const errored = state.rows.filter((r) => r.status === "error").length;
   const remaining = total - created;
+  const possibleDup = state.rows.filter((r) => r.duplicate && r.status !== "created").length;
 
   return (
     <div className="space-y-5">
@@ -383,6 +408,7 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
           <Stat label="Одобрени" value={created} tone="success" />
           <Stat label="Остават" value={remaining} tone={remaining ? "brass" : "muted"} />
           {errored ? <Stat label="Грешки" value={errored} tone="danger" /> : null}
+          {possibleDup ? <Stat label="Възм. дубликати" value={possibleDup} tone="warning" /> : null}
           <span className="hidden text-[12px] text-cream-faint sm:inline">· {state.fileName}</span>
         </div>
         <div className="flex items-center gap-2">
@@ -427,7 +453,22 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
                       {done ? (
                         <span className="block px-2 py-1.5 text-[13px] font-medium text-cream line-clamp-1">{row.name}</span>
                       ) : (
-                        <CellInput value={row.name} disabled={!editable} onChange={(v) => patchRow(row.id, { name: v })} />
+                        <div className="space-y-1">
+                          <CellInput value={row.name} disabled={!editable} onChange={(v) => patchRow(row.id, { name: v })} />
+                          {row.duplicate ? (
+                            <span
+                              className={cn(
+                                "ml-2 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium",
+                                row.duplicate.tier === "likely"
+                                  ? "bg-warning/15 text-warning"
+                                  : "bg-surface-2 text-cream-faint",
+                              )}
+                              title={`Прилича на: ${row.duplicate.name} (${row.duplicate.confidence.toFixed(2)})`}
+                            >
+                              {row.duplicate.tier === "likely" ? "⚠ Възможен дубликат" : "Прилича на съществуващ"}
+                            </span>
+                          ) : null}
+                        </div>
                       )}
                     </Td>
 
@@ -497,7 +538,9 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
                           onGenerate={() => startApprove(row.id)}
                           onGenerateImages={(src?: string) => startImages(row.id, src)}
                           onChange={(v) => editDescription(row.id, v)}
-                          onConfirm={() => confirmCreate(row.id)}
+                          onConfirm={() => requestCreate(row.id)}
+                          awaitingDupConfirm={dupConfirmId === row.id}
+                          onCancelDupConfirm={() => setDupConfirmId(null)}
                           onClose={() => collapse(row.id)}
                         />
                       </Td>
@@ -537,10 +580,10 @@ function Stat({
 }: {
   label: string;
   value: number;
-  tone?: "default" | "success" | "brass" | "danger" | "muted";
+  tone?: "default" | "success" | "brass" | "danger" | "muted" | "warning";
 }) {
   const color =
-    tone === "success" ? "text-success" : tone === "danger" ? "text-danger" : tone === "brass" ? "text-brass" : tone === "muted" ? "text-cream-faint" : "text-cream";
+    tone === "success" ? "text-success" : tone === "danger" ? "text-danger" : tone === "warning" ? "text-warning" : tone === "brass" ? "text-brass" : tone === "muted" ? "text-cream-faint" : "text-cream";
   return (
     <span className="flex items-baseline gap-1.5">
       <span className={cn("display text-xl font-medium tabular-nums", color)}>{value}</span>
@@ -614,12 +657,32 @@ function RowAction({
   );
 }
 
+// Long sheet labels shortened for the compact specs strip.
+const SHORT_SPEC_LABEL: Record<string, string> = {
+  "Сорт грозде": "Сорт",
+  Алкохол: "Алк",
+};
+
+/** Parse the parser's "Label: value · Label: value" spec line into pairs for a
+ *  styled, read-only display. Splits on the FIRST ": " so values keep any colon. */
+function parseSpecs(specs: string): Array<[label: string, value: string]> {
+  return specs
+    .split(" · ")
+    .map((p) => {
+      const i = p.indexOf(": ");
+      return (i === -1 ? ["", p] : [p.slice(0, i), p.slice(i + 2)]) as [string, string];
+    })
+    .filter(([, v]) => v.trim().length > 0);
+}
+
 function ProductPanel({
   row,
   onGenerate,
   onGenerateImages,
   onChange,
   onConfirm,
+  awaitingDupConfirm,
+  onCancelDupConfirm,
   onClose,
 }: {
   row: ReviewRow;
@@ -627,6 +690,10 @@ function ProductPanel({
   onGenerateImages: (manualSource?: string) => void;
   onChange: (v: string) => void;
   onConfirm: () => void;
+  /** True once the reviewer clicked "create" on a likely-duplicate row, so the
+   *  action area shows a "create anyway?" confirm instead of the normal button. */
+  awaitingDupConfirm: boolean;
+  onCancelDupConfirm: () => void;
   onClose: () => void;
 }) {
   const describing = row.status === "describing";
@@ -637,6 +704,29 @@ function ProductPanel({
 
   return (
     <div className="grid gap-5 px-4 py-4 md:grid-cols-[1fr_15rem]">
+      {/* Sheet facts (region, grape, vintage, volume, ABV) — read-only, the exact
+          data the description AI is handed. Shown only when the sheet had them. */}
+      {row.specs ? (
+        <div className="space-y-1.5 md:col-span-2">
+          <div className="flex items-center gap-2 text-[11px] uppercase tracking-[0.12em] text-cream-faint">
+            <Icons.sheet className="size-3.5" /> Данни от офертата
+          </div>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-line bg-surface/50 px-3 py-2 text-[12px]">
+            {parseSpecs(row.specs).map(([label, value]) => (
+              <span key={label || value} className="inline-flex items-baseline gap-1">
+                {label ? <span className="text-cream-faint">{SHORT_SPEC_LABEL[label] ?? label}</span> : null}
+                <span className="text-cream">{value}</span>
+              </span>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
+      {/* Possible duplicate — an existing product this row looks like. */}
+      {row.duplicate ? (
+        <DuplicateCallout dup={row.duplicate} alternatives={row.alternatives} offerPrice={row.price} />
+      ) : null}
+
       {/* AI description */}
       <div className="space-y-2.5">
         <div className="flex items-center justify-between gap-2">
@@ -702,19 +792,127 @@ function ProductPanel({
       <div className="flex flex-wrap items-center justify-between gap-2 md:col-span-2">
         {row.status === "error" && hasDesc && row.error ? (
           <p className="text-[12px] text-danger">⚠ {row.error}</p>
+        ) : awaitingDupConfirm && row.duplicate ? (
+          <p className="text-[12px] text-warning">
+            Изглежда, че вече съществува: „{row.duplicate.name}“. Създай нов въпреки това?
+          </p>
         ) : (
           <span />
         )}
-        <div className="flex items-center gap-2">
-          <Button variant="ghost" size="sm" onClick={onClose} disabled={busy}>
-            Затвори
-          </Button>
-          <Button variant="primary" size="sm" onClick={onConfirm} disabled={busy || !hasDesc}>
-            {creating ? <Icons.loader className="size-3.5 animate-spin" /> : <Icons.packagePlus className="size-3.5" />}
-            Потвърди и създай
-          </Button>
-        </div>
+        {awaitingDupConfirm ? (
+          <div className="flex items-center gap-2">
+            <Button variant="ghost" size="sm" onClick={onCancelDupConfirm} disabled={busy}>
+              Отказ
+            </Button>
+            <Button variant="danger" size="sm" onClick={onConfirm} disabled={busy || !hasDesc}>
+              {creating ? <Icons.loader className="size-3.5 animate-spin" /> : <Icons.packagePlus className="size-3.5" />}
+              Създай въпреки това
+            </Button>
+          </div>
+        ) : (
+          <div className="flex items-center gap-2">
+            <Button variant="ghost" size="sm" onClick={onClose} disabled={busy}>
+              Затвори
+            </Button>
+            <Button variant="primary" size="sm" onClick={onConfirm} disabled={busy || !hasDesc}>
+              {creating ? <Icons.loader className="size-3.5 animate-spin" /> : <Icons.packagePlus className="size-3.5" />}
+              Потвърди и създай
+            </Button>
+          </div>
+        )}
       </div>
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------------------
+   Possible-duplicate callout
+--------------------------------------------------------------------------- */
+function DuplicateCallout({
+  dup,
+  alternatives,
+  offerPrice,
+}: {
+  dup: DuplicateMatch;
+  alternatives?: DuplicateMatch[];
+  offerPrice: number | null;
+}) {
+  const likely = dup.tier === "likely";
+  // % the offer price sits above/below the price we already list. A wide gap is
+  // the tell-tale of a false positive (e.g. a €12 wine matched to a €40 bottle).
+  const delta =
+    offerPrice != null && dup.price != null && dup.price !== 0
+      ? Math.round(((offerPrice - dup.price) / dup.price) * 100)
+      : null;
+
+  return (
+    <div
+      className={cn(
+        "space-y-1.5 rounded-md border px-3 py-2.5 md:col-span-2",
+        likely ? "border-warning/40 bg-warning/5" : "border-line bg-surface/50",
+      )}
+    >
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] uppercase tracking-[0.12em]">
+        <span className={likely ? "text-warning" : "text-cream-faint"}>
+          {likely ? "⚠ Възможно вече съществува" : "Прилича на съществуващ продукт"}
+        </span>
+        <span className="normal-case tracking-normal text-cream-faint">
+          сходство {dup.confidence.toFixed(2)}
+        </span>
+      </div>
+
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-[12.5px]">
+        {dup.url ? (
+          <a
+            href={dup.url}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 font-medium text-cream underline-offset-2 hover:text-brass hover:underline"
+          >
+            {dup.name}
+            <Icons.external className="size-3 text-cream-faint" />
+          </a>
+        ) : (
+          <span className="font-medium text-cream">{dup.name}</span>
+        )}
+        <span className="text-cream-muted">
+          в магазина <span className="mono-num text-cream">{eur(dup.price)}</span>
+          {offerPrice != null ? (
+            <>
+              {" · "}оферта <span className="mono-num text-cream">{eur(offerPrice)}</span>
+            </>
+          ) : null}
+          {delta != null ? (
+            <span className="ml-1 text-cream-faint">
+              ({delta > 0 ? "+" : ""}
+              {delta}%)
+            </span>
+          ) : null}
+        </span>
+      </div>
+
+      {alternatives && alternatives.length > 0 ? (
+        <div className="text-[11px] text-cream-faint">
+          Друг близък:{" "}
+          {alternatives.map((a, i) => (
+            <span key={a.productId}>
+              {i > 0 ? ", " : ""}
+              {a.url ? (
+                <a
+                  href={a.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="hover:text-brass hover:underline"
+                >
+                  {a.name}
+                </a>
+              ) : (
+                a.name
+              )}
+            </span>
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }

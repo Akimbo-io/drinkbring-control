@@ -46,6 +46,9 @@ type ProductPayload = {
   categoryId?: number;
   price?: number | null;
   description?: string | null;
+  /** Sheet attributes (region, grape, vintage, volume, ABV) as a fact line —
+   *  fed to the AI as its fact source so wine copy stays accurate. */
+  specs?: string | null;
 };
 
 export async function POST(req: Request) {
@@ -69,7 +72,9 @@ export async function POST(req: Request) {
         name: p.name,
         category: p.category ?? null,
         brand_name: null,
-        original_description: p.description ?? null,
+        // The sheet's spec line (region, grape, vintage, ABV…) is the fact source
+        // the AI is told to preserve; fall back to any scraped description.
+        original_description: p.specs ?? p.description ?? null,
         keywords,
       });
       await logActivity({

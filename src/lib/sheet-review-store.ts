@@ -11,8 +11,16 @@
  * which is the right lifetime for a one-sitting review.
  */
 import type { SheetRow, ParseResult } from "@/lib/sheet-parser";
+import type { DuplicateMatch } from "@/lib/catalog-dedup";
 
 const KEY = "drinkbring:sheet-review:v1";
+
+/** A parsed sheet row plus the duplicate-detection result the upload route
+ *  attaches (an existing product this row may already be). */
+export type ParsedSheetRow = SheetRow & {
+  duplicate?: DuplicateMatch | null;
+  alternatives?: DuplicateMatch[];
+};
 
 export type RowStatus =
   | "pending" // not yet acted on
@@ -35,6 +43,14 @@ export type ReviewRow = {
   /** Chosen CloudCart category id (prefilled by the auto-resolver). */
   categoryId: number;
   price: number | null;
+  /** Sheet attributes (region, grape, vintage, volume, ABV) as a fact line for
+   *  the description AI. Carried from the parsed row; absent on older states. */
+  specs?: string | null;
+  /** An existing catalog product this row may duplicate (best match), plus a
+   *  couple of runner-ups. Attached by the upload route; absent on older states
+   *  and when nothing matched. */
+  duplicate?: DuplicateMatch | null;
+  alternatives?: DuplicateMatch[];
   status: RowStatus;
   /** AI description, editable before push. */
   description: string;
@@ -63,7 +79,7 @@ export type ReviewState = {
 
 /** Payload the upload card writes before navigating. */
 export type ParsedHandoff = {
-  rows: SheetRow[];
+  rows: ParsedSheetRow[];
   mapping: ParseResult["mapping"];
   fileName: string;
 };

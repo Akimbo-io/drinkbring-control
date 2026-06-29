@@ -10,8 +10,8 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Icons } from "@/components/ui/icons";
-import { saveHandoff } from "@/lib/sheet-review-store";
-import type { SheetRow, ParseResult } from "@/lib/sheet-parser";
+import { saveHandoff, type ParsedSheetRow } from "@/lib/sheet-review-store";
+import type { ParseResult } from "@/lib/sheet-parser";
 
 type State = { phase: "idle" } | { phase: "parsing" } | { phase: "error"; message: string };
 
@@ -42,7 +42,7 @@ export function SheetUploadCard() {
         form.append("file", file);
         const res = await fetch("/api/catalog/upload-sheet", { method: "POST", body: form });
         const data = (await res.json().catch(() => ({}))) as
-          | { rows: SheetRow[]; mapping: ParseResult["mapping"] }
+          | { rows: ParsedSheetRow[]; mapping: ParseResult["mapping"] }
           | { error: string };
 
         if (!res.ok || "error" in data) {
