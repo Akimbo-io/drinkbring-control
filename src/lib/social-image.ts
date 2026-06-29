@@ -585,6 +585,77 @@ export async function generateImage(
   return { error: `${first.error} (retry: ${second.error})` };
 }
 
+/* ---------------------------------------------------------------------------
+   Async kie job (submit + separate poll).
+
+   gpt4o-image can run several minutes when kie is loaded — longer than any
+   serverless request may stay open. These two split the job so the CLIENT can
+   poll across many short requests: `submitKieJob` fires the job and returns its
+   id immediately; `pollKieJob` reports done / still-running / failed on demand.
+--------------------------------------------------------------------------- */
+
+/** Submit a kie.ai image job; returns its taskId without waiting for the render. */
+export async function submitKieJob(
+  prompt: string,
+  opts: { size?: string; refImageUrl?: string } = {},
+): Promise<{ taskId: string } | { error: string }> {
+  const key = process.env.KIE_API_KEY;
+  if (!key) return { error: "KIE_API_KEY not configured" };
+  const payload: Record<string, unknown> = { size: opts.size ?? "3:2", nVariants: 1, prompt };
+  if (opts.refImageUrl) payload.filesUrl = [opts.refImageUrl];
+  try {
+    const res = await fetch(`${KIE_BASE}/generate`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const bodyText = await res.text();
+    let json: { code?: number; msg?: string; data?: { taskId?: string } } = {};
+    try {
+      json = JSON.parse(bodyText);
+    } catch {
+      /* non-JSON error page — fall through to the reason below */
+    }
+    const taskId = json?.data?.taskId ?? "";
+    if (!taskId) {
+      const reason = json.msg || bodyText.slice(0, 160) || "no taskId";
+      return { error: `kie submit rejected (HTTP ${res.status}, code ${json.code ?? "?"}: ${reason})` };
+    }
+    return { taskId };
+  } catch (e) {
+    return { error: `kie submit error: ${(e as Error).message}` };
+  }
+}
+
+/** Poll a kie.ai job once: the result url when done, `pending` while it runs,
+ *  or kie's real reason on failure. Network blips report `pending` so the client
+ *  keeps trying rather than giving up. */
+export async function pollKieJob(
+  taskId: string,
+): Promise<{ url: string } | { pending: true } | { error: string }> {
+  const key = process.env.KIE_API_KEY;
+  if (!key) return { error: "KIE_API_KEY not configured" };
+  try {
+    const res = await fetch(`${KIE_BASE}/record-info?taskId=${encodeURIComponent(taskId)}`, {
+      headers: { Authorization: `Bearer ${key}` },
+    });
+    const d = (await res.json()) as {
+      data?: { successFlag?: number; errorMessage?: string; response?: { resultUrls?: string[] } };
+    };
+    const flag = d?.data?.successFlag;
+    if (flag === 1) {
+      const url = d?.data?.response?.resultUrls?.[0];
+      return url ? { url } : { error: "kie returned no image url" };
+    }
+    if (flag === 2 || flag === 3) {
+      return { error: d.data?.errorMessage ? `kie generation failed: ${d.data.errorMessage}` : "kie generation failed" };
+    }
+    return { pending: true };
+  } catch {
+    return { pending: true };
+  }
+}
+
 function extFor(contentType: string): string {
   if (contentType.includes("jpeg") || contentType.includes("jpg")) return "jpg";
   if (contentType.includes("webp")) return "webp";
