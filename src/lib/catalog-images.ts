@@ -283,6 +283,12 @@ function keyFragment(name: string): string {
  * don't re-run the image search. Each slide is independent: one failing doesn't
  * block the others (operators can re-click "Регенерирай").
  */
+/** True if the URL already points at our public Supabase Storage (so kie.ai can
+ *  fetch it). Anything else handed in as a source must be re-hosted first. */
+function isOwnStorageUrl(url: string): boolean {
+  return url.includes("/storage/v1/object/public/");
+}
+
 export async function generateProductImages(
   product: { name: string; sku?: string | null; category?: string | null },
   productId?: number | null,
@@ -305,7 +311,13 @@ export async function generateProductImages(
   let refImageUrl: string;
   if (opts.sourceRef) {
     externalRef = opts.sourceRef;
-    refImageUrl = opts.sourceRef;
+    // A ref from an earlier partial call is already a durable Supabase URL kie
+    // can fetch; a freshly PASTED link is not. kie's servers must reach `filesUrl`
+    // or the scene dies with "Image fetch failed", so re-host anything that isn't
+    // already our storage before handing it to kie.
+    refImageUrl = isOwnStorageUrl(opts.sourceRef)
+      ? opts.sourceRef
+      : await rehostImage(opts.sourceRef, `${keyBase}-ref`);
   } else {
     const found = await findProductSourceImage(name, product.category);
     if (!found) {
@@ -388,6 +400,11 @@ export async function generateProductImages(
     warnings,
     sourceImage: externalRef,
     refUsed: refImageUrl,
-    error: urls.length === 0 ? "Снимките не успяха да се генерират." : undefined,
+    // Surface the real per-slide reasons (e.g. kie "Image fetch failed") so the
+    // operator can act, instead of a blind generic message.
+    error:
+      urls.length === 0
+        ? `Снимките не успяха да се генерират.${warnings.length ? ` (${warnings.join("; ")})` : ""}`
+        : undefined,
   };
 }
