@@ -615,6 +615,24 @@ function RowAction({
   );
 }
 
+// Long sheet labels shortened for the compact specs strip.
+const SHORT_SPEC_LABEL: Record<string, string> = {
+  "Сорт грозде": "Сорт",
+  Алкохол: "Алк",
+};
+
+/** Parse the parser's "Label: value · Label: value" spec line into pairs for a
+ *  styled, read-only display. Splits on the FIRST ": " so values keep any colon. */
+function parseSpecs(specs: string): Array<[label: string, value: string]> {
+  return specs
+    .split(" · ")
+    .map((p) => {
+      const i = p.indexOf(": ");
+      return (i === -1 ? ["", p] : [p.slice(0, i), p.slice(i + 2)]) as [string, string];
+    })
+    .filter(([, v]) => v.trim().length > 0);
+}
+
 function ProductPanel({
   row,
   onGenerate,
@@ -638,6 +656,24 @@ function ProductPanel({
 
   return (
     <div className="grid gap-5 px-4 py-4 md:grid-cols-[1fr_15rem]">
+      {/* Sheet facts (region, grape, vintage, volume, ABV) — read-only, the exact
+          data the description AI is handed. Shown only when the sheet had them. */}
+      {row.specs ? (
+        <div className="space-y-1.5 md:col-span-2">
+          <div className="flex items-center gap-2 text-[11px] uppercase tracking-[0.12em] text-cream-faint">
+            <Icons.sheet className="size-3.5" /> Данни от офертата
+          </div>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-line bg-surface/50 px-3 py-2 text-[12px]">
+            {parseSpecs(row.specs).map(([label, value]) => (
+              <span key={label || value} className="inline-flex items-baseline gap-1">
+                {label ? <span className="text-cream-faint">{SHORT_SPEC_LABEL[label] ?? label}</span> : null}
+                <span className="text-cream">{value}</span>
+              </span>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
       {/* AI description */}
       <div className="space-y-2.5">
         <div className="flex items-center justify-between gap-2">
