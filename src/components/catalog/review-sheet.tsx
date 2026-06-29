@@ -269,6 +269,10 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
         sourceImage?: string;
         refUsed?: string;
         error?: string;
+        /** Async scene fields (mode "scene-submit" / "scene-poll"). */
+        taskId?: string;
+        status?: "pending" | "ready";
+        url?: string;
       };
       const call = async (payload: Record<string, unknown>): Promise<GenResp> => {
         const res = await fetch("/api/catalog/generate-images", {
@@ -293,12 +297,32 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
         patchSlots(id, a.slides ?? {});
         patchRow(id, { imageSource: a.sourceImage });
 
-        // Call B — the slow AI scene, reusing A's source for consistency.
+        // Scene — async: kie's lifestyle render runs for minutes, so submit the
+        // job and poll it across short requests. No single request stays open, so
+        // it can't time out. Reuses A's source for a consistent bottle.
         try {
-          const b = await call({ product, productId, slides: ["scene"], sourceRef: a.refUsed });
-          patchSlots(id, b.slides ?? {});
-          const warn = [...(a.warnings ?? []), ...(b.warnings ?? [])];
-          patchRow(id, { imageStatus: "ready", imageError: warn.length ? warn.join(" · ") : undefined });
+          const sub = await call({ product, productId, mode: "scene-submit", sourceRef: a.refUsed });
+          if (!sub.taskId) throw new Error("няма taskId");
+          let ready = false;
+          // Poll ~6s × 80 = up to ~8 min, enough for even a slow kie render.
+          for (let i = 0; i < 80; i++) {
+            await new Promise((r) => setTimeout(r, 6000));
+            const pd = await call({ product, productId, mode: "scene-poll", taskId: sub.taskId });
+            if (pd.status === "ready" && pd.url) {
+              patchSlots(id, { scene: pd.url });
+              ready = true;
+              break;
+            }
+          }
+          const warn = a.warnings ?? [];
+          patchRow(id, {
+            imageStatus: "ready",
+            imageError: !ready
+              ? "сцена: още се генерира — натисни „Регенерирай“ след малко"
+              : warn.length
+                ? warn.join(" · ")
+                : undefined,
+          });
         } catch (e) {
           // Fast slides are in; only the scene failed — keep them, flag the scene.
           patchRow(id, { imageStatus: "ready", imageError: `сцена: ${(e as Error).message}` });
@@ -1033,7 +1057,7 @@ function ImagePanel({
       {started ? (
         <p className="text-[10.5px] leading-snug text-cream-faint">
           {generating
-            ? "Студио + марка са готови; сцената (AI) върви, обикновено ~1 минута."
+            ? "Студио + марка са готови; сцената (AI) се генерира — обикновено 1–3 минути, понякога повече."
             : "Готово. Снимките се виждат тук за преглед."}
         </p>
       ) : null}
