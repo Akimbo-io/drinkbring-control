@@ -8,12 +8,13 @@
  * /api/catalog/approve-product to enrich + create).
  */
 import { parseSheetBuffer } from "@/lib/sheet-parser";
+import { findCatalogDuplicates } from "@/lib/catalog-dedup";
 import { getAuthUser, unauthorized } from "@/lib/auth";
 import { logActivity } from "@/lib/activity-log";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 30;
+export const maxDuration = 45;
 
 function json(obj: unknown, status = 200): Response {
   return new Response(JSON.stringify(obj), {
@@ -38,14 +39,28 @@ export async function POST(req: Request) {
   try {
     const buf = Buffer.from(await file.arrayBuffer());
     const parsed = parseSheetBuffer(buf);
+
+    // Flag rows that look like products we already carry, so the reviewer can
+    // skip re-creating duplicates. Best-effort: on any failure each row simply
+    // carries no match and the upload proceeds unchanged.
+    const dups = await findCatalogDuplicates(
+      parsed.rows.map((r) => ({ name: r.name, volume: r.volume, price: r.price })),
+    );
+    const rows = parsed.rows.map((r, i) => ({
+      ...r,
+      duplicate: dups[i]?.duplicate ?? null,
+      alternatives: dups[i]?.alternatives ?? [],
+    }));
+    const duplicateCount = rows.filter((r) => r.duplicate).length;
+
     await logActivity({
       action: "catalog.upload",
       entityType: "catalog",
       entityLabel: file.name || "Файл с продукти",
       status: "uploaded",
-      metadata: { rows: parsed.rows.length },
+      metadata: { rows: rows.length, possibleDuplicates: duplicateCount },
     });
-    return json({ rows: parsed.rows, mapping: parsed.mapping });
+    return json({ rows, mapping: parsed.mapping });
   } catch (e) {
     return json({ error: (e as Error).message }, 422);
   }
