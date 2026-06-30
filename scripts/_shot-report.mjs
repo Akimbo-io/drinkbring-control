@@ -1,0 +1,12 @@
+import { chromium } from "playwright";
+const ROOT = "C:/Users/babas/OneDrive/Documents/Coding/Alcohol/docs/redesign/compare";
+const b = await chromium.launch({ headless: true });
+const p = await (await b.newContext({ viewport: { width: 1400, height: 1000 } })).newPage();
+await p.goto(`file:///${ROOT}/report.html`, { waitUntil: "networkidle" });
+await p.waitForTimeout(1200);
+await p.screenshot({ path: `${ROOT}/shots/_report-top.png` });
+await p.evaluate(() => document.getElementById("tab-catalog")?.scrollIntoView());
+await p.waitForTimeout(800);
+await p.screenshot({ path: `${ROOT}/shots/_report-catalog.png` });
+await b.close();
+console.log("report screenshots done");

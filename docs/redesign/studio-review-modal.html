@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Преглед на описание · Студио · DrinkBring Control</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@400;500;600;700&family=Onest:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --ink:#f6f5f2; --panel:#ffffff; --surface:#ffffff; --surface-2:#f0ece4; --surface-3:#e9e4da;
+  --line:#e9e4da; --line-strong:#d8d2c6;
+  --tx:#17140f; --muted:#6a6256; --faint:#9a9184;
+  --accent:#c2410c; --accent-strong:#9a3412; --accent-glow:#e0623a;
+  --gold:#a16207; --danger:#be123c; --ok:#15803d; --info:#2b6cb0;
+  --sans:'Onest',system-ui,-apple-system,'Segoe UI',sans-serif;
+  --display:'Unbounded',system-ui,sans-serif;
+  --mono:'IBM Plex Mono',ui-monospace,monospace;
+  --r:14px; --r-md:12px; --r-sm:10px;
+  --shadow:0 1px 2px rgba(40,30,20,.05),0 8px 24px -10px rgba(40,30,20,.12);
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--ink);color:var(--tx);font-family:var(--sans);-webkit-font-smoothing:antialiased}
+.display{font-family:var(--display);letter-spacing:-.03em}
+.mono{font-family:var(--mono)}
+.ic{width:18px;height:18px;display:inline-block;vertical-align:middle;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ic-sm{width:14px;height:14px}
+
+.wrap{max-width:1240px;margin:0 auto;padding:40px 28px 70px}
+.sc-eye{font:600 11px var(--mono);letter-spacing:.28em;text-transform:uppercase;color:var(--accent)}
+.sc-head h1{font:600 28px var(--display);letter-spacing:-.03em;margin:10px 0 8px}
+.sc-head p{font:400 15px/1.6 var(--sans);color:var(--muted);max-width:780px;margin:0}
+.dir-tag{display:flex;align-items:baseline;gap:12px;margin:34px 0 14px}
+.dir-tag .n{font:600 12px var(--mono);letter-spacing:.18em;text-transform:uppercase;color:var(--faint)}
+.dir-tag h2{font:600 19px var(--display);letter-spacing:-.02em;margin:0}
+.dir-tag .why{font:400 13px var(--sans);color:var(--muted)}
+
+/* stage = dimmed backdrop with the blueprint grid behind a modal --------------*/
+.stage{position:relative;border-radius:18px;overflow:hidden;height:760px;display:flex;align-items:center;justify-content:center;
+  gap:14px;padding:0 18px;background:
+    linear-gradient(rgba(23,20,15,.78),rgba(23,20,15,.82)),
+    repeating-linear-gradient(0deg,rgba(255,255,255,.05) 0 1px,transparent 1px 34px),
+    repeating-linear-gradient(90deg,rgba(255,255,255,.05) 0 1px,transparent 1px 34px),
+    #1a1611}
+
+.navarrow{flex:none;width:46px;height:46px;border-radius:50%;border:1px solid rgba(255,255,255,.18);
+  background:rgba(40,32,24,.6);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;
+  color:rgba(255,255,255,.6);cursor:pointer}
+.navarrow:hover{color:#fff;border-color:rgba(255,255,255,.4)}
+.navarrow.off{opacity:.22}
+
+/* modal --------------------------------------------------------------------- */
+.modal{width:980px;max-width:100%;max-height:700px;display:flex;flex-direction:column;background:var(--panel);
+  border:1px solid var(--line-strong);border-radius:16px;box-shadow:0 40px 100px -40px rgba(0,0,0,.7);overflow:hidden}
+
+/* header */
+.mhead{display:flex;align-items:center;gap:14px;padding:15px 20px 14px;border-bottom:1px solid var(--line)}
+.mthumb{width:48px;height:48px;border-radius:11px;flex:none;overflow:hidden;border:1px solid var(--line);
+  background:linear-gradient(160deg,#2b1d14,#120c08);display:flex;align-items:center;justify-content:center;color:#caa078;font:700 16px var(--display)}
+.mname{font:600 16px var(--sans);color:var(--tx);line-height:1.2}
+.mmeta{display:flex;align-items:center;gap:8px;margin-top:3px;font:500 12px var(--mono);color:var(--faint)}
+.mmeta .pr{color:var(--accent)}
+.hpill{display:inline-flex;align-items:center;gap:7px;border:1px solid rgba(161,98,7,.32);background:rgba(161,98,7,.08);
+  color:var(--gold);border-radius:20px;padding:5px 11px;font:600 12px var(--sans)}
+.dot{width:7px;height:7px;border-radius:50%;flex:none}.dot-amber{background:var(--gold)}.dot-green{background:var(--ok)}
+.counter{font:600 13px var(--mono);color:var(--muted)}
+.counter b{color:var(--tx)}
+.xbtn{width:32px;height:32px;border-radius:8px;display:flex;align-items:center;justify-content:center;color:var(--faint);cursor:pointer}
+.xbtn:hover{background:var(--surface-2);color:var(--tx)}
+
+/* progress strip */
+.prog{padding:11px 20px;border-bottom:1px solid var(--line);background:var(--ink)}
+.prog .lab{display:flex;align-items:center;justify-content:space-between;margin-bottom:7px;font:500 11.5px var(--sans);color:var(--muted)}
+.prog .lab .done{color:var(--ok);font-weight:600}
+.track{height:6px;border-radius:6px;background:var(--surface-3);overflow:hidden}
+.fill{height:100%;width:24%;border-radius:6px;background:linear-gradient(90deg,var(--accent),var(--accent-glow))}
+
+/* body: asymmetric — quiet reference left, AI editor hero right -------------- */
+.mbody{flex:1;display:flex;gap:0;min-height:0}
+.ref{width:34%;flex:none;padding:18px 18px 20px;border-right:1px solid var(--line);background:var(--ink);overflow:auto}
+.col-lab{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.col-lab .t{font:600 10.5px var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--faint)}
+.bdg{display:inline-flex;align-items:center;gap:5px;font:600 10.5px var(--sans);border-radius:6px;padding:3px 9px}
+.bdg.neutral{background:var(--surface-2);color:var(--muted)}
+.bdg.ai{background:rgba(194,65,12,.1);color:var(--accent)}
+.emptyref{border:1px dashed var(--line-strong);border-radius:var(--r-sm);padding:18px 16px;text-align:center;background:var(--surface)}
+.emptyref .eic{width:34px;height:34px;border-radius:9px;margin:0 auto 10px;display:flex;align-items:center;justify-content:center;
+  color:var(--faint);background:var(--surface-2)}
+.emptyref .et{font:600 13px var(--sans);color:var(--muted)}
+.emptyref .es{font:400 12px/1.5 var(--sans);color:var(--faint);margin-top:5px}
+.refnote{margin-top:14px;font:400 11.5px/1.5 var(--sans);color:var(--faint)}
+
+.edit{flex:1;display:flex;flex-direction:column;min-width:0;padding:18px 20px 20px;background:
+  linear-gradient(180deg,rgba(194,65,12,.035),var(--surface) 80px)}
+.ta{flex:1;min-height:0;border:1px solid var(--line-strong);border-radius:var(--r-sm);padding:14px 15px;
+  font:400 13.5px/1.66 var(--sans);color:var(--tx);background:var(--panel);overflow:auto;
+  box-shadow:0 0 0 3px rgba(194,65,12,.08);border-color:var(--accent)}
+.ta p{margin:0 0 11px}
+.tafoot{display:flex;align-items:center;justify-content:space-between;margin-top:9px}
+.cnt{font:500 11px var(--mono);color:var(--faint)}
+.undo{display:inline-flex;align-items:center;gap:5px;font:500 11.5px var(--sans);color:var(--faint);cursor:pointer}
+.undo:hover{color:var(--accent)}
+
+/* refine bar */
+.refine{margin-top:12px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--ink);padding:12px 13px}
+.refine .rh{display:flex;align-items:center;gap:8px;margin-bottom:9px;font:600 11px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--faint)}
+.refine .rh .wand{color:var(--accent)}
+.qchips{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:10px}
+.qchip{font:500 12px var(--sans);color:var(--muted);background:var(--surface);border:1px solid var(--line-strong);
+  border-radius:20px;padding:5px 11px;cursor:pointer}
+.qchip:hover{border-color:var(--accent);color:var(--accent-strong)}
+.refrow{display:flex;align-items:center;gap:9px}
+.hint{flex:1;min-width:0;height:36px;border:1px solid var(--line-strong);border-radius:var(--r-sm);background:var(--panel);
+  padding:0 12px;font:400 13px var(--sans);color:var(--faint);display:flex;align-items:center}
+
+/* footer */
+.mfoot{display:flex;align-items:center;gap:12px;padding:14px 20px;border-top:1px solid var(--line);background:var(--panel)}
+.kbd{display:inline-flex;align-items:center;gap:7px;font:500 11.5px var(--sans);color:var(--faint)}
+.key{font:600 11px var(--mono);color:var(--muted);border:1px solid var(--line-strong);border-bottom-width:2px;border-radius:5px;padding:1px 6px;background:var(--ink)}
+.btn{display:inline-flex;align-items:center;gap:8px;border-radius:var(--r-sm);font:600 13.5px var(--sans);padding:10px 16px;cursor:pointer;border:1px solid transparent;white-space:nowrap}
+.btn.sm{padding:8px 13px;font-size:13px}
+.btn.primary{background:var(--accent);color:#fff}.btn.primary:hover{background:var(--accent-strong)}
+.btn.secondary{background:var(--surface);border-color:var(--line-strong);color:var(--tx)}
+.btn.ghost{background:transparent;color:var(--muted)}.btn.ghost:hover{color:var(--tx)}
+.spacer{flex:1}
+.newtag{font:600 9.5px var(--sans);letter-spacing:.04em;color:var(--ok);background:rgba(21,128,61,.1);border-radius:5px;padding:2px 6px;margin-left:6px}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-check" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></symbol>
+  <symbol id="i-chevl" viewBox="0 0 24 24"><polyline points="15 6 9 12 15 18"/></symbol>
+  <symbol id="i-chevr" viewBox="0 0 24 24"><polyline points="9 6 15 12 9 18"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/></symbol>
+  <symbol id="i-wand" viewBox="0 0 24 24"><path d="M15 4V2M15 10V8M8.5 8.5L7 7M19.5 4.5L18 6"/><path d="M3 21l11-11"/><path d="M12.5 6.5l5 5"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M3 7v6h6"/><path d="M3 13a9 9 0 1 0 3-7.7L3 8"/></symbol>
+</svg>
+
+<div class="wrap">
+  <div class="sc-head">
+    <div class="sc-eye">DrinkBring Control · предложение за дизайн</div>
+    <h1>Преглед на описание · ново оформление</h1>
+    <p>Същият екран, преподреден. Тъй като повечето продукти още нямат описание, лявата „текуща" колона обикновено е празна, затова тук тя става тиха странична справка, а <b>редакторът с AI текста става главният герой</b> и получава повече място. Добавени са лента за напредък („колко от 50 одобри"), бързи чипове за подобряване и клавишни подсказки. Това е мокъп, нищо живо не е пипано.</p>
+  </div>
+
+  <div class="dir-tag">
+    <span class="n">Преглед</span>
+    <h2>Конвейер за описания</h2>
+    <span class="why">· справка вляво, редактор-герой вдясно, напредък отгоре</span>
+  </div>
+
+  <div class="stage" id="shot-modal">
+    <div class="navarrow off"><svg class="ic"><use href="#i-chevl"/></svg></div>
+
+    <div class="modal">
+      <!-- header -->
+      <div class="mhead">
+        <div class="mthumb">Ab</div>
+        <div style="flex:1;min-width:0">
+          <div class="mname">Absente с подарък лъжица</div>
+          <div class="mmeta"><span>CloudCart #6656</span><span style="opacity:.4">·</span><span class="pr">23,01 €</span></div>
+        </div>
+        <span class="hpill"><span class="dot dot-amber"></span>Тренировка</span>
+        <span class="counter"><b>01</b> / 50</span>
+        <div class="xbtn"><svg class="ic"><use href="#i-x"/></svg></div>
+      </div>
+
+      <!-- progress -->
+      <div class="prog">
+        <div class="lab"><span><span class="done">12 одобрени</span> · 38 остават</span><span class="mono" style="color:var(--faint)">прегледани днес</span></div>
+        <div class="track"><div class="fill"></div></div>
+      </div>
+
+      <!-- body -->
+      <div class="mbody">
+        <!-- quiet reference -->
+        <aside class="ref">
+          <div class="col-lab"><span class="t">В момента в магазина</span><span class="bdg neutral">текущо</span></div>
+          <div class="emptyref">
+            <div class="eic"><svg class="ic"><use href="#i-doc"/></svg></div>
+            <div class="et">Още няма описание</div>
+            <div class="es">Това ще е първото за този продукт.</div>
+          </div>
+          <div class="refnote">Когато продуктът вече има описание, тук се показва текущият текст за сравнение, едно до друго с новата версия.</div>
+        </aside>
+
+        <!-- AI editor hero -->
+        <section class="edit">
+          <div class="col-lab">
+            <span class="t" style="color:var(--accent-strong)">Новата версия · можеш да я редактираш</span>
+            <span class="bdg ai">✦ AI</span>
+          </div>
+          <div class="ta">
+            <p>Absente е френски ликьор, вдъхновен от класическата абсентова традиция, напитка с характерен анасонов характер, позната на любителите на la fée verte и на тези, които тепърва я откриват.</p>
+            <p>В носа се усеща свеж анасон и резеда от звездовиден анасон, последвани от по-дълбоки билкови нотки, пелин, копър и мента. На небцето вкусът е маслен и закръглен, с типичната сладникава горчивина, която отличава абсента от другите анасонови ликьори.</p>
+            <p>Комплектът идва с декоративна лъжица, която носи не само естетическа стойност, но и практическа цел, традиционният ритуал на бавното разтваряне на захарни бучки над чашата.</p>
+          </div>
+          <div class="tafoot">
+            <span class="cnt">724 символа</span>
+            <span class="undo"><svg class="ic ic-sm"><use href="#i-undo"/></svg>Върни преди подобряването</span>
+          </div>
+
+          <!-- refine bar -->
+          <div class="refine">
+            <div class="rh"><svg class="ic ic-sm wand"><use href="#i-wand"/></svg>Подобри с AI <span class="newtag">бързи чипове · ново</span></div>
+            <div class="qchips">
+              <span class="qchip">по-кратко</span>
+              <span class="qchip">наблегни на подаръка</span>
+              <span class="qchip">по-топъл тон</span>
+              <span class="qchip">повече факти</span>
+            </div>
+            <div class="refrow">
+              <div class="hint">Или напиши какво да промени AI…</div>
+              <button class="btn primary sm"><svg class="ic ic-sm"><use href="#i-wand"/></svg>Подобри</button>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- footer -->
+      <div class="mfoot">
+        <span class="kbd"><span class="key">←</span><span class="key">→</span> между продукти<span style="margin:0 4px;color:var(--line-strong)">·</span><span class="key">⏎</span> одобри</span>
+        <div class="spacer"></div>
+        <button class="btn ghost">Откажи</button>
+        <button class="btn secondary"><svg class="ic ic-sm"><use href="#i-shield"/></svg>Симулирай</button>
+        <button class="btn primary"><svg class="ic ic-sm"><use href="#i-send"/></svg>Одобри и следващ →</button>
+      </div>
+    </div>
+
+    <div class="navarrow"><svg class="ic"><use href="#i-chevr"/></svg></div>
+  </div>
+</div>
+</body>
+</html>

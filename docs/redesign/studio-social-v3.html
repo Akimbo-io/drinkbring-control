@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DrinkBring Control · Социални · Library list + spotlight</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@400;500;600;700;800&family=Onest:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --ink:#f6f5f2; --ink-2:#ffffff; --surface:#ffffff; --surface-2:#f0ece4; --surface-3:#e9e4da;
+    --line:#e9e4da; --line-strong:#d8d2c6;
+    --cream:#17140f; --cream-muted:#6a6256; --cream-faint:#9a9184;
+    --brass:#c2410c; --brass-strong:#9a3412; --brass-glow:#e0623a; --gold:#a16207;
+    --oxblood:#be123c; --success:#15803d;
+    --poster:linear-gradient(160deg,#e9b46a,#c98a3a,#7a4a1e);
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  html,body{background:#2a2620;}
+  body{font-family:'Onest',system-ui,sans-serif; color:var(--cream); display:flex; justify-content:center; align-items:flex-start; padding:0;}
+
+  #frame{
+    width:1440px; height:860px; overflow:hidden; background:var(--ink);
+    display:flex; position:relative; font-size:13px;
+  }
+  .mono{font-family:'IBM Plex Mono',monospace;}
+  .disp{font-family:'Unbounded',sans-serif;}
+  .eyebrow{font-family:'IBM Plex Mono',monospace; font-size:11px; text-transform:uppercase; letter-spacing:.14em; color:var(--brass); font-weight:500;}
+  .eyebrow.faint{color:var(--cream-faint);}
+
+  /* ============ SIDEBAR ============ */
+  .sidebar{
+    width:212px; flex:none; background:var(--ink-2); border-right:1px solid var(--line);
+    display:flex; flex-direction:column; padding:16px 14px 14px;
+  }
+  .brand{display:flex; align-items:center; gap:10px; padding:2px 4px 14px;}
+  .brand .logo{width:30px; height:30px; border-radius:9px; background:linear-gradient(150deg,#2c2720,#17140f); display:flex; align-items:center; justify-content:center; flex:none; box-shadow:inset 0 1px 0 rgba(255,255,255,.06);}
+  .brand .logo span{width:11px; height:11px; border-radius:3px; background:var(--brass-glow);}
+  .brand .wm{line-height:1;}
+  .brand .wm b{font-family:'Unbounded',sans-serif; font-weight:700; font-size:13.5px; letter-spacing:.04em; color:var(--cream); display:block;}
+  .brand .wm small{font-family:'IBM Plex Mono',monospace; font-size:9px; letter-spacing:.22em; color:var(--cream-faint); display:block; margin-top:3px;}
+
+  .mode-row{
+    display:flex; align-items:center; justify-content:space-between; gap:8px;
+    padding:8px 10px; border:1px solid var(--line); border-radius:10px; background:var(--ink);
+    margin-bottom:6px;
+  }
+  .mode-row .ml{display:flex; flex-direction:column; gap:2px;}
+  .mode-row .ml em{font-style:normal; font-family:'IBM Plex Mono',monospace; font-size:9px; letter-spacing:.14em; text-transform:uppercase; color:var(--cream-faint);}
+  .mode-row .ml b{font-size:12px; font-weight:600; color:var(--cream);}
+  .toggle{width:34px; height:19px; border-radius:20px; background:var(--brass); position:relative; flex:none;}
+  .toggle::after{content:""; position:absolute; top:2px; right:2px; width:15px; height:15px; border-radius:50%; background:#fff;}
+
+  .sec{font-family:'IBM Plex Mono',monospace; font-size:9.5px; letter-spacing:.16em; text-transform:uppercase; color:var(--cream-faint); padding:14px 10px 6px;}
+  .sec:first-of-type{padding-top:6px;}
+  .nav{display:flex; flex-direction:column; gap:1px;}
+  .nav a{
+    display:flex; align-items:center; gap:10px; padding:7px 10px; border-radius:9px;
+    color:var(--cream-muted); text-decoration:none; font-size:12.5px; font-weight:500;
+  }
+  .nav a svg{width:15px; height:15px; flex:none; opacity:.75;}
+  .nav a:hover{background:var(--surface-2); color:var(--cream);}
+  .nav a.active{background:#17140f; color:#fff;}
+  .nav a.active svg{opacity:1;}
+  .nav a .badge{margin-left:auto; font-family:'IBM Plex Mono',monospace; font-size:9.5px; font-weight:600; padding:1px 6px; border-radius:20px; background:var(--surface-3); color:var(--cream-muted);}
+  .nav a .badge.new{background:rgba(194,65,12,.12); color:var(--brass-strong);}
+  .nav a.active .badge{background:rgba(255,255,255,.16); color:#fff;}
+
+  /* ============ MAIN ============ */
+  .main{flex:1; display:flex; flex-direction:column; min-width:0;}
+  .topbar{
+    height:56px; flex:none; background:var(--surface); border-bottom:1px solid var(--line);
+    display:flex; align-items:center; gap:14px; padding:0 24px;
+  }
+  .search{
+    flex:1; max-width:440px; display:flex; align-items:center; gap:9px;
+    background:var(--ink); border:1px solid var(--line); border-radius:10px; padding:8px 12px; color:var(--cream-faint);
+  }
+  .search svg{width:15px; height:15px;}
+  .search input{flex:1; border:none; background:none; outline:none; font-family:'Onest',sans-serif; font-size:13px; color:var(--cream);}
+  .search input::placeholder{color:var(--cream-faint);}
+  .search .kbd{font-family:'IBM Plex Mono',monospace; font-size:10px; padding:2px 6px; border:1px solid var(--line-strong); border-radius:5px; color:var(--cream-faint);}
+  .spacer{flex:1;}
+  .pill-mode{display:flex; align-items:center; gap:7px; font-family:'IBM Plex Mono',monospace; font-size:11px; font-weight:500; letter-spacing:.04em; color:var(--brass-strong); background:rgba(194,65,12,.10); border:1px solid rgba(194,65,12,.20); padding:6px 11px; border-radius:20px;}
+  .pill-mode .dot{width:7px; height:7px; border-radius:50%; background:var(--brass);}
+  .team{display:flex; align-items:center; gap:8px; padding:5px 10px 5px 6px; border:1px solid var(--line); border-radius:20px;}
+  .team .av{width:24px; height:24px; border-radius:50%; background:linear-gradient(150deg,var(--brass-glow),var(--brass-strong)); color:#fff; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:12px;}
+  .team span{font-size:12.5px; font-weight:500; color:var(--cream);}
+
+  /* ============ CONTENT ============ */
+  .content{flex:1; overflow:hidden; padding:18px 24px 16px;}
+  .pagehead{display:flex; align-items:flex-end; justify-content:space-between; gap:16px; margin-bottom:14px;}
+  .pagehead h1{font-family:'Unbounded',sans-serif; font-size:26px; font-weight:700; color:var(--cream); letter-spacing:-.01em; margin:6px 0 4px;}
+  .pagehead p{font-size:13px; color:var(--cream-muted); max-width:560px;}
+  .btn-secondary{display:flex; align-items:center; gap:8px; background:var(--surface); border:1px solid var(--line-strong); color:var(--cream); font-family:'Onest',sans-serif; font-size:13px; font-weight:600; padding:9px 15px; border-radius:10px; cursor:pointer;}
+  .btn-secondary svg{width:15px; height:15px;}
+
+  .composer{display:grid; grid-template-columns:1.6fr 1fr; gap:20px; align-items:start;}
+  .col{display:flex; flex-direction:column; gap:12px; min-width:0;}
+
+  .card{background:var(--surface); border:1px solid var(--line); border-radius:14px; padding:14px;}
+  .card-head{display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:11px;}
+  .card-head .lbl{display:flex; align-items:center; gap:8px;}
+  .card-head .num{font-family:'IBM Plex Mono',monospace; font-size:10px; color:var(--brass); border:1px solid rgba(194,65,12,.25); border-radius:6px; padding:1px 5px;}
+  .ghost-btn{display:flex; align-items:center; gap:6px; background:none; border:1px dashed var(--line-strong); color:var(--cream-muted); font-family:'Onest',sans-serif; font-size:11.5px; font-weight:600; padding:6px 11px; border-radius:9px; cursor:pointer;}
+  .ghost-btn svg{width:13px; height:13px;}
+  .link-ai{display:flex; align-items:center; gap:6px; background:none; border:none; color:var(--brass); font-family:'Onest',sans-serif; font-size:12px; font-weight:600; cursor:pointer;}
+  .link-ai svg{width:13px; height:13px;}
+
+  /* ===== VIDEO LIBRARY (the redesign) ===== */
+  .lib-grid{display:grid; grid-template-columns:1fr 1fr; gap:8px;}
+  .vrow{
+    display:flex; align-items:center; gap:11px; padding:8px 11px 8px 9px;
+    background:var(--surface); border:1px solid var(--line); border-radius:11px;
+    position:relative; cursor:pointer; transition:background .12s;
+  }
+  .vrow:hover{background:var(--surface-2);}
+  .vthumb{
+    width:30px; height:50px; border-radius:6px; background:var(--poster); flex:none;
+    position:relative; overflow:hidden; box-shadow:inset 0 0 0 1px rgba(0,0,0,.06);
+  }
+  .vthumb .dur{
+    position:absolute; bottom:3px; left:50%; transform:translateX(-50%);
+    font-family:'IBM Plex Mono',monospace; font-size:8px; font-weight:600; color:#fff;
+    background:rgba(20,16,11,.82); padding:1px 4px; border-radius:4px; white-space:nowrap;
+  }
+  .vmeta{min-width:0; flex:1;}
+  .vmeta .nm{font-size:12.5px; font-weight:600; color:var(--cream); line-height:1.2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .vmeta .sub{font-family:'IBM Plex Mono',monospace; font-size:9.5px; color:var(--cream-faint); margin-top:3px; letter-spacing:.02em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .vprice{font-family:'IBM Plex Mono',monospace; font-size:12px; font-weight:600; color:var(--cream); flex:none; padding-left:4px;}
+
+  /* selected spotlight */
+  .vrow.sel{background:rgba(194,65,12,.06); border-color:rgba(194,65,12,.45); box-shadow:inset 3px 0 0 var(--brass);}
+  .vrow.sel .vthumb{width:34px; height:56px;}
+  .vrow.sel .nm{color:var(--brass-strong); font-weight:700;}
+  .vrow.sel .vprice{color:var(--brass-strong);}
+  .vcheck{position:absolute; top:7px; right:8px; width:17px; height:17px; border-radius:50%; background:var(--brass); display:flex; align-items:center; justify-content:center;}
+  .vcheck svg{width:10px; height:10px; stroke:#fff; stroke-width:3;}
+  .vrow .vprice.shift{margin-right:16px;}
+
+  /* uploaded (no product) */
+  .vrow.up .vthumb{filter:saturate(.55) brightness(.95);}
+  .vrow.up .nm{color:var(--cream-muted);}
+  .vrow.up .tag{font-family:'IBM Plex Mono',monospace; font-size:8.5px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--success); background:rgba(21,128,61,.10); border:1px solid rgba(21,128,61,.25); padding:1px 5px; border-radius:5px;}
+  .vlink{font-family:'Onest',sans-serif; font-size:10.5px; font-weight:600; color:var(--brass); flex:none;}
+
+  /* folded "Продукт" confirmation strip */
+  .picked{
+    display:flex; align-items:center; gap:10px; margin-top:10px; padding:9px 11px;
+    background:rgba(194,65,12,.05); border:1px solid rgba(194,65,12,.18); border-radius:10px;
+  }
+  .picked .sw{width:28px; height:28px; border-radius:7px; background:var(--poster); flex:none; display:flex; align-items:center; justify-content:center; font-family:'IBM Plex Mono',monospace; font-size:10px; font-weight:600; color:#3a2410; box-shadow:inset 0 0 0 1px rgba(0,0,0,.08);}
+  .picked .pt{min-width:0; flex:1;}
+  .picked .pt .e{font-family:'IBM Plex Mono',monospace; font-size:9px; letter-spacing:.12em; text-transform:uppercase; color:var(--brass); margin-bottom:2px;}
+  .picked .pt .v{font-size:12px; font-weight:600; color:var(--cream); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .picked .pp{font-family:'IBM Plex Mono',monospace; font-size:12px; font-weight:600; color:var(--brass-strong); flex:none;}
+
+  /* ===== CHANNEL ===== */
+  .pills{display:flex; gap:8px;}
+  .pill{
+    flex:1; display:flex; align-items:center; justify-content:center; gap:8px; padding:9px 10px;
+    border:1px solid var(--line-strong); border-radius:10px; background:var(--surface);
+    font-size:12.5px; font-weight:600; color:var(--cream-muted); cursor:pointer; position:relative;
+  }
+  .pill .ic{width:9px; height:9px; border-radius:3px;}
+  .pill.ig .ic{background:linear-gradient(135deg,#f9ce34,#ee2a7b,#6228d7);}
+  .pill.fb .ic{background:#1877f2;}
+  .pill.tt .ic{background:#111;}
+  .pill.on{border-color:rgba(194,65,12,.45); background:rgba(194,65,12,.07); color:var(--brass-strong);}
+  .pill .chk{width:14px; height:14px; border-radius:50%; background:var(--brass); display:flex; align-items:center; justify-content:center; margin-left:1px;}
+  .pill .chk svg{width:8px; height:8px; stroke:#fff; stroke-width:3;}
+
+  /* ===== TEXT ===== */
+  textarea{width:100%; height:58px; resize:none; border:1px solid var(--line); border-radius:10px; background:var(--ink); padding:10px 11px; font-family:'Onest',sans-serif; font-size:12.5px; color:var(--cream); outline:none; line-height:1.45;}
+  textarea::placeholder{color:var(--cream-faint);}
+
+  /* ===== SCHEDULE ===== */
+  .chips{display:flex; flex-wrap:wrap; gap:7px;}
+  .chip{font-size:12px; font-weight:600; color:var(--cream-muted); border:1px solid var(--line-strong); background:var(--surface); padding:7px 12px; border-radius:20px; cursor:pointer;}
+  .chip.on{background:rgba(194,65,12,.08); border-color:rgba(194,65,12,.40); color:var(--brass-strong);}
+  .sched-sum{margin-top:10px; font-size:12px; color:var(--cream-muted); display:flex; align-items:center; gap:7px;}
+  .sched-sum b{color:var(--cream); font-weight:600;}
+  .sched-sum .clk{width:6px; height:6px; border-radius:50%; background:var(--brass);}
+
+  /* ===== ACTION BAR ===== */
+  .actionbar{display:flex; align-items:center; gap:14px; padding:13px 14px; background:var(--surface); border:1px solid var(--line); border-radius:14px;}
+  .btn-primary{display:flex; align-items:center; gap:9px; background:var(--brass); color:#fff; border:none; font-family:'Onest',sans-serif; font-size:13.5px; font-weight:700; padding:11px 20px; border-radius:11px; cursor:pointer; box-shadow:0 1px 0 rgba(154,52,18,.5);}
+  .btn-primary svg{width:15px; height:15px; stroke:#fff;}
+  .ab-note{font-size:11.5px; color:var(--cream-faint); display:flex; align-items:center; gap:7px;}
+  .ab-note .d{width:6px; height:6px; border-radius:50%; background:var(--brass);}
+
+  /* ===== RIGHT: PHONE PREVIEW ===== */
+  .phone-card{padding:14px;}
+  .phone{margin:2px auto 0; width:200px; border:1px solid var(--line-strong); border-radius:18px; overflow:hidden; background:#fff; box-shadow:0 8px 24px -16px rgba(23,20,15,.4);}
+  .ig-head{display:flex; align-items:center; gap:8px; padding:9px 10px;}
+  .ig-head .av{width:24px; height:24px; border-radius:50%; background:linear-gradient(150deg,var(--brass-glow),var(--brass-strong)); flex:none;}
+  .ig-head .who{line-height:1.25; flex:1; min-width:0;}
+  .ig-head .who b{font-size:11.5px; font-weight:700; color:var(--cream); display:block;}
+  .ig-head .who small{font-size:9.5px; color:var(--cream-faint); display:block;}
+  .ig-head .dots{color:var(--cream-faint); font-size:15px; letter-spacing:1px; line-height:.5;}
+  .ig-media{height:330px; background:var(--poster); position:relative;}
+  .ig-media::after{content:""; position:absolute; inset:0; background:radial-gradient(120% 80% at 30% 20%, rgba(255,255,255,.18), transparent 55%);}
+  .ig-actions{display:flex; align-items:center; gap:13px; padding:9px 11px 6px;}
+  .ig-actions svg{width:20px; height:20px; stroke:var(--cream); fill:none; stroke-width:1.7;}
+  .ig-actions .bm{margin-left:auto;}
+  .ig-cap{padding:0 11px 4px; font-size:11px; color:var(--cream); line-height:1.4;}
+  .ig-cap b{font-weight:700;}
+  .ig-foot{padding:6px 11px 11px; font-family:'IBM Plex Mono',monospace; font-size:9px; letter-spacing:.05em; color:var(--cream-faint); display:flex; align-items:center; gap:6px;}
+  .ig-foot .d{width:5px; height:5px; border-radius:50%; background:var(--success);}
+
+  /* ===== QUEUE ===== */
+  .queue{display:flex; align-items:center; gap:12px; padding:13px 14px;}
+  .queue .qic{width:34px; height:34px; border-radius:10px; background:var(--ink); border:1px solid var(--line); display:flex; align-items:center; justify-content:center; flex:none;}
+  .queue .qic svg{width:16px; height:16px; stroke:var(--cream-muted);}
+  .queue .qt{flex:1;}
+  .queue .qt .e{font-family:'IBM Plex Mono',monospace; font-size:9.5px; letter-spacing:.14em; text-transform:uppercase; color:var(--cream-faint);}
+  .queue .qt .v{font-size:13px; font-weight:600; color:var(--cream); margin-top:2px;}
+  .queue .qcount{font-family:'Unbounded',sans-serif; font-size:22px; font-weight:700; color:var(--cream); line-height:1;}
+</style>
+</head>
+<body>
+<div id="frame">
+
+  <!-- ============ SIDEBAR ============ -->
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="logo"><span></span></div>
+      <div class="wm"><b>DRINKBRING</b><small>CONTROL</small></div>
+    </div>
+
+    <div class="sec">Режим</div>
+    <div class="mode-row">
+      <div class="ml"><em>Режим</em><b>Тренировка</b></div>
+      <div class="toggle"></div>
+    </div>
+
+    <div class="sec">Операции</div>
+    <nav class="nav">
+      <a><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2 6 4-14 2 8h6"/></svg>Пулс</a>
+      <a><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>Каталог <span class="badge">61</span></a>
+      <a><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>Конкуренти</a>
+      <a class="active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="12" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><path d="M8.6 10.7l6.8-3.4M8.6 13.3l6.8 3.4"/></svg>Социални</a>
+      <a><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h11l3 3v15H5z"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>Блог</a>
+    </nav>
+
+    <div class="sec">Растеж</div>
+    <nav class="nav">
+      <a><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M10 9l5 3-5 3z" fill="currentColor" stroke="none"/></svg>Видео студио <span class="badge new">НОВО</span></a>
+      <a><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Дайджест</a>
+      <a><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 8v8M9.5 10.5h3.5a1.5 1.5 0 010 3H9.5"/></svg>Баланс</a>
+    </nav>
+
+    <div class="sec">Инструменти</div>
+    <nav class="nav">
+      <a><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>Дневник</a>
+      <a><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>Настройки</a>
+    </nav>
+  </aside>
+
+  <!-- ============ MAIN ============ -->
+  <div class="main">
+
+    <!-- TOPBAR -->
+    <div class="topbar">
+      <div class="search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/></svg>
+        <input placeholder="Търси…">
+        <span class="kbd">⌘K</span>
+      </div>
+      <div class="spacer"></div>
+      <div class="pill-mode"><span class="dot"></span>Тренировка</div>
+      <div class="team"><span>Екип на DrinkBring</span><div class="av">Е</div></div>
+    </div>
+
+    <!-- CONTENT -->
+    <div class="content">
+
+      <div class="pagehead">
+        <div>
+          <div class="eyebrow">Социални</div>
+          <h1>Публикувай видео</h1>
+          <p>Избери готов клип, напиши текста и насрочи кога да излезе. Всичко тръгва от един екран.</p>
+        </div>
+        <button class="btn-secondary">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3l5 5L8 21H3v-5z"/><path d="M14 5l5 5"/></svg>
+          Текстова публикация
+        </button>
+      </div>
+
+      <div class="composer">
+
+        <!-- ===== LEFT: CONFIG ===== -->
+        <div class="col">
+
+          <!-- (1) VIDEO LIBRARY -->
+          <div class="card">
+            <div class="card-head">
+              <div class="lbl"><span class="num">01</span><span class="eyebrow">Избери видео</span></div>
+              <button class="ghost-btn">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V6M6 11l6-6 6 6"/></svg>
+                Качи видео
+              </button>
+            </div>
+
+            <div class="lib-grid">
+
+              <!-- SELECTED spotlight -->
+              <div class="vrow sel">
+                <div class="vthumb"><span class="dur">41с</span></div>
+                <div class="vmeta">
+                  <div class="nm">Carsebridge 43Yr Special Release</div>
+                  <div class="sub">CARSEBRIDGE · WHISKY</div>
+                </div>
+                <div class="vprice shift">€189.00</div>
+                <div class="vcheck"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l4 4 10-10"/></svg></div>
+              </div>
+
+              <div class="vrow">
+                <div class="vthumb"><span class="dur">24с</span></div>
+                <div class="vmeta">
+                  <div class="nm">Beluga</div>
+                  <div class="sub">BELUGA · VODKA 1л</div>
+                </div>
+                <div class="vprice">€24.90</div>
+              </div>
+
+              <div class="vrow">
+                <div class="vthumb"><span class="dur">30с</span></div>
+                <div class="vmeta">
+                  <div class="nm">Hibiki Harmony</div>
+                  <div class="sub">HIBIKI · WHISKY</div>
+                </div>
+                <div class="vprice">€92.00</div>
+              </div>
+
+              <div class="vrow">
+                <div class="vthumb"><span class="dur">33с</span></div>
+                <div class="vmeta">
+                  <div class="nm">Don Julio 1942</div>
+                  <div class="sub">DON JULIO · TEQUILA</div>
+                </div>
+                <div class="vprice">€159.00</div>
+              </div>
+
+              <div class="vrow">
+                <div class="vthumb"><span class="dur">27с</span></div>
+                <div class="vmeta">
+                  <div class="nm">Monkey 47</div>
+                  <div class="sub">MONKEY 47 · GIN</div>
+                </div>
+                <div class="vprice">€44.00</div>
+              </div>
+
+              <!-- uploaded, no product -->
+              <div class="vrow up">
+                <div class="vthumb"><span class="dur">18с</span></div>
+                <div class="vmeta">
+                  <div class="nm" style="display:flex; align-items:center; gap:6px;">Качено видео <span class="tag">качено</span></div>
+                  <div class="sub">БЕЗ ПРОДУКТ</div>
+                </div>
+                <div class="vlink">Свържи продукт</div>
+              </div>
+
+            </div>
+
+            <!-- folded Продукт confirmation -->
+            <div class="picked">
+              <div class="sw">CA</div>
+              <div class="pt">
+                <div class="e">Избран продукт</div>
+                <div class="v">Carsebridge 43Yr Special Release · whisky · 41с</div>
+              </div>
+              <div class="pp">€189.00</div>
+            </div>
+          </div>
+
+          <!-- (2) CHANNEL -->
+          <div class="card">
+            <div class="card-head">
+              <div class="lbl"><span class="num">02</span><span class="eyebrow">Канал</span></div>
+            </div>
+            <div class="pills">
+              <div class="pill ig on"><span class="ic"></span>Instagram<span class="chk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l4 4 10-10"/></svg></span></div>
+              <div class="pill fb"><span class="ic"></span>Facebook</div>
+              <div class="pill tt"><span class="ic"></span>TikTok</div>
+            </div>
+          </div>
+
+          <!-- (3) TEXT -->
+          <div class="card">
+            <div class="card-head">
+              <div class="lbl"><span class="num">03</span><span class="eyebrow">Текст на поста</span></div>
+              <button class="link-ai">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8z"/><path d="M18 15l.9 2.1L21 18l-2.1.9L18 21l-.9-2.1L15 18l2.1-.9z"/></svg>
+                Напиши с AI
+              </button>
+            </div>
+            <textarea placeholder="Разкажи историята на бутилката, кое я прави специална и защо точно сега…"></textarea>
+          </div>
+
+          <!-- (4) SCHEDULE -->
+          <div class="card">
+            <div class="card-head">
+              <div class="lbl"><span class="num">04</span><span class="eyebrow">Кога да излезе?</span></div>
+            </div>
+            <div class="chips">
+              <div class="chip on">Следващ слот</div>
+              <div class="chip">Довечера 19:00</div>
+              <div class="chip">Утре 09:00</div>
+              <div class="chip">Уикенд 11:00</div>
+              <div class="chip">Друг час…</div>
+            </div>
+            <div class="sched-sum"><span class="clk"></span>Излиза: <b>следващ свободен слот (днес ~17:40)</b></div>
+          </div>
+
+          <!-- (5) ACTION BAR -->
+          <div class="actionbar">
+            <button class="btn-primary">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l4 4 10-10"/></svg>
+              Създай чернова
+            </button>
+            <div class="ab-note"><span class="d"></span>Тренировка · нищо не излиза наживо</div>
+          </div>
+
+        </div>
+
+        <!-- ===== RIGHT: PREVIEW + QUEUE ===== -->
+        <div class="col">
+
+          <div class="card phone-card">
+            <div class="eyebrow faint" style="margin-bottom:11px;">Преглед на живо</div>
+            <div class="phone">
+              <div class="ig-head">
+                <div class="av"></div>
+                <div class="who"><b>drinkbring</b><small>Sofia · спонсорирано</small></div>
+                <div class="dots">⋯</div>
+              </div>
+              <div class="ig-media"></div>
+              <div class="ig-actions">
+                <svg viewBox="0 0 24 24"><path d="M12 20s-7-4.3-9.3-8.6C1.3 8.7 2.6 5.7 5.5 5.2 7.5 4.9 9 6 12 8.7 15 6 16.5 4.9 18.5 5.2c2.9.5 4.2 3.5 2.8 6.2C19 15.7 12 20 12 20z"/></svg>
+                <svg viewBox="0 0 24 24"><path d="M21 12a8.5 8.5 0 01-12 7.7L3 21l1.3-6A8.5 8.5 0 1121 12z"/></svg>
+                <svg viewBox="0 0 24 24"><path d="M22 3L11 14M22 3l-7 18-4-7-7-4z"/></svg>
+                <svg class="bm" viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4-6 4z"/></svg>
+              </div>
+              <div class="ig-cap"><b>drinkbring</b> Рядко издание, 43 години в дъбова бъчва. Carsebridge 43Yr…</div>
+              <div class="ig-foot"><span class="d"></span>следващ слот в опашката</div>
+            </div>
+          </div>
+
+          <div class="card queue">
+            <div class="qic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg></div>
+            <div class="qt"><div class="e">Опашка</div><div class="v">0 насрочени · 0 чернови</div></div>
+            <div class="qcount">0</div>
+          </div>
+
+        </div>
+
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>
