@@ -9,6 +9,7 @@
  */
 import { parseSheetBuffer } from "@/lib/sheet-parser";
 import { findCatalogDuplicates } from "@/lib/catalog-dedup";
+import { getNextFreeSku } from "@/lib/cloudcart";
 import { getAuthUser, unauthorized } from "@/lib/auth";
 import { logActivity } from "@/lib/activity-log";
 
@@ -52,6 +53,19 @@ export async function POST(req: Request) {
       alternatives: dups[i]?.alternatives ?? [],
     }));
     const duplicateCount = rows.filter((r) => r.duplicate).length;
+
+    // Offer sheets carry no КОД column — prefill by continuing the store's own
+    // Microinvest code sequence (next free number from the live variants), so
+    // the review's КОД column is never empty. Editable in the UI; best-effort
+    // (a CloudCart hiccup just leaves the codes blank, never blocks the upload).
+    if (rows.some((r) => !r.sku)) {
+      let nextSku = await getNextFreeSku();
+      if (nextSku != null) {
+        for (const r of rows) {
+          if (!r.sku) r.sku = String(nextSku++);
+        }
+      }
+    }
 
     await logActivity({
       action: "catalog.upload",

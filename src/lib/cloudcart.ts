@@ -277,6 +277,36 @@ export async function getProductWithVariant(id: string | number): Promise<{
 }
 
 /**
+ * The next free product code (КОД / variant SKU), continuing the store's own
+ * numbering. DrinkBring's codes come from Frina's Microinvest nomenclature —
+ * one global ascending integer sequence typed into each variant's `sku`
+ * (verified live 2026-07-06: the newest variants run 24261, 24262 … 24270,
+ * +1 per variant). Offer sheets carry no codes, so the upload prefills the
+ * review's КОД column by continuing that sequence.
+ *
+ * Reads the newest 100 variants (codes ascend with creation time, so the max
+ * lives there) and returns max+1. Best-effort: null on any failure — the
+ * reviewer can always type a code by hand.
+ */
+export async function getNextFreeSku(): Promise<number | null> {
+  try {
+    const e = env();
+    const res = await fetchJSON<CcListResponse<{ sku?: string | null }>>(
+      `${e.base}/variants?page%5Bsize%5D=100&sort=-id`,
+      e.key,
+    );
+    let max = 0;
+    for (const v of res.data) {
+      const sku = v.attributes?.sku;
+      if (sku && /^\d+$/.test(sku)) max = Math.max(max, Number(sku));
+    }
+    return max > 0 ? max + 1 : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * PATCH one variant's price (in stotinki). Only ever called from the price
  * approval modal — same posture as patchProductDescription: never bulk,
  * one variant per call.
