@@ -3,6 +3,7 @@ import { Sidebar } from "@/components/layout/sidebar";
 import { Topbar } from "@/components/layout/topbar";
 import { getQueueCounts } from "@/lib/pulse-metrics";
 import { isLiveMode } from "@/lib/app-settings";
+import { getCurrentProfile } from "@/lib/auth";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 
 async function getUserEmail(): Promise<string | null> {
@@ -24,11 +25,14 @@ export default async function DashboardLayout({
   children: React.ReactNode;
 }) {
   // Cheap head-count queries + auth lookup + live-mode flag, in parallel.
-  const [userEmail, queueCounts, liveMode] = await Promise.all([
+  const [userEmail, queueCounts, liveMode, profile] = await Promise.all([
     getUserEmail(),
     getQueueCounts(),
     isLiveMode(),
+    getCurrentProfile(),
   ]);
+  // Owners can flip test↔live straight from the sidebar chip.
+  const canToggleMode = profile?.role === "owner" && profile.active;
 
   return (
     <LocaleProvider>
@@ -40,7 +44,12 @@ export default async function DashboardLayout({
         Към съдържанието
       </a>
       <div className="studio-grid relative flex min-h-screen">
-        <Sidebar counts={queueCounts} liveMode={liveMode} className="z-[1]" />
+        <Sidebar
+          counts={queueCounts}
+          liveMode={liveMode}
+          canToggleMode={canToggleMode}
+          className="z-[1]"
+        />
         <div className="relative z-[1] flex flex-1 flex-col min-w-0">
           <Topbar userEmail={userEmail} counts={queueCounts} liveMode={liveMode} />
           <main
