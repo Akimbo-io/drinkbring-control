@@ -21,6 +21,13 @@ export type StudioStyle = {
 
 export const STUDIO_STYLES: StudioStyle[] = [
   {
+    id: "story",
+    label: "История на марката",
+    description: "Истинската история на марката, като късометражен филм.",
+    preview: "/studio/styles/story.jpg",
+    tile: "bg-[linear-gradient(160deg,#3a2f1c,#1a130a)]",
+  },
+  {
     id: "drops",
     label: "Капки и лед",
     description: "Едри кадри: запотено стъкло, лед и наливане.",
@@ -35,13 +42,6 @@ export const STUDIO_STYLES: StudioStyle[] = [
     tile: "bg-[linear-gradient(165deg,#3a352e,#191512)]",
   },
   {
-    id: "lux",
-    label: "Луксозен фон",
-    description: "Класическата визия: топла кинематографична история.",
-    preview: "/studio/styles/lux.jpg",
-    tile: "bg-[linear-gradient(160deg,#3a2f1c,#1a130a)]",
-  },
-  {
     id: "cocktail",
     label: "Коктейл рецепта",
     description: "Кратки стъпки за коктейл с продукта, стъпка по стъпка.",
@@ -50,8 +50,8 @@ export const STUDIO_STYLES: StudioStyle[] = [
   },
 ];
 
-/** Server-side default: the historical look, used when no/invalid style is sent. */
-export const DEFAULT_STYLE_ID = "lux";
+/** Server-side default: the flagship story treatment, used when no/invalid style is sent. */
+export const DEFAULT_STYLE_ID = "story";
 
 export function isStudioStyleId(id: unknown): id is string {
   return typeof id === "string" && STUDIO_STYLES.some((s) => s.id === id);

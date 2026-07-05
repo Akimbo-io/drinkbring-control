@@ -54,18 +54,21 @@ RULES
   authentic craft and origin atmosphere WITHOUT inventing false specific claims
   (no fake dates, names, awards).
 - For each beat return:
-  - "scene": an English visual description of ONE cinematic still. Photoreal,
+  - "scenes": a list of 1-3 English visual descriptions, one per cinematic still.
+    Most beats have exactly 1; give 2-3 only when the beat's narration is long,
+    so no single image lingers on screen. The FINAL beat has exactly 1. Photoreal,
     period/region accurate, vertical composition. NO text, letters, words, logos,
-    captions or watermarks anywhere in the image. (The reveal beat may show the
+    captions or watermarks anywhere in any image. (The reveal beat may show the
     bottle and its real label.)
-  - "vo": ONE spoken Bulgarian sentence, 10-22 words, that a narrator reads aloud.
-  - "caption": the same idea as clean WRITTEN Bulgarian for on-screen subtitles,
-    max ~90 characters. You may use a single "\\N" to break two short lines.
+  - "vo": the spoken Bulgarian narration a narrator reads aloud (one sentence,
+    10-22 words, unless the story rule above says otherwise).
+  - "caption": the same idea as clean WRITTEN Bulgarian for on-screen subtitles.
+    You may use a single "\\N" to break two short lines.
 - Keep numbers/years spoken naturally in "vo"; "caption" is the written form.
 - Never use em dashes in "vo" or "caption" — use commas or a full stop instead.
 
 Return STRICT JSON only, no prose, in exactly this shape:
-{{"beats": [{{"scene": "...", "vo": "...", "caption": "..."}}, ...]}}"""
+{{"beats": [{{"scenes": ["..."], "vo": "...", "caption": "..."}}, ...]}}"""
 
 
 def _extract_json(text: str) -> dict:
@@ -147,12 +150,20 @@ def generate_storyboard(product: dict, n: int = 6, story_rule: str | None = None
         # tolerate off-by-a-bit but require the reveal beat
         if not beats:
             raise ValueError("model returned no beats")
-    # normalise
+    # normalise (accept the legacy single-"scene" shape too)
     out = []
     for i, b in enumerate(beats):
+        scenes = b.get("scenes")
+        if not isinstance(scenes, list):
+            scenes = [b.get("scene") or ""]
+        scenes = [s.strip() for s in scenes if isinstance(s, str) and s.strip()][:3]
+        if not scenes:
+            raise ValueError(f"beat {i + 1} has no scenes")
+        if i == len(beats) - 1:
+            scenes = scenes[:1]  # the reveal is always a single faithful shot
         out.append({
             "id": i + 1,
-            "scene": (b.get("scene") or "").strip(),
+            "scenes": scenes,
             "vo": (b.get("vo") or "").strip(),
             "caption": (b.get("caption") or "").strip(),
         })

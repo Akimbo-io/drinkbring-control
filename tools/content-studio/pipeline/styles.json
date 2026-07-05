@@ -1,19 +1,23 @@
 {
-  "_comment": "Single source of truth for the Video Studio render styles. `suffix` is the visual grade appended to every image prompt (keeps the whole set looking like one film). `story` replaces the storyboard's default heritage story rule — null means the classic origin-story structure. `{n_minus_1}` is expanded by gen_storyboard.py. Consumed by pipeline/generate.py and scripts/gen-style-previews.mjs; UI copy lives in src/lib/studio-styles.ts.",
-  "lux": {
-    "suffix": " Cinematic documentary still, warm amber color grade, soft volumetric light, fine 35mm film grain, shallow depth of field, muted earthy tones, photoreal, vertical composition.",
-    "story": null
+  "_comment": "Single source of truth for the Video Studio render styles. `suffix` is the visual grade appended to every image prompt. `story` replaces the storyboard's default story rule (may contain \\n- continuation bullets); null means the default. `voice` optionally overrides the ElevenLabs voice per style. `{n_minus_1}` is expanded by gen_storyboard.py. Consumed by pipeline/generate.py and scripts/gen-style-previews.mjs; UI copy lives in src/lib/studio-styles.ts. `story` is the flagship: the hand-crafted DrinkBring / Yoichi treatment (tools/content-studio/product-story-kit/APPROACH.md) turned into rules.",
+  "story": {
+    "suffix": " Cinematic documentary still, warm amber color grade, soft volumetric light, fine 35mm film grain, shallow depth of field, muted earthy tones, photoreal, period-accurate, vertical composition.",
+    "story": "Beats 1..{n_minus_1} tell the TRUE origin story of this brand as a heritage documentary, with a dramatic arc: origin, the turning point, the struggle or sacrifice, the payoff, the product today. Use the real founders' names, real years and real places when you are confident they are accurate; specific always beats generic, but NEVER invent facts. Do NOT show the bottle in these beats.\n- For this film \"vo\" is one or two flowing sentences per beat, 15-40 words, warm, calm and emotional, a storyteller and not an ad.\n- Give a beat 2-3 \"scenes\" when its narration is long so no image lingers; 1 scene for short beats; at most 12 scenes in total.\n- \"caption\" is a lightly TRIMMED version of the \"vo\" that keeps its power.",
+    "voice": { "voice_id": "08byaf26Bs1dy0wgZhMu", "stability": 0.55, "speed": 0.98 }
   },
   "drops": {
     "suffix": " High-speed macro beverage photography, ice-cold glass covered in condensation droplets, cracked ice, frozen splash, dramatic dark background, crisp rim light, ultra sharp, photoreal, vertical composition.",
-    "story": "Beats 1..{n_minus_1} are close-up sensory drink moments in the present tense: condensation beading on glass, ice cracking as it drops in, the slow pour, the swirl, the first sip. Appetite over heritage; short vivid sentences. Bottles in these beats stay anonymous with no readable label."
+    "story": "Beats 1..{n_minus_1} are close-up sensory drink moments in the present tense: condensation beading on glass, ice cracking as it drops in, the slow pour, the swirl, the first sip. Appetite over heritage; short vivid sentences. Bottles in these beats stay anonymous with no readable label.",
+    "voice": { "voice_id": "08byaf26Bs1dy0wgZhMu", "stability": 0.55, "speed": 0.98 }
   },
   "min": {
     "suffix": " Minimalist studio product photography, seamless muted single-color backdrop, soft diffused light, generous negative space, restrained elegant composition, photoreal, vertical composition.",
-    "story": "Beats 1..{n_minus_1} are quiet minimal still-life scenes: a single object, an empty surface, one gesture, generous negative space. Calm short sentences about purity, craft and simplicity. Do NOT show the bottle in these beats."
+    "story": "Beats 1..{n_minus_1} are quiet minimal still-life scenes: a single object, an empty surface, one gesture, generous negative space. Calm short sentences about purity, craft and simplicity. Do NOT show the bottle in these beats.",
+    "voice": { "voice_id": "08byaf26Bs1dy0wgZhMu", "stability": 0.55, "speed": 0.98 }
   },
   "cocktail": {
     "suffix": " Bright professional bar photography, fresh garnishes and bar tools, appetizing cocktail styling, clean backlit bar, shallow depth of field, photoreal, vertical composition.",
-    "story": "Beats 1..{n_minus_1} walk through ONE classic cocktail that genuinely uses this product: beat 1 teases the finished drink, the middle beats are the real preparation steps with real measures (ice, pour, stir or shake, garnish), spoken as friendly instructions. Captions carry the short step text. Bottles in these beats stay anonymous with no readable label."
+    "story": "Beats 1..{n_minus_1} walk through ONE classic cocktail that genuinely uses this product: beat 1 teases the finished drink, the middle beats are the real preparation steps with real measures (ice, pour, stir or shake, garnish), spoken as friendly instructions. Captions carry the short step text. Bottles in these beats stay anonymous with no readable label.",
+    "voice": { "voice_id": "08byaf26Bs1dy0wgZhMu", "stability": 0.55, "speed": 0.98 }
   }
 }

@@ -50,10 +50,12 @@ export async function POST(req: Request) {
   // so an out-of-date client still renders something sensible.
   const style = isStudioStyleId(body.style) ? body.style : DEFAULT_STYLE_ID;
 
-  // Cost scales with the beat count: one storyboard call + one kie.ai image per
-  // beat (voiceover is free-tier). Pre-flight blocks before we spawn the pipeline;
-  // the actual charge is recorded only when the pipeline reports "done" below.
-  const charge = costOfUsd(UNIT_USD.storyboard + beats * UNIT_USD.kieImage);
+  // Cost scales with the image count: one storyboard call + one kie.ai image
+  // per scene (voiceover is free-tier). A beat may carry up to 3 scenes (12
+  // total max), so gate on a conservative estimate; the actual charge below is
+  // recorded from the real image count the pipeline reports in "done".
+  const estImages = Math.min(beats + 4, 12);
+  const charge = costOfUsd(UNIT_USD.storyboard + estImages * UNIT_USD.kieImage);
   const gate = await canAfford(charge.credits);
   if (!gate.ok) return insufficientCredits(gate);
 
@@ -115,7 +117,7 @@ export async function POST(req: Request) {
   let sawDone = false;
   let cancelled = false;
   let stderrBuf = "";
-  let doneEvent: { video?: string; poster?: string; duration?: number } | null = null;
+  let doneEvent: { video?: string; poster?: string; duration?: number; images?: number } | null = null;
   let errorMsg: string | null = null;
 
   const stream = new ReadableStream<Uint8Array>({
@@ -153,6 +155,7 @@ export async function POST(req: Request) {
               video: ev.video as string,
               poster: ev.poster as string,
               duration: ev.duration as number,
+              images: ev.images as number | undefined,
             };
           } else if (ev.event === "error") {
             errorMsg = (ev.message as string) ?? null;
@@ -225,15 +228,19 @@ export async function POST(req: Request) {
               posterUrl,
               durationSec: local.duration,
             }).catch(() => {});
-            // Charge only now that the clip is truly done. We're past the request
-            // scope (no cookies), so meter with the service-role client and
-            // attribute it to the worker captured when the job started.
+            // Charge only now that the clip is truly done, from the REAL image
+            // count the pipeline reported (multi-scene beats vary it). We're
+            // past the request scope (no cookies), so meter with the
+            // service-role client and attribute it to the captured worker.
+            const actual = costOfUsd(
+              UNIT_USD.storyboard + (local.images ?? beats) * UNIT_USD.kieImage,
+            );
             await recordUsage(
               {
                 action: "video.generate",
-                credits: charge.credits,
-                rawUsd: charge.rawUsd,
-                rawEur: charge.rawEur,
+                credits: actual.credits,
+                rawUsd: actual.rawUsd,
+                rawEur: actual.rawEur,
                 entityType: "studio_job",
                 entityId: jobId,
                 entityLabel: product.name,

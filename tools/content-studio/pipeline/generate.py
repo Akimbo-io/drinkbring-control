@@ -31,12 +31,12 @@ VOICE = os.environ.get("ELEVEN_VOICE_ID", "JBFqnCBsd6RMkjVDRZzb")
 EL_MODEL = os.environ.get("ELEVEN_MODEL", "eleven_multilingual_v2")
 MUSIC_BED = (ROOT / os.environ.get("MUSIC_BED", "assets/music/bed-cinematic.mp3")).resolve()
 
-# Render styles (visual grade + story structure) live in styles.json so the
-# preview generator (scripts/gen-style-previews.mjs) and this driver can never
-# drift apart. "lux" is the original look every pre-style video used.
+# Render styles (visual grade + story structure + voice) live in styles.json so
+# the preview generator (scripts/gen-style-previews.mjs) and this driver can
+# never drift apart. "story" is the flagship: the hand-crafted Yoichi treatment.
 STYLES = json.loads((ROOT / "pipeline" / "styles.json").read_text(encoding="utf-8"))
 STYLES.pop("_comment", None)
-STYLE_BASE = STYLES["lux"]["suffix"]  # overridden per --style in main()
+STYLE_BASE = STYLES["story"]["suffix"]  # overridden per --style in main()
 # Story beats must be clean of any text so burned-in captions are the only words.
 NO_TEXT = (" Absolutely no text, no letters, no words, no captions, no logos, "
            "no watermark anywhere in the image.")
@@ -117,12 +117,12 @@ def _download(url, dest):
     dest.write_bytes(urllib.request.urlopen(req, timeout=90).read())
 
 
-def gen_image(beat, outdir, bottle_url):
-    """Submit -> poll -> download one still. Returns dest path or None."""
-    label = f"shot-{beat['id']:02d}"
-    is_reveal = beat is REVEAL_BEAT
+def gen_image(task, outdir, bottle_url):
+    """Submit -> poll -> download one still. task=(label, scene, is_reveal).
+    Returns (label, dest path or None)."""
+    label, scene, is_reveal = task
     try:
-        tid = _kie_submit(beat["scene"], files_url=bottle_url if is_reveal else None,
+        tid = _kie_submit(scene, files_url=bottle_url if is_reveal else None,
                           reveal=is_reveal)
         if not tid:
             return label, None
@@ -132,20 +132,39 @@ def gen_image(beat, outdir, bottle_url):
         dest = outdir / f"{label}.png"
         _download(url, dest)
         return label, dest
-    except Exception as e:
+    except Exception:
         return label, None
 
 
+def image_tasks(beats):
+    """Flatten beats into per-still tasks and record each beat's image labels.
+    First still keeps the classic shot-NN name; extras get shot-NNb, shot-NNc
+    (mirrors the product-story-kit convention). The reveal (single scene of the
+    last beat) is image-to-image off the real bottle photo."""
+    tasks = []
+    for bi, b in enumerate(beats):
+        labels = []
+        for si, scene in enumerate(b["scenes"]):
+            label = f"shot-{b['id']:02d}" + ("" if si == 0 else chr(97 + si))
+            labels.append(label)
+            tasks.append((label, scene, bi == len(beats) - 1))
+        b["images"] = labels
+    return tasks
+
+
 # ----------------------------------------------------------------------------- voice
-def gen_vo(beat, outdir):
+def gen_vo(beat, outdir, vcfg):
     label = f"vo-{beat['id']:02d}"
     body = json.dumps({
         "text": beat["vo"], "model_id": EL_MODEL,
-        "voice_settings": {"stability": 0.5, "similarity_boost": 0.8, "style": 0.0,
-                           "use_speaker_boost": True, "speed": 0.97},
+        "voice_settings": {"stability": vcfg.get("stability", 0.5),
+                           "similarity_boost": vcfg.get("similarity_boost", 0.8),
+                           "style": 0.0, "use_speaker_boost": True,
+                           "speed": vcfg.get("speed", 0.97)},
     }).encode()
+    voice_id = vcfg.get("voice_id") or VOICE
     req = urllib.request.Request(
-        f"https://api.elevenlabs.io/v1/text-to-speech/{VOICE}?output_format=mp3_44100_128",
+        f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}?output_format=mp3_44100_128",
         data=body, headers={"xi-api-key": EL, "Content-Type": "application/json"}, method="POST")
     dest = outdir / f"{label}.mp3"
     with urllib.request.urlopen(req, timeout=120) as r:
@@ -161,14 +180,26 @@ def probe(p):
 
 
 def build_clips(beats, outdir):
-    durs = []
+    """Flatten beats into segments (1-3 stills per beat, kit-style): a beat's
+    LEAD+vo+TAIL window is split evenly across its stills, so long narration
+    never sits on one image. Returns (durs per segment, first segment index per
+    beat, vo duration per beat)."""
     clipdir = outdir / "clips"
     clipdir.mkdir(exist_ok=True)
-    n = len(beats)
-    for i, b in enumerate(beats):
+    segments = []   # (png label, duration)
+    beat_first = []
+    vo_durs = []
+    for b in beats:
         vo = probe(outdir / f"vo-{b['id']:02d}.mp3")
-        d = round(LEAD + vo + TAIL, 3)
-        durs.append(d)
+        vo_durs.append(vo)
+        window = LEAD + vo + TAIL
+        seg = round(window / len(b["images"]), 3)
+        beat_first.append(len(segments))
+        for label in b["images"]:
+            segments.append((label, seg))
+    durs = [d for _, d in segments]
+    n = len(segments)
+    for i, (label, d) in enumerate(segments):
         F = max(1, round(d * FPS))
         last = (i == n - 1)
         if last:
@@ -187,11 +218,11 @@ def build_clips(beats, outdir):
               f"zoompan=z='{z}':x='{x}':y='{y}':d={F}:s={W}x{H}:fps={FPS},"
               f"trim=end_frame={F},format=yuv420p")
         subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-loop", "1",
-            "-i", str(outdir / f"shot-{b['id']:02d}.png"), "-r", str(FPS),
+            "-i", str(outdir / f"{label}.png"), "-r", str(FPS),
             "-filter_complex", vf, "-frames:v", str(F),
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
             str(clipdir / f"seg-{i:02d}.mp4")], check=True)
-    return durs
+    return durs, beat_first, vo_durs
 
 
 def concat_xfade(n, durs, outdir):
@@ -212,10 +243,12 @@ def concat_xfade(n, durs, outdir):
     return silent
 
 
-def mix_audio(beats, durs, outdir, silent):
-    n = len(beats)
+def mix_audio(beats, durs, beat_first, outdir, silent):
+    """durs are per SEGMENT; each beat's VO is delayed to its first segment."""
+    nseg = len(durs)
+    nb = len(beats)
     seg_start = [0.0]
-    for i in range(1, n):
+    for i in range(1, nseg):
         seg_start.append(round(seg_start[-1] + durs[i - 1] - XF, 3))
     total = round(seg_start[-1] + durs[-1], 3)
     ainputs = []
@@ -223,11 +256,11 @@ def mix_audio(beats, durs, outdir, silent):
         ainputs += ["-i", str(outdir / f"vo-{b['id']:02d}.mp3")]
     ainputs += ["-stream_loop", "-1", "-i", str(MUSIC_BED)]
     af = ""
-    for b in range(n):
-        delay = int((seg_start[b] + LEAD) * 1000)
+    for b in range(nb):
+        delay = int((seg_start[beat_first[b]] + LEAD) * 1000)
         af += f"[{b+1}:a]adelay={delay}|{delay},apad[a{b}];"
-    af += "".join(f"[a{b}]" for b in range(n)) + f"amix=inputs={n}:normalize=0:dropout_transition=0[vo];"
-    af += (f"[{n+1}:a]atrim=0:{total},volume=0.10,afade=t=in:st=0:d=2,"
+    af += "".join(f"[a{b}]" for b in range(nb)) + f"amix=inputs={nb}:normalize=0:dropout_transition=0[vo];"
+    af += (f"[{nb+1}:a]atrim=0:{total},volume=0.10,afade=t=in:st=0:d=2,"
            f"afade=t=out:st={round(total-2,2)}:d=2[mus];")
     af += "[vo][mus]amix=inputs=2:normalize=0:dropout_transition=0,alimiter=limit=0.95[mix]"
     final = outdir / "video_final.mp4"
@@ -242,7 +275,25 @@ def ts(t):
     return f"{h}:{m:02d}:{s:05.2f}"
 
 
-def burn_captions(beats, durs, seg_start, outdir, final):
+CAPTION_MAX_CHARS = 34
+
+
+def _caption_chunks(text):
+    """Split a caption into <=34-char pieces that roll with the narration
+    (the kit's build_captions logic) — long captions never wall the screen."""
+    out, cur = [], ""
+    for w in text.split(" "):
+        if cur and len(cur) + 1 + len(w) > CAPTION_MAX_CHARS:
+            out.append(cur)
+            cur = w
+        else:
+            cur = (cur + " " + w).strip()
+    if cur:
+        out.append(cur)
+    return out
+
+
+def burn_captions(beats, vo_durs, seg_start, beat_first, outdir, final):
     style = ("Style: Cap,Lora,56,&H00FFFFFF,&H00FFFFFF,&H64000000,&H00000000,"
              "0,0,0,0,100,100,0,0,1,3,0,2,120,120,170,1")
     header = (f"[Script Info]\nScriptType: v4.00+\nPlayResX: {W}\nPlayResY: {H}\n"
@@ -254,10 +305,20 @@ def burn_captions(beats, durs, seg_start, outdir, final):
               "MarginV,Effect,Text\n")
     lines = []
     for b, beat in enumerate(beats):
-        st = seg_start[b] + LEAD * 0.5
-        en = seg_start[b] + durs[b]
+        bstart = seg_start[beat_first[b]] + LEAD * 0.5
+        dur = vo_durs[b] + LEAD * 0.5 + TAIL * 0.5
         text = beat["caption"].replace("\n", "\\N")
-        lines.append(f"Dialogue: 0,{ts(st)},{ts(en)},Cap,,0,0,0,,{{\\blur7\\fad(220,220)}}{text}")
+        # honour explicit \N hard breaks; otherwise chunk to rolling pieces
+        cks = [text] if "\\N" in text else _caption_chunks(text)
+        weights = [max(1, len(c)) for c in cks]
+        tot = sum(weights)
+        acc = 0.0
+        for c, wgt in zip(cks, weights):
+            piece = dur * wgt / tot
+            st = bstart + acc
+            en = st + piece
+            acc += piece
+            lines.append(f"Dialogue: 0,{ts(st)},{ts(en)},Cap,,0,0,0,,{{\\blur7\\fad(220,220)}}{c}")
     (outdir / "captions.ass").write_text(header + "\n".join(lines) + "\n", encoding="utf-8")
     # copy font next to the ass so libass finds it via fontsdir=.
     shutil.copy(ROOT / "fonts" / "Lora.ttf", outdir / "Lora.ttf")
@@ -286,7 +347,7 @@ def main():
     ap.add_argument("--product-file", help="path to a UTF-8 JSON file (avoids argv encoding)")
     ap.add_argument("--job", required=True)
     ap.add_argument("--beats", type=int, default=6)
-    ap.add_argument("--style", default="lux", choices=sorted(STYLES.keys()))
+    ap.add_argument("--style", default="story", choices=sorted(STYLES.keys()))
     args = ap.parse_args()
 
     global STYLE_BASE
@@ -327,27 +388,29 @@ def main():
     (work / "storyboard.json").write_text(json.dumps(sb, ensure_ascii=False, indent=2), encoding="utf-8")
     emit("step", step="script", status="done", beats=len(beats))
 
-    # 2. images (parallel)
-    emit("step", step="images", status="start", total=len(beats))
+    # 2. images (parallel; one task per scene — a beat may have several stills)
+    tasks = image_tasks(beats)
+    emit("step", step="images", status="start", total=len(tasks))
     bottle_url = product.get("image")
     done_imgs = 0
     with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
-        futs = {ex.submit(gen_image, b, work, bottle_url): b for b in beats}
+        futs = {ex.submit(gen_image, t, work, bottle_url): t for t in tasks}
         for fut in concurrent.futures.as_completed(futs):
             label, dest = fut.result()
             done_imgs += 1
-            emit("progress", step="images", done=done_imgs, total=len(beats),
+            emit("progress", step="images", done=done_imgs, total=len(tasks),
                  ok=bool(dest), label=label)
-    missing = [b for b in beats if not (work / f"shot-{b['id']:02d}.png").exists()]
+    missing = [lb for lb, _, _ in tasks if not (work / f"{lb}.png").exists()]
     if missing:
         die(f"{len(missing)} image(s) failed to generate")
     emit("step", step="images", status="done")
 
     # 3. voice (sequential; free plan rate)
+    vcfg = style.get("voice") or {}
     emit("step", step="voice", status="start", total=len(beats))
     for i, b in enumerate(beats):
         try:
-            gen_vo(b, work)
+            gen_vo(b, work, vcfg)
         except urllib.error.HTTPError as e:
             die(f"TTS failed (beat {b['id']}): HTTP {e.code}: {e.read().decode()[:160]}")
         except Exception as e:
@@ -358,9 +421,9 @@ def main():
     # 4. assemble
     emit("step", step="assemble", status="start")
     try:
-        durs = build_clips(beats, work)
-        silent = concat_xfade(len(beats), durs, work)
-        final, total, seg_start = mix_audio(beats, durs, work, silent)
+        durs, beat_first, vo_durs = build_clips(beats, work)
+        silent = concat_xfade(len(durs), durs, work)
+        final, total, seg_start = mix_audio(beats, durs, beat_first, work, silent)
     except subprocess.CalledProcessError as e:
         die(f"ffmpeg assemble failed: {e}")
     emit("step", step="assemble", status="done", duration=total)
@@ -368,7 +431,7 @@ def main():
     # 5. captions + publish
     emit("step", step="captions", status="start")
     try:
-        captioned = burn_captions(beats, durs, seg_start, work, final)
+        captioned = burn_captions(beats, vo_durs, seg_start, beat_first, work, final)
         out_mp4 = pub / "final.mp4"
         shutil.copy(captioned, out_mp4)
         make_poster(captioned, pub / "poster.jpg")
@@ -380,7 +443,8 @@ def main():
          video=f"/studio/jobs/{job}/final.mp4",
          poster=f"/studio/jobs/{job}/poster.jpg",
          duration=round(total, 1),
-         beats=len(beats))
+         beats=len(beats),
+         images=len(tasks))
 
 
 if __name__ == "__main__":

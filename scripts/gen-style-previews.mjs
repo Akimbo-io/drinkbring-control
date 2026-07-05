@@ -50,7 +50,7 @@ const SCENES = {
     "An ice-cold anonymous glass bottle of premium spirit with no label, standing on wet black slate, covered in condensation droplets, cracked ice scattered around it, one ice cube splashing into a lowball glass of amber liquid beside it.",
   min:
     "A single elegant dark-glass bottle with no label, centered on a seamless warm ivory backdrop, one soft shadow, a single empty crystal glass beside it, nothing else.",
-  lux:
+  story:
     "A premium anonymous whisky bottle with no label on a dark wooden bar top beside a crystal tumbler of amber spirit, warm candlelight and golden bokeh in the background.",
   cocktail:
     "A bartender's hands garnishing a finished amber cocktail in a coupe glass with an orange twist, jigger, bar spoon and fresh citrus on the bar counter.",
