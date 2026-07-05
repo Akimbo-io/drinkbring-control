@@ -1,10 +1,9 @@
 /**
- * Daily auto-draft picker — Agent 03's "нова статия всеки ден".
- *
- * Each day the cron picks ONE brief from SEED_CALENDAR and generates a draft
- * article that waits in „Чернови" for the operator to review → add a hero →
- * publish. Nothing reaches CloudCart automatically (publish keeps its own
- * approval gate).
+ * Auto-draft picker — Agent 03. Cadence lives in pg_cron (db/043: twice a
+ * week, Tue & Fri 04:00 UTC), not here — each run picks ONE brief from
+ * SEED_CALENDAR and generates a draft article that waits in „Чернови" for the
+ * operator to review → add a hero → publish. Nothing reaches CloudCart
+ * automatically (publish keeps its own approval gate).
  *
  * Picking strategy:
  *   - First pass: the first seed brief whose keyword has no post yet, so the
@@ -44,6 +43,10 @@ export type AutoDraftSummary = {
    *  draft (text-only). `charge` is the real image spend the cron route meters as
    *  system spend. */
   image?: { ok: boolean; imagesOk?: number; charge?: Charge; error?: string };
+  /** Self-heal: a prior run killed at the 300s cap can leave an AI draft
+   *  coverless. When one exists, this run repairs it INSTEAD of drafting a new
+   *  article (one image job per invocation is what fits the cap). */
+  healed?: { id: number; title: string | null; ok: boolean; imagesOk?: number; charge?: Charge; error?: string };
 };
 
 function sofiaDate(): string {
@@ -111,6 +114,39 @@ export async function generateDailyDraft(
   }
 
   const today = sofiaDate();
+
+  // Self-heal BEFORE anything else: a previous run killed at Vercel's 300s cap
+  // (kie cover renders can run past 5 minutes) leaves an AI draft with no
+  // cover. Repair the oldest one and STOP — one image job per invocation is
+  // exactly what fits the cap, and running two is how those runs died. The
+  // next scheduled run drafts the new article.
+  const { data: baldRow } = await sb
+    .from("blog_posts")
+    .select("id, title")
+    .eq("status", "draft")
+    .eq("source", "ai")
+    .is("cover_image_url", null)
+    .order("created_at", { ascending: true })
+    .limit(1)
+    .maybeSingle();
+  const bald = baldRow as { id: number; title: string | null } | null;
+  if (bald) {
+    let healed: AutoDraftSummary["healed"];
+    try {
+      const img = await generatePostImages(bald.id);
+      healed = img.ok
+        ? { id: bald.id, title: bald.title, ok: true, imagesOk: img.meta.imagesOk, charge: img.charge }
+        : { id: bald.id, title: bald.title, ok: false, error: img.error };
+    } catch (e) {
+      healed = { id: bald.id, title: bald.title, ok: false, error: (e as Error).message };
+    }
+    return {
+      ok: healed.ok,
+      enabled,
+      skipped: "излекувана чернова без корица — нова статия при следващия пуск",
+      healed,
+    };
+  }
 
   // Recent posts: enough history to know which seed topics are covered and to
   // detect today's auto-draft. 500 rows >> the 24-entry calendar.
