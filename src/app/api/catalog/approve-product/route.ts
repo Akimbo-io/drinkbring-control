@@ -90,7 +90,8 @@ export async function POST(req: Request) {
   }
 
   if (action === "create") {
-    const categoryId = Number(p.categoryId) || resolveCategoryId(p.category ?? null);
+    const categoryId =
+      Number(p.categoryId) || resolveCategoryId(p.category ?? null, null, p.name);
     try {
       const result = await createProduct(
         {

@@ -123,7 +123,7 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
           name: r.name,
           sku: r.sku,
           category: r.category,
-          categoryId: resolveCategoryId(r.category, r.country),
+          categoryId: resolveCategoryId(r.category, r.country, r.name),
           price: r.price,
           specs: r.specs,
           duplicate: r.duplicate ?? null,
