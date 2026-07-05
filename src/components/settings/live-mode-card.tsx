@@ -87,9 +87,13 @@ export function LiveModeCard({
 
   return (
     <Card
+      // Anchor target for the Режим chip/pill in the sidebar and topbar —
+      // landing on /settings#mode scrolls here and briefly outlines the card,
+      // so "where do I actually switch?" answers itself.
+      id="mode"
       varnish={false}
       aria-labelledby="mode-h"
-      className="border-brass/30 bg-gradient-to-b from-brass/[0.07] to-surface"
+      className="scroll-mt-20 border-brass/30 bg-gradient-to-b from-brass/[0.07] to-surface target:ring-2 target:ring-brass/60"
     >
       <CardHeader>
         <div className="flex items-start gap-3.5">
