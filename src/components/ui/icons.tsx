@@ -79,6 +79,7 @@ import {
   Tag,
   Target,
   Trash2,
+  TriangleAlert,
   TrendingDown,
   TrendingUp,
   Trophy,
@@ -94,6 +95,7 @@ import {
 
 export const Icons = {
   activity: Activity,
+  alert: TriangleAlert,
   arrowDown: ArrowDown,
   arrowRight: ArrowRight,
   arrowUp: ArrowUp,
