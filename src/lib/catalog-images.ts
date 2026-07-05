@@ -19,7 +19,7 @@
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import path from "node:path";
 import fs from "node:fs";
-import { generateImage, rehostImage, uploadImageBuffer } from "@/lib/social-image";
+import { generateImage, rehostImage, uploadImageBuffer, submitKieJob, pollKieJob } from "@/lib/social-image";
 import { findProductSourceImage } from "@/lib/image-search";
 import { generateBrandSlide } from "@/lib/brand-logo";
 import { sanitizePngForCanvas } from "@/lib/png-sanitize";
@@ -289,6 +289,36 @@ function isOwnStorageUrl(url: string): boolean {
   return url.includes("/storage/v1/object/public/");
 }
 
+/** Stable per-product object-key base. When the product isn't in CloudCart yet
+ *  (productId null), key off the SKU/slug so a re-click overwrites the same files. */
+function catalogKeyBase(
+  product: { name: string; sku?: string | null },
+  productId?: number | null,
+): string {
+  const idPart = productId ?? product.sku ?? keyFragment(product.name.trim());
+  return `catalog/${idPart}`;
+}
+
+/** Resolve a kie-fetchable source ref (a durable Supabase URL): reuse an
+ *  own-storage ref as-is, re-host a pasted/foreign one, or search + rehost when
+ *  none was given. kie's servers must be able to fetch whatever we pass as the
+ *  scene reference, or the render fails with "Image fetch failed". */
+async function resolveKieRef(
+  product: { name: string; category?: string | null },
+  sourceRef: string | undefined,
+  keyBase: string,
+): Promise<{ externalRef: string; refImageUrl: string } | { error: string }> {
+  if (sourceRef) {
+    const refImageUrl = isOwnStorageUrl(sourceRef)
+      ? sourceRef
+      : await rehostImage(sourceRef, `${keyBase}-ref`);
+    return { externalRef: sourceRef, refImageUrl };
+  }
+  const found = await findProductSourceImage(product.name.trim(), product.category);
+  if (!found) return { error: "Не намерих източникова снимка. Опитай с по-точно име." };
+  return { externalRef: found, refImageUrl: await rehostImage(found, `${keyBase}-ref`) };
+}
+
 export async function generateProductImages(
   product: { name: string; sku?: string | null; category?: string | null },
   productId?: number | null,
@@ -298,40 +328,16 @@ export async function generateProductImages(
   if (!name) return { ok: false, urls: [], slides: {}, warnings: [], error: "Липсва име на продукт." };
 
   const want = new Set<SlideLabel>(opts.slides ?? ["clean", "scene", "brand"]);
-  // Stable per-product object-key base. When the operator hasn't created the
-  // product in CloudCart yet (productId null), key off the SKU/slug so a
-  // re-click before approval still overwrites the same files.
-  const idPart = productId ?? product.sku ?? keyFragment(name);
-  const keyBase = `catalog/${idPart}`;
+  const keyBase = catalogKeyBase(product, productId);
 
   // Source: reuse a ref handed in from an earlier partial call, or find + rehost.
   // The found source is the crisp Bing render (always fetchable); rehosting gives
   // a stable URL we reuse for the code clean-studio AND kie's scene reference.
-  let externalRef: string;
-  let refImageUrl: string;
-  if (opts.sourceRef) {
-    externalRef = opts.sourceRef;
-    // A ref from an earlier partial call is already a durable Supabase URL kie
-    // can fetch; a freshly PASTED link is not. kie's servers must reach `filesUrl`
-    // or the scene dies with "Image fetch failed", so re-host anything that isn't
-    // already our storage before handing it to kie.
-    refImageUrl = isOwnStorageUrl(opts.sourceRef)
-      ? opts.sourceRef
-      : await rehostImage(opts.sourceRef, `${keyBase}-ref`);
-  } else {
-    const found = await findProductSourceImage(name, product.category);
-    if (!found) {
-      return {
-        ok: false,
-        urls: [],
-        slides: {},
-        warnings: [],
-        error: "Не намерих източникова снимка. Опитай с по-точно име.",
-      };
-    }
-    externalRef = found;
-    refImageUrl = await rehostImage(externalRef, `${keyBase}-ref`);
+  const ref = await resolveKieRef(product, opts.sourceRef, keyBase);
+  if ("error" in ref) {
+    return { ok: false, urls: [], slides: {}, warnings: [], error: ref.error };
   }
+  const { externalRef, refImageUrl } = ref;
 
   type SlideResult = { label: SlideLabel; url: string } | { label: SlideLabel; error: string };
 
@@ -407,4 +413,51 @@ export async function generateProductImages(
         ? `Снимките не успяха да се генерират.${warnings.length ? ` (${warnings.join("; ")})` : ""}`
         : undefined,
   };
+}
+
+/* ---------------------------------------------------------------------------
+   Async scene slide.
+
+   The lifestyle scene is a multi-minute kie.ai render — too long to hold one
+   request open when kie is loaded. The UI calls `submitCatalogScene` once, then
+   polls `pollCatalogScene` until it's ready. The fast clean + brand slides still
+   go through generateProductImages synchronously.
+--------------------------------------------------------------------------- */
+
+/** Kick off the scene render: resolve a fetchable source, submit the kie job,
+ *  and return its id immediately (no waiting). `refUsed` lets a re-poll reuse the
+ *  same source; `sourceImage` is the original, for diagnostics. */
+export async function submitCatalogScene(
+  product: { name: string; sku?: string | null; category?: string | null },
+  productId: number | null,
+  sourceRef?: string,
+): Promise<{ ok: true; taskId: string; refUsed: string; sourceImage: string } | { ok: false; error: string }> {
+  const name = product.name.trim();
+  if (!name) return { ok: false, error: "Липсва име на продукт." };
+  const keyBase = catalogKeyBase(product, productId);
+  const ref = await resolveKieRef(product, sourceRef, keyBase);
+  if ("error" in ref) return { ok: false, error: ref.error };
+  const sub = await submitKieJob(buildScenePrompt(pickScene(product.category)), {
+    size: "1:1",
+    refImageUrl: ref.refImageUrl,
+  });
+  if ("error" in sub) return { ok: false, error: sub.error };
+  return { ok: true, taskId: sub.taskId, refUsed: ref.refImageUrl, sourceImage: ref.externalRef };
+}
+
+/** Poll the scene render once. When kie is done, the result is badged and
+ *  re-hosted to durable storage and the final url returned; otherwise `pending`. */
+export async function pollCatalogScene(
+  product: { name: string; sku?: string | null },
+  productId: number | null,
+  taskId: string,
+): Promise<
+  { ok: true; status: "pending" } | { ok: true; status: "ready"; url: string } | { ok: false; error: string }
+> {
+  const r = await pollKieJob(taskId);
+  if ("pending" in r) return { ok: true, status: "pending" };
+  if ("error" in r) return { ok: false, error: r.error };
+  const keyBase = catalogKeyBase(product, productId);
+  const url = await rehostImage(r.url, `${keyBase}-scene`, { transform: stampDrinkBringBadge });
+  return { ok: true, status: "ready", url };
 }
