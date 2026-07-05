@@ -8,6 +8,7 @@ import { getAuthUser, unauthorized } from "@/lib/auth";
 import { logActivity } from "@/lib/activity-log";
 import { canAfford, insufficientCredits, recordUsage } from "@/lib/credits";
 import { costOfUsd, UNIT_USD } from "@/lib/credits/pricing";
+import { DEFAULT_STYLE_ID, isStudioStyleId } from "@/lib/studio-styles";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,7 +35,7 @@ function slugFromProduct(p: StudioProductInput): string {
 export async function POST(req: Request) {
   const user = await getAuthUser();
   if (!user) return unauthorized();
-  let body: { product?: StudioProductInput; beats?: number };
+  let body: { product?: StudioProductInput; beats?: number; style?: string };
   try {
     body = await req.json();
   } catch {
@@ -45,6 +46,9 @@ export async function POST(req: Request) {
     return new Response(JSON.stringify({ error: "product (with name) is required" }), { status: 400 });
   }
   const beats = Math.min(Math.max(body.beats ?? 6, 4), 8);
+  // Unknown/missing style falls back to the historical look rather than 400ing,
+  // so an out-of-date client still renders something sensible.
+  const style = isStudioStyleId(body.style) ? body.style : DEFAULT_STYLE_ID;
 
   // Cost scales with the beat count: one storyboard call + one kie.ai image per
   // beat (voiceover is free-tier). Pre-flight blocks before we spawn the pipeline;
@@ -97,13 +101,13 @@ export async function POST(req: Request) {
     entityLabel: product.name,
     url: product.url ?? null,
     status: "generated",
-    metadata: { beats },
+    metadata: { beats, style },
   });
 
   const pythonBin = process.platform === "win32" ? "python" : "python3";
   const child = spawn(
     pythonBin,
-    [script, "--product-file", productFile, "--job", jobId, "--beats", String(beats)],
+    [script, "--product-file", productFile, "--job", jobId, "--beats", String(beats), "--style", style],
     { cwd: csDir, env: { ...process.env, PYTHONIOENCODING: "utf-8" } },
   );
 
@@ -233,7 +237,7 @@ export async function POST(req: Request) {
                 entityType: "studio_job",
                 entityId: jobId,
                 entityLabel: product.name,
-                metadata: { beats },
+                metadata: { beats, style },
               },
               { system: true, actorUserId: user.id },
             );

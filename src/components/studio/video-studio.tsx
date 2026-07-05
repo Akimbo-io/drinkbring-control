@@ -143,7 +143,7 @@ export function VideoStudio({
   }, []);
 
   const start = React.useCallback(
-    async (p: StudioProduct, beats: number) => {
+    async (p: StudioProduct, beats: number, styleId: string) => {
       if (inFlightRef.current) return;
       inFlightRef.current = true;
       abortRef.current?.abort();
@@ -161,9 +161,10 @@ export function VideoStudio({
         const res = await fetch("/api/studio/generate", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          // Only product + beats reach the pipeline. Style/music/watermark are
-          // deliberately NOT sent — the route ignores them and they are cosmetic.
-          body: JSON.stringify({ product: p, beats }),
+          // product + beats + style reach the pipeline; the style changes the
+          // image grade and story structure (pipeline/styles.json).
+          // Music/watermark are still cosmetic and NOT sent.
+          body: JSON.stringify({ product: p, beats, style: styleId }),
           signal: ctrl.signal,
         });
         // Out of credits: show the (Bulgarian) reason, not the generic error.
@@ -207,8 +208,8 @@ export function VideoStudio({
       } finally {
         inFlightRef.current = false;
       }
-      // eslint-disable-next-line react-hooks/exhaustive-deps
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
 
@@ -219,10 +220,10 @@ export function VideoStudio({
       if (
         window.confirm("Ще създадем ново видео. Отнема няколко минути. Продължи?")
       ) {
-        void start(p, beatsFromDuration(duration));
+        void start(p, beatsFromDuration(duration), selectedStyle.id);
       }
     },
-    [start, duration],
+    [start, duration, selectedStyle],
   );
 
   const handleEvent = React.useCallback(
@@ -519,9 +520,8 @@ export function VideoStudio({
           selectedId={selectedStyle.id}
           onSelect={setSelectedStyle}
         />
-        {/* Honest caption: presets are presentational, not a pipeline knob. */}
         <p className="text-xs text-cream-faint">
-          Стиловете са визуални предложения · засега не променят готовото видео.
+          Стилът определя визията на кадрите и структурата на историята.
         </p>
       </section>
 
@@ -631,7 +631,7 @@ export function VideoStudio({
                   disabled={!canRender}
                   onClick={() =>
                     selectedProduct &&
-                    void start(selectedProduct, beatsFromDuration(duration))
+                    void start(selectedProduct, beatsFromDuration(duration), selectedStyle.id)
                   }
                 >
                   <Icons.wand />
@@ -751,7 +751,9 @@ export function VideoStudio({
                     variant="secondary"
                     size="sm"
                     className="w-full"
-                    onClick={() => start(active, beatsFromDuration(duration))}
+                    onClick={() =>
+                      start(active, beatsFromDuration(duration), selectedStyle.id)
+                    }
                   >
                     <Icons.refresh />
                     Опитай пак
@@ -763,7 +765,7 @@ export function VideoStudio({
                       size="sm"
                       className="flex-1"
                       onClick={() =>
-                        start(active, beatsFromDuration(duration))
+                        start(active, beatsFromDuration(duration), selectedStyle.id)
                       }
                     >
                       <Icons.wand />
@@ -945,10 +947,18 @@ function PreviewScreen({
   return (
     <div
       className={cn(
-        "relative flex aspect-[9/16] flex-col justify-end",
+        "relative flex aspect-[9/16] flex-col justify-end overflow-hidden",
         style.tile,
       )}
     >
+      {/* Real generated frame for the chosen style (gradient shows till it loads). */}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={style.preview}
+        alt=""
+        loading="lazy"
+        className="absolute inset-0 h-full w-full object-cover"
+      />
       <div className="absolute left-3 right-3 top-3 flex items-center justify-between">
         <span className="rounded-full border border-white/20 bg-black/35 px-2 py-0.5 font-mono text-[9.5px] tracking-wider text-[#f3e6d4]">
           9:16 · <span className="tabular-nums">{duration}</span>с
@@ -967,7 +977,7 @@ function PreviewScreen({
           <Icons.play className="size-5 translate-x-px fill-oxblood text-oxblood" />
         </button>
       ) : null}
-      <div className="bg-gradient-to-t from-black/55 to-transparent px-3.5 pb-4 pt-3.5">
+      <div className="relative bg-gradient-to-t from-black/55 to-transparent px-3.5 pb-4 pt-3.5">
         <div className="text-[9px] font-semibold uppercase tracking-[0.2em] text-[#e8c79a]">
           {eyebrow}
         </div>

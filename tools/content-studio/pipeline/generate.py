@@ -31,9 +31,12 @@ VOICE = os.environ.get("ELEVEN_VOICE_ID", "JBFqnCBsd6RMkjVDRZzb")
 EL_MODEL = os.environ.get("ELEVEN_MODEL", "eleven_multilingual_v2")
 MUSIC_BED = (ROOT / os.environ.get("MUSIC_BED", "assets/music/bed-cinematic.mp3")).resolve()
 
-STYLE_BASE = (" Cinematic documentary still, warm amber color grade, soft volumetric light, "
-              "fine 35mm film grain, shallow depth of field, muted earthy tones, photoreal, "
-              "vertical composition.")
+# Render styles (visual grade + story structure) live in styles.json so the
+# preview generator (scripts/gen-style-previews.mjs) and this driver can never
+# drift apart. "lux" is the original look every pre-style video used.
+STYLES = json.loads((ROOT / "pipeline" / "styles.json").read_text(encoding="utf-8"))
+STYLES.pop("_comment", None)
+STYLE_BASE = STYLES["lux"]["suffix"]  # overridden per --style in main()
 # Story beats must be clean of any text so burned-in captions are the only words.
 NO_TEXT = (" Absolutely no text, no letters, no words, no captions, no logos, "
            "no watermark anywhere in the image.")
@@ -268,7 +271,12 @@ def main():
     ap.add_argument("--product-file", help="path to a UTF-8 JSON file (avoids argv encoding)")
     ap.add_argument("--job", required=True)
     ap.add_argument("--beats", type=int, default=6)
+    ap.add_argument("--style", default="lux", choices=sorted(STYLES.keys()))
     args = ap.parse_args()
+
+    global STYLE_BASE
+    style = STYLES[args.style]
+    STYLE_BASE = style["suffix"]
 
     if not (KIE and EL):
         die("Missing KIE_API_KEY or ELEVENLABS_API_KEY")
@@ -292,9 +300,9 @@ def main():
     PUB_DIR = pub
 
     # 1. script
-    emit("step", step="script", status="start")
+    emit("step", step="script", status="start", style=args.style)
     try:
-        sb = generate_storyboard(product, args.beats)
+        sb = generate_storyboard(product, args.beats, story_rule=style.get("story"))
     except Exception as e:
         die(f"storyboard failed: {e}")
     beats = sb["beats"]

@@ -46,8 +46,7 @@ PRODUCT
 
 RULES
 - Output EXACTLY {n} beats.
-- Beats 1..{n_minus_1} tell the story: heritage, place, people, craft, ingredients,
-  ritual, time. Build emotion. Do NOT show the bottle in these beats.
+- {story_rule}
 - The FINAL beat ({n}) is the product reveal: the actual bottle on a beautiful
   surface, and the brand pay-off line ending EXACTLY with "Само в DrinkBring."
 - Use real, known heritage of the brand / category / origin region when you are
@@ -63,6 +62,7 @@ RULES
   - "caption": the same idea as clean WRITTEN Bulgarian for on-screen subtitles,
     max ~90 characters. You may use a single "\\N" to break two short lines.
 - Keep numbers/years spoken naturally in "vo"; "caption" is the written form.
+- Never use em dashes in "vo" or "caption" — use commas or a full stop instead.
 
 Return STRICT JSON only, no prose, in exactly this shape:
 {{"beats": [{{"scene": "...", "vo": "...", "caption": "..."}}, ...]}}"""
@@ -89,12 +89,20 @@ def _extract_json(text: str) -> dict:
         return json.loads(repaired, strict=False)
 
 
-def generate_storyboard(product: dict, n: int = 6) -> dict:
+# The classic origin-story structure; a render style may replace it (styles.json).
+DEFAULT_STORY_RULE = (
+    "Beats 1..{n_minus_1} tell the story: heritage, place, people, craft, ingredients, "
+    "ritual, time. Build emotion. Do NOT show the bottle in these beats."
+)
+
+
+def generate_storyboard(product: dict, n: int = 6, story_rule: str | None = None) -> dict:
     key = os.environ.get("ANTHROPIC_API_KEY")
     if not key:
         raise SystemExit("Set ANTHROPIC_API_KEY (tools/content-studio/.env)")
     prompt = INSTRUCTIONS.format(
         n=n, n_minus_1=n - 1,
+        story_rule=(story_rule or DEFAULT_STORY_RULE).format(n_minus_1=n - 1),
         name=product.get("name", ""),
         category=product.get("category") or "—",
         brand=product.get("brand_name") or "—",
