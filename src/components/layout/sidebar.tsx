@@ -49,13 +49,16 @@ export function Sidebar({
       </div>
 
       {/* Режим — at-a-glance master test/live state. The real (owner-only,
-          confirmed) flip lives in Настройки, so this chip links there. */}
+          confirmed) flip lives in Настройки, so this chip deep-links to the
+          mode card there. The mini-switch visual is state display only — an
+          explicit "Настройки →" line says where the actual switch is, so the
+          chip doesn't read as a broken toggle. */}
       <div className="px-3 pt-4">
         <Link
-          href="/settings"
-          aria-label={`Режим: ${liveMode ? "на живо" : "тренировка"}. Отвори настройки.`}
+          href="/settings#mode"
+          aria-label={`Режим: ${liveMode ? "на живо" : "тренировка"}. Смяната става от Настройки.`}
           className={cn(
-            "block rounded-lg border bg-ink/60 p-3 transition-colors",
+            "group/mode block rounded-lg border bg-ink/60 p-3 transition-colors",
             liveMode
               ? "border-success/40 hover:border-success/60"
               : "border-line hover:border-line-strong",
@@ -88,6 +91,9 @@ export function Sidebar({
           >
             <span className="size-[7px] rounded-full bg-current" />
             {liveMode ? "На живо" : "Тренировка"}
+          </div>
+          <div className="mt-1.5 text-[10px] text-cream-faint transition-colors group-hover/mode:text-cream-muted">
+            Смяна от Настройки →
           </div>
         </Link>
       </div>
