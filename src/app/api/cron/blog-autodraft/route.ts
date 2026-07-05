@@ -84,6 +84,25 @@ export async function POST(req: Request) {
     );
   }
 
+  // A self-healed coverless draft (prior run died at the 300s cap mid-cover)
+  // rendered real images too — meter them the same way.
+  if (summary.healed?.ok && summary.healed.charge) {
+    const c = summary.healed.charge;
+    await recordUsage(
+      {
+        action: "blog.image",
+        credits: c.credits,
+        rawUsd: c.rawUsd,
+        rawEur: c.rawEur,
+        entityType: "blog_post",
+        entityId: summary.healed.id,
+        entityLabel: summary.healed.title ?? "Авто-чернова",
+        metadata: { auto: true, heal: true, images: summary.healed.imagesOk },
+      },
+      { system: true },
+    );
+  }
+
   // The cover/hero step now runs inline in the draft generator. Charge the real
   // image cost (computed from how many images actually rendered) as system spend.
   // A skipped or failed image step simply carries no charge — never blocked.
