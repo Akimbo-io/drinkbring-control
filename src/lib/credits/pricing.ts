@@ -44,7 +44,7 @@ export type MeteredAction =
 export const RAW_USD: Record<MeteredAction, number> = {
   "blog.generate": 0.09, // measured median $0.079 (range $0.076-0.097, n=3), claude-sonnet-4-6
   "blog.image": 0.43, // 2× gpt-image-2 ($0.165/img verified) + ref input + extract
-  "video.generate": 0.19, // storyboard ~$0.010 + 6× kie.ai @ $0.03 verified (TTS free)
+  "video.generate": 0.31, // storyboard ~$0.010 + 6× kie.ai GPT Image 2 2K @ $0.05 verified (TTS free)
   "news.digest": 0.03, // measured ~$0.030 (7.2k in / 0.5k out)
   "social.image": 0.03, // 1 kie.ai gpt4o-image (VERIFIED: 6 credits × $0.005)
   "social.caption": 0.005, // measured median $0.0045 (0.8k in / 0.16k out)
@@ -58,7 +58,7 @@ export const UNIT_USD = {
   gptImageRefSurcharge: 0.05, // ref images as /edits input ($8/1M; estimate, not measured)
   extract: 0.002, // gpt-4o-mini product extraction
   storyboard: 0.01, // measured median $0.010 (346 in / ~700 out), claude-sonnet-4-6
-  kieImage: 0.03, // one kie.ai gpt4o-image (VERIFIED: 6 credits × $0.005/credit)
+  kieImage: 0.05, // one kie.ai GPT Image 2 at 2K 9:16 (VERIFIED 2026-07-06: 10 credits × $0.005/credit; 1K is 6cr but the video pipeline renders 2K)
 } as const;
 
 /** Raw USD → whole credits (>= 1 when positive), after FX + margin. */

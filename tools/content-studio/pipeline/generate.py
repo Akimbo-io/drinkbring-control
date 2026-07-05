@@ -65,13 +65,26 @@ def die(msg):
 
 
 # ----------------------------------------------------------------------------- images
+# kie.ai GPT Image 2 via the unified jobs API. Unlike the legacy gpt4o-image
+# endpoint (2:3 max, so the assembler cropped ~20% of every frame), GPT Image 2
+# renders native 9:16 — the full generated frame reaches the video.
+KIE_CREATE = "https://api.kie.ai/api/v1/jobs/createTask"
+KIE_QUERY = "https://api.kie.ai/api/v1/jobs/recordInfo?taskId="
+
+
 def _kie_submit(scene, files_url=None, reveal=False):
     prompt = scene + STYLE_BASE + (REVEAL_EXTRA if reveal else NO_TEXT)
-    payload = {"size": "2:3", "nVariants": 1, "prompt": prompt}
+    # 2K (1152x2048) = 10cr/$0.05 vs 1K (720x1280) = 6cr/$0.03 — measured
+    # 2026-07-06. 2K downscales into the 1080x1920 canvas (sharper than the old
+    # cropped 2:3 frames ever were); 1K would need a soft 1.5x upscale.
+    inp = {"prompt": prompt, "aspect_ratio": "9:16", "resolution": "2K"}
+    model = "gpt-image-2-text-to-image"
     if files_url:
-        payload["filesUrl"] = [files_url]
-    req = urllib.request.Request("https://api.kie.ai/api/v1/gpt4o-image/generate",
-        data=json.dumps(payload).encode(),
+        # image-to-image keeps the reveal bottle's real label faithful
+        model = "gpt-image-2-image-to-image"
+        inp["input_urls"] = [files_url]
+    req = urllib.request.Request(KIE_CREATE,
+        data=json.dumps({"model": model, "input": inp}).encode(),
         headers={"Authorization": f"Bearer {KIE}", "Content-Type": "application/json"}, method="POST")
     with urllib.request.urlopen(req, timeout=40) as r:
         return json.loads(r.read()).get("data", {}).get("taskId", "")
@@ -80,16 +93,18 @@ def _kie_submit(scene, files_url=None, reveal=False):
 def _kie_poll(tid):
     for _ in range(75):
         try:
-            req = urllib.request.Request(
-                f"https://api.kie.ai/api/v1/gpt4o-image/record-info?taskId={tid}",
+            req = urllib.request.Request(KIE_QUERY + tid,
                 headers={"Authorization": f"Bearer {KIE}"})
             with urllib.request.urlopen(req, timeout=40) as r:
-                d = json.loads(r.read())
-            flag = d.get("data", {}).get("successFlag")
-            if flag == 1:
-                urls = (d.get("data", {}).get("response", {}) or {}).get("resultUrls") or []
+                d = json.loads(r.read()).get("data", {}) or {}
+            state = d.get("state")
+            if state == "success":
+                rj = d.get("resultJson")
+                if isinstance(rj, str):
+                    rj = json.loads(rj or "{}")
+                urls = (rj or {}).get("resultUrls") or []
                 return urls[0] if urls else None
-            if flag in (2, 3):
+            if state == "fail":
                 return None
         except Exception:
             pass
