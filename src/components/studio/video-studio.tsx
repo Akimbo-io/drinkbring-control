@@ -66,12 +66,15 @@ export function VideoStudio({
   catalogTotal,
   jobsCount,
   recents,
+  generateAvailable = true,
 }: {
   products: StudioProduct[];
   catalogTotal: number;
   jobsCount: number;
   /** Server-rendered "Последни рендирания" sub-card, slotted inside step 3. */
   recents: React.ReactNode;
+  /** False in the cloud, where the render pipeline is not bundled (route 501s). */
+  generateAvailable?: boolean;
 }) {
   const [active, setActive] = React.useState<StudioProduct | null>(null);
   const [phase, setPhase] = React.useState<Phase>("generating");
@@ -171,6 +174,18 @@ export function VideoStudio({
           const data = (await res.json().catch(() => ({}))) as { message?: string };
           setPhase("error");
           setError(data.message ?? "Недостатъчно средства. Захрани от „Баланс“.");
+          return;
+        }
+        // Not implemented in the cloud: the render pipeline runs only on the
+        // operator's machine. Show the route's honest message — no "try again",
+        // which would never succeed here.
+        if (res.status === 501) {
+          const data = (await res.json().catch(() => ({}))) as { error?: string };
+          setPhase("error");
+          setError(
+            data.error ??
+              "Видео генерирането работи само локално, на машината на оператора.",
+          );
           return;
         }
         if (!res.ok || !res.body) {
@@ -301,7 +316,7 @@ export function VideoStudio({
   const selectedKey = selectedProduct ? productKey(selectedProduct) : null;
   const isFiltered = searchResults !== null;
   const hasBottle = selectedProduct != null;
-  const canRender = hasBottle && !inFlightRef.current;
+  const canRender = hasBottle && !inFlightRef.current && generateAvailable;
 
   const scrollToRecents = React.useCallback(() => {
     document
@@ -647,11 +662,20 @@ export function VideoStudio({
                 </Button>
               </div>
 
-              <p className="mt-3 flex items-start gap-1.5 text-xs leading-relaxed text-cream-faint">
-                <Icons.flag className="mt-px size-3.5 shrink-0 text-warning" />
-                В режим Тренировка видеата се рендират в чернови, нищо не се
-                публикува автоматично.
-              </p>
+              {generateAvailable ? (
+                <p className="mt-3 flex items-start gap-1.5 text-xs leading-relaxed text-cream-faint">
+                  <Icons.flag className="mt-px size-3.5 shrink-0 text-warning" />
+                  В режим Тренировка видеата се рендират в чернови, нищо не се
+                  публикува автоматично.
+                </p>
+              ) : (
+                <p className="mt-3 flex items-start gap-1.5 text-xs leading-relaxed text-warning">
+                  <Icons.info className="mt-px size-3.5 shrink-0" />
+                  Рендирането на видео работи само локално, на машината на
+                  оператора. Тук можеш да разгледаш бутилките и стиловете, но
+                  „Рендирай“ не е активно в облака.
+                </p>
+              )}
             </div>
           </div>
         </div>
