@@ -14,7 +14,7 @@
  * the reader falls back to the legacy per-table merge (audit-log.ts) and the
  * writer quietly no-ops, so nothing breaks before the migration lands.
  */
-import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { getSupabaseSystemClient } from "@/lib/supabase/system";
 import { getAuditLog } from "@/lib/audit-log";
 import type { AuditEntry, AuditMode } from "@/lib/audit-log";
 
@@ -91,7 +91,7 @@ export type LogActivityArgs = {
 async function client() {
   if (!process.env.NEXT_PUBLIC_SUPABASE_URL) return null;
   try {
-    return await getSupabaseServerClient();
+    return await getSupabaseSystemClient();
   } catch {
     return null;
   }

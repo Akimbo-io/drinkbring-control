@@ -25,7 +25,9 @@ const argv = (() => {
 })();
 
 const SB_URL = envOrDie("NEXT_PUBLIC_SUPABASE_URL");
-const SB_KEY = envOrDie("NEXT_PUBLIC_SUPABASE_ANON_KEY");
+// Prefer the service-role key: db/045 revokes the write RPCs (competitor_prices_record,
+// competitor_products_raw_mark_matched…) from anon. Falls back to anon pre-045 / locally.
+const SB_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || envOrDie("NEXT_PUBLIC_SUPABASE_ANON_KEY");
 const SB_HEADERS = {
   apikey: SB_KEY,
   Authorization: `Bearer ${SB_KEY}`,
