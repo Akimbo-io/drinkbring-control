@@ -53,18 +53,35 @@ export async function updateSession(request: NextRequest) {
   });
 
   // getUser() revalidates the token against Supabase — do not trust getSession()
-  // in middleware. A valid session is the ONLY way past this gate now.
+  // in middleware. A valid session is necessary but not sufficient: a
+  // deactivated member (profiles.active=false) must also be turned away, or
+  // "Спри достъпа" wouldn't stop an already-open session. Treat inactive as
+  // logged-out for routing (they fall through to /login, which is allowed, so
+  // no redirect loop). Fail OPEN on a lookup error.
   const {
     data: { user },
   } = await supabase.auth.getUser();
 
-  if (!user && !isAuthRoute) {
+  let active = true;
+  if (user) {
+    const { data: prof, error } = await supabase
+      .from("profiles")
+      .select("active")
+      .eq("user_id", user.id)
+      .maybeSingle();
+    if (!error && prof && (prof as { active: boolean | null }).active === false) {
+      active = false;
+    }
+  }
+  const effectiveUser = user && active ? user : null;
+
+  if (!effectiveUser && !isAuthRoute) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     return NextResponse.redirect(url);
   }
   // Already signed in but sitting on /login → send to the dashboard.
-  if (user && isAuthRoute) {
+  if (effectiveUser && isAuthRoute) {
     const url = request.nextUrl.clone();
     url.pathname = "/";
     return NextResponse.redirect(url);
