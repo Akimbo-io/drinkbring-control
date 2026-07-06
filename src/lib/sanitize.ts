@@ -66,3 +66,25 @@ export function sanitizeHtml(input: string | null | undefined): string {
  * almost certainly a runaway LLM and we refuse it server-side.
  */
 export const MAX_DESCRIPTION_LENGTH = 64_000;
+
+/**
+ * Remove em dashes from AI-generated, client-facing copy. Standing operator
+ * rule: never an em dash in generated text — use a comma or parentheses. The
+ * generation prompts ask for this, but models don't always comply, so this is
+ * the deterministic final pass applied to titles / descriptions / captions
+ * before they are saved or pushed live.
+ *
+ * - "word — word" / "word—word" (em dash U+2014 or horizontal bar U+2015) → "word, word"
+ * - a spaced en dash used as a separator ("word – word") → "word, word"
+ * - numeric ranges with an unspaced en dash ("12–15", "40–43%") are LEFT ALONE.
+ */
+export function stripEmDashes(input: string | null | undefined): string {
+  if (!input) return "";
+  return input
+    .replace(/\s*[—―]\s*/g, ", ") // em dash / horizontal bar, spaced or not
+    .replace(/(\S)\s+–\s+(\S)/g, "$1, $2") // spaced en dash as a separator
+    .replace(/\s+,/g, ",") // tidy the artifacts the above can leave
+    .replace(/,\s*,/g, ",")
+    .replace(/^\s*,\s*/, "")
+    .trim();
+}

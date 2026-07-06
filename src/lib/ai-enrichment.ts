@@ -23,6 +23,7 @@
  */
 import { autocomplete } from "@/lib/blog-keywords";
 import { callClaude } from "@/lib/anthropic";
+import { stripEmDashes } from "@/lib/sanitize";
 
 const MODEL = "claude-sonnet-4-6";
 
@@ -53,6 +54,7 @@ SEO ПРАВИЛА:
 - НИКОГА не измисляй факти: години, награди, съставки, проценти, статистики. Фактите идват само от подаденото текущо описание.
 - Без „Купи СЕГА“, „на ТОП цена“, „DrinkBring“, смайлита, удивителни, ВСИЧКИ ГЛАВНИ БУКВИ.
 - Без лечебни свойства, без съвети за дозиране.
+- Без дълго тире (—). Свързвай изреченията със запетая или скоби.
 - Без клишета: „синоним на изисканост“, „истински ценители“, „неподражаем“, „идеалният избор“, „в днешния забързан свят“.
 
 Връщай само текста на описанието — без обяснения, без префикси, без markdown.`;
@@ -124,7 +126,8 @@ export async function mineProductKeywords(
 }
 
 export async function generateAiDescription(p: EnrichInput): Promise<string> {
-  return callClaude({ system: SYSTEM_PROMPT, user: buildUserPrompt(p), model: MODEL });
+  const text = await callClaude({ system: SYSTEM_PROMPT, user: buildUserPrompt(p), model: MODEL });
+  return stripEmDashes(text);
 }
 
 /* ---------------------------------------------------------------------------
@@ -172,6 +175,7 @@ SEO:
 - НИКОГА не измисляй факти: години, награди, съставки, проценти, статистики.
 - Без „Купи СЕГА“, „на ТОП цена“, „DrinkBring“, смайлита, удивителни, ВСИЧКИ ГЛАВНИ БУКВИ.
 - Без лечебни свойства, без съвети за дозиране.
+- Без дълго тире (—). Свързвай изреченията със запетая или скоби.
 - Без клишета: „синоним на изисканост“, „истински ценители“, „неподражаем“, „идеалният избор“, „в днешния забързан свят“.
 
 Връщай само текста на подобреното описание — без обяснения, без префикси, без markdown.`;
@@ -197,5 +201,6 @@ function buildRefinePrompt(p: RefineInput): string {
 }
 
 export async function refineAiDescription(p: RefineInput): Promise<string> {
-  return callClaude({ system: REFINE_SYSTEM_PROMPT, user: buildRefinePrompt(p), model: MODEL });
+  const text = await callClaude({ system: REFINE_SYSTEM_PROMPT, user: buildRefinePrompt(p), model: MODEL });
+  return stripEmDashes(text);
 }
