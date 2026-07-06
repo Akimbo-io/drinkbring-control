@@ -18,6 +18,8 @@ import {
   type SlideLabel,
 } from "@/lib/catalog-images";
 import { getAuthUser, unauthorized } from "@/lib/auth";
+import { canAfford, insufficientCredits, recordUsage } from "@/lib/credits";
+import { costOfUsd, UNIT_USD } from "@/lib/credits/pricing";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -25,6 +27,23 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
 const VALID_SLIDES: SlideLabel[] = ["clean", "scene", "brand"];
+
+// The lifestyle "scene" slide is the guaranteed kie.ai spend (clean/brand are
+// code-composited). Meter that one image so this route stops escaping the
+// credit gate + zero-balance block the other AI routes enforce.
+const SCENE_CHARGE = costOfUsd(UNIT_USD.kieImage);
+
+function recordScene(productId: number | null, name: string) {
+  return recordUsage({
+    action: "catalog.image",
+    credits: SCENE_CHARGE.credits,
+    rawUsd: SCENE_CHARGE.rawUsd,
+    rawEur: SCENE_CHARGE.rawEur,
+    entityType: "product",
+    entityId: productId,
+    entityLabel: name,
+  });
+}
 
 type Body = {
   product?: {
@@ -63,6 +82,9 @@ export async function POST(req: Request) {
   // Async scene: fire the kie job, or poll it. The client drives the polling
   // across short requests, so a multi-minute render never times out a request.
   if (body.mode === "scene-submit") {
+    // Gate before firing the paid kie job; record only when it lands (scene-poll).
+    const gate = await canAfford(SCENE_CHARGE.credits);
+    if (!gate.ok) return insufficientCredits(gate);
     const r = await submitCatalogScene(product, body.productId ?? null, body.sourceRef ?? undefined);
     return NextResponse.json(r, { status: r.ok ? 200 : 502 });
   }
@@ -71,18 +93,32 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, error: "Липсва taskId." }, { status: 400 });
     }
     const r = await pollCatalogScene(product, body.productId ?? null, body.taskId);
+    // Charge once, when the render actually completes (not on every pending poll).
+    if (r.ok && r.status === "ready") await recordScene(body.productId ?? null, product.name);
     return NextResponse.json(r, { status: r.ok ? 200 : 502 });
   }
 
-  // Synchronous fast slides (clean + brand).
+  // Synchronous slides. Default (no explicit list) generates all three, which
+  // includes the paid scene; an explicit list may or may not.
   const slides = Array.isArray(body.slides)
     ? VALID_SLIDES.filter((s) => body.slides!.includes(s))
     : undefined;
+  const willRenderScene = !slides || slides.includes("scene");
+
+  if (willRenderScene) {
+    const gate = await canAfford(SCENE_CHARGE.credits);
+    if (!gate.ok) return insufficientCredits(gate);
+  }
 
   const result = await generateProductImages(product, body.productId ?? null, {
     slides: slides?.length ? slides : undefined,
     sourceRef: body.sourceRef ?? undefined,
   });
+
+  // Record only if the paid scene slide actually came back.
+  if (result.ok && result.slides?.scene) {
+    await recordScene(body.productId ?? null, product.name);
+  }
 
   return NextResponse.json(result, { status: result.ok ? 200 : 502 });
 }

@@ -118,6 +118,7 @@ export const ACTION_LABELS_BG: Record<string, string> = {
   "news.digest": "Новинарски дайджест",
   "social.image": "Изображение за пост",
   "social.caption": "AI текст за пост",
+  "catalog.image": "Изображение за продукт",
   "product.description": "AI описание на продукт",
   "description.refine": "Подобряване на описание",
   topup: "Захранване на сметката",
