@@ -14,7 +14,8 @@
  * the reader falls back to the legacy per-table merge (audit-log.ts) and the
  * writer quietly no-ops, so nothing breaks before the migration lands.
  */
-import { getSupabaseSystemClient } from "@/lib/supabase/system";
+import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getAuditLog } from "@/lib/audit-log";
 import type { AuditEntry, AuditMode } from "@/lib/audit-log";
 
@@ -91,7 +92,18 @@ export type LogActivityArgs = {
 async function client() {
   if (!process.env.NEXT_PUBLIC_SUPABASE_URL) return null;
   try {
-    return await getSupabaseSystemClient();
+    // activity_log stamps actor_user_id = auth.uid() (db/033). Prefer the
+    // session client so a user's action is attributed to THEM. Only when there
+    // is no session (cron / webhook) fall back to the service-role client — it
+    // records a null actor (a "system" event) AND is the path that still has
+    // EXECUTE after db/045 revokes activity_log from anon. Using service-role
+    // unconditionally would mis-attribute every user action as "Система".
+    const sb = await getSupabaseServerClient();
+    const {
+      data: { user },
+    } = await sb.auth.getUser();
+    if (user) return sb;
+    return getSupabaseAdminClient() ?? sb;
   } catch {
     return null;
   }
