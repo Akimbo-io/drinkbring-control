@@ -34,7 +34,8 @@ export type MeteredAction =
   | "social.image"
   | "social.caption"
   | "product.description"
-  | "description.refine";
+  | "description.refine"
+  | "catalog.image";
 
 // Raw provider cost in USD per action. Text figures MEASURED 2026-06-21 against
 // the live APIs with real catalog data (the earlier estimates assumed Bulgarian
@@ -50,6 +51,7 @@ export const RAW_USD: Record<MeteredAction, number> = {
   "social.caption": 0.005, // measured median $0.0045 (0.8k in / 0.16k out)
   "product.description": 0.009, // measured median $0.0084 (1.0k in / 0.38k out)
   "description.refine": 0.008, // measured median $0.0068 (1.0k in / 0.28k out)
+  "catalog.image": 0.03, // one kie.ai image (scene, or clean via fallback); see UNIT_USD.kieImage
 };
 
 /** Per-unit provider costs, for runtime computation when the count varies. */

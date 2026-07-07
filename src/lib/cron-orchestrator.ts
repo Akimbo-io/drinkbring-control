@@ -212,6 +212,7 @@ type SbRaw = {
   price: number | null;
   currency: string | null;
   volume_ml: number | null;
+  scraped_at: string | null;
 };
 
 /** Statutory BGN→EUR rate (fixed by law at euro adoption, 2026-01-01). */
@@ -252,19 +253,28 @@ async function loadAllProducts(): Promise<SbProduct[]> {
 // matched_product_id. That column is a skip-list the MANUAL CLI matcher stamps
 // to go faster; the nightly cron is authoritative (competitor_prices is the
 // source of truth) and must re-record the current price for EVERY row. Honoring
-// the stamp here was a bug: a CLI-stamped row was excluded from the rematch
-// forever, so nokov/avanti/whiskystore silently froze at 2026-06-24 until they
-// aged out of the 7-day comparison view. ~21k rows match in memory in seconds;
-// the ~5% that are stamped add negligible cost.
+// Rows scraped within this window are (re)matched and re-recorded. We do NOT
+// filter on matched_product_id: that column is a skip-list the MANUAL CLI matcher
+// stamps, and honoring it here was a bug — a CLI-stamped row was excluded from
+// the rematch forever, so freshly-scraped-but-stamped shops (nokov/avanti) had
+// their current prices never re-recorded and silently froze. But we MUST bound
+// by scraped_at: a dead shop's stale raw rows (whiskystore, stuck at 2026-06-24
+// behind a 403) must not be rematched and stamped with today's scrape_date —
+// that would resurrect weeks-old prices as "fresh" forever. The bound matches
+// db/026's 7-day competitor_prices_latest window (+1 day of slack).
+const MATCH_MAX_AGE_DAYS = 8;
+
 async function loadRawForMatch(): Promise<SbRaw[]> {
   const sb = await getSupabaseSystemClient();
+  const cutoff = new Date(Date.now() - MATCH_MAX_AGE_DAYS * 24 * 3600 * 1000).toISOString();
   const out: SbRaw[] = [];
   const size = 1000;
   let from = 0;
   for (;;) {
     const { data, error } = await sb
       .from("competitor_products_raw")
-      .select("id, shop_id, url, name, price, currency, volume_ml")
+      .select("id, shop_id, url, name, price, currency, volume_ml, scraped_at")
+      .gte("scraped_at", cutoff)
       .order("id", { ascending: true })
       .range(from, from + size - 1);
     if (error) throw new Error(`load raw: ${error.message}`);
@@ -314,6 +324,11 @@ async function stageMatch(): Promise<CronStageResult> {
       priceRows.push({
         product_id: String(top.productId),
         shop_id: r.shop_id,
+        // Record the row's REAL scrape date, not current_date — otherwise a row
+        // scraped days ago (e.g. a shop that scrapes on a slower cadence) would
+        // be stamped as today's snapshot. competitor_prices_record coalesces a
+        // blank back to current_date (db/018).
+        scrape_date: r.scraped_at ? r.scraped_at.slice(0, 10) : "",
         price: priceEur != null ? String(priceEur) : "",
         currency: "EUR",
         url: r.url,

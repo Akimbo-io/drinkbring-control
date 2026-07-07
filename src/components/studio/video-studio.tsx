@@ -147,6 +147,15 @@ export function VideoStudio({
 
   const start = React.useCallback(
     async (p: StudioProduct, beats: number) => {
+      // Single choke point for every render entry (main button, preview-modal
+      // Рендирай, error-phase retry): in the cloud the pipeline cannot run, so
+      // show the honest notice instead of POSTing into a guaranteed 501.
+      if (!generateAvailable) {
+        setActive(p);
+        setPhase("error");
+        setError("Видео генерирането работи само локално, на машината на оператора.");
+        return;
+      }
       if (inFlightRef.current) return;
       inFlightRef.current = true;
       abortRef.current?.abort();

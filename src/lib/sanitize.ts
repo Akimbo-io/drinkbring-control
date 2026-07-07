@@ -76,15 +76,28 @@ export const MAX_DESCRIPTION_LENGTH = 64_000;
  *
  * - "word — word" / "word—word" (em dash U+2014 or horizontal bar U+2015) → "word, word"
  * - a spaced en dash used as a separator ("word – word") → "word, word"
- * - numeric ranges with an unspaced en dash ("12–15", "40–43%") are LEFT ALONE.
+ * - numeric ranges ("12–15", "40 – 43%") are PRESERVED as a range, not enumerated.
+ * - paragraph/line breaks are PRESERVED: matching uses horizontal whitespace only,
+ *   so a dash next to a newline never merges two lines; a dash that STARTS a line
+ *   (a bullet) is dropped, keeping its text.
  */
 export function stripEmDashes(input: string | null | undefined): string {
   if (!input) return "";
+  const H = "[^\\S\\r\\n]"; // horizontal whitespace only (never \n / \r)
   return input
-    .replace(/\s*[—―]\s*/g, ", ") // em dash / horizontal bar, spaced or not
-    .replace(/(\S)\s+–\s+(\S)/g, "$1, $2") // spaced en dash as a separator
-    .replace(/\s+,/g, ",") // tidy the artifacts the above can leave
-    .replace(/,\s*,/g, ",")
-    .replace(/^\s*,\s*/, "")
+    // Protect numeric ranges: collapse "40 – 43" / "12—15" to an unspaced en
+    // dash so the separator rules below leave them as a range.
+    .replace(new RegExp(`(\\d)${H}*[–—―]${H}*(\\d)`, "g"), "$1–$2")
+    // A dash that starts a line is a bullet — drop it, keep the text.
+    .replace(new RegExp(`^${H}*[—―–]${H}*`, "gm"), "")
+    // Em dash / horizontal bar mid-text → comma.
+    .replace(new RegExp(`${H}*[—―]${H}*`, "g"), ", ")
+    // Spaced en dash used as a separator (numeric ranges already protected).
+    .replace(new RegExp(`(\\S)${H}+–${H}+(\\S)`, "g"), "$1, $2")
+    // Tidy: space-before-comma, doubled commas, and dangling line-edge commas.
+    .replace(new RegExp(`${H}+,`, "g"), ",")
+    .replace(new RegExp(`,(?:${H}*,)+`, "g"), ",")
+    .replace(new RegExp(`(^|\\n)${H}*,${H}*`, "g"), "$1")
+    .replace(new RegExp(`,${H}*(\\n|$)`, "g"), "$1")
     .trim();
 }

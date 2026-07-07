@@ -102,7 +102,13 @@ export async function collectDiscounts({ deadlineAt = Infinity, onCutoff } = {})
     }
   };
 
-  for (const base of categories) {
+  // Rotate the starting category each run. When the sweep can't finish inside
+  // the deadline (the catalog outgrew the 300s cap), a fixed order would starve
+  // the same tail categories forever; rotating means successive nights cover
+  // different slices, so the whole catalog refreshes over a few runs.
+  const shift = Math.floor(Date.now() / 86_400_000) % categories.length;
+  for (let n = 0; n < categories.length; n++) {
+    const base = categories[(n + shift) % categories.length];
     if (Date.now() >= deadlineAt) {
       log(`  drinkbring discounts: deadline reached, ${byId.size} products so far (partial)`);
       if (onCutoff) onCutoff();

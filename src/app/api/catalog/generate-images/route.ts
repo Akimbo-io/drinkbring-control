@@ -28,20 +28,24 @@ export const maxDuration = 300;
 
 const VALID_SLIDES: SlideLabel[] = ["clean", "scene", "brand"];
 
-// The lifestyle "scene" slide is the guaranteed kie.ai spend (clean/brand are
-// code-composited). Meter that one image so this route stops escaping the
-// credit gate + zero-balance block the other AI routes enforce.
-const SCENE_CHARGE = costOfUsd(UNIT_USD.kieImage);
+// Per-kie-image charge. The "scene" slide always spends kie.ai; "clean" spends
+// it too whenever the free code studio can't handle the source photo and falls
+// back to kie (generateProductImages reports which slides actually did via
+// paidSlides). Metering these stops the route escaping the credit gate +
+// zero-balance block the other AI routes enforce.
+const KIE_IMAGE_CHARGE = costOfUsd(UNIT_USD.kieImage);
 
-function recordScene(productId: number | null, name: string) {
+function recordCatalogImages(count: number, productId: number | null, name: string) {
+  if (count <= 0) return Promise.resolve();
   return recordUsage({
     action: "catalog.image",
-    credits: SCENE_CHARGE.credits,
-    rawUsd: SCENE_CHARGE.rawUsd,
-    rawEur: SCENE_CHARGE.rawEur,
+    credits: KIE_IMAGE_CHARGE.credits * count,
+    rawUsd: KIE_IMAGE_CHARGE.rawUsd * count,
+    rawEur: KIE_IMAGE_CHARGE.rawEur * count,
     entityType: "product",
     entityId: productId,
     entityLabel: name,
+    metadata: { images: count },
   });
 }
 
@@ -83,7 +87,7 @@ export async function POST(req: Request) {
   // across short requests, so a multi-minute render never times out a request.
   if (body.mode === "scene-submit") {
     // Gate before firing the paid kie job; record only when it lands (scene-poll).
-    const gate = await canAfford(SCENE_CHARGE.credits);
+    const gate = await canAfford(KIE_IMAGE_CHARGE.credits);
     if (!gate.ok) return insufficientCredits(gate);
     const r = await submitCatalogScene(product, body.productId ?? null, body.sourceRef ?? undefined);
     return NextResponse.json(r, { status: r.ok ? 200 : 502 });
@@ -94,30 +98,38 @@ export async function POST(req: Request) {
     }
     const r = await pollCatalogScene(product, body.productId ?? null, body.taskId);
     // Charge once, when the render actually completes (not on every pending poll).
-    if (r.ok && r.status === "ready") await recordScene(body.productId ?? null, product.name);
+    if (r.ok && r.status === "ready") await recordCatalogImages(1, body.productId ?? null, product.name);
     return NextResponse.json(r, { status: r.ok ? 200 : 502 });
   }
 
-  // Synchronous slides. Default (no explicit list) generates all three, which
-  // includes the paid scene; an explicit list may or may not.
-  const slides = Array.isArray(body.slides)
+  // Synchronous slides. Normalize the requested list ONCE: an empty/all-invalid
+  // list means "no explicit selection" (undefined), which generateProductImages
+  // treats as all three slides — including the paid scene. Deriving the gate and
+  // the pipeline arg from the same value stops a `slides:[]` body from skipping
+  // canAfford while still rendering (and being billed for) the scene.
+  const filtered = Array.isArray(body.slides)
     ? VALID_SLIDES.filter((s) => body.slides!.includes(s))
     : undefined;
-  const willRenderScene = !slides || slides.includes("scene");
+  const effectiveSlides = filtered && filtered.length ? filtered : undefined;
 
-  if (willRenderScene) {
-    const gate = await canAfford(SCENE_CHARGE.credits);
+  // Worst case, both "clean" (via kie fallback) and "scene" spend kie money, so
+  // gate for every kie-capable slide requested; "brand" is free.
+  const requested = effectiveSlides ?? (["clean", "scene", "brand"] as const);
+  const kieCapable = requested.filter((s) => s === "clean" || s === "scene").length;
+  if (kieCapable > 0) {
+    const gate = await canAfford(KIE_IMAGE_CHARGE.credits * kieCapable);
     if (!gate.ok) return insufficientCredits(gate);
   }
 
   const result = await generateProductImages(product, body.productId ?? null, {
-    slides: slides?.length ? slides : undefined,
+    slides: effectiveSlides,
     sourceRef: body.sourceRef ?? undefined,
   });
 
-  // Record only if the paid scene slide actually came back.
-  if (result.ok && result.slides?.scene) {
-    await recordScene(body.productId ?? null, product.name);
+  // Record exactly the slides that actually spent kie.ai money (scene always;
+  // clean only when it fell back from the free code studio).
+  if (result.ok && result.paidSlides.length > 0) {
+    await recordCatalogImages(result.paidSlides.length, body.productId ?? null, product.name);
   }
 
   return NextResponse.json(result, { status: result.ok ? 200 : 502 });

@@ -64,25 +64,44 @@ type CcWebhookBody = {
 
 // The real CloudCart product webhook delivers a top-level ARRAY of flat product
 // objects (NOT the JSON:API { data, included } shape the REST API returns, and
-// with no event field). We only need the id (to refetch full data) and active.
-type CcWebhookProduct = { id?: string | number; active?: unknown };
+// with no event field). We only need the id — full data (incl. the correct
+// availability) comes from refetching the product.
+type CcWebhookProduct = { id?: unknown; active?: unknown };
 
-function isProductArray(x: unknown): x is CcWebhookProduct[] {
+// A product-ish element: an object carrying at least one field the real product
+// payload always has. Keeps future order/customer event arrays (which would be
+// registered to this same URL) from being dispatched as products.
+function looksLikeProduct(el: unknown): el is CcWebhookProduct {
   return (
-    Array.isArray(x) &&
-    x.length > 0 &&
-    x.every((el) => el != null && typeof el === "object")
+    el != null &&
+    typeof el === "object" &&
+    !Array.isArray(el) &&
+    ("active" in el || "variants" in el || "url" in el)
   );
 }
 
-/** CloudCart marks visibility with "yes"/"no" (sometimes a boolean/number). */
-function isInactive(active: unknown): boolean {
-  return active === false || active === 0 || active === "no" || active === "0";
+// Classify as a product batch if ANY element looks like a product — a single
+// null / junk element must not make us drop the whole delivery (that would
+// silently lose the real product deltas, the exact bug this handler fixes).
+function isProductArray(x: unknown): x is CcWebhookProduct[] {
+  return Array.isArray(x) && x.some(looksLikeProduct);
+}
+
+/** A CloudCart product id is a positive integer; reject anything else rather
+ *  than String()-coercing an array/object into a wrong or bogus id. */
+function validCcId(id: unknown): string | null {
+  if (typeof id === "number" && Number.isInteger(id) && id > 0) return String(id);
+  if (typeof id === "string" && /^\d+$/.test(id.trim())) return id.trim();
+  return null;
 }
 
 // Cap products processed per delivery so a pathological bulk array can't blow
 // maxDuration; the nightly sync reconciles anything skipped.
 const MAX_PRODUCTS_PER_WEBHOOK = 20;
+
+// Stop refetching this long before maxDuration so cloudcart_webhook_mark_processed
+// still runs. Each refetch can wait on the CloudCart rate-limiter, so leave slack.
+const DISPATCH_BUDGET_MS = 45_000;
 
 function extractEvent(body: CcWebhookBody, req: Request): string | null {
   // CloudCart's exact payload shape isn't fully documented; we try a few
@@ -177,11 +196,18 @@ export async function POST(req: Request) {
 
   // Dispatch
   let dispatchError: string | null = null;
+  let deferred = 0;
   try {
-    if (products) await dispatchProducts(products);
-    else await dispatch(event, ccId);
+    if (products) {
+      ({ deferred } = await dispatchProducts(products, Date.now() + DISPATCH_BUDGET_MS));
+    } else {
+      await dispatch(event, ccId);
+    }
   } catch (e) {
     dispatchError = (e as Error).message.slice(0, 500);
+  }
+  if (deferred > 0) {
+    console.warn(`cloudcart webhook: ${deferred} product(s) deferred to nightly sync (cap/deadline)`, { logId });
   }
 
   if (logId != null) {
@@ -198,41 +224,46 @@ export async function POST(req: Request) {
 
   if (dispatchError) {
     return NextResponse.json(
-      { ok: false, error: dispatchError, logId },
+      { ok: false, error: dispatchError, logId, deferred },
       { status: 500 },
     );
   }
-  return NextResponse.json({ ok: true, logId });
+  return NextResponse.json({ ok: true, logId, deferred });
 }
 
 /**
  * Real product webhook: a top-level array. We can't tell created/updated/deleted
- * apart (no event field), so refetch each product and upsert; an element flagged
- * inactive is discontinued. Errors are collected so one bad id doesn't abort the
- * batch, then surfaced together (the run is marked failed if any element failed).
+ * apart (no event field), so REFETCH each product and upsert — the refetch's
+ * toProductRow yields the correct availability (InStock / OutOfStock /
+ * Discontinued), so we never guess from the array's `active` flag (a temporarily
+ * hidden product is OutOfStock, not Discontinued).
+ *
+ * Only per-element failures mark the run failed. Hitting the cap or the wall-clock
+ * deadline is NORMAL for a big bulk edit and is reported as a deferred count (the
+ * nightly sync reconciles it) WITHOUT marking the delivery failed.
  */
-async function dispatchProducts(items: CcWebhookProduct[]): Promise<void> {
-  const slice = items.slice(0, MAX_PRODUCTS_PER_WEBHOOK);
+async function dispatchProducts(
+  items: CcWebhookProduct[],
+  deadlineAt: number,
+): Promise<{ deferred: number }> {
   const errors: string[] = [];
-  for (const it of slice) {
-    const id = it.id != null ? String(it.id) : null;
+  let i = 0;
+  for (; i < items.length; i++) {
+    if (i >= MAX_PRODUCTS_PER_WEBHOOK || Date.now() >= deadlineAt) break;
+    const id = validCcId(items[i].id);
     if (!id) {
-      errors.push("element missing id");
+      errors.push(`element ${i}: missing/invalid id`);
       continue;
     }
     try {
-      if (isInactive(it.active)) await markDiscontinued(id);
-      else await upsertFromCloudCart(id);
+      await upsertFromCloudCart(id);
     } catch (e) {
       errors.push(`#${id}: ${(e as Error).message}`);
     }
   }
-  if (items.length > MAX_PRODUCTS_PER_WEBHOOK) {
-    errors.push(
-      `+${items.length - MAX_PRODUCTS_PER_WEBHOOK} products over the per-webhook cap; nightly sync will reconcile`,
-    );
-  }
+  const deferred = items.length - i;
   if (errors.length) throw new Error(errors.join("; ").slice(0, 500));
+  return { deferred };
 }
 
 /** Refetch one product by id and upsert it; a 404 / soft-delete → Discontinued. */
