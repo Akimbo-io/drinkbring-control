@@ -198,6 +198,63 @@ export function VideoStudio({
           );
           return;
         }
+        // Remote render (production): the route returns 202 JSON and the render
+        // happens on the worker. Poll studio_jobs for progress + the final video
+        // instead of reading a live stream (the render outlives a Vercel request).
+        const contentType = res.headers.get("content-type") ?? "";
+        if (res.status === 202 || contentType.includes("application/json")) {
+          const data = (await res.json().catch(() => ({}))) as {
+            event?: string;
+            job?: string;
+            error?: string;
+          };
+          if (res.status === 202 && data.event === "remote" && data.job) {
+            const job = data.job;
+            const signal = ctrl.signal;
+            for (;;) {
+              await new Promise((r) => setTimeout(r, 3000));
+              if (signal.aborted) return;
+              let s: {
+                status?: string;
+                progress?: Record<string, unknown> | null;
+                video_url?: string | null;
+                poster_url?: string | null;
+                error_message?: string | null;
+              };
+              try {
+                const sr = await fetch(
+                  `/api/studio/status?job=${encodeURIComponent(job)}`,
+                  { signal },
+                );
+                if (!sr.ok) continue; // transient; keep polling
+                s = await sr.json();
+              } catch {
+                if (signal.aborted) return;
+                continue;
+              }
+              // The worker mirrors the pipeline's own step/progress events into
+              // studio_jobs.progress, so feed them through the same handler.
+              if (s.progress) handleEvent(s.progress, p);
+              if (s.status === "ready" && s.video_url) {
+                handleEvent(
+                  { event: "done", video: s.video_url, poster: s.poster_url },
+                  p,
+                );
+                return;
+              }
+              if (s.status === "failed") {
+                setPhase("error");
+                setError(s.error_message ?? "Грешка при генерирането. Опитай отново.");
+                return;
+              }
+              if (s.status === "cancelled") return;
+            }
+          }
+          // Any other JSON (e.g. 502 worker unavailable).
+          setPhase("error");
+          setError(data.error ?? "Грешка при генерирането. Опитай отново.");
+          return;
+        }
         if (!res.ok || !res.body) {
           throw new Error("bad response");
         }

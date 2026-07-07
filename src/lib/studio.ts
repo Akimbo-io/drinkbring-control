@@ -15,6 +15,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
+import { getSupabaseSystemClient } from "@/lib/supabase/system";
 
 export type StudioJobStatus =
   | "queued"
@@ -147,7 +148,12 @@ export async function finishStudioJob(input: {
   errorMessage?: string | null;
   storyboard?: unknown;
 }): Promise<void> {
-  const sb = await client();
+  // Finishing a job carries no actor attribution (only status/urls), and it runs
+  // in contexts with NO user session: the local route's deferred close handler,
+  // and the remote worker's /api/studio/complete webhook. Use the system client
+  // (service-role first) so it works there and survives db/045 revoking anon on
+  // studio_jobs_finish.
+  const sb = await getSupabaseSystemClient();
   if (!sb) return;
   await sb.rpc("studio_jobs_finish", {
     p_id: input.id,
