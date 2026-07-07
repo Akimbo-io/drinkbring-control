@@ -70,3 +70,6 @@ next-env.d.ts
 
 # Git worktrees for isolated feature work
 .worktrees/
+
+# Local dev-server output
+.devserver.log
