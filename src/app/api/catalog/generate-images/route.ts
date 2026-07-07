@@ -18,6 +18,8 @@ import {
   type SlideLabel,
 } from "@/lib/catalog-images";
 import { getAuthUser, unauthorized } from "@/lib/auth";
+import { canAfford, insufficientCredits, recordUsage } from "@/lib/credits";
+import { costOfUsd, UNIT_USD } from "@/lib/credits/pricing";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -25,6 +27,27 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
 const VALID_SLIDES: SlideLabel[] = ["clean", "scene", "brand"];
+
+// Per-kie-image charge. The "scene" slide always spends kie.ai; "clean" spends
+// it too whenever the free code studio can't handle the source photo and falls
+// back to kie (generateProductImages reports which slides actually did via
+// paidSlides). Metering these stops the route escaping the credit gate +
+// zero-balance block the other AI routes enforce.
+const KIE_IMAGE_CHARGE = costOfUsd(UNIT_USD.kieImage);
+
+function recordCatalogImages(count: number, productId: number | null, name: string) {
+  if (count <= 0) return Promise.resolve();
+  return recordUsage({
+    action: "catalog.image",
+    credits: KIE_IMAGE_CHARGE.credits * count,
+    rawUsd: KIE_IMAGE_CHARGE.rawUsd * count,
+    rawEur: KIE_IMAGE_CHARGE.rawEur * count,
+    entityType: "product",
+    entityId: productId,
+    entityLabel: name,
+    metadata: { images: count },
+  });
+}
 
 type Body = {
   product?: {
@@ -63,6 +86,9 @@ export async function POST(req: Request) {
   // Async scene: fire the kie job, or poll it. The client drives the polling
   // across short requests, so a multi-minute render never times out a request.
   if (body.mode === "scene-submit") {
+    // Gate before firing the paid kie job; record only when it lands (scene-poll).
+    const gate = await canAfford(KIE_IMAGE_CHARGE.credits);
+    if (!gate.ok) return insufficientCredits(gate);
     const r = await submitCatalogScene(product, body.productId ?? null, body.sourceRef ?? undefined);
     return NextResponse.json(r, { status: r.ok ? 200 : 502 });
   }
@@ -71,18 +97,40 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, error: "Липсва taskId." }, { status: 400 });
     }
     const r = await pollCatalogScene(product, body.productId ?? null, body.taskId);
+    // Charge once, when the render actually completes (not on every pending poll).
+    if (r.ok && r.status === "ready") await recordCatalogImages(1, body.productId ?? null, product.name);
     return NextResponse.json(r, { status: r.ok ? 200 : 502 });
   }
 
-  // Synchronous fast slides (clean + brand).
-  const slides = Array.isArray(body.slides)
+  // Synchronous slides. Normalize the requested list ONCE: an empty/all-invalid
+  // list means "no explicit selection" (undefined), which generateProductImages
+  // treats as all three slides — including the paid scene. Deriving the gate and
+  // the pipeline arg from the same value stops a `slides:[]` body from skipping
+  // canAfford while still rendering (and being billed for) the scene.
+  const filtered = Array.isArray(body.slides)
     ? VALID_SLIDES.filter((s) => body.slides!.includes(s))
     : undefined;
+  const effectiveSlides = filtered && filtered.length ? filtered : undefined;
+
+  // Worst case, both "clean" (via kie fallback) and "scene" spend kie money, so
+  // gate for every kie-capable slide requested; "brand" is free.
+  const requested = effectiveSlides ?? (["clean", "scene", "brand"] as const);
+  const kieCapable = requested.filter((s) => s === "clean" || s === "scene").length;
+  if (kieCapable > 0) {
+    const gate = await canAfford(KIE_IMAGE_CHARGE.credits * kieCapable);
+    if (!gate.ok) return insufficientCredits(gate);
+  }
 
   const result = await generateProductImages(product, body.productId ?? null, {
-    slides: slides?.length ? slides : undefined,
+    slides: effectiveSlides,
     sourceRef: body.sourceRef ?? undefined,
   });
+
+  // Record exactly the slides that actually spent kie.ai money (scene always;
+  // clean only when it fell back from the free code studio).
+  if (result.ok && result.paidSlides.length > 0) {
+    await recordCatalogImages(result.paidSlides.length, body.productId ?? null, product.name);
+  }
 
   return NextResponse.json(result, { status: result.ok ? 200 : 502 });
 }

@@ -12,14 +12,32 @@
 import { NextResponse } from "next/server";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 
-/** The authenticated Supabase user, or null (also null if auth isn't configured). */
+/**
+ * The authenticated Supabase user, or null (also null if auth isn't configured).
+ *
+ * Also returns null for a DEACTIVATED member. A valid Supabase session outlives
+ * a profiles.active flip (the access token is good until it expires), so
+ * "Спри достъпа" would be toothless if this only checked the session — every
+ * mutating route gates on getAuthUser(), so the active check belongs here.
+ * Fail OPEN on a query error (a DB blip must not lock everyone out) but CLOSED
+ * on an explicit active=false.
+ */
 export async function getAuthUser() {
   try {
     const sb = await getSupabaseServerClient();
     const {
       data: { user },
     } = await sb.auth.getUser();
-    return user ?? null;
+    if (!user) return null;
+    const { data, error } = await sb
+      .from("profiles")
+      .select("active")
+      .eq("user_id", user.id)
+      .maybeSingle();
+    if (!error && data && (data as { active: boolean | null }).active === false) {
+      return null;
+    }
+    return user;
   } catch {
     return null;
   }

@@ -20,7 +20,7 @@
 import { NextResponse } from "next/server";
 import { timingSafeEqual } from "node:crypto";
 import { generateDailyDraft } from "@/lib/blog-autodraft";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { getSupabaseSystemClient } from "@/lib/supabase/system";
 import { recordUsage } from "@/lib/credits";
 import { costOf } from "@/lib/credits/pricing";
 
@@ -124,7 +124,7 @@ export async function POST(req: Request) {
   }
 
   try {
-    const sb = await getSupabaseServerClient();
+    const sb = await getSupabaseSystemClient();
     const { error } = await sb.rpc("cron_run_log", {
       p_started_at: startedAt,
       p_finished_at: finishedAt,

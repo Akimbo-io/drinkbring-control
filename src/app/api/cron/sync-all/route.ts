@@ -16,7 +16,7 @@ import { NextResponse } from "next/server";
 import { revalidateTag } from "next/cache";
 import { timingSafeEqual } from "node:crypto";
 import { runDailyCron } from "@/lib/cron-orchestrator";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { getSupabaseSystemClient } from "@/lib/supabase/system";
 import { logActivity } from "@/lib/activity-log";
 import { COMPETITOR_PRICES_TAG } from "@/lib/competitors";
 
@@ -51,7 +51,7 @@ export async function POST(req: Request) {
   const startedAt = new Date().toISOString();
   let runId: number | null = null;
   try {
-    const sb = await getSupabaseServerClient();
+    const sb = await getSupabaseSystemClient();
     const { data, error } = await sb.rpc("cron_run_log", {
       p_started_at: startedAt,
       p_finished_at: startedAt,
@@ -69,7 +69,7 @@ export async function POST(req: Request) {
   try {
     summary = await runDailyCron(async (partial) => {
       if (runId == null) return;
-      const sb = await getSupabaseServerClient();
+      const sb = await getSupabaseSystemClient();
       await sb.rpc("cron_run_update", {
         p_id: runId,
         p_finished_at: partial.finishedAt,
@@ -92,7 +92,7 @@ export async function POST(req: Request) {
   // Update the started row with the final summary.
   if (runId != null) {
     try {
-      const sb = await getSupabaseServerClient();
+      const sb = await getSupabaseSystemClient();
       const { error } = await sb.rpc("cron_run_update", {
         p_id: runId,
         p_finished_at: summary.finishedAt,

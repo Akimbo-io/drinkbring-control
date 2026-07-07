@@ -14,7 +14,7 @@ import {
   indexIncluded,
   toProductRow,
 } from "@/lib/cloudcart";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { getSupabaseSystemClient } from "@/lib/supabase/system";
 
 export type SyncEvent =
   | { event: "start"; total: number; pages: number; pageSize: number }
@@ -39,7 +39,7 @@ export type SyncEvent =
 const PAGE_SIZE = 100; // CloudCart caps at 100
 
 async function upsertBatch(rows: unknown[]): Promise<number> {
-  const sb = await getSupabaseServerClient();
+  const sb = await getSupabaseSystemClient();
   const { data, error } = await sb.rpc("products_cloudcart_upsert", {
     p_rows: rows,
   });

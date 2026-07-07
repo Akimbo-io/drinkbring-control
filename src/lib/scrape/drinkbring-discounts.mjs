@@ -72,8 +72,17 @@ const MAX_PAGES = 25; // safety cap per category (72 × 25 = 1800 items)
  * recorder clears any stale promotion). Categories/pages that 404 or fail are
  * skipped, not fatal. A product appearing in several categories keeps its
  * discounted reading if ANY category shows it on promotion.
+ *
+ * `deadlineAt` (epoch ms) is a HARD wall-clock stop: the storefront outgrew the
+ * 300s Vercel cap, so an unbounded sweep was killed mid-run every night since
+ * 2026-06-21, writing zero rows and leaving discount data 15 days stale while
+ * the cron reported success. On deadline we stop sweeping and RETURN what we
+ * have (idempotent partial), so the caller still writes fresh prices and the
+ * run leaves a real trace. `onCutoff` flags that a stop happened.
+ *
+ * @param {{ deadlineAt?: number, onCutoff?: () => void }} [opts]
  */
-export async function collectDiscounts() {
+export async function collectDiscounts({ deadlineAt = Infinity, onCutoff } = {}) {
   const byId = new Map(); // cloudcartId -> { cloudcart_id, discount_price }
   let categories;
   try {
@@ -93,9 +102,24 @@ export async function collectDiscounts() {
     }
   };
 
-  for (const base of categories) {
+  // Rotate the starting category each run. When the sweep can't finish inside
+  // the deadline (the catalog outgrew the 300s cap), a fixed order would starve
+  // the same tail categories forever; rotating means successive nights cover
+  // different slices, so the whole catalog refreshes over a few runs.
+  const shift = Math.floor(Date.now() / 86_400_000) % categories.length;
+  for (let n = 0; n < categories.length; n++) {
+    const base = categories[(n + shift) % categories.length];
+    if (Date.now() >= deadlineAt) {
+      log(`  drinkbring discounts: deadline reached, ${byId.size} products so far (partial)`);
+      if (onCutoff) onCutoff();
+      break;
+    }
     const seenHere = new Set(); // guard: a category that ignores ?page loops to p1
     for (let page = 1; page <= MAX_PAGES; page++) {
+      if (Date.now() >= deadlineAt) {
+        if (onCutoff) onCutoff();
+        break;
+      }
       const url = page === 1 ? base : `${base}?page=${page}`;
       let html;
       try {

@@ -196,6 +196,10 @@ export default async function StudioPage() {
         catalogTotal={catalogTotal}
         jobsCount={jobs.length}
         recents={recents}
+        // The render pipeline (Python + ffmpeg) is excluded from the Vercel
+        // bundle, so /api/studio/generate 501s in the cloud. Tell the client
+        // up front instead of letting the user click into a dead action.
+        generateAvailable={!process.env.VERCEL}
       />
     </div>
   );

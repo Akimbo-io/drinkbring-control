@@ -253,6 +253,9 @@ export type CatalogImagesResult = {
   /** The rehosted reference URL used. Pass back as `sourceRef` to generate the
    *  remaining slides against the SAME source (consistency + skips re-search). */
   refUsed?: string;
+  /** Slides that actually cost kie.ai money (scene always; clean when it fell
+   *  back from the free code studio). The route meters exactly these. */
+  paidSlides: SlideLabel[];
   error?: string;
 };
 
@@ -325,7 +328,7 @@ export async function generateProductImages(
   opts: { slides?: SlideLabel[]; sourceRef?: string } = {},
 ): Promise<CatalogImagesResult> {
   const name = product.name.trim();
-  if (!name) return { ok: false, urls: [], slides: {}, warnings: [], error: "Липсва име на продукт." };
+  if (!name) return { ok: false, urls: [], slides: {}, warnings: [], paidSlides: [], error: "Липсва име на продукт." };
 
   const want = new Set<SlideLabel>(opts.slides ?? ["clean", "scene", "brand"]);
   const keyBase = catalogKeyBase(product, productId);
@@ -335,11 +338,14 @@ export async function generateProductImages(
   // a stable URL we reuse for the code clean-studio AND kie's scene reference.
   const ref = await resolveKieRef(product, opts.sourceRef, keyBase);
   if ("error" in ref) {
-    return { ok: false, urls: [], slides: {}, warnings: [], error: ref.error };
+    return { ok: false, urls: [], slides: {}, warnings: [], paidSlides: [], error: ref.error };
   }
   const { externalRef, refImageUrl } = ref;
 
   type SlideResult = { label: SlideLabel; url: string } | { label: SlideLabel; error: string };
+
+  // Slides that actually spent kie.ai money (a successful generateImage call).
+  const paid = new Set<SlideLabel>();
 
   // A kie.ai slide: generate from the reference, rehost, and stamp the badge.
   const kieSlide = async (
@@ -348,6 +354,7 @@ export async function generateProductImages(
   ): Promise<SlideResult> => {
     const gen = await generateImage(prompt, { size: "1:1", refImageUrl });
     if ("error" in gen) return { label, error: gen.error };
+    paid.add(label); // kie.ai billed one image (scene, or clean via fallback)
     const durable = await rehostImage(gen.url, `${keyBase}-${label}`, {
       transform: stampDrinkBringBadge,
     });
@@ -406,6 +413,7 @@ export async function generateProductImages(
     warnings,
     sourceImage: externalRef,
     refUsed: refImageUrl,
+    paidSlides: [...paid],
     // Surface the real per-slide reasons (e.g. kie "Image fetch failed") so the
     // operator can act, instead of a blind generic message.
     error:

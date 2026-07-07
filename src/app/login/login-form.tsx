@@ -33,7 +33,14 @@ export function LoginForm() {
       const supabase = getSupabaseBrowserClient();
       const { error } = await supabase.auth.signInWithPassword({ email, password });
       if (error) {
-        setAuthError("Грешен имейл или парола. Опитай отново.");
+        // A deactivated member (auth account banned via members.ts) fails here
+        // with a "banned" error — tell them it's deactivated, not "wrong password".
+        const deactivated = /banned/i.test(error.message ?? "");
+        setAuthError(
+          deactivated
+            ? "Този акаунт е деактивиран. Свържи се със собственика на профила."
+            : "Грешен имейл или парола. Опитай отново.",
+        );
         return;
       }
       // Record the sign-in for the Дневник (best-effort — never blocks login).

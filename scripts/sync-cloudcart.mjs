@@ -27,7 +27,10 @@ const argv = (() => {
 const CC_BASE = process.env.CLOUDCART_API_BASE;
 const CC_KEY = process.env.CLOUDCART_API_KEY;
 const SB_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
-const SB_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+// Prefer the service-role key: db/045 revokes the write RPCs (products_cloudcart_upsert…)
+// from anon, so a service key is required to run this after that migration. Falls
+// back to the anon key for pre-045 / local use.
+const SB_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
 if (!CC_BASE || !CC_KEY) {
   console.error("✗ missing CLOUDCART_API_BASE or CLOUDCART_API_KEY in .env");
