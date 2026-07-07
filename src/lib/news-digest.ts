@@ -8,7 +8,7 @@
  * Claude returns index references into the scanned list — URLs and sources
  * are mapped back in code so the model can't hallucinate links.
  */
-import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { getSupabaseSystemClient } from "@/lib/supabase/system";
 import { fetchAllFeeds, type FeedFetchResult, type NewsItem } from "@/lib/news";
 
 const MODEL = "claude-sonnet-4-6";
@@ -77,7 +77,7 @@ function isFresh(item: NewsItem, now: number): boolean {
 
 async function loadRecentUrls(today: string): Promise<Set<string>> {
   try {
-    const sb = await getSupabaseServerClient();
+    const sb = await getSupabaseSystemClient();
     // Strictly BEFORE today — a re-run replaces today's row, so today's own
     // picks must not dedupe themselves out of the regenerated digest.
     const { data } = await sb
@@ -238,7 +238,7 @@ export async function generateNewsDigest(): Promise<DigestRunSummary> {
     }
     base.itemsPicked = picked.length;
 
-    const sb = await getSupabaseServerClient();
+    const sb = await getSupabaseSystemClient();
     const { data, error } = await sb.rpc("news_digest_upsert", {
       p_digest_date: digestDate,
       p_lead_md: lead,

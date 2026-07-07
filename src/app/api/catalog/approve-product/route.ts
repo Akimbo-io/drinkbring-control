@@ -19,6 +19,8 @@ import { createProduct, createVariant } from "@/lib/cloudcart";
 import { resolveCategoryId } from "@/lib/category-map";
 import { getAuthUser, unauthorized } from "@/lib/auth";
 import { logActivity } from "@/lib/activity-log";
+import { canAfford, insufficientCredits, recordUsage } from "@/lib/credits";
+import { costOf } from "@/lib/credits/pricing";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -66,6 +68,11 @@ export async function POST(req: Request) {
   if (!p.name?.trim()) return json({ error: "Липсва име на продукт." }, 400);
 
   if (action === "describe") {
+    // Paid Anthropic call — gate on balance and meter it, like the sibling
+    // catalog/enrich and catalog/refine routes (this one used to escape both).
+    const charge = costOf("product.description");
+    const gate = await canAfford(charge.credits);
+    if (!gate.ok) return insufficientCredits(gate);
     try {
       const keywords = await mineProductKeywords(p.name, null, p.category ?? null);
       const description = await generateAiDescription({
@@ -83,6 +90,14 @@ export async function POST(req: Request) {
         entityLabel: p.name,
         status: "generated",
       });
+      await recordUsage({
+        action: "product.description",
+        credits: charge.credits,
+        rawUsd: charge.rawUsd,
+        rawEur: charge.rawEur,
+        entityType: "product",
+        entityLabel: p.name,
+      });
       return json({ description });
     } catch (e) {
       return json({ error: (e as Error).message }, 502);
@@ -90,7 +105,8 @@ export async function POST(req: Request) {
   }
 
   if (action === "create") {
-    const categoryId = Number(p.categoryId) || resolveCategoryId(p.category ?? null);
+    const categoryId =
+      Number(p.categoryId) || resolveCategoryId(p.category ?? null, null, p.name);
     try {
       const result = await createProduct(
         {

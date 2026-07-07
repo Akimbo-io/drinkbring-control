@@ -25,6 +25,7 @@ const PRICE_ROWS: { action: MeteredAction; hint: string }[] = [
   { action: "blog.image", hint: "корица + изображение в тялото" },
   { action: "video.generate", hint: "кратък клип (6 кадъра)" },
   { action: "social.image", hint: "1 изображение за пост" },
+  { action: "catalog.image", hint: "сцена / студио кадър на продукт" },
   { action: "social.caption", hint: "AI текст за пост" },
   { action: "news.digest", hint: "дневен бюлетин" },
   { action: "product.description", hint: "на продукт (групово при импорт)" },

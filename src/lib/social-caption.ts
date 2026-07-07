@@ -19,6 +19,7 @@
 import { callClaude } from "@/lib/anthropic";
 import { mineProductKeywords } from "@/lib/ai-enrichment";
 import { eur } from "@/lib/format";
+import { stripEmDashes } from "@/lib/sanitize";
 
 export type SocialChannel = "instagram" | "facebook" | "tiktok";
 
@@ -55,6 +56,7 @@ const SYSTEM_PREFIX = `Ти си социален копирайтър за Drin
 - Премиум, но човешки и достъпен. Обръщение на „ти“.
 - Първият ред е кука, която спира скролването. После кратък текст. Накрая лек призив.
 - Без рекламен спам: без „Купи СЕГА“, без „на ТОП цена“, без ВСИЧКИ ГЛАВНИ БУКВИ, без излишни удивителни.
+- Без дълго тире (—). Свързвай със запетая или скоби.
 
 ОТГОВОРНА КОМУНИКАЦИЯ ЗА АЛКОХОЛ (задължително):
 - Без насърчаване на прекомерна или състезателна употреба.
@@ -107,9 +109,10 @@ export async function generateSocialCaption(input: {
     input.product.brand_name ?? null,
     input.product.category ?? null,
   );
-  return callClaude({
+  const caption = await callClaude({
     system: buildSystem(input.channel),
     user: buildUserPrompt(input.product, input.channel, keywords),
     maxTokens: 600,
   });
+  return stripEmDashes(caption);
 }

@@ -15,7 +15,7 @@
 import { NextResponse } from "next/server";
 import { timingSafeEqual } from "node:crypto";
 import { runDiscountSync } from "@/lib/cron-orchestrator";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { getSupabaseSystemClient } from "@/lib/supabase/system";
 import { logActivity } from "@/lib/activity-log";
 
 export const runtime = "nodejs";
@@ -60,7 +60,7 @@ export async function POST(req: Request) {
   // Record a cron_runs row for the Дневник / audit (best-effort).
   let runId: number | null = null;
   try {
-    const sb = await getSupabaseServerClient();
+    const sb = await getSupabaseSystemClient();
     const { data } = await sb.rpc("cron_run_log", {
       p_started_at: summary.startedAt,
       p_finished_at: summary.finishedAt,

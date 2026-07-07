@@ -3,10 +3,10 @@
 /**
  * Настройки → Режим на таблото. The master test↔live switch.
  *
- * Owner-only control over app_settings.live_mode (db/042). Going LIVE un-gates
- * real writes to the shop (blog, social, AND product price pushes), so it asks
- * the owner to type a confirmation word first; going back to TEST is one click.
- * Workers see the current mode read-only.
+ * Owner-only control over app_settings.live_mode (db/042). One click either
+ * way (the owner asked for a plain toggle — no typed confirmation); the card
+ * still spells out exactly what going live un-gates, and every real write
+ * downstream keeps its own per-action confirm. Workers see the mode read-only.
  *
  * The switch itself writes nothing to the shop — it only decides whether the
  * next approved action (a publish, a price approval) is real or simulated.
@@ -22,12 +22,8 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Icons } from "@/components/ui/icons";
 import { ModeBadge } from "@/components/ui/mode-badge";
-
-const CONFIRM_WORD = "НА ЖИВО";
 
 export function LiveModeCard({
   initialEnabled,
@@ -40,11 +36,7 @@ export function LiveModeCard({
 }) {
   const router = useRouter();
   const [enabled, setEnabled] = React.useState(initialEnabled);
-  const [arming, setArming] = React.useState(false); // typed-confirm panel open
-  const [confirmText, setConfirmText] = React.useState("");
   const [busy, setBusy] = React.useState(false);
-
-  const matched = confirmText.trim().toUpperCase() === CONFIRM_WORD;
 
   async function flip(next: boolean) {
     if (busy) return;
@@ -63,8 +55,6 @@ export function LiveModeCard({
         return;
       }
       setEnabled(data.enabled === true);
-      setArming(false);
-      setConfirmText("");
       toast.success(
         data.enabled
           ? "Таблото е НА ЖИВО"
@@ -87,9 +77,13 @@ export function LiveModeCard({
 
   return (
     <Card
+      // Anchor target for the Режим chip/pill in the sidebar and topbar —
+      // landing on /settings#mode scrolls here and briefly outlines the card,
+      // so "where do I actually switch?" answers itself.
+      id="mode"
       varnish={false}
       aria-labelledby="mode-h"
-      className="border-brass/30 bg-gradient-to-b from-brass/[0.07] to-surface"
+      className="scroll-mt-20 border-brass/30 bg-gradient-to-b from-brass/[0.07] to-surface target:ring-2 target:ring-brass/60"
     >
       <CardHeader>
         <div className="flex items-start gap-3.5">
@@ -161,15 +155,14 @@ export function LiveModeCard({
               Спира всички реални промени към магазина веднага.
             </span>
           </div>
-        ) : arming ? (
-          <div className="space-y-3 rounded-md border border-danger/30 bg-danger/5 p-4">
+        ) : (
+          <div className="space-y-3">
+            {/* What going live un-gates — visible BEFORE the click, since the
+                flip itself is now one press (owner's explicit choice). */}
             <div className="flex items-start gap-2 text-xs text-cream-muted">
-              <Icons.info className="mt-0.5 size-3.5 shrink-0 text-danger" />
-              <div className="space-y-1.5">
-                <p className="font-medium text-cream">
-                  Включване на режим НА ЖИВО
-                </p>
-                <p>Оттук нататък одобренията ще променят истинския магазин:</p>
+              <Icons.info className="mt-0.5 size-3.5 shrink-0 text-cream-faint" />
+              <div className="space-y-1">
+                <p>С включването одобренията започват да променят истинския магазин:</p>
                 <ul className="ml-3.5 list-disc space-y-0.5">
                   <li>публикуване на статии в drinkbring.com</li>
                   <li>публикуване в социалните канали</li>
@@ -187,55 +180,16 @@ export function LiveModeCard({
                 ) : null}
               </div>
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="live-confirm">
-                Напиши <span className="font-mono text-cream">{CONFIRM_WORD}</span>,
-                за да потвърдиш
-              </Label>
-              <Input
-                id="live-confirm"
-                value={confirmText}
-                onChange={(e) => setConfirmText(e.target.value)}
-                placeholder={CONFIRM_WORD}
-                autoComplete="off"
-                aria-describedby="live-confirm-hint"
-              />
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                variant="danger"
-                size="sm"
-                disabled={!matched || busy}
-                onClick={() => flip(true)}
-              >
+            <div className="flex flex-wrap items-center gap-3">
+              <Button size="sm" disabled={busy} onClick={() => flip(true)}>
                 {busy ? <Icons.loader className="animate-spin" /> : <Icons.shield />}
-                Включи на живо
+                Включи режим на живо
               </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={busy}
-                onClick={() => {
-                  setArming(false);
-                  setConfirmText("");
-                }}
-              >
-                Откажи
-              </Button>
-              <span id="live-confirm-hint" className="text-[11px] text-cream-faint">
-                Може да върнеш в тренировка по всяко време.
+              <span className="text-[11px] text-cream-faint">
+                Може да върнеш в тренировка по всяко време — от тук или от
+                ключа в страничната лента.
               </span>
             </div>
-          </div>
-        ) : (
-          <div className="flex flex-wrap items-center gap-3">
-            <Button size="sm" disabled={busy} onClick={() => setArming(true)}>
-              <Icons.shield />
-              Включи режим на живо
-            </Button>
-            <span className="text-[11px] text-cream-faint">
-              Изисква потвърждение, защото променя истинския магазин.
-            </span>
           </div>
         )}
       </CardContent>

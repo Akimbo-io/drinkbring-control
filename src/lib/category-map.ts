@@ -77,17 +77,8 @@ function leaf(group: string): string {
   return seg.replace(/^\s*\d+\s*[.\-)]\s*/, "").trim().toLowerCase();
 }
 
-/**
- * Resolve a sheet category/group (+ optional country) to a CloudCart category id
- * (never null). Wine types map into the rich Вино tree, refined by country for
- * reds/whites; spirits use the flat rule list; anything unrecognised lands in the
- * generic "Алкохолни напитки" bucket so a create never fails for lack of one.
- */
-export function resolveCategoryId(group: string | null, country?: string | null): number {
-  if (!group) return DEFAULT_CATEGORY_ID;
-  const l = leaf(group);
-  const cc = countryCode(country);
-
+/** Resolve a group/type STRING (already lowercased) to a category id, or null. */
+function matchCategoryText(l: string, cc: string | null): number | null {
   // Wine types — checked before the spirit rules.
   if (/червен/.test(l)) return (cc && RED_BY_COUNTRY[cc]) || RED_PARENT;
   if (/бял/.test(l)) return (cc && WHITE_BY_COUNTRY[cc]) || WHITE_PARENT;
@@ -105,6 +96,88 @@ export function resolveCategoryId(group: string | null, country?: string | null)
 
   // A bare "вино" with no specific type still belongs in the wine parent.
   if (/вино|wine/.test(l)) return WINE_PARENT;
+
+  return null;
+}
+
+// English/Latin product-name tokens → same ids as RULES (offer sheets often
+// carry Latin names like "Gin Hendrick's" with no group column at all).
+const NAME_RULES_LATIN: Array<[re: RegExp, categoryId: number]> = [
+  [/\bwhisk(?:y|ey)\b|\bbourbon\b/, 243],
+  [/\bvodka\b/, 254],
+  [/\bgin\b/, 290],
+  [/\btequila\b/, 295],
+  [/\bmezcal\b/, 295],
+  [/\bliqueur\b/, 297],
+  [/\bcognac\b|\bbrandy\b|\barmagnac\b/, 298],
+  [/\brum\b/, 294],
+  [/\bbeer\b/, 447],
+];
+
+/**
+ * Detect a category from the PRODUCT NAME — the fallback when the sheet has no
+ * usable group/type column. Spirit keywords must start at a word boundary so
+ * "ром" never fires inside "аромат"/"промоция"; wine words are matched with the
+ * same patterns the group path uses, but the ambiguous colours (червено/бяло/
+ * десертно) only count when "вино" itself also appears in the name.
+ */
+function matchCategoryName(name: string, cc: string | null): number | null {
+  const n = ` ${name.toLowerCase()} `;
+
+  // Unambiguous wine types can stand alone in a name ("Розе Château de Berne…").
+  if (/[^а-яa-zё]розе[^а-яa-zё]|\bros[eé]\b/.test(n)) return 280;
+  if (/спуман|spumante/.test(n)) return 288;
+  if (/фризан|ламбруско|lambrusco|frizz/.test(n)) return 291;
+  if (/просек|prosecco/.test(n)) return 286;
+  if (/шампан|champagne/.test(n)) return 283;
+
+  // Colour words are wine only when the name says "вино" too ("Червено вино …").
+  if (/вино|\bwine\b/.test(n)) {
+    if (/червен|\brouge\b|\brosso\b|\btinto\b|\bred\b/.test(n))
+      return (cc && RED_BY_COUNTRY[cc]) || RED_PARENT;
+    if (/бял|\bblanc\b|\bbianco\b|\bblanco\b|\bwhite\b/.test(n))
+      return (cc && WHITE_BY_COUNTRY[cc]) || WHITE_PARENT;
+    if (/десерт/.test(n)) return 293;
+    if (/оранж/.test(n)) return 452;
+    return WINE_PARENT;
+  }
+
+  // Spirits: the Cyrillic keyword must start at a word boundary (start of name
+  // or a non-letter before it), so short tokens can't fire mid-word.
+  for (const [keyword, id] of RULES) {
+    if (new RegExp(`[^а-яa-zё]${keyword}`).test(n)) return id;
+  }
+  for (const [re, id] of NAME_RULES_LATIN) {
+    if (re.test(n)) return id;
+  }
+
+  return null;
+}
+
+/**
+ * Resolve a sheet category/group (+ optional country) to a CloudCart category id
+ * (never null). Wine types map into the rich Вино tree, refined by country for
+ * reds/whites; spirits use the flat rule list. When the group column is missing
+ * or unrecognised, the PRODUCT NAME is scanned as a fallback (sheets without a
+ * Вид/Група column used to dump everything into the generic bucket). Anything
+ * still unrecognised lands in "Алкохолни напитки" so a create never fails.
+ */
+export function resolveCategoryId(
+  group: string | null,
+  country?: string | null,
+  name?: string | null,
+): number {
+  const cc = countryCode(country);
+
+  if (group) {
+    const fromGroup = matchCategoryText(leaf(group), cc);
+    if (fromGroup != null) return fromGroup;
+  }
+
+  if (name) {
+    const fromName = matchCategoryName(name, cc);
+    if (fromName != null) return fromName;
+  }
 
   return DEFAULT_CATEGORY_ID;
 }

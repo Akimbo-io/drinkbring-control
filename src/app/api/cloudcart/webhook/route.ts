@@ -10,11 +10,14 @@
  *   1. Read raw body (so we can log it even if parsing fails later).
  *   2. Check the secret. If wrong → log signature_ok=false, return 401.
  *   3. Insert audit row.
- *   4. Dispatch on event:
- *      - product.created / .updated → GET /products/{id} and upsert in Supabase
- *      - product.deleted            → mark our row availability=Discontinued
- *      - others (order.*, customer.*, category.*) → log only (Phase 3 will
- *        write them into dedicated tables)
+ *   4. Dispatch on payload shape:
+ *      - Top-level ARRAY of product objects (CloudCart's real product webhook
+ *        shape — [{ id, name, url, active, variants, ... }]). No event field is
+ *        sent, so we cannot tell created/updated apart: refetch each id and
+ *        upsert; an element with active=no → mark Discontinued.
+ *      - { event, data } object (synthetic tests / other event families):
+ *        product.created/.updated → refetch + upsert; product.deleted →
+ *        Discontinued; others → log only (Phase 3 writes dedicated tables).
  *   5. Mark processed.
  *
  * Idempotent: same event delivered twice is safe (same upsert).
@@ -30,11 +33,13 @@ import {
   indexIncluded,
   toProductRow,
 } from "@/lib/cloudcart";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { getSupabaseSystemClient } from "@/lib/supabase/system";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 30;
+// A single product refetch can wait on the CloudCart rate-limiter (~60s worst
+// case), so give the handler headroom beyond the old 30s.
+export const maxDuration = 60;
 
 const SECRET_HEADER = "x-webhook-secret"; // lower-case (Headers.get is case-insensitive but we'll be explicit)
 
@@ -56,6 +61,47 @@ type CcWebhookBody = {
     attributes?: Record<string, unknown>;
   } | null;
 };
+
+// The real CloudCart product webhook delivers a top-level ARRAY of flat product
+// objects (NOT the JSON:API { data, included } shape the REST API returns, and
+// with no event field). We only need the id — full data (incl. the correct
+// availability) comes from refetching the product.
+type CcWebhookProduct = { id?: unknown; active?: unknown };
+
+// A product-ish element: an object carrying at least one field the real product
+// payload always has. Keeps future order/customer event arrays (which would be
+// registered to this same URL) from being dispatched as products.
+function looksLikeProduct(el: unknown): el is CcWebhookProduct {
+  return (
+    el != null &&
+    typeof el === "object" &&
+    !Array.isArray(el) &&
+    ("active" in el || "variants" in el || "url" in el)
+  );
+}
+
+// Classify as a product batch if ANY element looks like a product — a single
+// null / junk element must not make us drop the whole delivery (that would
+// silently lose the real product deltas, the exact bug this handler fixes).
+function isProductArray(x: unknown): x is CcWebhookProduct[] {
+  return Array.isArray(x) && x.some(looksLikeProduct);
+}
+
+/** A CloudCart product id is a positive integer; reject anything else rather
+ *  than String()-coercing an array/object into a wrong or bogus id. */
+function validCcId(id: unknown): string | null {
+  if (typeof id === "number" && Number.isInteger(id) && id > 0) return String(id);
+  if (typeof id === "string" && /^\d+$/.test(id.trim())) return id.trim();
+  return null;
+}
+
+// Cap products processed per delivery so a pathological bulk array can't blow
+// maxDuration; the nightly sync reconciles anything skipped.
+const MAX_PRODUCTS_PER_WEBHOOK = 20;
+
+// Stop refetching this long before maxDuration so cloudcart_webhook_mark_processed
+// still runs. Each refetch can wait on the CloudCart rate-limiter, so leave slack.
+const DISPATCH_BUDGET_MS = 45_000;
 
 function extractEvent(body: CcWebhookBody, req: Request): string | null {
   // CloudCart's exact payload shape isn't fully documented; we try a few
@@ -88,9 +134,9 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "could not read body" }, { status: 400 });
   }
 
-  let parsed: CcWebhookBody = {};
+  let parsed: unknown = {};
   try {
-    parsed = rawBody ? (JSON.parse(rawBody) as CcWebhookBody) : {};
+    parsed = rawBody ? JSON.parse(rawBody) : {};
   } catch {
     // keep going — log it as raw text so we can see what arrived
   }
@@ -99,18 +145,31 @@ export async function POST(req: Request) {
   const gotSecret = req.headers.get(SECRET_HEADER);
   const signatureOk = safeSecretEq(gotSecret, expectedSecret);
 
-  const event = extractEvent(parsed, req) ?? "unknown";
-  const ccId = extractCcId(parsed);
+  // The real product webhook is a top-level array with no event field; the
+  // { event, data } object shape only shows up in synthetic tests / other
+  // event families. Handle both.
+  const products = isProductArray(parsed) ? parsed : null;
+  const event = products
+    ? "product.updated"
+    : extractEvent(parsed as CcWebhookBody, req) ?? "unknown";
+  const ccId = products
+    ? products.length === 1 && products[0].id != null
+      ? String(products[0].id)
+      : null
+    : extractCcId(parsed as CcWebhookBody);
+
+  const hasPayload =
+    !!products || (parsed != null && typeof parsed === "object" && Object.keys(parsed).length > 0);
 
   // Always log first, even on bad signature — useful for catching attacks
   // and for debugging the early days where CloudCart's payload may surprise us.
   let logId: number | null = null;
   try {
-    const sb = await getSupabaseServerClient();
+    const sb = await getSupabaseSystemClient();
     const { data, error } = await sb.rpc("cloudcart_webhook_log", {
       p_event: event,
       p_cc_id: ccId,
-      p_payload: parsed && Object.keys(parsed).length > 0 ? parsed : { raw: rawBody },
+      p_payload: hasPayload ? (parsed as object) : { raw: rawBody },
       p_signature_ok: signatureOk,
     });
     if (error) {
@@ -137,15 +196,23 @@ export async function POST(req: Request) {
 
   // Dispatch
   let dispatchError: string | null = null;
+  let deferred = 0;
   try {
-    await dispatch(event, ccId);
+    if (products) {
+      ({ deferred } = await dispatchProducts(products, Date.now() + DISPATCH_BUDGET_MS));
+    } else {
+      await dispatch(event, ccId);
+    }
   } catch (e) {
     dispatchError = (e as Error).message.slice(0, 500);
+  }
+  if (deferred > 0) {
+    console.warn(`cloudcart webhook: ${deferred} product(s) deferred to nightly sync (cap/deadline)`, { logId });
   }
 
   if (logId != null) {
     try {
-      const sb = await getSupabaseServerClient();
+      const sb = await getSupabaseSystemClient();
       await sb.rpc("cloudcart_webhook_mark_processed", {
         p_id: logId,
         p_error: dispatchError,
@@ -157,11 +224,73 @@ export async function POST(req: Request) {
 
   if (dispatchError) {
     return NextResponse.json(
-      { ok: false, error: dispatchError, logId },
+      { ok: false, error: dispatchError, logId, deferred },
       { status: 500 },
     );
   }
-  return NextResponse.json({ ok: true, logId });
+  return NextResponse.json({ ok: true, logId, deferred });
+}
+
+/**
+ * Real product webhook: a top-level array. We can't tell created/updated/deleted
+ * apart (no event field), so REFETCH each product and upsert — the refetch's
+ * toProductRow yields the correct availability (InStock / OutOfStock /
+ * Discontinued), so we never guess from the array's `active` flag (a temporarily
+ * hidden product is OutOfStock, not Discontinued).
+ *
+ * Only per-element failures mark the run failed. Hitting the cap or the wall-clock
+ * deadline is NORMAL for a big bulk edit and is reported as a deferred count (the
+ * nightly sync reconciles it) WITHOUT marking the delivery failed.
+ */
+async function dispatchProducts(
+  items: CcWebhookProduct[],
+  deadlineAt: number,
+): Promise<{ deferred: number }> {
+  const errors: string[] = [];
+  let i = 0;
+  for (; i < items.length; i++) {
+    if (i >= MAX_PRODUCTS_PER_WEBHOOK || Date.now() >= deadlineAt) break;
+    const id = validCcId(items[i].id);
+    if (!id) {
+      errors.push(`element ${i}: missing/invalid id`);
+      continue;
+    }
+    try {
+      await upsertFromCloudCart(id);
+    } catch (e) {
+      errors.push(`#${id}: ${(e as Error).message}`);
+    }
+  }
+  const deferred = items.length - i;
+  if (errors.length) throw new Error(errors.join("; ").slice(0, 500));
+  return { deferred };
+}
+
+/** Refetch one product by id and upsert it; a 404 / soft-delete → Discontinued. */
+async function upsertFromCloudCart(ccId: string): Promise<void> {
+  try {
+    const fresh = await getProduct(ccId);
+    const ix = indexIncluded(fresh.included);
+    const row = toProductRow(fresh.data, ix);
+    if (!row) {
+      // soft-deleted on their side — treat as delete
+      await markDiscontinued(ccId);
+      return;
+    }
+    const sb = await getSupabaseSystemClient();
+    const { error } = await sb.rpc("products_cloudcart_upsert", {
+      p_rows: [row],
+    });
+    if (error) throw new Error(`upsert: ${error.message}`);
+  } catch (e) {
+    // 404 here means CloudCart fired the webhook then the product
+    // disappeared (race). Treat as delete.
+    if ((e as Error).message.includes("CloudCart 404")) {
+      await markDiscontinued(ccId);
+      return;
+    }
+    throw e;
+  }
 }
 
 async function dispatch(
@@ -170,29 +299,7 @@ async function dispatch(
 ): Promise<void> {
   if (event === "product.created" || event === "product.updated") {
     if (!ccId) throw new Error("missing product id in payload");
-    try {
-      const fresh = await getProduct(ccId);
-      const ix = indexIncluded(fresh.included);
-      const row = toProductRow(fresh.data, ix);
-      if (!row) {
-        // soft-deleted on their side — treat as delete
-        await markDiscontinued(ccId);
-        return;
-      }
-      const sb = await getSupabaseServerClient();
-      const { error } = await sb.rpc("products_cloudcart_upsert", {
-        p_rows: [row],
-      });
-      if (error) throw new Error(`upsert: ${error.message}`);
-    } catch (e) {
-      // 404 here means CloudCart fired the webhook then the product
-      // disappeared (race). Treat as delete.
-      if ((e as Error).message.includes("CloudCart 404")) {
-        await markDiscontinued(ccId);
-        return;
-      }
-      throw e;
-    }
+    await upsertFromCloudCart(ccId);
     return;
   }
   if (event === "product.deleted") {
@@ -205,7 +312,7 @@ async function dispatch(
 }
 
 async function markDiscontinued(ccId: string): Promise<void> {
-  const sb = await getSupabaseServerClient();
+  const sb = await getSupabaseSystemClient();
   const { error } = await sb.rpc("products_cloudcart_discontinue", {
     p_cc_id: Number(ccId),
   });

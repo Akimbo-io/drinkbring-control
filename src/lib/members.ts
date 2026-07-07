@@ -151,5 +151,25 @@ export async function updateMember(
     console.error("updateMember failed:", error.message);
     return { ok: false, status: 500, error: "Промяната не успя." };
   }
+
+  // A profiles.active flag alone does not stop a fresh sign-in — signInWithPassword
+  // still succeeds. Gate the auth account too: ban on deactivate, lift on
+  // reactivate. Combined with the getAuthUser/middleware active check (which
+  // handles the still-valid-token window), this fully revokes access.
+  if (typeof patch.active === "boolean") {
+    const { error: banErr } = await admin.auth.admin.updateUserById(userId, {
+      ban_duration: patch.active ? "none" : "876000h", // ~100 years; "none" lifts
+    });
+    if (banErr) {
+      console.error("updateMember ban toggle failed:", banErr.message);
+      return {
+        ok: false,
+        status: 500,
+        error: patch.active
+          ? "Профилът е активиран, но възстановяването на достъпа не успя."
+          : "Профилът е спрян, но пълното отнемане на достъпа не успя.",
+      };
+    }
+  }
   return { ok: true };
 }
