@@ -196,10 +196,11 @@ export default async function StudioPage() {
         catalogTotal={catalogTotal}
         jobsCount={jobs.length}
         recents={recents}
-        // The render pipeline (Python + ffmpeg) is excluded from the Vercel
-        // bundle, so /api/studio/generate 501s in the cloud. Tell the client
-        // up front instead of letting the user click into a dead action.
-        generateAvailable={!process.env.VERCEL}
+        // The render pipeline (Python + ffmpeg) can't run in a Vercel function.
+        // It's available when running locally (operator's machine) OR when a
+        // remote render worker is configured (STUDIO_WORKER_URL). Only when
+        // neither holds does /api/studio/generate 501, so hide the action then.
+        generateAvailable={!process.env.VERCEL || Boolean(process.env.STUDIO_WORKER_URL)}
       />
     </div>
   );

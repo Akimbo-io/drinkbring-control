@@ -60,6 +60,69 @@ export async function POST(req: Request) {
   if (!gate.ok) return insufficientCredits(gate);
 
   const jobId = `${slugFromProduct(product)}-${randomUUID().slice(0, 8)}`;
+
+  // ── Remote render (production) ────────────────────────────────────────────
+  // The Python + ffmpeg pipeline can't run in a Vercel function, so when a
+  // render worker is configured we register the job, hand it off, and return
+  // immediately. The worker renders, uploads to Storage, reports progress into
+  // studio_jobs, and calls /api/studio/complete when done; the browser polls
+  // /api/studio/status. (No worker configured -> fall through to the local
+  // spawn below, which is how it runs on the operator's machine.)
+  const workerUrl = process.env.STUDIO_WORKER_URL?.replace(/\/$/, "");
+  if (workerUrl) {
+    await startStudioJob({
+      id: jobId,
+      productUrl: product.url ?? null,
+      productName: product.name,
+      beats,
+    });
+    void logActivity({
+      action: "studio.generate",
+      entityType: "studio_job",
+      entityId: jobId,
+      entityLabel: product.name,
+      url: product.url ?? null,
+      status: "generated",
+      metadata: { beats, style, remote: true },
+    });
+    try {
+      const r = await fetch(`${workerUrl}/render`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${process.env.STUDIO_WORKER_SECRET ?? ""}`,
+        },
+        body: JSON.stringify({ jobId, product, beats, style }),
+      });
+      if (!r.ok) {
+        const detail = (await r.text().catch(() => "")).slice(0, 200);
+        await finishStudioJob({
+          id: jobId,
+          status: "failed",
+          errorMessage: `render worker rejected: ${r.status} ${detail}`.slice(0, 500),
+        });
+        return new Response(
+          JSON.stringify({ error: "Услугата за видео е недостъпна в момента. Опитай пак." }),
+          { status: 502, headers: { "content-type": "application/json" } },
+        );
+      }
+    } catch (e) {
+      await finishStudioJob({
+        id: jobId,
+        status: "failed",
+        errorMessage: `render worker unreachable: ${(e as Error).message}`.slice(0, 500),
+      });
+      return new Response(
+        JSON.stringify({ error: "Услугата за видео е недостъпна в момента. Опитай пак." }),
+        { status: 502, headers: { "content-type": "application/json" } },
+      );
+    }
+    return new Response(JSON.stringify({ event: "remote", job: jobId }), {
+      status: 202,
+      headers: { "content-type": "application/json" },
+    });
+  }
+
   const csDir = join(process.cwd(), "tools", "content-studio");
   const script = join(csDir, "pipeline", "generate.py");
 

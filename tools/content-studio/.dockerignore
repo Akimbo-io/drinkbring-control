@@ -1,0 +1,13 @@
+# Keep the render image lean: ship only what generate.py needs at runtime
+# (pipeline/, fonts/, assets/music/, styles.json, worker/).
+product-story-kit/
+storyboards/
+assets/yoichi/
+assets/jobs/
+public/
+**/__pycache__/
+*.pyc
+*.mp4
+.env
+worker/README.md
+README.md
