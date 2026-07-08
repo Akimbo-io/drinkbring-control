@@ -413,6 +413,53 @@ export async function findProductSourceImage(
   return gateRejected ? null : firstFetchable;
 }
 
+/** TEMP diagnostic: return the full per-candidate search trace as data so a debug
+ *  route can inspect exactly what each engine returns on prod (counts, fetch
+ *  results, gate verdicts, first bytes). Remove with the diagnostics. */
+export async function debugSourceSearch(
+  productName: string,
+  category?: string | null,
+): Promise<unknown> {
+  const name = productName.trim();
+  const cat = category?.toLowerCase() ?? "";
+  const noun =
+    cat.includes("вино") || cat.includes("wine")
+      ? "wine bottle"
+      : cat.includes("бира") || cat.includes("beer")
+        ? "beer bottle"
+        : "bottle";
+  const query = `${name} ${noun} white background`;
+  const trace: Array<Record<string, unknown>> = [];
+  for (const [engineName, engine] of [
+    ["ddg", ddgProductCandidates],
+    ["bing", bingCandidates],
+    ["serp", serpApiCandidates],
+  ] as const) {
+    let candidates: string[] = [];
+    try {
+      candidates = await engine(query);
+    } catch (e) {
+      trace.push({ engine: engineName, error: (e as Error).message });
+      continue;
+    }
+    const checked: Array<Record<string, unknown>> = [];
+    let checks = 0;
+    for (const url of candidates) {
+      if (checks >= 5) break;
+      const img = await fetchImageBytes(url);
+      if (!img) {
+        checked.push({ url, fetchable: false });
+        continue;
+      }
+      checks += 1;
+      const verdict = await isProductPhoto(img.buf, img.contentType, name, category);
+      checked.push({ url, fetchable: true, bytes: img.buf.length, ct: img.contentType, verdict });
+    }
+    trace.push({ engine: engineName, count: candidates.length, checked });
+  }
+  return { query, hasOpenAI: !!process.env.OPENAI_API_KEY, hasSerp: !!process.env.SERPAPI_API_KEY, trace };
+}
+
 // Words that appear in logo-search captions but carry no brand meaning, so they
 // shouldn't count against a candidate when we measure "extra" words in a title.
 const LOGO_STOPWORDS = new Set([
