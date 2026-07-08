@@ -7,7 +7,8 @@ One coherent driver (replaces the hard-coded Yoichi scripts). Steps:
                 off the real bottle photo for the reveal beat)
   3. voice    : ElevenLabs TTS, one Bulgarian VO line per beat
   4. assemble : ffmpeg Ken Burns per still, crossfade concat, VO + music mix
-  5. captions : burn in Bulgarian captions (Lora, soft glow)
+  5. captions : burn in the Bulgarian narration as subtitles, two words at a
+                time, in the brand display font (Unbounded)
 
 Progress is emitted as one JSON object per line on stdout (UTF-8), so a caller
 can stream it. Final line: {"event":"done","video":"<public path>", ...}.
@@ -347,27 +348,20 @@ def ts(t):
     return f"{h}:{m:02d}:{s:05.2f}"
 
 
-CAPTION_MAX_CHARS = 34
+CAPTION_WORDS = 2  # burn subtitles two words at a time (punchy, karaoke-style)
 
 
-def _caption_chunks(text):
-    """Split a caption into <=34-char pieces that roll with the narration
-    (the kit's build_captions logic) — long captions never wall the screen."""
-    out, cur = [], ""
-    for w in text.split(" "):
-        if cur and len(cur) + 1 + len(w) > CAPTION_MAX_CHARS:
-            out.append(cur)
-            cur = w
-        else:
-            cur = (cur + " " + w).strip()
-    if cur:
-        out.append(cur)
-    return out
+def _word_pairs(text, n=CAPTION_WORDS):
+    """Split the narration into <=n-word cues that pop in time with the voice."""
+    words = [w for w in text.split() if w]
+    return [" ".join(words[i:i + n]) for i in range(0, len(words), n)]
 
 
 def burn_captions(beats, vo_durs, seg_start, beat_first, outdir, final):
-    style = ("Style: Cap,Lora,56,&H00FFFFFF,&H00FFFFFF,&H64000000,&H00000000,"
-             "0,0,0,0,100,100,0,0,1,3,0,2,120,120,170,1")
+    # Bold brand display font (Unbounded), big, lower-third, crisp white with a
+    # strong semi-black outline + soft shadow so it reads on any footage.
+    style = ("Style: Cap,Unbounded,80,&H00FFFFFF,&H00FFFFFF,&HB4000000,&H64000000,"
+             "0,0,0,0,100,100,1,0,1,4,2,2,110,110,300,1")
     header = (f"[Script Info]\nScriptType: v4.00+\nPlayResX: {W}\nPlayResY: {H}\n"
               "ScaledBorderAndShadow: yes\n\n[V4+ Styles]\n"
               "Format: Name,Fontname,Fontsize,PrimaryColour,SecondaryColour,OutlineColour,"
@@ -379,9 +373,15 @@ def burn_captions(beats, vo_durs, seg_start, beat_first, outdir, final):
     for b, beat in enumerate(beats):
         bstart = seg_start[beat_first[b]] + LEAD * 0.5
         dur = vo_durs[b] + LEAD * 0.5 + TAIL * 0.5
-        text = beat["caption"].replace("\n", "\\N")
-        # honour explicit \N hard breaks; otherwise chunk to rolling pieces
-        cks = [text] if "\\N" in text else _caption_chunks(text)
+        if b + 1 < len(beats):  # never let this beat's cues bleed into the next
+            nxt = seg_start[beat_first[b + 1]] + LEAD * 0.5
+            dur = min(dur, max(0.4, nxt - bstart))
+        # Subtitle the spoken narration itself (fall back to the caption), two
+        # words at a time, timed across the beat so the pairs track the voice.
+        text = (beat.get("vo") or beat.get("caption") or "").replace("\n", " ").strip()
+        cks = _word_pairs(text)
+        if not cks:
+            continue
         weights = [max(1, len(c)) for c in cks]
         tot = sum(weights)
         acc = 0.0
@@ -390,10 +390,10 @@ def burn_captions(beats, vo_durs, seg_start, beat_first, outdir, final):
             st = bstart + acc
             en = st + piece
             acc += piece
-            lines.append(f"Dialogue: 0,{ts(st)},{ts(en)},Cap,,0,0,0,,{{\\blur7\\fad(220,220)}}{c}")
+            lines.append(f"Dialogue: 0,{ts(st)},{ts(en)},Cap,,0,0,0,,{{\\fad(120,120)}}{c}")
     (outdir / "captions.ass").write_text(header + "\n".join(lines) + "\n", encoding="utf-8")
     # copy font next to the ass so libass finds it via fontsdir=.
-    shutil.copy(ROOT / "fonts" / "Lora.ttf", outdir / "Lora.ttf")
+    shutil.copy(ROOT / "fonts" / "Unbounded.ttf", outdir / "Unbounded.ttf")
     captioned = outdir / "captioned.mp4"
     # run with cwd=outdir so relative paths dodge Windows drive-colon escaping
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", final.name,
