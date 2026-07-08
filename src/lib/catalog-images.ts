@@ -19,7 +19,14 @@
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import path from "node:path";
 import fs from "node:fs";
-import { generateImage, rehostImage, uploadImageBuffer, submitKieJob, pollKieJob } from "@/lib/social-image";
+import {
+  generateImage,
+  generateSceneImage,
+  rehostImage,
+  uploadImageBuffer,
+  submitKieJob,
+  pollKieJob,
+} from "@/lib/social-image";
 import { findProductSourceImage } from "@/lib/image-search";
 import { generateBrandSlide } from "@/lib/brand-logo";
 import { sanitizePngForCanvas } from "@/lib/png-sanitize";
@@ -387,10 +394,29 @@ export async function generateProductImages(
     return "url" in b ? { label: "brand", url: b.url } : { label: "brand", error: b.error };
   };
 
+  // Lifestyle scene: OpenAI gpt-image-2 (reliable, faithful label/box) as the
+  // primary, with kie.ai as an automatic fallback. gpt-image-2 replaced kie here
+  // because kie's gpt4o-image reseller intermittently rejects jobs under load
+  // ("server busy, queue N") and renders slowly, which was silently killing the
+  // scene slide. The badge is stamped on upload (transform), same as the kie path.
+  const sceneSlide = async (): Promise<SlideResult> => {
+    const prompt = buildScenePrompt(pickScene(product.category));
+    const g = await generateSceneImage(prompt, `${keyBase}-scene`, refImageUrl, {
+      transform: stampDrinkBringBadge,
+    });
+    if ("url" in g) {
+      paid.add("scene"); // gpt-image-2 billed one image (~= kie's per-image cost)
+      return { label: "scene", url: g.url };
+    }
+    // gpt-image-2 itself failed (rare) — fall back to kie so a scene still lands.
+    console.warn(`scene via gpt-image-2 failed (${g.error}); falling back to kie`);
+    return kieSlide("scene", prompt);
+  };
+
   // Run only the requested slides, concurrently.
   const jobs: Array<Promise<SlideResult>> = [];
   if (want.has("clean")) jobs.push(cleanSlide());
-  if (want.has("scene")) jobs.push(kieSlide("scene", buildScenePrompt(pickScene(product.category))));
+  if (want.has("scene")) jobs.push(sceneSlide());
   if (want.has("brand")) jobs.push(brandSlide());
   const settled = await Promise.all(jobs);
 
