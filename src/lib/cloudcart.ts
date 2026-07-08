@@ -530,6 +530,83 @@ export async function createVariant(
   throw new Error("CloudCart variants POST: exhausted 429 retries");
 }
 
+export type CcImageAttachResult = {
+  /** How many of the requested URLs actually landed on the product. */
+  attached: number;
+  total: number;
+  /** CloudCart id of the first image (the one that becomes the main photo). */
+  mainImageId: number | null;
+  /** Per-image failure messages (Bulgarian, for the reviewer). */
+  errors: string[];
+};
+
+/**
+ * Attach images to an existing product. CloudCart's `images` resource takes a
+ * public `src` URL (NOT `image_url` like posts do — that field is rejected 422),
+ * downloads it, re-hosts it on its own CDN, and links it via a `product`
+ * relationship. The first image inserted (sort_order 1) automatically becomes
+ * the product's main photo (`image_id`), so pass the clean studio shot first.
+ *
+ * Fail-soft per image: a bad URL or a 4xx on one picture is collected into
+ * `errors` and the rest still attach — a missing thumbnail must never sink a
+ * freshly-created product. Skips non-http(s) URLs (e.g. a data: fallback when
+ * Storage was down) since CloudCart can only fetch a real URL.
+ */
+export async function attachProductImages(
+  productId: number,
+  imageUrls: string[],
+): Promise<CcImageAttachResult> {
+  const e = env();
+  const urls = imageUrls.filter((u) => typeof u === "string" && /^https?:\/\//i.test(u));
+  const result: CcImageAttachResult = {
+    attached: 0,
+    total: urls.length,
+    mainImageId: null,
+    errors: [],
+  };
+
+  let sortOrder = 1;
+  for (const src of urls) {
+    const payload = {
+      data: {
+        type: "images",
+        attributes: { src, sort_order: sortOrder },
+        relationships: {
+          product: { data: { type: "products", id: String(productId) } },
+        },
+      },
+    };
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      await awaitSlot();
+      const res = await fetch(`${e.base}/images`, {
+        method: "POST",
+        headers: authHeaders(e.key),
+        body: JSON.stringify(payload),
+      });
+      parseHeaders(res.headers);
+      if (res.status === 429 && attempt < 3) {
+        const wait = Number(res.headers.get("retry-after") ?? "30");
+        await sleep((wait + 1) * 1000);
+        continue;
+      }
+      const body = (await res.json().catch(() => ({}))) as {
+        data?: { id?: string };
+        errors?: Array<{ detail?: string; title?: string }>;
+      };
+      if (res.status >= 200 && res.status < 300 && body?.data?.id != null) {
+        result.attached += 1;
+        if (result.mainImageId == null) result.mainImageId = Number(body.data.id);
+        sortOrder += 1;
+      } else {
+        const msg = body?.errors?.[0]?.detail || body?.errors?.[0]?.title || `HTTP ${res.status}`;
+        result.errors.push(`изображение ${sortOrder}: ${msg}`);
+      }
+      break;
+    }
+  }
+  return result;
+}
+
 /** Attributes accepted by CloudCart's blog-article resource (`/posts`). */
 export type CcBlogPostAttrs = {
   blog_id: number;

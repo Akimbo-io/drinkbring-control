@@ -323,6 +323,15 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
       const row = getRow(id);
       if (!row) return;
       patchRow(id, { status: "creating", error: undefined });
+      // Generated slides to attach as product photos: clean (→ main), scene,
+      // brand. Fall back to the legacy flat urls array for older rows.
+      const slots = row.imageSlots ?? {};
+      let images = [slots.clean, slots.scene, slots.brand].filter(
+        (u): u is string => typeof u === "string" && u.length > 0,
+      );
+      if (images.length === 0 && Array.isArray(row.imageUrls)) {
+        images = row.imageUrls.filter((u): u is string => typeof u === "string" && u.length > 0);
+      }
       try {
         const res = await fetch("/api/catalog/approve-product", {
           method: "POST",
@@ -336,6 +345,7 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
               category: row.category,
               price: row.price,
               description: row.description,
+              images,
             },
           }),
         });

@@ -15,7 +15,7 @@
  * Body: { action, product: { name, sku?, category?, categoryId?, price?, description? } }
  */
 import { generateAiDescription, mineProductKeywords } from "@/lib/ai-enrichment";
-import { createProduct, createVariant } from "@/lib/cloudcart";
+import { createProduct, createVariant, attachProductImages } from "@/lib/cloudcart";
 import { resolveCategoryId } from "@/lib/category-map";
 import { getAuthUser, unauthorized } from "@/lib/auth";
 import { logActivity } from "@/lib/activity-log";
@@ -51,6 +51,9 @@ type ProductPayload = {
   /** Sheet attributes (region, grape, vintage, volume, ABV) as a fact line —
    *  fed to the AI as its fact source so wine copy stays accurate. */
   specs?: string | null;
+  /** Generated slide URLs to attach as product photos, in display order
+   *  ([clean, scene, brand]). The first becomes the product's main image. */
+  images?: string[] | null;
 };
 
 export async function POST(req: Request) {
@@ -123,7 +126,7 @@ export async function POST(req: Request) {
         return json({ error: ccErrorMessage(result.body, result.status) }, 502);
       }
 
-      let warn: string | undefined;
+      const warns: string[] = [];
       if (p.price != null || p.sku) {
         const variant = await createVariant({
           productId: result.productId,
@@ -132,9 +135,26 @@ export async function POST(req: Request) {
           quantity: 0,
         });
         if (!(variant.status >= 200 && variant.status < 300 && variant.variantId != null)) {
-          warn = `без цена (${ccErrorMessage(variant.body, variant.status)})`;
+          warns.push(`без цена (${ccErrorMessage(variant.body, variant.status)})`);
         }
       }
+
+      // Attach the generated slides as product photos — clean studio shot first
+      // so it becomes the main image, then scene, then brand. Fail-soft: partial
+      // image trouble is surfaced as a warn, never a failed create.
+      const images = Array.isArray(p.images)
+        ? p.images.filter((u): u is string => typeof u === "string" && u.length > 0)
+        : [];
+      if (images.length > 0) {
+        const att = await attachProductImages(result.productId, images);
+        if (att.attached < att.total) {
+          warns.push(
+            `снимки ${att.attached}/${att.total}${att.errors[0] ? ` (${att.errors[0]})` : ""}`,
+          );
+        }
+      }
+
+      const warn = warns.length ? warns.join(" · ") : undefined;
 
       await logActivity({
         action: "catalog.create",
@@ -142,7 +162,7 @@ export async function POST(req: Request) {
         entityId: result.productId,
         entityLabel: p.name,
         status: "created",
-        metadata: { warn: warn ?? null },
+        metadata: { warn: warn ?? null, images: images.length },
       });
       return json({ productId: result.productId, warn });
     } catch (e) {
