@@ -28,11 +28,13 @@ export const maxDuration = 300;
 
 const VALID_SLIDES: SlideLabel[] = ["clean", "scene", "brand"];
 
-// Per-kie-image charge. The "scene" slide always spends kie.ai; "clean" spends
-// it too whenever the free code studio can't handle the source photo and falls
-// back to kie (generateProductImages reports which slides actually did via
-// paidSlides). Metering these stops the route escaping the credit gate +
-// zero-balance block the other AI routes enforce.
+// Per-AI-image charge. The "scene" slide spends an AI render (gpt-image-2 now,
+// or kie.ai on fallback); "clean" spends one too whenever the free code studio
+// can't handle the source photo and falls back to kie (generateProductImages
+// reports which slides actually did via paidSlides). A medium gpt-image-2 render
+// costs about the same as one kie image, so this per-image rate still holds.
+// Metering these stops the route escaping the credit gate + zero-balance block
+// the other AI routes enforce.
 const KIE_IMAGE_CHARGE = costOfUsd(UNIT_USD.kieImage);
 
 function recordCatalogImages(count: number, productId: number | null, name: string) {

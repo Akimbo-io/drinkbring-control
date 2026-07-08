@@ -358,6 +358,84 @@ export async function generateBlogHeroImageWithRefs(
 }
 
 /**
+ * Catalog image via OpenAI gpt-image-2 /edits (square 1:1), rendered FROM the
+ * product's reference bottle photo. Uploads straight to durable Storage and
+ * returns its public URL. Used for both the lifestyle SCENE and the clean STUDIO
+ * slide (whatever the prompt asks for).
+ *
+ * This is the replacement for kie.ai's gpt4o-image on those slides: kie's
+ * reseller endpoint intermittently rejects jobs under load ("server busy, queue
+ * N, try again later") and renders slowly, which is what kept image generation
+ * failing (scene, and the clean fallback). gpt-image-2 keeps the label + box
+ * artwork faithful and is far more reliable; "medium" quality renders in
+ * ~60-90s (well under the serverless cap) at high fidelity. Returns {error} on
+ * any failure (it deliberately does NOT fall back to a text-only render — an
+ * image without the real bottle is useless) so the caller can fall back to kie.
+ */
+export async function generateImageFromRef(
+  prompt: string,
+  storageKey: string,
+  refImageUrl: string,
+  opts: BlogImageOpts = {},
+): Promise<ImageGenResult> {
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey) return { error: "OPENAI_API_KEY not configured" };
+
+  // The reference bottle photo (a durable Supabase URL by this point) becomes
+  // the /edits input, so the real label/shape carry into the scene.
+  let refFile: File;
+  try {
+    const res = await fetch(refImageUrl);
+    if (!res.ok) return { error: `scene ref fetch failed (HTTP ${res.status})` };
+    const buf = await res.arrayBuffer();
+    const ct = (res.headers.get("content-type") ?? "image/jpeg").split(";")[0];
+    const ext = ct.includes("png") ? "png" : ct.includes("webp") ? "webp" : "jpg";
+    refFile = new File([buf], `ref.${ext}`, { type: ct });
+  } catch (e) {
+    return { error: `scene ref fetch error: ${(e as Error).message}` };
+  }
+
+  const fd = new FormData();
+  fd.append("image[]", refFile);
+  fd.append("prompt", prompt);
+  fd.append("model", "gpt-image-2");
+  fd.append("size", "1024x1024");
+  fd.append("quality", "medium");
+  fd.append("n", "1");
+
+  let b64: string;
+  try {
+    const res = await fetch("https://api.openai.com/v1/images/edits", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiKey}` },
+      body: fd,
+    });
+    if (!res.ok) {
+      const err = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
+      return { error: `gpt-image-2 ${res.status}: ${err?.error?.message ?? "unknown error"}` };
+    }
+    const data = (await res.json()) as { data?: Array<{ b64_json?: string }> };
+    b64 = data?.data?.[0]?.b64_json ?? "";
+    if (!b64) return { error: "gpt-image-2 returned no image data" };
+  } catch (e) {
+    return { error: `gpt-image-2 request failed: ${(e as Error).message}` };
+  }
+
+  let buf = Buffer.from(b64, "base64");
+  if (opts.transform) buf = Buffer.from(await opts.transform(buf).catch(() => buf));
+
+  const sb = getSupabaseAdminClient();
+  if (!sb) return { url: `data:image/png;base64,${buf.toString("base64")}` };
+  const key = `${storageKey}.png`;
+  const { error: upErr } = await sb.storage
+    .from(MEDIA_BUCKET)
+    .upload(key, buf, { contentType: "image/png", upsert: true });
+  if (upErr) return { error: `Storage upload failed: ${upErr.message}` };
+  const publicUrl = sb.storage.from(MEDIA_BUCKET).getPublicUrl(key).data.publicUrl;
+  return { url: `${publicUrl}?v=${Date.now()}` };
+}
+
+/**
  * Use GPT-4o-mini to extract the main brand/product names mentioned in a blog
  * article. Returns up to 5 names, e.g. ["Glenfiddich 15", "Aberlour 12"].
  */
