@@ -94,6 +94,11 @@ def _upload(job_id: str, local: pathlib.Path, name: str, content_type: str) -> s
         r = requests.post(
             f"{SUPABASE_URL}/storage/v1/object/{STORAGE_BUCKET}/{key}",
             headers={
+                # `apikey` is REQUIRED alongside Authorization for the new-format
+                # sb_secret_... service key: without it Storage tries to decode the
+                # bearer as a JWT and 403s with "Invalid Compact JWS". (The progress
+                # RPC always worked because it sends both headers.)
+                "apikey": SERVICE_KEY,
                 "Authorization": f"Bearer {SERVICE_KEY}",
                 "Content-Type": content_type,
                 "x-upsert": "true",
