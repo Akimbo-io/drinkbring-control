@@ -500,6 +500,69 @@ async function composeBrandNameSlide(label: string): Promise<Buffer> {
   return canvas.toBuffer("image/png");
 }
 
+/** Magic-byte MIME sniff for the vision gate's data URL. */
+function sniffMime(buf: Buffer): string {
+  if (buf.length < 4) return "";
+  if (buf[0] === 0x89 && buf[1] === 0x50) return "image/png";
+  if (buf[0] === 0xff && buf[1] === 0xd8) return "image/jpeg";
+  if (buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46) return "image/gif";
+  if (buf[0] === 0x52 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x46) return "image/webp";
+  return buf.subarray(0, 256).toString("utf8").trimStart().startsWith("<") ? "image/svg+xml" : "";
+}
+
+/**
+ * Vision gate for a found "logo": image search (now that SerpAPI is keyed,
+ * especially) returns junk for obscure brands — a movie poster came back for
+ * "Domaine Guillaman". Ask gpt-4o-mini whether it's actually a logo/wordmark and
+ * not a poster, photo, chart, or a clearly different company. Rejecting sends the
+ * slide to the typographic brand card instead. Fail-OPEN (returns true) when it
+ * can't decide — no OPENAI_API_KEY, an API error, or a non-raster SVG (usually a
+ * genuine vector logo) — so a real logo is never blocked. ~$0.001 / ~1-2s.
+ */
+async function isUsableLogo(buf: Buffer, brand: string): Promise<boolean> {
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey) return true;
+  const mime = sniffMime(buf);
+  if (mime !== "image/png" && mime !== "image/jpeg" && mime !== "image/webp" && mime !== "image/gif") {
+    return true; // SVG/unknown — pass through (typically a real vector logo)
+  }
+  const dataUrl = `data:${mime};base64,${buf.toString("base64")}`;
+  try {
+    const res = await fetch("https://api.openai.com/v1/chat/completions", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: "gpt-4o-mini",
+        max_tokens: 3,
+        temperature: 0,
+        messages: [
+          {
+            role: "user",
+            content: [
+              {
+                type: "text",
+                text:
+                  `This is supposed to be the brand logo or wordmark of the drinks brand "${brand}". ` +
+                  `Answer "yes" if it is a logo, wordmark, emblem, or brand label on a plain background. ` +
+                  `Answer "no" if it is instead a movie or product poster, a photograph of people/scenery/a bottle, ` +
+                  `a screenshot, a chart, or clearly the logo of a DIFFERENT company than "${brand}". ` +
+                  `Reply with ONLY "yes" or "no".`,
+              },
+              { type: "image_url", image_url: { url: dataUrl, detail: "low" } },
+            ],
+          },
+        ],
+      }),
+    });
+    if (!res.ok) return true;
+    const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
+    const ans = (data?.choices?.[0]?.message?.content ?? "").trim().toLowerCase();
+    return !ans.startsWith("n"); // only a clear "no" rejects
+  } catch {
+    return true;
+  }
+}
+
 export type BrandSlideResult = { url: string } | { error: string };
 
 /**
@@ -524,7 +587,10 @@ export async function generateBrandSlide(
   let buf: Buffer | null = null;
   if (brand) {
     const logo = await fetchBrandLogo(brand);
-    if (logo) {
+    // Only use a found logo if the vision gate agrees it's actually this brand's
+    // logo (not a movie poster / photo / different company). Otherwise fall to
+    // the typographic card below.
+    if (logo && (await isUsableLogo(logo, brand))) {
       try {
         buf = await composeBrandSlide(logo);
       } catch {
