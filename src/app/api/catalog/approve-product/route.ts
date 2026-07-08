@@ -117,7 +117,10 @@ export async function POST(req: Request) {
           description: p.description || undefined,
           categoryId,
           active: "yes",
-          draft: "yes",
+          // Publish straight to the storefront (not a hidden draft) — reviewed
+          // rows are ready to sell once created. The variant still starts at
+          // quantity 0, so it shows live but out-of-stock until stock is set.
+          draft: "no",
         },
         Date.now(),
       );
