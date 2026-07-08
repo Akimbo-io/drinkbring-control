@@ -396,30 +396,21 @@ export async function findProductSourceImage(
   let firstFetchable: string | null = null;
   let gateRejected = false;
 
-  for (const [engineName, engine] of [
-    ["ddg", ddgProductCandidates],
-    ["bing", bingCandidates],
-    ["serp", serpApiCandidates],
-  ] as const) {
+  for (const engine of [ddgProductCandidates, bingCandidates, serpApiCandidates]) {
     let candidates: string[] = [];
     try {
       candidates = await engine(query);
-    } catch (e) {
-      console.warn(`[srcsearch] ${engineName} threw: ${(e as Error).message}`);
+    } catch {
+      candidates = [];
     }
-    console.warn(`[srcsearch] "${name}" ${engineName}: ${candidates.length} candidates`);
     let checks = 0;
     for (const url of candidates) {
       if (checks >= PER_ENGINE) break;
       const img = await fetchImageBytes(url);
-      if (!img) {
-        console.warn(`[srcsearch] ${engineName} not-fetchable: ${url}`);
-        continue;
-      }
+      if (!img) continue;
       if (!firstFetchable) firstFetchable = url;
       checks += 1;
       const verdict = await isProductPhoto(img.buf, img.contentType, name, category);
-      console.warn(`[srcsearch] ${engineName} verdict=${verdict} bytes=${img.buf.length} ${url}`);
       if (verdict === true) return url; // confirmed real product photo
       if (verdict === false) {
         gateRejected = true;
@@ -428,59 +419,17 @@ export async function findProductSourceImage(
       // verdict === null → gate unavailable; keep looking, may fall open below.
     }
   }
-  console.warn(`[srcsearch] "${name}" no positive; gateRejected=${gateRejected} fetchable=${!!firstFetchable}`);
+  // Loud enough for ops to see WHY a product got no auto-source: the gate saw
+  // candidates but rejected them all as off-topic (typical on datacenter IPs
+  // where free image search returns junk and there is no SerpAPI key).
+  if (gateRejected) {
+    console.warn(`source search: all candidates rejected as off-topic for "${name}" — needs a pasted URL or a SerpAPI key`);
+  }
 
   // Nothing was positively verified. Fall open to the first real image only when
   // the gate never got to run; if it actively rejected everything, refuse rather
   // than hand back a wrong photo.
   return gateRejected ? null : firstFetchable;
-}
-
-/** TEMP diagnostic: return the full per-candidate search trace as data so a debug
- *  route can inspect exactly what each engine returns on prod (counts, fetch
- *  results, gate verdicts, first bytes). Remove with the diagnostics. */
-export async function debugSourceSearch(
-  productName: string,
-  category?: string | null,
-): Promise<unknown> {
-  const name = productName.trim();
-  const cat = category?.toLowerCase() ?? "";
-  const noun =
-    cat.includes("вино") || cat.includes("wine")
-      ? "wine bottle"
-      : cat.includes("бира") || cat.includes("beer")
-        ? "beer bottle"
-        : "bottle";
-  const query = `${name} ${noun} white background`;
-  const trace: Array<Record<string, unknown>> = [];
-  for (const [engineName, engine] of [
-    ["ddg", ddgProductCandidates],
-    ["bing", bingCandidates],
-    ["serp", serpApiCandidates],
-  ] as const) {
-    let candidates: string[] = [];
-    try {
-      candidates = await engine(query);
-    } catch (e) {
-      trace.push({ engine: engineName, error: (e as Error).message });
-      continue;
-    }
-    const checked: Array<Record<string, unknown>> = [];
-    let checks = 0;
-    for (const url of candidates) {
-      if (checks >= 5) break;
-      const img = await fetchImageBytes(url);
-      if (!img) {
-        checked.push({ url, fetchable: false });
-        continue;
-      }
-      checks += 1;
-      const verdict = await isProductPhoto(img.buf, img.contentType, name, category);
-      checked.push({ url, fetchable: true, bytes: img.buf.length, ct: img.contentType, verdict });
-    }
-    trace.push({ engine: engineName, count: candidates.length, checked });
-  }
-  return { query, hasOpenAI: !!process.env.OPENAI_API_KEY, hasSerp: !!process.env.SERPAPI_API_KEY, trace };
 }
 
 // Words that appear in logo-search captions but carry no brand meaning, so they
