@@ -114,6 +114,37 @@ DEFAULT_STORY_RULE = (
 )
 
 
+def _clean_scenes(b: dict) -> list:
+    """The beat's usable English scene prompts (accepts the legacy single-'scene'
+    shape too); empty list if the model returned none."""
+    scenes = b.get("scenes")
+    if not isinstance(scenes, list):
+        scenes = [b.get("scene") or ""]
+    return [s.strip() for s in scenes if isinstance(s, str) and s.strip()][:3]
+
+
+def _normalize(beats: list, product: dict) -> list:
+    """Model beats -> pipeline shape. A beat that came back with NO usable scenes
+    is REPAIRED with a safe cinematic fallback (never raises), so one soft beat
+    can't sink the whole render."""
+    total = len(beats)
+    name = product.get("name") or "the product"
+    out = []
+    for i, b in enumerate(beats):
+        scenes = _clean_scenes(b) or [
+            f"A cinematic, atmospheric establishing still evoking the heritage and "
+            f"craft behind {name}; no product or text visible."]
+        if i == total - 1:
+            scenes = scenes[:1]   # the reveal is always a single faithful shot
+        out.append({
+            "id": i + 1,
+            "scenes": scenes,
+            "vo": (b.get("vo") or "").strip(),
+            "caption": (b.get("caption") or "").strip(),
+        })
+    return out
+
+
 def generate_storyboard(product: dict, n: int = 6, story_rule: str | None = None,
                         target_seconds: int | None = None) -> dict:
     key = os.environ.get("ANTHROPIC_API_KEY")
@@ -163,9 +194,14 @@ def generate_storyboard(product: dict, n: int = 6, story_rule: str | None = None
         },
         method="POST",
     )
-    data = None
+    # The model is stochastic, so a fresh call usually fixes an off response
+    # (unparseable JSON, or a beat that came back with no scenes). Try a few times
+    # for a CLEAN storyboard; keep the last parseable one to repair as a fallback
+    # so a single soft beat never fails the whole render.
+    good = None       # every beat has scenes
+    best = None       # last parseable beats (repair fallback)
     last_err: Exception | None = None
-    for _attempt in range(2):  # one retry on malformed model JSON
+    for _attempt in range(3):
         try:
             with urllib.request.urlopen(req, timeout=120) as r:
                 resp = json.loads(r.read())
@@ -173,35 +209,22 @@ def generate_storyboard(product: dict, n: int = 6, story_rule: str | None = None
             raise RuntimeError(f"Anthropic HTTP {e.code}: {e.read().decode()[:300]}")
         text = "".join(b.get("text", "") for b in resp.get("content", []) if b.get("type") == "text")
         try:
-            data = _extract_json(text)
-            break
+            beats = _extract_json(text).get("beats", [])
         except (ValueError, json.JSONDecodeError) as e:
             last_err = e
-    if data is None:
-        raise ValueError(f"model JSON unparseable after retry: {last_err}")
-    beats = data.get("beats", [])
-    if len(beats) != n:
-        # tolerate off-by-a-bit but require the reveal beat
+            continue
         if not beats:
-            raise ValueError("model returned no beats")
-    # normalise (accept the legacy single-"scene" shape too)
-    out = []
-    for i, b in enumerate(beats):
-        scenes = b.get("scenes")
-        if not isinstance(scenes, list):
-            scenes = [b.get("scene") or ""]
-        scenes = [s.strip() for s in scenes if isinstance(s, str) and s.strip()][:3]
-        if not scenes:
-            raise ValueError(f"beat {i + 1} has no scenes")
-        if i == len(beats) - 1:
-            scenes = scenes[:1]  # the reveal is always a single faithful shot
-        out.append({
-            "id": i + 1,
-            "scenes": scenes,
-            "vo": (b.get("vo") or "").strip(),
-            "caption": (b.get("caption") or "").strip(),
-        })
-    return {"product": product.get("name"), "beats": out}
+            last_err = ValueError("model returned no beats")
+            continue
+        best = beats
+        if all(_clean_scenes(b) for b in beats):
+            good = beats
+            break
+        last_err = ValueError("a beat returned with no scenes")
+    beats = good or best
+    if not beats:
+        raise ValueError(f"storyboard unusable after 3 attempts: {last_err}")
+    return {"product": product.get("name"), "beats": _normalize(beats, product)}
 
 
 if __name__ == "__main__":
