@@ -12,7 +12,7 @@
  * if the domain can't be guessed or the logo isn't in Clearbit — the caller
  * degrades gracefully, since a missing brand slide is cosmetic, not fatal.
  */
-import { createCanvas, loadImage } from "@napi-rs/canvas";
+import { createCanvas, loadImage, GlobalFonts, type SKRSContext2D } from "@napi-rs/canvas";
 import path from "node:path";
 import fs from "node:fs";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
@@ -24,6 +24,44 @@ const BRANDFETCH_CDN = "https://cdn.brandfetch.io";
 const MEDIA_BUCKET = "media";
 const HAIKU = "claude-haiku-4-5-20251001";
 const ANTHROPIC_VERSION = "2023-06-01";
+
+// Typographic brand-card fallback (see composeBrandNameSlide): the same serif +
+// brand gold the blog cover uses, so a logo-less brand slide still looks on-brand.
+const FONT_PATH = path.join(process.cwd(), "src/assets/fonts/CormorantGaramond.ttf");
+const FONT_FAMILY = "Cormorant Garamond";
+const BRASS = "#c79a52"; // brand gold
+
+let fontRegistered = false;
+function ensureFont(): boolean {
+  if (fontRegistered) return true;
+  try {
+    if (fs.existsSync(FONT_PATH)) {
+      GlobalFonts.registerFromPath(FONT_PATH, FONT_FAMILY);
+      fontRegistered = true;
+    }
+  } catch {
+    // fall back to a generic serif if registration fails — never block a slide
+  }
+  return fontRegistered;
+}
+
+/** Greedy word-wrap against the currently-set ctx.font. */
+function wrapToWidth(ctx: SKRSContext2D, text: string, maxWidth: number): string[] {
+  const words = text.split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  let cur = "";
+  for (const w of words) {
+    const trial = cur ? `${cur} ${w}` : w;
+    if (!cur || ctx.measureText(trial).width <= maxWidth) {
+      cur = trial;
+    } else {
+      lines.push(cur);
+      cur = w;
+    }
+  }
+  if (cur) lines.push(cur);
+  return lines;
+}
 
 // In-process cache: same brand across multiple products in one operator session
 // avoids re-asking the LLM and re-paying Clearbit. Empty string = looked up and
@@ -385,26 +423,122 @@ export async function composeBrandSlide(logoBuf: Buffer): Promise<Buffer> {
   return canvas.toBuffer("image/png");
 }
 
+/**
+ * Typographic brand card — the fallback when no clean logo exists (the common
+ * case for small wineries/châteaux, which don't publish a transparent wordmark).
+ * Renders the brand (or product) name in an elegant serif on a warm off-white
+ * plate, framed by two short brand-gold rules, with the DrinkBring badge in the
+ * corner. Guarantees the Марка tile always fills with something correct and
+ * on-brand instead of staying empty. Auto-fits the name to ≤2 lines.
+ */
+async function composeBrandNameSlide(label: string): Promise<Buffer> {
+  const SIZE = 1024;
+  const canvas = createCanvas(SIZE, SIZE);
+  const ctx = canvas.getContext("2d");
+
+  // Warm off-white plate (matches the premium/cognac brand direction).
+  ctx.fillStyle = "#f6f1e8";
+  ctx.fillRect(0, 0, SIZE, SIZE);
+
+  const family = ensureFont() ? FONT_FAMILY : "serif";
+  const name = label.trim().replace(/\s+/g, " ");
+  const maxWidth = SIZE * 0.78;
+
+  // Shrink the type until the name fits in ≤2 lines within maxWidth.
+  let fontSize = 148;
+  let lines: string[] = [name];
+  for (; fontSize >= 46; fontSize -= 4) {
+    ctx.font = `600 ${fontSize}px "${family}"`;
+    lines = wrapToWidth(ctx, name, maxWidth);
+    if (lines.length <= 2 && lines.every((l) => ctx.measureText(l).width <= maxWidth)) break;
+  }
+  ctx.font = `600 ${fontSize}px "${family}"`;
+
+  const lineH = fontSize * 1.08;
+  const blockH = lines.length * lineH;
+  const cy = SIZE / 2;
+
+  // Short brand-gold rule above and below the name.
+  const rule = (y: number) => {
+    ctx.strokeStyle = BRASS;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(SIZE / 2 - 78, y);
+    ctx.lineTo(SIZE / 2 + 78, y);
+    ctx.stroke();
+  };
+  rule(cy - blockH / 2 - fontSize * 0.42);
+  rule(cy + blockH / 2 + fontSize * 0.30);
+
+  // Brand name.
+  ctx.fillStyle = "#1c1b19";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  const startY = cy - blockH / 2 + lineH / 2;
+  lines.forEach((l, i) => ctx.fillText(l, SIZE / 2, startY + i * lineH));
+
+  // DrinkBring badge bottom-right, same circular clip as the other slides.
+  if (fs.existsSync(LOGO_PATH)) {
+    try {
+      const badge = await loadImage(LOGO_PATH);
+      const badgeSize = Math.round(SIZE * 0.13);
+      const pad = Math.round(SIZE * 0.04);
+      const bx = SIZE - badgeSize - pad;
+      const by = SIZE - badgeSize - pad;
+      const r = badgeSize / 2;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(bx + r, by + r, r, 0, Math.PI * 2);
+      ctx.closePath();
+      ctx.clip();
+      ctx.drawImage(badge, bx, by, badgeSize, badgeSize);
+      ctx.restore();
+    } catch {
+      // badge optional
+    }
+  }
+  return canvas.toBuffer("image/png");
+}
+
 export type BrandSlideResult = { url: string } | { error: string };
 
-/** One-shot: extract brand → find logo (Clearbit then DDG) → compose → upload. */
+/**
+ * One-shot brand slide: extract brand → try a real logo (Brandfetch/image
+ * search) → compose. If no clean logo exists (the norm for small wineries) or
+ * it's a checkerboard/compose failure, fall back to a typographic brand card so
+ * the Марка tile always fills with something correct and on-brand. Only errors
+ * when even the product name is empty.
+ */
 export async function generateBrandSlide(
   productName: string,
   storageKeyBase: string,
 ): Promise<BrandSlideResult> {
   const brand = await extractBrandName(productName);
-  if (!brand) return { error: "не разпознах марката" };
-  const logo = await fetchBrandLogo(brand);
-  if (!logo) return { error: `липсва лого за „${brand}“` };
-  let buf: Buffer;
-  try {
-    buf = await composeBrandSlide(logo);
-  } catch (e) {
-    const msg = (e as Error).message;
-    // A checkerboard-preview logo is rejected on purpose — skip the cosmetic
-    // brand slide rather than ship an ugly one.
-    if (msg === "CHECKERBOARD") return { error: `чисто лого за „${brand}“ не е намерено` };
-    return { error: `композиране на лого пропадна: ${msg}` };
+  // Fallback label: the recognized brand, else the product name itself, so the
+  // tile fills even when the brand can't be parsed.
+  const label = brand || productName.trim();
+
+  // Prefer a real logo (looks best for well-known brands). Any failure — no
+  // logo, a rejected checkerboard preview, or a compose error — falls through
+  // to the typographic brand card instead of leaving the tile empty.
+  let buf: Buffer | null = null;
+  if (brand) {
+    const logo = await fetchBrandLogo(brand);
+    if (logo) {
+      try {
+        buf = await composeBrandSlide(logo);
+      } catch {
+        buf = null;
+      }
+    }
+  }
+  if (!buf) {
+    if (!label) return { error: "не разпознах марката" };
+    try {
+      buf = await composeBrandNameSlide(label);
+    } catch (e) {
+      return { error: `композиране на марка пропадна: ${(e as Error).message}` };
+    }
   }
 
   const sb = getSupabaseAdminClient();
