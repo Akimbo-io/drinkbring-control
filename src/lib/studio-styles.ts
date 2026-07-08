@@ -56,3 +56,23 @@ export const DEFAULT_STYLE_ID = "story";
 export function isStudioStyleId(id: unknown): id is string {
   return typeof id === "string" && STUDIO_STYLES.some((s) => s.id === id);
 }
+
+/**
+ * Target video length (seconds). This is a REAL input now: it flows UI -> generate
+ * route -> render worker -> pipeline, where it sizes the narration word budget and
+ * the beat count so the clip actually runs about this long. (It used to only nudge
+ * the beat count, so every clip came out ~1 min regardless.) Shared by the picker
+ * and the route so the beat mapping never drifts.
+ */
+export type StudioDuration = 15 | 30 | 60;
+export const STUDIO_DURATIONS: StudioDuration[] = [15, 30, 60];
+export const DEFAULT_DURATION: StudioDuration = 60;
+
+export function isStudioDuration(d: unknown): d is StudioDuration {
+  return d === 15 || d === 30 || d === 60;
+}
+
+/** More seconds -> more story beats (each beat is one kie image + one VO line). */
+export function beatsForDuration(d: StudioDuration): number {
+  return d === 15 ? 3 : d === 30 ? 5 : 8;
+}

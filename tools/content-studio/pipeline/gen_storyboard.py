@@ -27,6 +27,22 @@ def _load_env():
 _load_env()
 MODEL = os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-4-6")
 
+# Calm Bulgarian narration at the studio's ElevenLabs speed (~0.98) runs roughly
+# this many words per second. It's the ONE knob to tune if renders come out
+# consistently longer/shorter than the target (see gen_storyboard verification).
+WORDS_PER_SEC = float(os.environ.get("STUDIO_WORDS_PER_SEC", "2.5"))
+
+
+def _word_budget(target_seconds: int, n: int) -> tuple[int, int]:
+    """Total + per-beat narration word budget for a target length. Each beat also
+    costs ~0.55s of lead/tail padding on screen (see generate.py build_clips), so
+    subtract that before converting the spoken seconds into words."""
+    padding = 0.55 * n + 0.4
+    speech = max(4.0, target_seconds - padding)
+    total = max(n * 4, round(speech * WORDS_PER_SEC))
+    per_beat = max(4, round(total / n))
+    return total, per_beat
+
 SYSTEM = (
     "You are the creative director for DrinkBring, a premium Bulgarian online "
     "spirits retailer. You write short, cinematic 'origin story' scripts for "
@@ -60,12 +76,11 @@ RULES
     period/region accurate, vertical composition. NO text, letters, words, logos,
     captions or watermarks anywhere in any image. (The reveal beat may show the
     bottle and its real label.)
-  - "vo": the spoken Bulgarian narration a narrator reads aloud (one sentence,
-    10-22 words, unless the story rule above says otherwise).
+  - "vo": the spoken Bulgarian narration a narrator reads aloud ({vo_words}).
   - "caption": the same idea as clean WRITTEN Bulgarian for on-screen subtitles.
     You may use a single "\\N" to break two short lines.
 - Keep numbers/years spoken naturally in "vo"; "caption" is the written form.
-- Never use em dashes in "vo" or "caption" — use commas or a full stop instead.
+- Never use em dashes in "vo" or "caption" — use commas or a full stop instead.{length_rule}
 
 Return STRICT JSON only, no prose, in exactly this shape:
 {{"beats": [{{"scenes": ["..."], "vo": "...", "caption": "..."}}, ...]}}"""
@@ -99,13 +114,32 @@ DEFAULT_STORY_RULE = (
 )
 
 
-def generate_storyboard(product: dict, n: int = 6, story_rule: str | None = None) -> dict:
+def generate_storyboard(product: dict, n: int = 6, story_rule: str | None = None,
+                        target_seconds: int | None = None) -> dict:
     key = os.environ.get("ANTHROPIC_API_KEY")
     if not key:
         raise SystemExit("Set ANTHROPIC_API_KEY (tools/content-studio/.env)")
+    # A target length turns into a narration word budget that OVERRIDES any
+    # per-beat word counts in the base rules / style rule; without one we keep the
+    # legacy free-length behaviour.
+    if target_seconds:
+        total_words, per_beat = _word_budget(target_seconds, n)
+        vo_words = f"about {per_beat} words"
+        length_rule = (
+            f"\n\nLENGTH (top priority, this OVERRIDES any words-per-beat guidance in "
+            f"the rules above): the finished video must run about {target_seconds} "
+            f"seconds. Keep the TOTAL spoken narration across all {n} beats to about "
+            f"{total_words} words (roughly {per_beat} per beat). Prefer shorter over "
+            f"longer; never exceed this budget."
+        )
+    else:
+        vo_words = "one sentence, 10-22 words"
+        length_rule = ""
     prompt = INSTRUCTIONS.format(
         n=n, n_minus_1=n - 1,
         story_rule=(story_rule or DEFAULT_STORY_RULE).format(n_minus_1=n - 1),
+        vo_words=vo_words,
+        length_rule=length_rule,
         name=product.get("name", ""),
         category=product.get("category") or "—",
         brand=product.get("brand_name") or "—",

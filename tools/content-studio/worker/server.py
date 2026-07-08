@@ -132,7 +132,7 @@ def _callback(payload: dict) -> None:
 
 
 # ── the render itself ───────────────────────────────────────────────────────────
-def _run_job(job_id: str, product: dict, beats: int, style: str) -> None:
+def _run_job(job_id: str, product: dict, beats: int, seconds: int, style: str) -> None:
     with _sem:
         slug = _job_slug(job_id)
         out_dir = REPO / "public" / "studio" / "jobs" / slug
@@ -151,6 +151,7 @@ def _run_job(job_id: str, product: dict, beats: int, style: str) -> None:
                     "--product-file", str(product_file),
                     "--job", job_id,
                     "--beats", str(beats),
+                    "--seconds", str(seconds),
                     "--style", style,
                 ],
                 cwd=str(CS_DIR),
@@ -299,6 +300,7 @@ async def render(request: Request, authorization: str | None = Header(default=No
     if not job_id or not isinstance(product, dict):
         raise HTTPException(status_code=400, detail="jobId and product are required")
     beats = int(body.get("beats") or 6)
+    seconds = int(body.get("seconds") or 60)
     style = str(body.get("style") or "story")
-    threading.Thread(target=_run_job, args=(job_id, product, beats, style), daemon=True).start()
+    threading.Thread(target=_run_job, args=(job_id, product, beats, seconds, style), daemon=True).start()
     return JSONResponse({"ok": True, "jobId": job_id, "status": "accepted"}, status_code=202)

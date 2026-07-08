@@ -8,7 +8,13 @@ import { getAuthUser, unauthorized } from "@/lib/auth";
 import { logActivity } from "@/lib/activity-log";
 import { canAfford, insufficientCredits, recordUsage } from "@/lib/credits";
 import { costOfUsd, UNIT_USD } from "@/lib/credits/pricing";
-import { DEFAULT_STYLE_ID, isStudioStyleId } from "@/lib/studio-styles";
+import {
+  DEFAULT_STYLE_ID,
+  isStudioStyleId,
+  DEFAULT_DURATION,
+  isStudioDuration,
+  beatsForDuration,
+} from "@/lib/studio-styles";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -35,7 +41,7 @@ function slugFromProduct(p: StudioProductInput): string {
 export async function POST(req: Request) {
   const user = await getAuthUser();
   if (!user) return unauthorized();
-  let body: { product?: StudioProductInput; beats?: number; style?: string };
+  let body: { product?: StudioProductInput; seconds?: number; beats?: number; style?: string };
   try {
     body = await req.json();
   } catch {
@@ -45,7 +51,13 @@ export async function POST(req: Request) {
   if (!product || !product.name) {
     return new Response(JSON.stringify({ error: "product (with name) is required" }), { status: 400 });
   }
-  const beats = Math.min(Math.max(body.beats ?? 6, 4), 8);
+  // Target length drives everything: derive the beat count from the requested
+  // seconds (the pipeline sizes narration to `seconds` too). Fall back to the
+  // default duration; still accept a raw `beats` from an out-of-date client.
+  const seconds = isStudioDuration(body.seconds) ? body.seconds : DEFAULT_DURATION;
+  const beats = body.seconds === undefined && typeof body.beats === "number"
+    ? Math.min(Math.max(body.beats, 4), 8)
+    : beatsForDuration(seconds);
   // Unknown/missing style falls back to the historical look rather than 400ing,
   // so an out-of-date client still renders something sensible.
   const style = isStudioStyleId(body.style) ? body.style : DEFAULT_STYLE_ID;
@@ -83,7 +95,7 @@ export async function POST(req: Request) {
       entityLabel: product.name,
       url: product.url ?? null,
       status: "generated",
-      metadata: { beats, style, remote: true },
+      metadata: { beats, seconds, style, remote: true },
     });
     try {
       const r = await fetch(`${workerUrl}/render`, {
@@ -92,7 +104,7 @@ export async function POST(req: Request) {
           "content-type": "application/json",
           authorization: `Bearer ${process.env.STUDIO_WORKER_SECRET ?? ""}`,
         },
-        body: JSON.stringify({ jobId, product, beats, style }),
+        body: JSON.stringify({ jobId, product, beats, seconds, style }),
       });
       if (!r.ok) {
         const detail = (await r.text().catch(() => "")).slice(0, 200);
@@ -166,13 +178,13 @@ export async function POST(req: Request) {
     entityLabel: product.name,
     url: product.url ?? null,
     status: "generated",
-    metadata: { beats, style },
+    metadata: { beats, seconds, style },
   });
 
   const pythonBin = process.platform === "win32" ? "python" : "python3";
   const child = spawn(
     pythonBin,
-    [script, "--product-file", productFile, "--job", jobId, "--beats", String(beats), "--style", style],
+    [script, "--product-file", productFile, "--job", jobId, "--beats", String(beats), "--seconds", String(seconds), "--style", style],
     { cwd: csDir, env: { ...process.env, PYTHONIOENCODING: "utf-8" } },
   );
 
@@ -307,7 +319,7 @@ export async function POST(req: Request) {
                 entityType: "studio_job",
                 entityId: jobId,
                 entityLabel: product.name,
-                metadata: { beats, style },
+                metadata: { beats, seconds, style },
               },
               { system: true, actorUserId: user.id },
             );
