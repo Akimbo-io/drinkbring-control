@@ -187,37 +187,60 @@ function biggerBingTh(url: string): string {
 
 type BingHit = { murl: string; turl: string };
 
+/** Parse Bing image-result HTML: each hit carries an `m="..."` attribute of
+ *  HTML-escaped JSON with the original URL (`murl`) and a Bing-proxied thumbnail
+ *  (`turl`, always fetchable). */
+function parseBingHits(html: string): BingHit[] {
+  const hits: BingHit[] = [];
+  for (const m of html.matchAll(/\sm="([^"]+)"/g)) {
+    try {
+      const j = JSON.parse(m[1].replace(/&quot;/g, '"').replace(/&amp;/g, "&")) as {
+        murl?: string;
+        turl?: string;
+      };
+      if (j.murl) hits.push({ murl: j.murl, turl: j.turl ?? "" });
+    } catch {
+      /* not an image-result attribute */
+    }
+    if (hits.length >= 40) break;
+  }
+  return hits;
+}
+
 /**
  * Scrape Bing image search — keyless and free, and (unlike DuckDuckGo) reachable
- * from datacenter IPs, so it works on Vercel. Each result's `m="..."` attribute
- * is HTML-escaped JSON carrying the original URL (`murl`) and a Bing-proxied
- * thumbnail (`turl`, always fetchable).
+ * from datacenter IPs, so it works on Vercel. The plain search page serves a
+ * DEGRADED grid to datacenter IPs (≈2 results, often off-topic) which is what let
+ * junk sources through. The `/images/async` scroll endpoint returns the full
+ * result grid regardless, so we hit that first (with a consent-skip cookie + an
+ * explicit en-US market so Bing doesn't wall us behind a GDPR interstitial), and
+ * fall back to the search page only if async yields nothing.
  */
 async function bingSearch(query: string): Promise<BingHit[]> {
-  try {
-    const url = `https://www.bing.com/images/search?q=${encodeURIComponent(query)}&form=HDRSC2&first=1&count=24`;
-    const res = await fetch(url, {
-      headers: { "user-agent": BING_UA, "accept-language": "en-US,en;q=0.9" },
-    });
-    if (!res.ok) return [];
-    const html = await res.text();
-    const hits: BingHit[] = [];
-    for (const m of html.matchAll(/\sm="([^"]+)"/g)) {
-      try {
-        const j = JSON.parse(m[1].replace(/&quot;/g, '"').replace(/&amp;/g, "&")) as {
-          murl?: string;
-          turl?: string;
-        };
-        if (j.murl) hits.push({ murl: j.murl, turl: j.turl ?? "" });
-      } catch {
-        /* not an image-result attribute */
-      }
-      if (hits.length >= 24) break;
+  const q = encodeURIComponent(query);
+  const headers = {
+    "user-agent": BING_UA,
+    "accept-language": "en-US,en;q=0.9",
+    accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    // Skip the consent/region interstitial that Bing shows unknown IPs and pin
+    // an English market, so the datacenter gets the real result grid.
+    cookie: "SRCHHPGUSR=SRCHLANG=en; _EDGE_S=mkt=en-us; SRCHD=AF=NOFORM; _EDGE_CD=m=en-us",
+  };
+  const endpoints = [
+    `https://www.bing.com/images/async?q=${q}&first=1&count=35&mmasync=1&mkt=en-US&adlt=off`,
+    `https://www.bing.com/images/search?q=${q}&form=HDRSC2&first=1&count=35&mkt=en-US`,
+  ];
+  for (const url of endpoints) {
+    try {
+      const res = await fetch(url, { headers });
+      if (!res.ok) continue;
+      const hits = parseBingHits(await res.text());
+      if (hits.length) return hits;
+    } catch {
+      /* try the next endpoint */
     }
-    return hits;
-  } catch {
-    return [];
   }
+  return [];
 }
 
 /** Keyless Bing product-photo candidates (works from datacenter IPs, so this is
@@ -226,7 +249,7 @@ async function bingSearch(query: string): Promise<BingHit[]> {
  *  fetches + relevance-checks them in order. */
 async function bingCandidates(query: string): Promise<string[]> {
   const out: string[] = [];
-  for (const h of (await bingSearch(query)).slice(0, 8)) {
+  for (const h of (await bingSearch(query)).slice(0, 15)) {
     if (h.turl) {
       const big = biggerBingTh(h.turl);
       if (!out.includes(big)) out.push(big);
@@ -369,7 +392,7 @@ export async function findProductSourceImage(
         : "bottle";
   const query = `${name} ${noun} white background`;
 
-  const PER_ENGINE = 5; // vision checks per engine — bounds cost (~$0.001 each)
+  const PER_ENGINE = 6; // vision checks per engine — bounds cost (~$0.001 each)
   let firstFetchable: string | null = null;
   let gateRejected = false;
 
