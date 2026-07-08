@@ -566,6 +566,25 @@ async function isUsableLogo(buf: Buffer, brand: string): Promise<boolean> {
 export type BrandSlideResult = { url: string } | { error: string };
 
 /**
+ * Code-level producer/brand label from a product listing, for the typographic
+ * card when the LLM brand-extract is unavailable (e.g. no ANTHROPIC_API_KEY on
+ * prod). The catalog sheet is "Producer - Variety/Descriptor", so the producer
+ * is the part before the first spaced dash; then trim trailing volume/ABV noise
+ * so "Le Petit Balthazar - Viognier & Sauvignon blanc" → "Le Petit Balthazar".
+ */
+function deriveBrandLabel(productName: string): string {
+  let s = productName.trim();
+  const parts = s.split(/\s+[-–—]\s+/);
+  if (parts.length > 1 && parts[0].trim().length >= 2) s = parts[0].trim();
+  s = s
+    .replace(/\b\d+([.,]\d+)?\s*(ml|cl|l|л|мл|сл)\b/gi, "")
+    .replace(/\b\d+([.,]\d+)?\s*%/g, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  return s || productName.trim();
+}
+
+/**
  * One-shot brand slide: extract brand → try a real logo (Brandfetch/image
  * search) → compose. If no clean logo exists (the norm for small wineries) or
  * it's a checkerboard/compose failure, fall back to a typographic brand card so
@@ -577,9 +596,10 @@ export async function generateBrandSlide(
   storageKeyBase: string,
 ): Promise<BrandSlideResult> {
   const brand = await extractBrandName(productName);
-  // Fallback label: the recognized brand, else the product name itself, so the
-  // tile fills even when the brand can't be parsed.
-  const label = brand || productName.trim();
+  // Card label: the LLM-extracted brand, else a code-derived producer name, so
+  // the card shows "Le Petit Balthazar" — not the whole "… - Viognier &
+  // Sauvignon blanc" listing — even when the LLM extract is unavailable on prod.
+  const label = brand || deriveBrandLabel(productName);
 
   // Prefer a real logo (looks best for well-known brands). Any failure — no
   // logo, a rejected checkerboard preview, or a compose error — falls through
