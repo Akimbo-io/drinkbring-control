@@ -373,30 +373,39 @@ export async function findProductSourceImage(
   let firstFetchable: string | null = null;
   let gateRejected = false;
 
-  for (const engine of [ddgProductCandidates, bingCandidates, serpApiCandidates]) {
+  for (const [engineName, engine] of [
+    ["ddg", ddgProductCandidates],
+    ["bing", bingCandidates],
+    ["serp", serpApiCandidates],
+  ] as const) {
     let candidates: string[] = [];
     try {
       candidates = await engine(query);
-    } catch {
-      candidates = [];
+    } catch (e) {
+      console.warn(`[srcsearch] ${engineName} threw: ${(e as Error).message}`);
     }
+    console.warn(`[srcsearch] "${name}" ${engineName}: ${candidates.length} candidates`);
     let checks = 0;
     for (const url of candidates) {
       if (checks >= PER_ENGINE) break;
       const img = await fetchImageBytes(url);
-      if (!img) continue;
+      if (!img) {
+        console.warn(`[srcsearch] ${engineName} not-fetchable: ${url}`);
+        continue;
+      }
       if (!firstFetchable) firstFetchable = url;
       checks += 1;
       const verdict = await isProductPhoto(img.buf, img.contentType, name, category);
+      console.warn(`[srcsearch] ${engineName} verdict=${verdict} bytes=${img.buf.length} ${url}`);
       if (verdict === true) return url; // confirmed real product photo
       if (verdict === false) {
         gateRejected = true;
-        console.warn(`source search: rejected off-topic candidate for "${name}"`);
         continue;
       }
       // verdict === null → gate unavailable; keep looking, may fall open below.
     }
   }
+  console.warn(`[srcsearch] "${name}" no positive; gateRejected=${gateRejected} fetchable=${!!firstFetchable}`);
 
   // Nothing was positively verified. Fall open to the first real image only when
   // the gate never got to run; if it actively rejected everything, refuse rather
