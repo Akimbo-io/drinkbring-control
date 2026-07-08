@@ -391,16 +391,29 @@ const CYR_MAP: Record<string, string> = {
   ф:"f",х:"h",ц:"ts",ч:"ch",ш:"sh",щ:"sht",ъ:"a",ь:"",ю:"yu",я:"ya",
 };
 
-function toUrlHandle(name: string, seed: number): string {
-  return name
-    .toLowerCase()
-    .split("")
-    .map((c) => CYR_MAP[c] ?? c)
-    .join("")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "")
-    .slice(0, 70)
-    .concat("-", String(seed));
+function toUrlHandle(name: string): string {
+  return (
+    name
+      .toLowerCase()
+      .split("")
+      .map((c) => CYR_MAP[c] ?? c)
+      .join("")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "")
+      .slice(0, 70) || "product"
+  );
+}
+
+/** True if a 422 body is specifically a url_handle-uniqueness rejection
+ *  ("The url handle has already been taken."), so we can retry with a suffix. */
+function isHandleTaken(body: unknown): boolean {
+  const errs =
+    (body as { errors?: Array<{ detail?: string; source?: { pointer?: string } }> })?.errors ?? [];
+  return errs.some(
+    (e) =>
+      /url_handle/.test(e.source?.pointer ?? "") ||
+      /handle has already been taken/i.test(e.detail ?? ""),
+  );
 }
 
 export type CcProductCreateInput = {
@@ -439,40 +452,58 @@ export async function createProduct(
   const e = env();
   const attrs: Record<string, unknown> = {
     name: input.name,
-    url_handle: toUrlHandle(input.name, urlSeed),
     active: input.active ?? "yes",
     draft: input.draft ?? "yes",
   };
   if (input.description) attrs.description = input.description;
 
-  const payload = {
-    data: {
-      type: "products",
-      attributes: attrs,
-      relationships: {
-        category: { data: { type: "categories", id: String(input.categoryId) } },
+  // One POST for a given handle, with 429 back-off retries.
+  const postWithHandle = async (url_handle: string) => {
+    const payload = {
+      data: {
+        type: "products",
+        attributes: { ...attrs, url_handle },
+        relationships: {
+          category: { data: { type: "categories", id: String(input.categoryId) } },
+        },
       },
-    },
+    };
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      await awaitSlot();
+      const res = await fetch(`${e.base}/products`, {
+        method: "POST",
+        headers: authHeaders(e.key),
+        body: JSON.stringify(payload),
+      });
+      parseHeaders(res.headers);
+      if (res.status === 429 && attempt < 3) {
+        const wait = Number(res.headers.get("retry-after") ?? "30");
+        await sleep((wait + 1) * 1000);
+        continue;
+      }
+      const body = (await res.json().catch(() => ({}))) as { data?: { id?: string } };
+      const productId = body?.data?.id != null ? Number(body.data.id) : null;
+      return { status: res.status, body, productId };
+    }
+    throw new Error("CloudCart products POST: exhausted 429 retries");
   };
 
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    await awaitSlot();
-    const res = await fetch(`${e.base}/products`, {
-      method: "POST",
-      headers: authHeaders(e.key),
-      body: JSON.stringify(payload),
-    });
-    parseHeaders(res.headers);
-    if (res.status === 429 && attempt < 3) {
-      const wait = Number(res.headers.get("retry-after") ?? "30");
-      await sleep((wait + 1) * 1000);
-      continue;
-    }
-    const body = (await res.json().catch(() => ({}))) as { data?: { id?: string } };
-    const productId = body?.data?.id != null ? Number(body.data.id) : null;
-    return { status: res.status, body, productId };
+  // Prefer a clean handle (…/collalto-violette-rose-extra-dry). On a genuine
+  // name collision add -2, -3, …; last resort the unique seed keeps create
+  // working. The seed no longer pollutes every URL — only the rare duplicate.
+  const base = toUrlHandle(input.name);
+  const candidates = [base, `${base}-2`, `${base}-3`, `${base}-4`, `${base}-5`, `${base}-${urlSeed}`];
+  let last: { status: number; body: unknown; productId: number | null } = {
+    status: 0,
+    body: {},
+    productId: null,
+  };
+  for (const handle of candidates) {
+    last = await postWithHandle(handle);
+    if (last.productId != null) return last; // created
+    if (!(last.status === 422 && isHandleTaken(last.body))) return last; // a different error
   }
-  throw new Error("CloudCart products POST: exhausted 429 retries");
+  return last; // exhausted (extremely unlikely — the seed handle is unique)
 }
 
 export type CcVariantCreateInput = {
