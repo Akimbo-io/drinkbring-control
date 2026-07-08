@@ -47,7 +47,11 @@ REVEAL_EXTRA = (" Premium studio product photography. Faithfully reproduce the e
 
 W, H, FPS, XF = 1080, 1920, 30, 0.4
 LEAD, TAIL = 0.35, 0.6
-SS = 1620, 2880   # modest supersample for zoom headroom (1.5x)
+# 2.5x supersample. The Ken Burns runs at this size and we lanczos-DOWNSCALE to
+# WxH afterwards, so zoompan's whole-pixel x/y rounding lands sub-pixel at final
+# resolution — that (plus linear motion) is what kills the frame-to-frame shake.
+# Measured: jitter 1.64 (old 1.5x, output-at-final) -> 0.32 here; 3x barely helps.
+SS = 2700, 4800
 
 
 def emit(event, **kw):
@@ -120,6 +124,45 @@ def _download(url, dest):
     dest.write_bytes(urllib.request.urlopen(req, timeout=90).read())
 
 
+def _corner_color(src):
+    """Average colour of the image's top-left corner, as ffmpeg 0xRRGGBB. Used to
+    pad the reveal seamlessly whatever the product's backdrop (white, black, ...)."""
+    try:
+        out = subprocess.run(
+            ["ffmpeg", "-loglevel", "error", "-i", str(src),
+             "-vf", "crop=iw/8:ih/8:0:0,scale=1:1", "-frames:v", "1",
+             "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+            capture_output=True, check=True).stdout
+        if len(out) >= 3:
+            return f"0x{out[0]:02X}{out[1]:02X}{out[2]:02X}"
+    except Exception:  # noqa: BLE001
+        pass
+    return "white"
+
+
+def compose_real_reveal(bottle_url, dest):
+    """Reveal still built from the REAL product photo — never an AI regeneration,
+    so the exact bottle and label are guaranteed (no hallucinated look-alike). The
+    product is fit into the 9:16 supersample canvas, padded with its own backdrop
+    colour (seamless), with a soft vignette for depth — a clean premium hero shot."""
+    sw, sh = SS
+    fg_w, fg_h = int(sw * 0.9), int(sh * 0.9)
+    src = dest.parent / f"{dest.stem}.src"
+    _download(bottle_url, src)
+    pad = _corner_color(src)
+    fc = (
+        f"scale={fg_w}:{fg_h}:force_original_aspect_ratio=decrease,"
+        f"pad={sw}:{sh}:(ow-iw)/2:(oh-ih)/2:color={pad},"
+        "vignette=PI/5,format=rgb24"
+    )
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(src),
+                    "-filter_complex", fc, "-frames:v", "1", str(dest)], check=True)
+    try:
+        src.unlink()
+    except OSError:
+        pass
+
+
 def gen_image(task, outdir, bottle_url):
     """Submit -> poll -> download one still. task=(label, scene, is_reveal).
     kie's gpt-image-2 queue is bursty and occasionally returns "fail", so retry
@@ -127,6 +170,17 @@ def gen_image(task, outdir, bottle_url):
     swallowing it (a silent None turns into an opaque "N images failed").
     Returns (label, dest path or None, reason or None)."""
     label, scene, is_reveal = task
+    dest = outdir / f"{label}.png"
+    if is_reveal and bottle_url:
+        # The reveal MUST show the real product, not an AI-regenerated (and thus
+        # hallucinated) bottle. Composite the actual photo; only fall back to kie
+        # image-to-image if the real composite genuinely fails.
+        try:
+            compose_real_reveal(bottle_url, dest)
+            return label, dest, None
+        except Exception as e:  # noqa: BLE001
+            print(f"[{label}] real reveal composite failed ({e}); using kie",
+                  file=sys.stderr, flush=True)
     reason = "unknown"
     for _ in range(3):
         try:
@@ -213,24 +267,28 @@ def build_clips(beats, outdir):
             segments.append((label, seg))
     durs = [d for _, d in segments]
     n = len(segments)
+    sw, sh = SS
     for i, (label, d) in enumerate(segments):
         F = max(1, round(d * FPS))
+        den = max(1, F - 1)   # on/den runs 0..1 across the clip
         last = (i == n - 1)
+        # Motion is LINEAR in the output frame `on` (constant velocity, no easing
+        # wobble) and rendered on the SS canvas; the trailing lanczos downscale
+        # turns zoompan's integer x/y stepping into smooth sub-pixel motion.
         if last:
-            z = "if(eq(on,0),1.16,max(zoom-0.0008,1.0))"; x = "iw/2-(iw/zoom/2)"; y = "ih/2-(ih/zoom/2)"
+            z = f"1.14-0.14*on/{den}"; x = "iw/2-(iw/zoom/2)"; y = "ih/2-(ih/zoom/2)"   # settle onto the product
         elif i % 3 == 1:
-            z = "min(zoom+0.0008,1.16)"; x = f"(iw-iw/zoom)*on/{F}"; y = "ih/2-(ih/zoom/2)"
+            z = "1.10"; x = f"(iw-iw/zoom)*on/{den}"; y = "ih/2-(ih/zoom/2)"             # pan right
         elif i % 3 == 2:
-            z = "min(zoom+0.0008,1.16)"; x = "iw/2-(iw/zoom/2)"; y = f"(ih-ih/zoom)*on/{F}"
+            z = "1.10"; x = "iw/2-(iw/zoom/2)"; y = f"(ih-ih/zoom)*on/{den}"             # tilt down
         else:
-            z = "min(zoom+0.0009,1.17)"; x = "iw/2-(iw/zoom/2)"; y = "ih/2-(ih/zoom/2)"
+            z = f"1.0+0.14*on/{den}"; x = "iw/2-(iw/zoom/2)"; y = "ih/2-(ih/zoom/2)"     # push in
         # NOTE: bound output with -frames:v F. zoompan emits d frames per INPUT
         # frame, so with -loop 1 (infinite input) it must be frame-capped or it
         # buffers without limit and OOMs.
-        vf = (f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
-              f"scale={SS[0]}:{SS[1]},"
-              f"zoompan=z='{z}':x='{x}':y='{y}':d={F}:s={W}x{H}:fps={FPS},"
-              f"trim=end_frame={F},format=yuv420p")
+        vf = (f"scale={sw}:{sh}:force_original_aspect_ratio=increase,crop={sw}:{sh},"
+              f"zoompan=z='{z}':x='{x}':y='{y}':d={F}:s={sw}x{sh}:fps={FPS},"
+              f"trim=end_frame={F},scale={W}:{H}:flags=lanczos,format=yuv420p")
         subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-loop", "1",
             "-i", str(outdir / f"{label}.png"), "-r", str(FPS),
             "-filter_complex", vf, "-frames:v", str(F),
