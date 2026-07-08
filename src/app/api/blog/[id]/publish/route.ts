@@ -10,7 +10,8 @@
  *
  * The shared core enforces the rest: the BLOG_PUBLISH_ENABLED env master switch
  * (dry-run when off), the already-published 409, and the [ДАННИ] / empty-body
- * guards. The article lands INACTIVE by default; pass activate:true to go live.
+ * guards. The article lands ACTIVE (visible on the site the instant it lands);
+ * pass activate:false only to stage it hidden for a manual flip in CloudCart.
  * Никога не auto-publish тук — човек преглежда и решава (the autonomous loop is
  * the separate, opt-in path).
  */
@@ -45,8 +46,10 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   }
 
   const result = await publishBlogPost(postId, {
+    // Active immediately by default, so a live publish is visible on the site at
+    // once (no manual CloudCart activation). Send activate:false to stage hidden.
     dryRun: body.dry_run === true,
-    activate: body.activate === true,
+    activate: body.activate !== false,
   });
 
   // Surface the structured result with its HTTP status. `status` is internal —
