@@ -427,8 +427,12 @@ export type CcProductCreateInput = {
   categoryId: number;
   /** Default: "yes" */
   active?: "yes" | "no";
-  /** Default: "yes" — keep as draft until image is added. */
+  /** "yes" = hidden draft, "no" = live on the storefront. The catalog flow
+   *  publishes live ("no"); left unset, CloudCart defaults to a draft. */
   draft?: "yes" | "no";
+  /** Stock tracking. "no" = always available (buyable regardless of quantity);
+   *  "yes" = enforce variant stock. Left unset, CloudCart defaults to "no". */
+  tracking?: "yes" | "no";
 };
 
 /**
@@ -456,6 +460,7 @@ export async function createProduct(
     draft: input.draft ?? "yes",
   };
   if (input.description) attrs.description = input.description;
+  if (input.tracking) attrs.tracking = input.tracking;
 
   // One POST for a given handle, with 429 back-off retries.
   const postWithHandle = async (url_handle: string) => {

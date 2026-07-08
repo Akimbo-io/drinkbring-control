@@ -118,9 +118,11 @@ export async function POST(req: Request) {
           categoryId,
           active: "yes",
           // Publish straight to the storefront (not a hidden draft) — reviewed
-          // rows are ready to sell once created. The variant still starts at
-          // quantity 0, so it shows live but out-of-stock until stock is set.
+          // rows are ready to sell once created.
           draft: "no",
+          // Always available: no stock tracking, so the product is buyable
+          // immediately and never shows out-of-stock (fulfilled manually).
+          tracking: "no",
         },
         Date.now(),
       );
