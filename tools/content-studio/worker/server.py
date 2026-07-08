@@ -30,6 +30,7 @@ import re
 import subprocess
 import tempfile
 import threading
+import time
 
 import requests
 from fastapi import FastAPI, Header, HTTPException, Request
@@ -44,6 +45,7 @@ SECRET = os.environ.get("STUDIO_WORKER_SECRET", "")
 APP_URL = os.environ.get("APP_URL", "").rstrip("/")
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "").rstrip("/")
 SERVICE_KEY = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "")
+KIE_KEY = os.environ.get("KIE_API_KEY", "")
 STORAGE_BUCKET = "studio"
 CONCURRENCY = max(1, int(os.environ.get("RENDER_CONCURRENCY", "2")))
 
@@ -189,7 +191,11 @@ def _run_job(job_id: str, product: dict, beats: int, style: str) -> None:
             print(f"[{job_id}] done -> {video_url}", flush=True)
         except Exception as e:  # noqa: BLE001 - any failure must resolve the job
             msg = (error_msg or str(e))[:500]
+            # Always surface the pipeline's stderr on failure — otherwise a
+            # summary like "8 image(s) failed to generate" hides the real cause.
             print(f"[{job_id}] FAILED: {msg}", flush=True)
+            if stderr_tail:
+                print(f"[{job_id}] pipeline stderr tail:\n{stderr_tail}", flush=True)
             _callback({"jobId": job_id, "ok": False, "error": msg})
 
 
@@ -201,6 +207,81 @@ def health() -> JSONResponse:
         {"ok": ready, "ffmpeg": ffmpeg, "script": SCRIPT.exists(), "concurrency": CONCURRENCY},
         status_code=200 if ready else 503,
     )
+
+
+@app.get("/diag")
+def diag(authorization: str | None = Header(default=None),
+         gen: str | None = None) -> JSONResponse:
+    """Connectivity probe FROM INSIDE the container. The balance/reachability
+    checks are reads (no charge). With ?gen=1 it runs ONE real gpt-image-2
+    roundtrip (submit -> poll -> download) reporting every stage's raw response,
+    so a silent "N images failed" gets a concrete cause. Bearer-gated."""
+    if not _authed(authorization):
+        raise HTTPException(status_code=401, detail="bad worker secret")
+    out: dict = {"kie_key_len": len(KIE_KEY), "app_url": APP_URL}
+    for name, url, headers in (
+        ("kie_balance", "https://api.kie.ai/api/v1/chat/credit",
+         {"Authorization": f"Bearer {KIE_KEY}"}),
+        ("anthropic", "https://api.anthropic.com/v1/models", {}),
+    ):
+        try:
+            r = requests.get(url, headers=headers, timeout=25)
+            out[name] = {"status": r.status_code, "body": r.text[:180]}
+        except Exception as e:  # noqa: BLE001
+            out[name] = {"error": repr(e)[:180]}
+
+    if gen:
+        kh = {"Authorization": f"Bearer {KIE_KEY}", "Content-Type": "application/json"}
+        img: dict = {}
+        payload = {"model": "gpt-image-2-text-to-image", "input": {
+            "prompt": ("A dark cinematic product still of a premium glass bottle on wet "
+                       "slate, moody rim light, shallow depth of field, photoreal, no text"),
+            "aspect_ratio": "9:16", "resolution": "2K"}}
+        tid = ""
+        try:
+            r = requests.post("https://api.kie.ai/api/v1/jobs/createTask",
+                              json=payload, headers=kh, timeout=40)
+            img["submit"] = {"status": r.status_code, "body": r.text[:400]}
+            tid = ((r.json() or {}).get("data") or {}).get("taskId", "")
+        except Exception as e:  # noqa: BLE001
+            img["submit"] = {"error": repr(e)[:200]}
+        img["taskId"] = tid
+        states, final = [], None
+        for _ in range(24):  # ~2 min max
+            if not tid:
+                break
+            try:
+                pr = requests.get(
+                    f"https://api.kie.ai/api/v1/jobs/recordInfo?taskId={tid}",
+                    headers={"Authorization": f"Bearer {KIE_KEY}"}, timeout=40)
+                d = (pr.json() or {}).get("data") or {}
+                st = d.get("state")
+                states.append(st)
+                if st == "success":
+                    rj = d.get("resultJson")
+                    if isinstance(rj, str):
+                        rj = json.loads(rj or "{}")
+                    urls = (rj or {}).get("resultUrls") or []
+                    final = urls[0] if urls else None
+                    img["success_data"] = str(d)[:300]
+                    break
+                if st == "fail":
+                    img["fail_data"] = str(d)[:500]
+                    break
+            except Exception as e:  # noqa: BLE001
+                states.append(f"err:{repr(e)[:80]}")
+            time.sleep(5)
+        img["states"] = states
+        img["final_url"] = final
+        if final:
+            try:
+                dr = requests.get(final, timeout=60,
+                                  headers={"User-Agent": "Mozilla/5.0"})
+                img["download"] = {"status": dr.status_code, "bytes": len(dr.content)}
+            except Exception as e:  # noqa: BLE001
+                img["download"] = {"error": repr(e)[:200]}
+        out["image_test"] = img
+    return JSONResponse(out)
 
 
 @app.post("/render")
