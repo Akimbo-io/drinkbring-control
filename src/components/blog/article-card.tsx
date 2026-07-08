@@ -989,9 +989,19 @@ export function ArticleCard({
                 <>
                   <ModeBanner live={publishLive} />
                   <Dialog.Description className="text-xs text-cream-muted leading-relaxed">
-                    „{post.title}“ отива в блога на магазина като неактивна
-                    статия — вижда се чак след ръчно активиране от CloudCart
-                    администрацията.
+                    {publishLive ? (
+                      <>
+                        „{post.title}“ се публикува в блога на магазина и става
+                        активна веднага, видима е на сайта още щом натиснеш
+                        „Публикувай“.
+                      </>
+                    ) : (
+                      <>
+                        Тестов режим: „{post.title}“ няма да отиде в магазина,
+                        показва се само какво би се случило при реално
+                        публикуване.
+                      </>
+                    )}
                   </Dialog.Description>
 
                   {warnings.length > 0 ? (
