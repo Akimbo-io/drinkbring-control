@@ -361,6 +361,8 @@ def main():
     ap.add_argument("--product-file", help="path to a UTF-8 JSON file (avoids argv encoding)")
     ap.add_argument("--job", required=True)
     ap.add_argument("--beats", type=int, default=6)
+    ap.add_argument("--seconds", type=int, default=60,
+                    help="target video length; sizes the narration word budget")
     ap.add_argument("--style", default="story", choices=sorted(STYLES.keys()))
     args = ap.parse_args()
 
@@ -392,7 +394,8 @@ def main():
     # 1. script
     emit("step", step="script", status="start", style=args.style)
     try:
-        sb = generate_storyboard(product, args.beats, story_rule=style.get("story"))
+        sb = generate_storyboard(product, args.beats, story_rule=style.get("story"),
+                                 target_seconds=args.seconds)
     except Exception as e:
         die(f"storyboard failed: {e}")
     beats = sb["beats"]

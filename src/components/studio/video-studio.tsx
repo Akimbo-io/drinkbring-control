@@ -13,6 +13,11 @@ import {
   STUDIO_STYLES,
   type StudioStyle,
 } from "@/components/studio/style-chooser";
+import {
+  STUDIO_DURATIONS,
+  DEFAULT_DURATION,
+  type StudioDuration,
+} from "@/lib/studio-styles";
 
 export type StudioProduct = {
   sku: string | null;
@@ -47,13 +52,10 @@ const STEP_INDEX: Record<string, number> = {
   captions: 4,
 };
 
-// Duration is the ONE real tunable: the generate route clamps `beats` to 4..8.
-// 15с maps to beats 6 (the current default), 30с to beats 8. The "15с/30с"
-// labels are nominal — the pipeline measures beats, not exact seconds.
-type Duration = 15 | 30;
-function beatsFromDuration(d: Duration): number {
-  return d === 30 ? 8 : 6;
-}
+// Target length (seconds) is a REAL input now (see src/lib/studio-styles.ts): it
+// reaches the pipeline and sizes the narration + beat count so the clip actually
+// runs about this long. The UI just sends `seconds`; the route derives the beats.
+type Duration = StudioDuration;
 
 type Phase = "generating" | "ready" | "error" | "preview";
 
@@ -93,7 +95,7 @@ export function VideoStudio({
   const [selectedStyle, setSelectedStyle] = React.useState<StudioStyle>(
     STUDIO_STYLES[0],
   );
-  const [duration, setDuration] = React.useState<Duration>(15);
+  const [duration, setDuration] = React.useState<Duration>(DEFAULT_DURATION);
   // Музика + Воден знак are COSMETIC / local-only: the generate route accepts
   // only { product, beats }, so these toggles do NOT change the output and are
   // NOT sent in the POST body. They exist for mockup fidelity, labelled "скоро".
@@ -146,7 +148,7 @@ export function VideoStudio({
   }, []);
 
   const start = React.useCallback(
-    async (p: StudioProduct, beats: number, styleId: string) => {
+    async (p: StudioProduct, seconds: Duration, styleId: string) => {
       // Single choke point for every render entry (main button, preview-modal
       // Рендирай, error-phase retry): in the cloud the pipeline cannot run, so
       // show the honest notice instead of POSTing into a guaranteed 501.
@@ -173,10 +175,11 @@ export function VideoStudio({
         const res = await fetch("/api/studio/generate", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          // product + beats + style reach the pipeline; the style changes the
-          // image grade and story structure (pipeline/styles.json).
-          // Music/watermark are still cosmetic and NOT sent.
-          body: JSON.stringify({ product: p, beats, style: styleId }),
+          // product + seconds + style reach the pipeline: the route derives the
+          // beat count from seconds and the pipeline sizes narration to it, so the
+          // clip runs about `seconds` long. The style changes the image grade and
+          // story structure (pipeline/styles.json). Music/watermark are cosmetic.
+          body: JSON.stringify({ product: p, seconds, style: styleId }),
           signal: ctrl.signal,
         });
         // Out of credits: show the (Bulgarian) reason, not the generic error.
@@ -301,7 +304,7 @@ export function VideoStudio({
       if (
         window.confirm("Ще създадем ново видео. Отнема няколко минути. Продължи?")
       ) {
-        void start(p, beatsFromDuration(duration), selectedStyle.id);
+        void start(p, duration, selectedStyle.id);
       }
     },
     [start, duration, selectedStyle],
@@ -642,7 +645,7 @@ export function VideoStudio({
                     aria-label="Продължителност"
                     className="inline-flex gap-0.5 rounded-lg border border-line bg-surface p-0.5"
                   >
-                    {([15, 30] as const).map((d) => (
+                    {STUDIO_DURATIONS.map((d) => (
                       <button
                         key={d}
                         type="button"
@@ -712,7 +715,7 @@ export function VideoStudio({
                   disabled={!canRender}
                   onClick={() =>
                     selectedProduct &&
-                    void start(selectedProduct, beatsFromDuration(duration), selectedStyle.id)
+                    void start(selectedProduct, duration, selectedStyle.id)
                   }
                 >
                   <Icons.wand />
@@ -842,7 +845,7 @@ export function VideoStudio({
                     size="sm"
                     className="w-full"
                     onClick={() =>
-                      start(active, beatsFromDuration(duration), selectedStyle.id)
+                      start(active, duration, selectedStyle.id)
                     }
                   >
                     <Icons.refresh />
@@ -855,7 +858,7 @@ export function VideoStudio({
                       size="sm"
                       className="flex-1"
                       onClick={() =>
-                        start(active, beatsFromDuration(duration), selectedStyle.id)
+                        start(active, duration, selectedStyle.id)
                       }
                     >
                       <Icons.wand />
