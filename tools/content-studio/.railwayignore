@@ -1,0 +1,13 @@
+# `railway up` respects this (not .dockerignore) when building the upload archive.
+# Keep it in sync with .dockerignore: ship only what generate.py needs at runtime
+# (pipeline/, fonts/, assets/music/, styles.json, worker/). The excluded dirs
+# below are ~500MB of local render outputs + old stills that must never upload.
+assets/jobs/
+assets/yoichi/
+product-story-kit/
+storyboards/
+public/
+**/__pycache__/
+*.pyc
+*.mp4
+.env
