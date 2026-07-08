@@ -21,7 +21,7 @@ import path from "node:path";
 import fs from "node:fs";
 import {
   generateImage,
-  generateSceneImage,
+  generateImageFromRef,
   rehostImage,
   uploadImageBuffer,
   submitKieJob,
@@ -354,22 +354,45 @@ export async function generateProductImages(
   // Slides that actually spent kie.ai money (a successful generateImage call).
   const paid = new Set<SlideLabel>();
 
-  // A kie.ai slide: generate from the reference, rehost, and stamp the badge.
+  // A kie.ai slide (fallback only now): generate from the reference, rehost, and
+  // stamp the badge.
   const kieSlide = async (
     label: Exclude<SlideLabel, "brand">,
     prompt: string,
   ): Promise<SlideResult> => {
     const gen = await generateImage(prompt, { size: "1:1", refImageUrl });
     if ("error" in gen) return { label, error: gen.error };
-    paid.add(label); // kie.ai billed one image (scene, or clean via fallback)
+    paid.add(label); // kie.ai billed one image
     const durable = await rehostImage(gen.url, `${keyBase}-${label}`, {
       transform: stampDrinkBringBadge,
     });
     return { label, url: durable };
   };
 
+  // An AI slide: OpenAI gpt-image-2 primary (reliable, keeps the label/box
+  // faithful), kie.ai only as an automatic fallback. Used for the lifestyle scene
+  // AND for the clean studio when the free code white-key can't handle the source.
+  // Both slides used to ride kie's gpt4o-image reseller, which slows to a crawl
+  // and rejects jobs under load ("server busy, queue N") — that's what made the
+  // scene fail AND made the clean fallback time out (~230s) on busy sources.
+  // gpt-image-2 stamps the badge on upload; the kie fallback stamps it via rehost.
+  const aiSlide = async (
+    label: Exclude<SlideLabel, "brand">,
+    prompt: string,
+  ): Promise<SlideResult> => {
+    const g = await generateImageFromRef(prompt, `${keyBase}-${label}`, refImageUrl, {
+      transform: stampDrinkBringBadge,
+    });
+    if ("url" in g) {
+      paid.add(label); // gpt-image-2 billed one image (~= kie's per-image cost)
+      return { label, url: g.url };
+    }
+    console.warn(`${label} via gpt-image-2 failed (${g.error}); falling back to kie`);
+    return kieSlide(label, prompt);
+  };
+
   // Clean studio: code white-key by default (free + instant), with automatic
-  // fall-back to the kie.ai studio when the source isn't a bottle-on-white.
+  // fall-back to an AI studio render when the source isn't a bottle-on-white.
   const cleanSlide = async (): Promise<SlideResult> => {
     if (CLEAN_STUDIO_MODE === "code") {
       try {
@@ -382,11 +405,11 @@ export async function generateProductImages(
           }
         }
       } catch (e) {
-        console.warn(`clean studio (code) failed, falling back to kie: ${(e as Error).message}`);
+        console.warn(`clean studio (code) failed, falling back to AI: ${(e as Error).message}`);
       }
       // composeCleanStudio returned null (busy source) or upload failed → AI.
     }
-    return kieSlide("clean", CLEAN_PROMPT);
+    return aiSlide("clean", CLEAN_PROMPT);
   };
 
   const brandSlide = async (): Promise<SlideResult> => {
@@ -394,24 +417,9 @@ export async function generateProductImages(
     return "url" in b ? { label: "brand", url: b.url } : { label: "brand", error: b.error };
   };
 
-  // Lifestyle scene: OpenAI gpt-image-2 (reliable, faithful label/box) as the
-  // primary, with kie.ai as an automatic fallback. gpt-image-2 replaced kie here
-  // because kie's gpt4o-image reseller intermittently rejects jobs under load
-  // ("server busy, queue N") and renders slowly, which was silently killing the
-  // scene slide. The badge is stamped on upload (transform), same as the kie path.
-  const sceneSlide = async (): Promise<SlideResult> => {
-    const prompt = buildScenePrompt(pickScene(product.category));
-    const g = await generateSceneImage(prompt, `${keyBase}-scene`, refImageUrl, {
-      transform: stampDrinkBringBadge,
-    });
-    if ("url" in g) {
-      paid.add("scene"); // gpt-image-2 billed one image (~= kie's per-image cost)
-      return { label: "scene", url: g.url };
-    }
-    // gpt-image-2 itself failed (rare) — fall back to kie so a scene still lands.
-    console.warn(`scene via gpt-image-2 failed (${g.error}); falling back to kie`);
-    return kieSlide("scene", prompt);
-  };
+  // Lifestyle scene: gpt-image-2 primary, kie fallback (see aiSlide).
+  const sceneSlide = (): Promise<SlideResult> =>
+    aiSlide("scene", buildScenePrompt(pickScene(product.category)));
 
   // Run only the requested slides, concurrently.
   const jobs: Array<Promise<SlideResult>> = [];

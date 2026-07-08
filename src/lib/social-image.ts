@@ -358,20 +358,21 @@ export async function generateBlogHeroImageWithRefs(
 }
 
 /**
- * Catalog lifestyle SCENE via OpenAI gpt-image-2 /edits (square 1:1), from the
+ * Catalog image via OpenAI gpt-image-2 /edits (square 1:1), rendered FROM the
  * product's reference bottle photo. Uploads straight to durable Storage and
- * returns its public URL.
+ * returns its public URL. Used for both the lifestyle SCENE and the clean STUDIO
+ * slide (whatever the prompt asks for).
  *
- * This is the replacement for kie.ai's gpt4o-image on the scene slide: kie's
+ * This is the replacement for kie.ai's gpt4o-image on those slides: kie's
  * reseller endpoint intermittently rejects jobs under load ("server busy, queue
- * N, try again later") and renders slowly, which is what kept scene generation
- * failing. gpt-image-2 keeps the label + box artwork faithful and is far more
- * reliable; "medium" quality renders in ~60-90s (well under the serverless cap)
- * at high fidelity. Returns {error} on any failure (it deliberately does NOT
- * fall back to a text-only render — a scene without the real bottle is useless)
- * so the caller can fall back to kie.
+ * N, try again later") and renders slowly, which is what kept image generation
+ * failing (scene, and the clean fallback). gpt-image-2 keeps the label + box
+ * artwork faithful and is far more reliable; "medium" quality renders in
+ * ~60-90s (well under the serverless cap) at high fidelity. Returns {error} on
+ * any failure (it deliberately does NOT fall back to a text-only render — an
+ * image without the real bottle is useless) so the caller can fall back to kie.
  */
-export async function generateSceneImage(
+export async function generateImageFromRef(
   prompt: string,
   storageKey: string,
   refImageUrl: string,
