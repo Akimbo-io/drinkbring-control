@@ -114,12 +114,15 @@ export async function POST(req: Request) {
     : undefined;
   const effectiveSlides = filtered && filtered.length ? filtered : undefined;
 
-  // Worst case, both "clean" (via kie fallback) and "scene" spend kie money, so
-  // gate for every kie-capable slide requested; "brand" is free.
+  // Worst case, "clean" (via AI fallback), "scene", AND "brand" (the gpt-image-2
+  // brand-mark extraction, used when no standalone logo exists) each spend one AI
+  // render, so gate for every AI-capable slide requested.
   const requested = effectiveSlides ?? (["clean", "scene", "brand"] as const);
-  const kieCapable = requested.filter((s) => s === "clean" || s === "scene").length;
-  if (kieCapable > 0) {
-    const gate = await canAfford(KIE_IMAGE_CHARGE.credits * kieCapable);
+  const aiCapable = requested.filter(
+    (s) => s === "clean" || s === "scene" || s === "brand",
+  ).length;
+  if (aiCapable > 0) {
+    const gate = await canAfford(KIE_IMAGE_CHARGE.credits * aiCapable);
     if (!gate.ok) return insufficientCredits(gate);
   }
 

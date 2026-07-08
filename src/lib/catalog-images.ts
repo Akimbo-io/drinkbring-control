@@ -413,8 +413,14 @@ export async function generateProductImages(
   };
 
   const brandSlide = async (): Promise<SlideResult> => {
-    const b = await generateBrandSlide(name, `${keyBase}-brand`);
-    return "url" in b ? { label: "brand", url: b.url } : { label: "brand", error: b.error };
+    // Pass the resolved bottle photo so the brand slide can lift the REAL brand
+    // mark off the label when no standalone logo exists (the norm for wineries).
+    const b = await generateBrandSlide(name, `${keyBase}-brand`, refImageUrl);
+    if ("url" in b) {
+      if (b.paid) paid.add("brand"); // gpt-image-2 brand-mark extraction billed one render
+      return { label: "brand", url: b.url };
+    }
+    return { label: "brand", error: b.error };
   };
 
   // Lifestyle scene: gpt-image-2 primary, kie fallback (see aiSlide).

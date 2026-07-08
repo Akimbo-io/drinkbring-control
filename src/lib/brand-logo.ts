@@ -17,6 +17,7 @@ import path from "node:path";
 import fs from "node:fs";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { findLogoImage } from "@/lib/image-search";
+import { generateImageFromRef } from "@/lib/social-image";
 import { sanitizePngForCanvas } from "@/lib/png-sanitize";
 
 const LOGO_PATH = path.join(process.cwd(), "public/brand/drinkbring-logo.png");
@@ -563,7 +564,55 @@ async function isUsableLogo(buf: Buffer, brand: string): Promise<boolean> {
   }
 }
 
-export type BrandSlideResult = { url: string } | { error: string };
+/** `paid` marks a slide that spent an AI render (the gpt-image-2 brand-mark
+ *  extraction), so the route meters it like the clean/scene slides. */
+export type BrandSlideResult = { url: string; paid?: boolean } | { error: string };
+
+/** Stamp the DrinkBring badge bottom-right (same circular clip as the other
+ *  slides). Fail-soft: returns the untouched image if the badge file is missing
+ *  or decoding fails, so a cosmetic badge never loses a generated brand mark. */
+async function stampBadge(baseImage: Buffer): Promise<Buffer> {
+  try {
+    if (!fs.existsSync(LOGO_PATH)) return baseImage;
+    const base = await loadImage(sanitizePngForCanvas(baseImage));
+    const canvas = createCanvas(base.width, base.height);
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(base, 0, 0);
+    const logo = await loadImage(LOGO_PATH);
+    const short = Math.min(base.width, base.height);
+    const s = Math.round(short * 0.13);
+    const pad = Math.round(short * 0.04);
+    const bx = base.width - s - pad;
+    const by = base.height - s - pad;
+    const r = s / 2;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(bx + r, by + r, r, 0, Math.PI * 2);
+    ctx.closePath();
+    ctx.clip();
+    ctx.drawImage(logo, bx, by, s, s);
+    ctx.restore();
+    return canvas.toBuffer("image/png");
+  } catch {
+    return baseImage;
+  }
+}
+
+/** Prompt to lift the real brand mark off the product's own label — the wordmark
+ *  and any emblem/crest — onto a clean white card. Passing the known brand name
+ *  keeps the lettering faithful; the exclusion list stops the vintage/volume/ABV
+ *  small print (and the bottle itself) from coming along. */
+function brandMarkPrompt(brand: string): string {
+  return (
+    `Reproduce ONLY the front-label branding of this drink as a clean brand logo card. ` +
+    `Extract the "${brand}" brand-name wordmark and its illustrated emblem or crest (if the label has one), ` +
+    `exactly as printed on the label — identical typography, identical illustration, identical spelling. ` +
+    `Do NOT change, translate, or invent any text. Do NOT include any vintage year, volume, ABV, appellation, ` +
+    `grape variety, or other small print — only the brand wordmark and its emblem. ` +
+    `Present it large, flat, front-on, horizontally centered on a plain pure white background. ` +
+    `Do NOT show the bottle, cork, or glass. Square 1:1, crisp, high-contrast.`
+  );
+}
 
 /**
  * Code-level producer/brand label from a product listing, for the typographic
@@ -584,58 +633,66 @@ function deriveBrandLabel(productName: string): string {
   return s || productName.trim();
 }
 
-/**
- * One-shot brand slide: extract brand → try a real logo (Brandfetch/image
- * search) → compose. If no clean logo exists (the norm for small wineries) or
- * it's a checkerboard/compose failure, fall back to a typographic brand card so
- * the Марка tile always fills with something correct and on-brand. Only errors
- * when even the product name is empty.
- */
-export async function generateBrandSlide(
-  productName: string,
-  storageKeyBase: string,
-): Promise<BrandSlideResult> {
-  const brand = await extractBrandName(productName);
-  // Card label: the LLM-extracted brand, else a code-derived producer name, so
-  // the card shows "Le Petit Balthazar" — not the whole "… - Viognier &
-  // Sauvignon blanc" listing — even when the LLM extract is unavailable on prod.
-  const label = brand || deriveBrandLabel(productName);
-
-  // Prefer a real logo (looks best for well-known brands). Any failure — no
-  // logo, a rejected checkerboard preview, or a compose error — falls through
-  // to the typographic brand card instead of leaving the tile empty.
-  let buf: Buffer | null = null;
-  if (brand) {
-    const logo = await fetchBrandLogo(brand);
-    // Only use a found logo if the vision gate agrees it's actually this brand's
-    // logo (not a movie poster / photo / different company). Otherwise fall to
-    // the typographic card below.
-    if (logo && (await isUsableLogo(logo, brand))) {
-      try {
-        buf = await composeBrandSlide(logo);
-      } catch {
-        buf = null;
-      }
-    }
-  }
-  if (!buf) {
-    if (!label) return { error: "не разпознах марката" };
-    try {
-      buf = await composeBrandNameSlide(label);
-    } catch (e) {
-      return { error: `композиране на марка пропадна: ${(e as Error).message}` };
-    }
-  }
-
+/** Upload composed PNG bytes to the brand slide's storage key, cache-busted. */
+async function uploadBrandPng(buf: Buffer, storageKeyBase: string): Promise<BrandSlideResult> {
   const sb = getSupabaseAdminClient();
   if (!sb) return { url: `data:image/png;base64,${buf.toString("base64")}` };
-
   const key = `${storageKeyBase}.png`;
   const { error } = await sb.storage
     .from(MEDIA_BUCKET)
     .upload(key, buf, { contentType: "image/png", upsert: true });
   if (error) return { error: `Storage upload failed: ${error.message}` };
-
   const publicUrl = sb.storage.from(MEDIA_BUCKET).getPublicUrl(key).data.publicUrl;
   return { url: `${publicUrl}?v=${Date.now()}` };
+}
+
+/**
+ * Brand slide, best-to-safest:
+ *   1. A real standalone logo (Brandfetch/image search), vision-gated — best for
+ *      well-known brands that actually publish a transparent logo.
+ *   2. Else, if we have the product's own photo, lift the REAL brand mark off its
+ *      label with gpt-image-2 (the "Le Petit Balthazar" wordmark + crowned emblem
+ *      on white) — the faithful choice for small wineries with no standalone
+ *      logo. Marked `paid` (one AI render) so the route meters it.
+ *   3. Else a typographic brand card so the Марка tile still fills.
+ * Only errors when there's no brand/product name at all.
+ */
+export async function generateBrandSlide(
+  productName: string,
+  storageKeyBase: string,
+  refImageUrl?: string,
+): Promise<BrandSlideResult> {
+  const brand = await extractBrandName(productName);
+  // Label: LLM brand, else code-derived producer ("Le Petit Balthazar", not the
+  // whole "… - Viognier & Sauvignon blanc" listing).
+  const label = brand || deriveBrandLabel(productName);
+
+  // 1. Real standalone logo — only if the vision gate agrees it's this brand's
+  //    logo (not a movie poster / photo / different company).
+  if (brand) {
+    const logo = await fetchBrandLogo(brand);
+    if (logo && (await isUsableLogo(logo, brand))) {
+      try {
+        return await uploadBrandPng(await composeBrandSlide(logo), storageKeyBase);
+      } catch {
+        // checkerboard / compose failure → fall through
+      }
+    }
+  }
+
+  // 2. Lift the real brand mark off the product's own label.
+  if (refImageUrl && label) {
+    const g = await generateImageFromRef(brandMarkPrompt(label), storageKeyBase, refImageUrl, {
+      transform: stampBadge,
+    });
+    if ("url" in g) return { url: g.url, paid: true };
+  }
+
+  // 3. Typographic brand card fallback.
+  if (!label) return { error: "не разпознах марката" };
+  try {
+    return await uploadBrandPng(await composeBrandNameSlide(label), storageKeyBase);
+  } catch (e) {
+    return { error: `композиране на марка пропадна: ${(e as Error).message}` };
+  }
 }
