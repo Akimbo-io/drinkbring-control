@@ -65,33 +65,32 @@ function biggerBingThumbnail(url: string, ow?: number, oh?: number): string {
 }
 
 /** The DuckDuckGo half of the source search (free, but blocked from datacenter
- *  IPs so it returns null on Vercel). Returns a fetchable photo URL or null. */
-async function ddgProductImage(query: string): Promise<string | null> {
+ *  IPs so it returns [] on Vercel). Returns an ORDERED list of candidate photo
+ *  URLs (proxied thumbnails preferred — source sites frequently hotlink-block the
+ *  original `image` with a 403, while the Bing proxy is always fetchable) so the
+ *  caller can relevance-check each and keep the first that is a real product. */
+async function ddgProductCandidates(query: string): Promise<string[]> {
   try {
     const vqd = await getVqd(query);
-    if (!vqd) return null;
+    if (!vqd) return [];
     const url = `https://duckduckgo.com/i.js?l=us-en&o=json&q=${encodeURIComponent(query)}&vqd=${vqd}&f=,,,&p=1`;
     const res = await fetch(url, {
       headers: { "user-agent": UA, referer: "https://duckduckgo.com/" },
     });
-    if (!res.ok) return null;
+    if (!res.ok) return [];
     const json = (await res.json()) as { results?: DdgImage[] };
-    const results = json.results ?? [];
-    // Prefer reasonably-sized hits; tiny thumbnails (icons, favicons) make
-    // kie.ai produce mushy output. Anything under ~300px is a thumbnail.
-    const good =
-      results.find((r) => r.image && (r.width ?? 0) >= 300 && (r.height ?? 0) >= 300) ??
-      results[0];
-    // Use the DDG/Bing-PROXIED thumbnail, not the original `image`: source sites
-    // (whiskybase, retailer CDNs) frequently hotlink-block the original with a
-    // 403, while the proxy is always fetchable. We upsize the proxy to a crisp
-    // ~1254px render (free, still always fetchable) so both the code clean-studio
-    // and kie's scene get a sharp source instead of a soft 474px thumbnail.
-    const base = good?.thumbnail ?? good?.image ?? null;
-    if (!base) return null;
-    return good?.thumbnail ? biggerBingThumbnail(good.thumbnail, good.width, good.height) : base;
+    const out: string[] = [];
+    for (const r of json.results ?? []) {
+      // Skip tiny thumbnails (icons, favicons) — they make mushy output.
+      if ((r.width ?? 0) < 300 || (r.height ?? 0) < 300) continue;
+      // Upsize the proxy to a crisp ~1254px render (free, still always fetchable).
+      const u = r.thumbnail ? biggerBingThumbnail(r.thumbnail, r.width, r.height) : r.image;
+      if (u && !out.includes(u)) out.push(u);
+      if (out.length >= 8) break;
+    }
+    return out;
   } catch {
-    return null;
+    return [];
   }
 }
 
@@ -128,6 +127,42 @@ async function serpApiImage(query: string): Promise<string | null> {
     return good?.original ?? good?.thumbnail ?? null;
   } catch {
     return null;
+  }
+}
+
+/** Paid SerpAPI Google-Images candidates — same gating as serpApiImage (no key =
+ *  no-op, no cost). Returns an ordered list so the caller can relevance-check
+ *  each. Google Images ranks relevance well, so this is the strong fallback when
+ *  the free engines only turn up off-topic junk. */
+async function serpApiCandidates(query: string): Promise<string[]> {
+  const key = process.env.SERPAPI_API_KEY;
+  if (!key) return [];
+  try {
+    const u = new URL("https://serpapi.com/search.json");
+    u.searchParams.set("engine", "google_images");
+    u.searchParams.set("q", query);
+    u.searchParams.set("ijn", "0");
+    u.searchParams.set("api_key", key);
+    const res = await fetch(u);
+    if (!res.ok) return [];
+    const data = (await res.json()) as {
+      images_results?: Array<{
+        original?: string;
+        thumbnail?: string;
+        original_width?: number;
+        original_height?: number;
+      }>;
+    };
+    const out: string[] = [];
+    for (const r of data.images_results ?? []) {
+      if ((r.original_width ?? 0) < 300 || (r.original_height ?? 0) < 300) continue;
+      const u2 = r.original ?? r.thumbnail;
+      if (u2 && !out.includes(u2)) out.push(u2);
+      if (out.length >= 8) break;
+    }
+    return out;
+  } catch {
+    return [];
   }
 }
 
@@ -185,18 +220,20 @@ async function bingSearch(query: string): Promise<BingHit[]> {
   }
 }
 
-/** Keyless Bing product-photo source. Prefer the original if it's actually
- *  fetchable (best quality), else the always-fetchable upsized Bing thumbnail. */
-async function bingImage(query: string): Promise<string | null> {
-  const hits = await bingSearch(query);
-  for (const h of hits.slice(0, 4)) {
-    if (h.murl && (await urlYieldsImage(h.murl))) return h.murl;
+/** Keyless Bing product-photo candidates (works from datacenter IPs, so this is
+ *  what powers auto-search on Vercel). Offers the always-fetchable upsized Bing
+ *  proxy thumbnail first, then the original (often hotlink-blocked); the caller
+ *  fetches + relevance-checks them in order. */
+async function bingCandidates(query: string): Promise<string[]> {
+  const out: string[] = [];
+  for (const h of (await bingSearch(query)).slice(0, 8)) {
     if (h.turl) {
       const big = biggerBingTh(h.turl);
-      if (await urlYieldsImage(big)) return big;
+      if (!out.includes(big)) out.push(big);
     }
+    if (h.murl && !out.includes(h.murl)) out.push(h.murl);
   }
-  return hits[0]?.turl ? biggerBingTh(hits[0].turl) : (hits[0]?.murl ?? null);
+  return out;
 }
 
 /** Keyless Bing brand-logo lookup. Returns ONLY a truly-transparent original
@@ -215,12 +252,107 @@ async function bingLogo(brand: string): Promise<string | null> {
   return null;
 }
 
+/** Fetch a candidate URL's bytes and confirm they're actually an image (not a
+ *  hotlink stub or an HTML error page). Returns the buffer + MIME so the vision
+ *  gate can inline it without a second fetch, or null when the URL is unusable. */
+async function fetchImageBytes(
+  url: string,
+): Promise<{ buf: Buffer; contentType: string } | null> {
+  try {
+    const res = await fetch(url, { headers: { "user-agent": UA } });
+    if (!res.ok) return null;
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (!looksLikeImage(buf)) return null;
+    const contentType = (res.headers.get("content-type") ?? "image/jpeg").split(";")[0];
+    return { buf, contentType };
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Find the top white-background product photo URL for a product. Biases the
- * query toward "bottle white background" so we get a clean studio shot. Order:
- * free DuckDuckGo (works from a home IP) -> free Bing (works from datacenters
- * like Vercel) -> paid SerpAPI (only if a key is set). Returns null when all
- * come up empty — the caller treats "no source" as a non-fatal skip.
+ * Relevance gate for an auto-found source photo. Image search happily returns
+ * anime posters, LEGO minifigures, memes and random artwork for an obscure
+ * product name, and the generator faithfully renders whatever source it is handed
+ * (garbage in, garbage out — that is how a wine bottle came out wearing anime
+ * art). Before a candidate is used we ask the cheap gpt-4o-mini vision model
+ * whether it is actually a photo of a single drink product. Returns:
+ *   true  — a real product photo, safe to use
+ *   false — clearly NOT the product (illustration, toy, group shot, person…)
+ *   null  — undecidable (no OPENAI_API_KEY, or the API errored) → the caller
+ *           falls open to preserve availability rather than block all generation.
+ * `detail: "low"` + a one-word answer keep this ~$0.001 and ~1-2s per check.
+ */
+async function isProductPhoto(
+  buf: Buffer,
+  contentType: string,
+  productName: string,
+  category?: string | null,
+): Promise<boolean | null> {
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey) return null;
+  const cat = category?.toLowerCase() ?? "";
+  const kind =
+    cat.includes("вино") || cat.includes("wine")
+      ? "wine bottle"
+      : cat.includes("бира") || cat.includes("beer")
+        ? "beer bottle or can"
+        : "bottle, can or boxed drink";
+  const dataUrl = `data:${contentType};base64,${buf.toString("base64")}`;
+  try {
+    const res = await fetch("https://api.openai.com/v1/chat/completions", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: "gpt-4o-mini",
+        max_tokens: 3,
+        temperature: 0,
+        messages: [
+          {
+            role: "user",
+            content: [
+              {
+                type: "text",
+                text:
+                  `Candidate product photo for the alcoholic drink "${productName}". ` +
+                  `Answer "yes" ONLY if this is a real photograph of a single ${kind} ` +
+                  `(the actual product, or a close bottle/can/box), usable as an e-commerce product shot. ` +
+                  `Answer "no" if it is instead an illustration, drawing, anime/manga/cartoon or other artwork, ` +
+                  `a poster or print, a toy/LEGO/figurine, a grid or group of many different items, ` +
+                  `a person or face as the subject, a meme, a screenshot, or anything not clearly a single drink product. ` +
+                  `Reply with ONLY "yes" or "no".`,
+              },
+              { type: "image_url", image_url: { url: dataUrl, detail: "low" } },
+            ],
+          },
+        ],
+      }),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
+    const ans = (data?.choices?.[0]?.message?.content ?? "").trim().toLowerCase();
+    if (ans.startsWith("y")) return true;
+    if (ans.startsWith("n")) return false;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Find a usable white-background product photo URL for a product. Biases the
+ * query toward "bottle white background" for a clean studio shot, then walks the
+ * candidates from each engine in cost order — free DuckDuckGo (home IP only) ->
+ * free Bing (datacenter/Vercel) -> paid SerpAPI (only if keyed) — returning the
+ * FIRST candidate the vision gate confirms is an actual drink product (see
+ * isProductPhoto). This is what stops anime/LEGO/meme results from being rendered
+ * as "the product".
+ *
+ * If the gate positively verified nothing: when it never ran (no OPENAI_API_KEY /
+ * API down) we fall open to the first fetchable candidate (preserving the old
+ * behaviour); when it DID run and rejected everything it saw, we return null so
+ * the caller reports "no good source, paste one" instead of shipping a wrong
+ * photo. Capped at a handful of vision checks per engine to bound cost + latency.
  */
 export async function findProductSourceImage(
   productName: string,
@@ -229,15 +361,47 @@ export async function findProductSourceImage(
   const name = productName.trim();
   if (!name) return null;
   const cat = category?.toLowerCase() ?? "";
-  const noun = cat.includes("вино") || cat.includes("wine")
-    ? "wine bottle"
-    : cat.includes("бира") || cat.includes("beer")
-      ? "beer bottle"
-      : "bottle";
+  const noun =
+    cat.includes("вино") || cat.includes("wine")
+      ? "wine bottle"
+      : cat.includes("бира") || cat.includes("beer")
+        ? "beer bottle"
+        : "bottle";
   const query = `${name} ${noun} white background`;
-  return (
-    (await ddgProductImage(query)) ?? (await bingImage(query)) ?? (await serpApiImage(query))
-  );
+
+  const PER_ENGINE = 5; // vision checks per engine — bounds cost (~$0.001 each)
+  let firstFetchable: string | null = null;
+  let gateRejected = false;
+
+  for (const engine of [ddgProductCandidates, bingCandidates, serpApiCandidates]) {
+    let candidates: string[] = [];
+    try {
+      candidates = await engine(query);
+    } catch {
+      candidates = [];
+    }
+    let checks = 0;
+    for (const url of candidates) {
+      if (checks >= PER_ENGINE) break;
+      const img = await fetchImageBytes(url);
+      if (!img) continue;
+      if (!firstFetchable) firstFetchable = url;
+      checks += 1;
+      const verdict = await isProductPhoto(img.buf, img.contentType, name, category);
+      if (verdict === true) return url; // confirmed real product photo
+      if (verdict === false) {
+        gateRejected = true;
+        console.warn(`source search: rejected off-topic candidate for "${name}"`);
+        continue;
+      }
+      // verdict === null → gate unavailable; keep looking, may fall open below.
+    }
+  }
+
+  // Nothing was positively verified. Fall open to the first real image only when
+  // the gate never got to run; if it actively rejected everything, refuse rather
+  // than hand back a wrong photo.
+  return gateRejected ? null : firstFetchable;
 }
 
 // Words that appear in logo-search captions but carry no brand meaning, so they
