@@ -7,8 +7,11 @@ export async function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
-    // api/news-digest is excluded: it is guarded by its own CRON_SECRET, and the
-    // Supabase auth redirect would otherwise bounce the cron trigger to /login.
-    "/((?!_next/static|_next/image|favicon.ico|api/news-digest|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+    // api/news-digest and api/studio/complete are excluded: they are server-to-
+    // server calls guarded by their own shared secret (CRON_SECRET / the studio
+    // worker's STUDIO_WORKER_SECRET), not a browser session. Without the exclusion
+    // the Supabase auth redirect bounces them to /login, so the render worker's
+    // completion callback never lands and jobs hang at "running" forever.
+    "/((?!_next/static|_next/image|favicon.ico|api/news-digest|api/studio/complete|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
   ],
 };

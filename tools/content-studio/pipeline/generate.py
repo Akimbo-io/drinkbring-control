@@ -91,7 +91,10 @@ def _kie_submit(scene, files_url=None, reveal=False):
 
 
 def _kie_poll(tid):
-    for _ in range(75):
+    # gpt-image-2 can sit "waiting" in kie's queue for minutes before it even
+    # starts "generating", so be patient (~100 * 8s ≈ 13 min) — a backed-up queue
+    # is not a failure, and we're already charged once the task is submitted.
+    for _ in range(100):
         try:
             req = urllib.request.Request(KIE_QUERY + tid,
                 headers={"Authorization": f"Bearer {KIE}"})
@@ -119,21 +122,32 @@ def _download(url, dest):
 
 def gen_image(task, outdir, bottle_url):
     """Submit -> poll -> download one still. task=(label, scene, is_reveal).
-    Returns (label, dest path or None)."""
+    kie's gpt-image-2 queue is bursty and occasionally returns "fail", so retry
+    the whole cycle a few times and RETURN THE REASON on give-up instead of
+    swallowing it (a silent None turns into an opaque "N images failed").
+    Returns (label, dest path or None, reason or None)."""
     label, scene, is_reveal = task
-    try:
-        tid = _kie_submit(scene, files_url=bottle_url if is_reveal else None,
-                          reveal=is_reveal)
-        if not tid:
-            return label, None
-        url = _kie_poll(tid)
-        if not url:
-            return label, None
-        dest = outdir / f"{label}.png"
-        _download(url, dest)
-        return label, dest
-    except Exception:
-        return label, None
+    reason = "unknown"
+    for _ in range(3):
+        try:
+            tid = _kie_submit(scene, files_url=bottle_url if is_reveal else None,
+                              reveal=is_reveal)
+            if not tid:
+                reason = "createTask returned no taskId"
+                time.sleep(5)
+                continue
+            url = _kie_poll(tid)
+            if not url:
+                reason = f"generation failed or timed out (task {tid})"
+                time.sleep(5)
+                continue
+            dest = outdir / f"{label}.png"
+            _download(url, dest)
+            return label, dest, None
+        except Exception as e:
+            reason = f"{type(e).__name__}: {str(e)[:120]}"
+            time.sleep(5)
+    return label, None, reason
 
 
 def image_tasks(beats):
@@ -393,16 +407,22 @@ def main():
     emit("step", step="images", status="start", total=len(tasks))
     bottle_url = product.get("image")
     done_imgs = 0
-    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
+    fails: dict = {}
+    # 4 (not 6) simultaneous submits: gentler on kie's queue so images don't all
+    # pile up and race their poll windows when the service is backed up.
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
         futs = {ex.submit(gen_image, t, work, bottle_url): t for t in tasks}
         for fut in concurrent.futures.as_completed(futs):
-            label, dest = fut.result()
+            label, dest, err = fut.result()
             done_imgs += 1
+            if not dest:
+                fails[label] = err
             emit("progress", step="images", done=done_imgs, total=len(tasks),
                  ok=bool(dest), label=label)
     missing = [lb for lb, _, _ in tasks if not (work / f"{lb}.png").exists()]
     if missing:
-        die(f"{len(missing)} image(s) failed to generate")
+        detail = "; ".join(f"{lb}: {fails.get(lb, 'missing')}" for lb in missing)
+        die(f"{len(missing)}/{len(tasks)} image(s) failed to generate — {detail[:380]}")
     emit("step", step="images", status="done")
 
     # 3. voice (sequential; free plan rate)
