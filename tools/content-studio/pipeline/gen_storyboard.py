@@ -79,7 +79,17 @@ RULES
   - "vo": the spoken Bulgarian narration a narrator reads aloud ({vo_words}).
   - "caption": the same idea as clean WRITTEN Bulgarian for on-screen subtitles.
     You may use a single "\\N" to break two short lines.
-- Keep numbers/years spoken naturally in "vo"; "caption" is the written form.
+- SPOKEN-VOICE SAFETY for "vo" (a text-to-speech voice reads it aloud): NEVER put
+  digits in "vo". Spell every number as Bulgarian words (1918 -> "хиляда
+  деветстотин и осемнайсета", 12 -> "дванадесет", 40% -> "четиридесет процента"),
+  and prefer an evocative phrase ("преди повече от век", "от няколко поколения")
+  over an exact figure when the number is not essential. Keep brand names (the
+  product's brand and "DrinkBring") in their ORIGINAL spelling in BOTH "vo" and
+  "caption"; do NOT transliterate them to Cyrillic. If a name contains a number
+  (an age like "Chivas Regal 12"), keep the Latin letters but say the number as a
+  Bulgarian word in "vo" ("Chivas Regal дванадесет"). Translate any OTHER
+  non-Bulgarian word (e.g. eaux-de-vie -> "винени спиртове"). "caption" MAY use
+  digits normally.
 - Never use em dashes in "vo" or "caption" — use commas or a full stop instead.{length_rule}
 
 Return STRICT JSON only, no prose, in exactly this shape:
@@ -161,6 +171,13 @@ def _clean_scenes(b: dict) -> list:
     return [s.strip() for s in scenes if isinstance(s, str) and s.strip()][:3]
 
 
+def _no_dashes(s: str) -> str:
+    """Guarantee no em/en dashes in narration or captions (DrinkBring brand
+    style). The prompt forbids them, but the model still slips one in now and
+    then, so enforce it here: turn ' — ' into ', '."""
+    return re.sub(r"\s*[—–]\s*", ", ", s or "").strip()
+
+
 def _normalize(beats: list, product: dict) -> list:
     """Model beats -> pipeline shape. A beat that came back with NO usable scenes
     is REPAIRED with a safe cinematic fallback (never raises), so one soft beat
@@ -177,8 +194,8 @@ def _normalize(beats: list, product: dict) -> list:
         out.append({
             "id": i + 1,
             "scenes": scenes,
-            "vo": (b.get("vo") or "").strip(),
-            "caption": (b.get("caption") or "").strip(),
+            "vo": _no_dashes(b.get("vo") or ""),
+            "caption": _no_dashes(b.get("caption") or ""),
         })
     return out
 
