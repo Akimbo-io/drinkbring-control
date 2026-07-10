@@ -14,6 +14,7 @@ import {
   creditsFor,
   formatEur,
   actionLabelBg,
+  MARGIN,
   type MeteredAction,
 } from "@/lib/credits/pricing";
 import { TopUpForm } from "@/components/credits/topup-form";
@@ -60,7 +61,7 @@ export default async function CreditsPage() {
       <PageHeader
         eyebrow="Баланс"
         title="Баланс и разход"
-        description="Всяко AI действие (статия, изображение, видео, описание) струва пари според реалната цена на API-то, с тънък марж. Всичко е в евро. Балансът е общ за целия екип и се захранва ръчно от собственика."
+        description="Всяко AI действие (статия, изображение, видео, описание) струва пари според реалната цена на API-то, с марж за обслужване. Всичко е в евро. Балансът е общ за целия екип и се захранва ръчно от собственика."
       />
 
       {/* ===================== BALANCE + TOP-UP ===================== */}
@@ -140,7 +141,7 @@ export default async function CreditsPage() {
           <div>
             <CardTitle id="prices-h">Колко струва кое действие</CardTitle>
             <CardDescription>
-              Цените са по реалния разход на API-то плюс 15% марж, в евро.
+              Цените са по реалния разход на API-то плюс {Math.round(MARGIN * 100)}% марж, в евро.
               Закръгля се нагоре до цял цент.
             </CardDescription>
           </div>

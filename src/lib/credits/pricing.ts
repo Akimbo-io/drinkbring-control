@@ -6,8 +6,8 @@
  *   raw USD  →  ÷ FX (USD per EUR)  →  × (1 + margin)  →  ÷ creditValueEUR  →  ceil
  *
  * Convention: 1 credit = 0.01 EUR (100 credits = €1). Provider invoices are in
- * USD, so we convert to EUR first, then add a thin margin (covers Cyrillic token
- * variance and the occasional retry), then round UP to whole credits.
+ * USD, so we convert to EUR first, then add the margin (token variance, retries
+ * and the service premium), then round UP to whole credits.
  *
  * Where the real call count is known at runtime (image count, enrich batch size,
  * video beats) we compute the charge from that via usdToCredits() instead of the
@@ -21,8 +21,12 @@
 
 /** USD per 1 EUR. Provider bills USD; we charge in EUR-pegged credits. */
 export const FX_USD_PER_EUR = Number(process.env.CREDIT_FX_USD_PER_EUR) || 1.08;
-/** Thin margin over real cost (0.15 = +15%). */
-export const MARGIN = Number(process.env.CREDIT_MARGIN) || 0.15;
+/**
+ * Margin over real cost. 0.2778 = 1.15 × (500/450) − 1: on top of the original
+ * 15% base, charges carry a 500:450 service premium, so a €500 balance buys
+ * the same volume of work a €450 balance bought at the old 15% rate.
+ */
+export const MARGIN = Number(process.env.CREDIT_MARGIN) || 0.2778;
 /** One credit is worth this many EUR. 0.01 → 100 credits = €1. */
 export const CREDIT_VALUE_EUR = 0.01;
 
