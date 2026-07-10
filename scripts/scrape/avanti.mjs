@@ -112,6 +112,10 @@ function toRow(p, cat) {
     brand: "",
     category: cat.slug,
     image: p?.images?.[0]?.src ?? "",
+    // WooCommerce Store API stock flag. OOS products still carry a price, so we
+    // keep them but mark them out of stock. Fail-open: only false when the API
+    // explicitly says so.
+    in_stock: p?.is_in_stock !== false,
     raw: { source: id },
   };
 }

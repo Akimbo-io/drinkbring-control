@@ -68,6 +68,11 @@ async function scrapeCategoryPage(slug, page) {
       $card.find("img").first().attr("src") ||
       "";
 
+    // WooCommerce marks sold-out cards with class "outofstock" and a
+    // ".wd-product-stock.out-of-stock" line reading "Изчерпан". Fail-open.
+    const inStock =
+      !$card.hasClass("outofstock") && $card.find(".out-of-stock").length === 0;
+
     out.push({
       shop_id: id,
       url: href,
@@ -79,6 +84,7 @@ async function scrapeCategoryPage(slug, page) {
       brand: "",
       category: slug,
       image: img,
+      in_stock: inStock,
       raw: { source: "drinkstrade", page },
     });
   });

@@ -18,26 +18,27 @@ active shop refreshed today, and only 13 of 753 "lowest" offers are 3+ days old
 (zero beyond 14 days). Products that a shop *delists* drop out of the view
 within 7 days on their own.
 
-The real cause: **four shops keep out-of-stock bottles in their category
+The real cause: **three shops keep out-of-stock bottles in their category
 listing, still showing a price.** The scraper reads that price off the listing
 every night and records it as a live offer, so an unavailable competitor can win
 the comparison.
 
-Probe of the live listings (3 category pages each, 2026-07-10):
+Probe of the live listings (multiple category pages each, verified per-card with
+cheerio, 2026-07-10):
 
-| Shop | Platform | Lists OOS with a price? | Signal on the listing |
-|------|----------|-------------------------|------------------------|
-| drinkstrade | WooCommerce (Woodmart) | Yes | `<p class="...out-of-stock">Изчерпан</p>`, card class `outofstock` |
+| Shop | Platform | Lists OOS with a price? | Signal on the listing (verified) |
+|------|----------|-------------------------|----------------------------------|
+| drinkstrade | WooCommerce (Woodmart) | Yes | card class `outofstock`; child `<p class="wd-product-stock ... out-of-stock">Изчерпан</p>` |
 | avanti | WooCommerce Store API | Yes (3/100) | `is_in_stock: false` in the product JSON |
-| didico | OpenCart | Yes | `out-of-stock` class + "Изчерпана наличност" badge |
-| partydrinks | OpenCart (webstudio28) | Yes | `out-of-stock` watermark class |
+| partydrinks | custom (OpenCart-ish) | Yes (18/240) | card contains `<div class="image out-of-stock-image">` |
+| didico | OpenCart | No (verified) | 689/689 cards had a live cart button; earlier "изчерпан"/`outofstock` hits were a hidden "notify me" popover template + CSS, not per-card state → self-excludes |
 | sid | Magento | No marker found | Magento hides OOS from listings (self-excludes) |
 | whiskeybrands | Drupal Commerce | No marker found | listing omits OOS (self-excludes) |
 | nokov | custom Bootstrap | No marker found | no listing OOS marker (self-excludes) |
 
-The three shops with no listing marker do not surface out-of-stock items in the
-first place, so they already exclude themselves. Only the four that list OOS
-items with a price need work.
+The four shops with no usable per-card marker (didico, sid, whiskeybrands, nokov)
+do not surface out-of-stock items in a detectable way, so they already exclude
+themselves. Only the three that list OOS items with a price need work.
 
 ## Goal
 
@@ -54,8 +55,8 @@ row. Matches the request ("don't count it") with no added UI.
 - Fetching each competitor product page to check stock (too expensive for the
   200s cron budget). Detection happens on the category listing / API we already
   fetch.
-- Detecting OOS on sid / whiskeybrands / nokov (they do not list OOS items, so
-  there is nothing to detect).
+- Detecting OOS on didico / sid / whiskeybrands / nokov (they do not list OOS
+  items in a detectable way, so there is nothing to detect).
 - Changing the 7-day freshness window or the delisted-product behaviour, which
   already works.
 
@@ -94,7 +95,7 @@ We thread a single boolean, `in_stock`, along this path.
 Existing rows backfill to `in_stock = true` via the default; the next nightly
 scrape flags the OOS ones. Migration is additive and safe to apply live.
 
-### 2. Detection in the four adapters
+### 2. Detection in the three adapters
 
 Adapters live in two copies; the per-shop adapters are **separate** copies, so
 edit both `src/lib/scrape/<shop>.mjs` (prod cron) and `scripts/scrape/<shop>.mjs`
@@ -103,23 +104,21 @@ edit both `src/lib/scrape/<shop>.mjs` (prod cron) and `scripts/scrape/<shop>.mjs
 on today's snapshot; skipping would instead leave yesterday's in-stock row as the
 "latest" and fail to exclude it.
 
-- **avanti** (`src/lib/scrape/avanti.mjs`): `in_stock = p.is_in_stock !== false`.
-  `toRow` must keep returning OOS products (they carry a price), tagging them
-  `in_stock: false`.
-- **drinkstrade**: card is out of stock when it contains a
-  `.out-of-stock` / `.outofstock` node (the `wd-product-stock` line reads
-  "Изчерпан"). `in_stock = !hasOosNode`.
-- **didico**: OpenCart OOS card carries an `out-of-stock` class / badge
-  ("Изчерпана наличност"). `in_stock = !hasOosMarker`.
-- **partydrinks**: OpenCart webstudio28 marks OOS cards with the out-of-stock
-  watermark class. `in_stock = !hasWatermark`.
+Verified selectors (2026-07-10):
 
-Exact selectors will be pinned against a real OOS card per shop during
-implementation; until a selector is confirmed, that shop stays fail-open
-(`in_stock: true`).
+- **avanti** (`avanti.mjs`): `in_stock = p.is_in_stock !== false`. `toRow`
+  currently returns OOS products anyway (they carry a price); just tag them.
+- **drinkstrade** (`drinkstrade.mjs`): out of stock when the `.wd-product` card
+  has class `outofstock` OR contains a `.out-of-stock` node (the
+  `.wd-product-stock` line reads "Изчерпан"). Use
+  `in_stock = !$card.hasClass("outofstock") && $card.find(".out-of-stock").length === 0`.
+- **partydrinks** (`partydrinks.mjs`): out of stock when the `.product-card`
+  contains a `.out-of-stock-image` node. Use
+  `in_stock = $card.find(".out-of-stock-image").length === 0`.
 
-The other adapters (sid, whiskeybrands, nokov, whiskystore) set `in_stock: true`
-unconditionally (their listings do not carry OOS items).
+All other adapters (didico, sid, whiskeybrands, nokov, whiskystore) set
+`in_stock: true` unconditionally; their listings do not carry OOS items in a
+detectable way, so they self-exclude.
 
 ### 3. Matcher threading
 
@@ -148,7 +147,7 @@ Use `in_stock !== false` (not `=== true`) so null/undefined stays in-stock
 
 ## Testing and verification
 
-- **Adapter unit check:** run each of the four adapters against a live category
+- **Adapter unit check:** run each of the three adapters against a live category
   page known to contain an OOS item; assert the OOS product yields
   `in_stock: false` with its price, and an in-stock product yields
   `in_stock: true`. A small scratch script (like `probe-oos.mjs`) drives this.

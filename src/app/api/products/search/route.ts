@@ -47,6 +47,9 @@ export async function GET(req: Request) {
         brand_name: p.brand_name,
         description: p.description,
         price: p.price,
+        // discount_price (db/037) drives the offer composer's −XX% preview + gate.
+        // getProducts selects *, so it's present on the row even though the type omits it.
+        discount_price: (p as { discount_price?: number | null }).discount_price ?? null,
         currency: p.currency,
         image: p.image,
         url: p.url,

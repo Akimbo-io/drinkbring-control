@@ -3,6 +3,7 @@ import { Icons } from "@/components/ui/icons";
 import { type PostCardData } from "@/components/social/post-card";
 import { VideoComposer } from "@/components/social/video-composer";
 import { SocialComposeButton } from "@/components/social/social-composer";
+import { OfferComposeButton } from "@/components/social/offer-composer";
 import { getSocialPostsResult, type SocialPost } from "@/lib/social";
 import { isLiveMode } from "@/lib/app-settings";
 
@@ -59,7 +60,12 @@ export default async function SocialPage() {
         eyebrow="Социални"
         title="Публикувай видео"
         description="Избери готов клип, добави текст и насрочи кога да излезе. За пост само с текст или снимка използвай „Текстова публикация“."
-        actions={<SocialComposeButton live={liveEnabled} />}
+        actions={
+          <div className="flex items-center gap-2">
+            <OfferComposeButton live={liveEnabled} />
+            <SocialComposeButton live={liveEnabled} />
+          </div>
+        }
       />
 
       {loadError ? (

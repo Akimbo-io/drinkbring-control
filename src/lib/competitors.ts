@@ -119,6 +119,7 @@ type RawCompetitorProduct = {
     url: string | null;
     match_confidence: number | null;
     scrape_date: string;
+    in_stock: boolean | null;
     competitor_shops: { name: string } | null;
   }>;
 };
@@ -140,7 +141,7 @@ async function fetchCompetitorProducts(
       .select(
         `id, name, sku, price, url, cloudcart_id, image, availability,
          competitor_prices_latest!inner (
-           shop_id, price, currency, url, match_confidence, scrape_date,
+           shop_id, price, currency, url, match_confidence, scrape_date, in_stock,
            competitor_shops ( name )
          )`,
       )
@@ -493,6 +494,8 @@ export async function getPriceOutliers(): Promise<PriceOutlier[]> {
     if (our == null || our <= 0) continue;
     for (const c of p.competitor_prices_latest) {
       if (wrongMatch.has(dismissalKey(p.id, c.shop_id))) continue;
+      // Out-of-stock listings never belong in the outlier review either.
+      if (c.in_stock === false) continue;
       const comp = toEur(c.price, c.currency);
       if (comp == null || comp <= 0) continue;
       const ratio = comp / our;
@@ -637,6 +640,9 @@ export async function getCompetitorPriceData(
     const comps = p.competitor_prices_latest
       .map((c) => ({ ...c, price: toEur(c.price, c.currency) }))
       .filter((c) => c.price != null)
+      // Out-of-stock competitor listings are not real offers: exclude them from
+      // lowest / avg / max / rank / suggestions. Fail-open (null stays counted).
+      .filter((c) => c.in_stock !== false)
       // Drop wrong-match offers outright (db/034): a listing that isn't this
       // product must not pollute the lowest price, market avg/max, our rank,
       // the trend, or the KPI ribbon — not only the suggestion.
