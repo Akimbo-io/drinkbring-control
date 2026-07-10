@@ -43,6 +43,37 @@ import { sanitizePngForCanvas } from "@/lib/png-sanitize";
 const CLEAN_STUDIO_MODE: "code" | "ai" =
   process.env.CATALOG_CLEAN_STUDIO_MODE === "ai" ? "ai" : "code";
 
+/**
+ * How the lifestyle scene slide is produced:
+ *   "glossy" (default) — no AI: isolate the product off its white studio
+ *     background in code, stand it on a dark reflective floor, and mirror it
+ *     (bottle + gift box together). Deterministic, free, and the reflection is
+ *     GUARANTEED every time — this is the look Frina asked for. Falls back to
+ *     "ai" automatically when the source isn't a product-on-white.
+ *   "ai" — the previous behaviour: gpt-image-2 places the product into a
+ *     category lifestyle scene and is merely *asked* for "a subtle reflection"
+ *     (which it obeyed inconsistently — the reason the effect looked missing).
+ * Flip via env CATALOG_SCENE_MODE=ai to revert to the AI lifestyle scene.
+ */
+const SCENE_MODE: "glossy" | "ai" =
+  process.env.CATALOG_SCENE_MODE === "ai" ? "ai" : "glossy";
+
+/**
+ * Reflection strength for the glossy scene. Deliberately SUBTLE by default —
+ * Frina's note was that a sleek, faint reflection reads better than a full
+ * mirror (a heavy reflection fights busy gift-box artwork and any reflection
+ * already baked into the source photo). Tunable without a code change:
+ *   CATALOG_SCENE_REFL_OP  — opacity at the contact line (0..1, default 0.18)
+ *   CATALOG_SCENE_REFL_LEN — how far down it fades, as a fraction of product
+ *                            height (0..1, default 0.32)
+ */
+const num = (v: string | undefined, dflt: number) => {
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? n : dflt;
+};
+const SCENE_REFL_OP = Math.min(1, num(process.env.CATALOG_SCENE_REFL_OP, 0.18));
+const SCENE_REFL_LEN = Math.min(0.99, num(process.env.CATALOG_SCENE_REFL_LEN, 0.32));
+
 const LOGO_PATH = path.join(process.cwd(), "public/brand/drinkbring-logo.png");
 
 /**
@@ -245,6 +276,204 @@ async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null> {
   return canvas.toBuffer("image/png");
 }
 
+/**
+ * Glossy-mirror scene, composited entirely in CODE (no AI, free, deterministic).
+ *
+ * Frina's brief: the scene slide should stand the product on a surface with a
+ * real reflection under BOTH the bottle and its gift box. The old AI scene only
+ * *asked* the model for "a subtle reflection", which it obeyed inconsistently —
+ * that's why it looked like the effect was missing. This builds it ourselves:
+ *   1. flood-key the white studio background to transparent (same precondition
+ *      as composeCleanStudio: a product on a light background),
+ *   2. stand the isolated product on a dark reflective floor,
+ *   3. draw a vertically-flipped, gradient-faded copy below it.
+ * Whatever is inside the source silhouette reflects together, so a bottle and
+ * its gift box mirror as one — exactly what was asked for.
+ *
+ * Returns null when the source isn't a product-on-white (so the caller falls
+ * back to the AI scene), matching composeCleanStudio's contract.
+ */
+async function composeGlossyScene(srcBuf: Buffer): Promise<Buffer | null> {
+  const src = await loadImage(sanitizePngForCanvas(srcBuf));
+  const w = src.width;
+  const h = src.height;
+  if (w < 200 || h < 200) return null;
+
+  const work = createCanvas(w, h);
+  const wctx = work.getContext("2d");
+  wctx.drawImage(src, 0, 0);
+  const id = wctx.getImageData(0, 0, w, h);
+  const d = id.data;
+
+  // Require a light background — can't isolate a product from a busy/coloured
+  // scene. Same ≥3-of-4 near-white corners guard as the clean studio.
+  const cornerWhite = (x: number, y: number) => {
+    const i = (y * w + x) * 4;
+    return d[i] >= 224 && d[i + 1] >= 224 && d[i + 2] >= 224;
+  };
+  const whiteCorners =
+    [cornerWhite(0, 0), cornerWhite(w - 1, 0), cornerWhite(0, h - 1), cornerWhite(w - 1, h - 1)]
+      .filter(Boolean).length;
+  if (whiteCorners < 3) return null;
+
+  // Flood near-white inward from the borders → transparent (alpha 0). Interior
+  // white (a label, the box front) is kept because it isn't border-connected.
+  const thr = 232;
+  const near = (p: number) => {
+    const i = p * 4;
+    return d[i] >= thr && d[i + 1] >= thr && d[i + 2] >= thr;
+  };
+  const vis = new Uint8Array(w * h);
+  const st: number[] = [];
+  const seed = (x: number, y: number) => {
+    const p = y * w + x;
+    if (!vis[p] && near(p)) { vis[p] = 1; st.push(p); }
+  };
+  for (let x = 0; x < w; x++) { seed(x, 0); seed(x, h - 1); }
+  for (let y = 0; y < h; y++) { seed(0, y); seed(w - 1, y); }
+  while (st.length) {
+    const p = st.pop() as number;
+    d[p * 4 + 3] = 0;
+    const x = p % w;
+    const y = (p / w) | 0;
+    if (x + 1 < w) { const q = p + 1; if (!vis[q] && near(q)) { vis[q] = 1; st.push(q); } }
+    if (x - 1 >= 0) { const q = p - 1; if (!vis[q] && near(q)) { vis[q] = 1; st.push(q); } }
+    if (y + 1 < h) { const q = p + w; if (!vis[q] && near(q)) { vis[q] = 1; st.push(q); } }
+    if (y - 1 >= 0) { const q = p - w; if (!vis[q] && near(q)) { vis[q] = 1; st.push(q); } }
+  }
+
+  // De-halo: pull down the alpha of light edge pixels so the anti-aliased white
+  // fringe doesn't glow as a bright outline on the dark floor.
+  const isClear = (p: number) => d[p * 4 + 3] === 0;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const p = y * w + x;
+      const i = p * 4;
+      if (d[i + 3] === 0) continue;
+      const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+      if (lum < 220) continue;
+      const edge =
+        (x + 1 < w && isClear(p + 1)) || (x - 1 >= 0 && isClear(p - 1)) ||
+        (y + 1 < h && isClear(p + w)) || (y - 1 >= 0 && isClear(p - w));
+      if (edge) d[i + 3] = Math.round(d[i + 3] * Math.max(0, (245 - lum) / 25));
+    }
+  }
+  wctx.putImageData(id, 0, 0);
+
+  // Bounding box of the remaining (opaque) product.
+  let minX = w, minY = h, maxX = -1, maxY = -1;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (d[(y * w + x) * 4 + 3] > 12) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  if (maxX < 0) return null;
+  const bw = maxX - minX + 1;
+  const bh = maxY - minY + 1;
+  if (bw >= w * 0.985 && bh >= h * 0.985) return null; // nothing removed → bg wasn't white
+
+  const SIZE = 1254;
+  const canvas = createCanvas(SIZE, SIZE);
+  const ctx = canvas.getContext("2d");
+
+  // Dark reflective floor.
+  const bgGrad = ctx.createLinearGradient(0, 0, 0, SIZE);
+  bgGrad.addColorStop(0, "#0e0b08");
+  bgGrad.addColorStop(0.55, "#0b0806");
+  bgGrad.addColorStop(1, "#050403");
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, SIZE, SIZE);
+
+  const floorY = Math.round(SIZE * 0.63);
+  const targetH0 = Math.round(SIZE * 0.52);
+  const sc = targetH0 / bh;
+  let targetW = Math.round(bw * sc);
+  let th = targetH0;
+  const maxW = Math.round(SIZE * 0.72);
+  if (targetW > maxW) { const k = maxW / targetW; targetW = maxW; th = Math.round(targetH0 * k); }
+  const px = Math.round((SIZE - targetW) / 2);
+  const py = floorY - th;
+
+  // Warm glow behind the product base.
+  const glow = ctx.createRadialGradient(SIZE / 2, floorY - th * 0.35, 10, SIZE / 2, floorY - th * 0.35, SIZE * 0.5);
+  glow.addColorStop(0, "rgba(74,48,22,0.30)");
+  glow.addColorStop(1, "rgba(74,48,22,0)");
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, SIZE, SIZE);
+
+  // Reflection: flip the product below the floor line and fade it out. Drawn
+  // first so the upright product overlaps the seam cleanly.
+  const reflH = Math.min(th, SIZE - floorY);
+  const rc = createCanvas(targetW, reflH);
+  const rctx = rc.getContext("2d");
+  rctx.save();
+  rctx.translate(0, reflH);
+  rctx.scale(1, -1);
+  rctx.imageSmoothingEnabled = true;
+  rctx.imageSmoothingQuality = "high";
+  rctx.drawImage(work, minX, minY, bw, bh, 0, reflH - th, targetW, th);
+  rctx.restore();
+  rctx.globalCompositeOperation = "destination-in";
+  const fade = rctx.createLinearGradient(0, 0, 0, reflH);
+  fade.addColorStop(0, `rgba(0,0,0,${SCENE_REFL_OP})`);
+  fade.addColorStop(SCENE_REFL_LEN, "rgba(0,0,0,0)");
+  fade.addColorStop(1, "rgba(0,0,0,0)");
+  rctx.fillStyle = fade;
+  rctx.fillRect(0, 0, targetW, reflH);
+  ctx.drawImage(rc, px, floorY);
+
+  // Soft contact shadow right under the base (radial ellipse — no blur filter).
+  ctx.save();
+  ctx.translate(SIZE / 2, floorY);
+  ctx.scale(1, 0.13);
+  const shadow = ctx.createRadialGradient(0, 0, 0, 0, 0, targetW * 0.5);
+  shadow.addColorStop(0, "rgba(0,0,0,0.6)");
+  shadow.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = shadow;
+  ctx.beginPath();
+  ctx.arc(0, 0, targetW * 0.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Product upright.
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(work, minX, minY, bw, bh, px, py, targetW, th);
+
+  // Contact darkening across the seam: seats the base and hides a bright bottom
+  // edge (white/frosted bottles read as a harsh line otherwise).
+  const occ = ctx.createLinearGradient(0, floorY - 18, 0, floorY + 18);
+  occ.addColorStop(0, "rgba(0,0,0,0)");
+  occ.addColorStop(0.5, "rgba(0,0,0,0.34)");
+  occ.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = occ;
+  ctx.fillRect(px - 12, floorY - 18, targetW + 24, 36);
+
+  // DrinkBring badge bottom-right (same circular clip as the other slides).
+  if (fs.existsSync(LOGO_PATH)) {
+    const logo = await loadImage(LOGO_PATH);
+    const s = Math.round(SIZE * 0.13);
+    const pad = Math.round(SIZE * 0.04);
+    const bx = SIZE - s - pad;
+    const by = SIZE - s - pad;
+    const r = s / 2;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(bx + r, by + r, r, 0, Math.PI * 2);
+    ctx.closePath();
+    ctx.clip();
+    ctx.drawImage(logo, bx, by, s, s);
+    ctx.restore();
+  }
+
+  return canvas.toBuffer("image/png");
+}
+
 export type SlideLabel = "clean" | "scene" | "brand";
 
 export type CatalogImagesResult = {
@@ -423,9 +652,27 @@ export async function generateProductImages(
     return { label: "brand", error: b.error };
   };
 
-  // Lifestyle scene: gpt-image-2 primary, kie fallback (see aiSlide).
-  const sceneSlide = (): Promise<SlideResult> =>
-    aiSlide("scene", buildScenePrompt(pickScene(product.category)));
+  // Scene: glossy-mirror compositor by default (free + instant + guaranteed
+  // reflection on bottle AND box), with automatic fall-back to the AI lifestyle
+  // scene when the source isn't a product-on-white. Mirrors the cleanSlide shape.
+  const sceneSlide = async (): Promise<SlideResult> => {
+    if (SCENE_MODE === "glossy") {
+      try {
+        const res = await fetch(refImageUrl);
+        if (res.ok) {
+          const composed = await composeGlossyScene(Buffer.from(await res.arrayBuffer()));
+          if (composed) {
+            const url = await uploadImageBuffer(composed, `${keyBase}-scene`);
+            if (url) return { label: "scene", url }; // free: not added to `paid`
+          }
+        }
+      } catch (e) {
+        console.warn(`glossy scene (code) failed, falling back to AI: ${(e as Error).message}`);
+      }
+      // composeGlossyScene returned null (source not on white) or upload failed → AI.
+    }
+    return aiSlide("scene", buildScenePrompt(pickScene(product.category)));
+  };
 
   // Run only the requested slides, concurrently.
   const jobs: Array<Promise<SlideResult>> = [];
@@ -485,6 +732,28 @@ export async function submitCatalogScene(
   const keyBase = catalogKeyBase(product, productId);
   const ref = await resolveKieRef(product, sourceRef, keyBase);
   if ("error" in ref) return { ok: false, error: ref.error };
+
+  // Glossy scene is deterministic and fast — compose it right here and hand back
+  // a sentinel `ready:<url>` "task" so the client's existing submit→poll loop
+  // resolves on the first poll with no kie render (and no charge). Falls through
+  // to the kie job when the source isn't a product-on-white.
+  if (SCENE_MODE === "glossy") {
+    try {
+      const res = await fetch(ref.refImageUrl);
+      if (res.ok) {
+        const composed = await composeGlossyScene(Buffer.from(await res.arrayBuffer()));
+        if (composed) {
+          const url = await uploadImageBuffer(composed, `${keyBase}-scene`);
+          if (url) {
+            return { ok: true, taskId: `ready:${url}`, refUsed: ref.refImageUrl, sourceImage: ref.externalRef };
+          }
+        }
+      }
+    } catch (e) {
+      console.warn(`glossy scene (code) failed, falling back to kie: ${(e as Error).message}`);
+    }
+  }
+
   const sub = await submitKieJob(buildScenePrompt(pickScene(product.category)), {
     size: "1:1",
     refImageUrl: ref.refImageUrl,
@@ -500,12 +769,19 @@ export async function pollCatalogScene(
   productId: number | null,
   taskId: string,
 ): Promise<
-  { ok: true; status: "pending" } | { ok: true; status: "ready"; url: string } | { ok: false; error: string }
+  | { ok: true; status: "pending" }
+  | { ok: true; status: "ready"; url: string; paid: boolean }
+  | { ok: false; error: string }
 > {
+  // Glossy scenes are composed synchronously in submitCatalogScene and returned
+  // as a `ready:<url>` sentinel — no kie poll, and free (paid:false).
+  if (taskId.startsWith("ready:")) {
+    return { ok: true, status: "ready", url: taskId.slice("ready:".length), paid: false };
+  }
   const r = await pollKieJob(taskId);
   if ("pending" in r) return { ok: true, status: "pending" };
   if ("error" in r) return { ok: false, error: r.error };
   const keyBase = catalogKeyBase(product, productId);
   const url = await rehostImage(r.url, `${keyBase}-scene`, { transform: stampDrinkBringBadge });
-  return { ok: true, status: "ready", url };
+  return { ok: true, status: "ready", url, paid: true };
 }

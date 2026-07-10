@@ -99,8 +99,11 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, error: "Липсва taskId." }, { status: 400 });
     }
     const r = await pollCatalogScene(product, body.productId ?? null, body.taskId);
-    // Charge once, when the render actually completes (not on every pending poll).
-    if (r.ok && r.status === "ready") await recordCatalogImages(1, body.productId ?? null, product.name);
+    // Charge once, when a PAID render completes (not on every pending poll, and
+    // not for the free code-composited glossy scene, which reports paid:false).
+    if (r.ok && r.status === "ready" && r.paid) {
+      await recordCatalogImages(1, body.productId ?? null, product.name);
+    }
     return NextResponse.json(r, { status: r.ok ? 200 : 502 });
   }
 
