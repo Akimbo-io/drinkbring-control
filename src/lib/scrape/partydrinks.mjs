@@ -64,6 +64,9 @@ async function scrapeCategoryPage(slug, page) {
     const img = $card.find("img").first().attr("src");
     const price = parsePriceEur(allText);
     if (!name || !href) return;
+    // partydrinks overlays sold-out cards with <div class="image out-of-stock-image">.
+    // The card still shows a price. Fail-open: only false when the overlay exists.
+    const inStock = $card.find(".out-of-stock-image").length === 0;
     out.push({
       shop_id: id,
       url: href.startsWith("http") ? href : `https://${domain}${href}`,
@@ -75,6 +78,7 @@ async function scrapeCategoryPage(slug, page) {
       brand: "",
       category: slug,
       image: img ?? "",
+      in_stock: inStock,
       raw: { source: "partydrinks", page },
     });
   });
