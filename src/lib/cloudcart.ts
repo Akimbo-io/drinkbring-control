@@ -416,9 +416,38 @@ function isHandleTaken(body: unknown): boolean {
   );
 }
 
+/**
+ * A search-engine meta description: plain text, whitespace-collapsed, and capped
+ * at 160 characters on a word boundary (Google truncates the SEO description
+ * around 155–160). Derived from the product body copy so every uploaded product
+ * ships a valid, short `<meta name="description">` instead of CloudCart
+ * auto-generating an over-long one from the full 150–250-word description.
+ */
+export function toMetaDescription(source: string, max = 160): string {
+  const text = source
+    .replace(/<[^>]*>/g, " ") // drop any HTML tags
+    .replace(/\s+/g, " ") // collapse newlines/whitespace to single spaces
+    .trim();
+  if (text.length <= max) return text;
+  // Leave room for the ellipsis, then back up to the last word boundary.
+  const slice = text.slice(0, max - 1);
+  const lastSpace = slice.lastIndexOf(" ");
+  const cut = (lastSpace > max * 0.5 ? slice.slice(0, lastSpace) : slice).replace(
+    /[\s.,;:!?–—-]+$/,
+    "",
+  );
+  return `${cut}…`;
+}
+
 export type CcProductCreateInput = {
   name: string;
   description?: string;
+  /**
+   * SEO meta description. Optional: when omitted, createProduct derives a
+   * ≤160-char one from `description` (falling back to `name`) so the product
+   * never ships an over-long auto-generated meta.
+   */
+  seoDescription?: string;
   /**
    * REQUIRED. CloudCart rejects a product with no category (422
    * "The category field is required") and only accepts it as a JSON:API
@@ -461,6 +490,11 @@ export async function createProduct(
   };
   if (input.description) attrs.description = input.description;
   if (input.tracking) attrs.tracking = input.tracking;
+  // Always ship a short, valid SEO meta (≤160). Derived from the body copy when
+  // not given explicitly, so CloudCart never auto-generates an over-long one.
+  const metaSource = input.seoDescription ?? input.description ?? input.name;
+  const meta = toMetaDescription(metaSource);
+  if (meta) attrs.seo_description = meta;
 
   // One POST for a given handle, with 429 back-off retries.
   const postWithHandle = async (url_handle: string) => {
