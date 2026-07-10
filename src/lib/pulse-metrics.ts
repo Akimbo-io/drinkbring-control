@@ -161,21 +161,23 @@ export async function getPulsePriceMetrics(): Promise<PulsePriceMetrics> {
 export type QueueCounts = {
   /** AI descriptions waiting for review (same source as the catalog queue). */
   catalog: number;
-  /** Blog posts in review. */
+  /** Unpublished blog drafts awaiting review + publish. */
   blog: number;
 };
 
 /**
- * Blog posts with status "in_review". blog.ts has no count helper, so this
- * mirrors its read pattern with a head-count query (no rows transferred).
+ * Blog posts still awaiting a human: unpublished drafts. (The separate
+ * "in_review" review step was retired — drafts are reviewed and published
+ * directly — so "pending blog work" is simply everything not yet published.)
+ * Head-count query, no rows transferred.
  */
-export async function getBlogInReviewCount(): Promise<number> {
+export async function getBlogPendingCount(): Promise<number> {
   const sb = await client();
   if (!sb) return 0;
   const { count, error } = await sb
     .from("blog_posts")
     .select("*", { count: "exact", head: true })
-    .eq("status", "in_review");
+    .neq("status", "published");
   if (error) return 0;
   return count ?? 0;
 }
@@ -183,7 +185,7 @@ export async function getBlogInReviewCount(): Promise<number> {
 export async function getQueueCounts(): Promise<QueueCounts> {
   const [catalog, blog] = await Promise.all([
     getPendingPushCount(),
-    getBlogInReviewCount(),
+    getBlogPendingCount(),
   ]);
   return { catalog, blog };
 }

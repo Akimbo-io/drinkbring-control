@@ -31,7 +31,6 @@ import {
   getPendingPushes,
   getPendingPushCount,
   getPendingApprovedCount,
-  getPushCounts,
   isLivePushEnabled,
 } from "@/lib/push";
 
@@ -57,16 +56,6 @@ function parseStage(raw: string | string[] | undefined): CatalogStage {
     : "approve";
 }
 
-/** An approval is only current if it post-dates the last AI re-write. */
-function approvalIsCurrent(
-  approvedAt: string | null,
-  aiAt: string | null,
-): boolean {
-  if (!approvedAt) return false;
-  if (!aiAt) return true;
-  return new Date(approvedAt).getTime() >= new Date(aiAt).getTime();
-}
-
 export default async function CatalogPage({
   searchParams,
 }: {
@@ -80,25 +69,30 @@ export default async function CatalogPage({
 
   // Counts are always fetched — they drive the stage tabs regardless of which
   // stage is active. Real loaders only, no fabricated totals.
-  const [facets, descStatus, lastSync, pendingPushCount, pushCounts] =
+  const [facets, descStatus, lastSync, pendingPushCount, approvedCount] =
     await Promise.all([
       getProductFacets(),
       getProductDescriptionStatus(),
       getProductsLastSync(),
       getPendingPushCount(),
-      getPushCounts(),
+      getPendingApprovedCount(),
     ]);
 
   const liveEnabled = await isLivePushEnabled();
-  const pushedIsTraining =
-    !liveEnabled && pushCounts.pushed === 0 && pushCounts.simulated > 0;
-  const pushedCount = pushedIsTraining ? pushCounts.simulated : pushCounts.pushed;
   const pendingEnrichment = descStatus.without_description;
 
+  // The three funnel stages, every count read from the SAME pending-push view
+  // so a tab's badge can never disagree with the list inside it:
+  //   no-desc  → products with no AI text yet
+  //   approve  → have AI text, still waiting for an operator's approval
+  //   to-push  → approved, ready to upload (rows leave the view once pushed)
+  // (An earlier version counted "to-push" from the push LOG while listing rows
+  //  from the view — the view never holds pushed rows, so it showed "1" over an
+  //  empty list. Deriving both from approvedCount fixes that for good.)
   const stageCounts: Record<CatalogStage, number> = {
     "no-desc": descStatus.without_description,
-    approve: pendingPushCount,
-    "to-push": pushedCount,
+    approve: Math.max(pendingPushCount - approvedCount, 0),
+    "to-push": approvedCount,
   };
 
   // Fetch the active stage's row set.
@@ -111,16 +105,16 @@ export default async function CatalogPage({
   const selectable = stage === "approve" || stage === "to-push";
 
   if (selectable) {
-    const [pending, approvedCount] = await Promise.all([
-      getPendingPushes(200),
-      getPendingApprovedCount(),
-    ]);
-    // "За качване" = rows already pushed to the live shop. "За одобрение" = the
-    // rest of the queue. Split the same queue rather than fabricating a set.
+    const pending = await getPendingPushes(200);
+    // Split the SAME queue by approval so each tab's list matches its count:
+    //   to-push  → already approved, waiting to be uploaded ("За качване")
+    //   approve  → not yet approved ("За одобрение")
+    // No row here is pushed — the view drops products the instant they land on
+    // the live shop, so we never split on cloudcart_pushed_at.
     const subset =
       stage === "to-push"
-        ? pending.filter((p) => p.cloudcart_pushed_at)
-        : pending.filter((p) => !p.cloudcart_pushed_at);
+        ? pending.filter((p) => p.approved_at)
+        : pending.filter((p) => !p.approved_at);
 
     const meta = await getProductsByCloudcartIds(
       subset.map((p) => p.cloudcart_id),
@@ -128,13 +122,8 @@ export default async function CatalogPage({
 
     const mapped: CatalogRow[] = subset.map((p) => {
       const m = meta.get(p.cloudcart_id);
-      const approved = approvalIsCurrent(p.approved_at, p.ai_enriched_at);
       const aiStatus: CatalogRow["aiStatus"] =
-        stage === "to-push"
-          ? "pushed"
-          : approved
-            ? "approved"
-            : "approve";
+        stage === "to-push" ? "approved" : "approve";
       return {
         cloudcartId: p.cloudcart_id,
         name: p.name,
@@ -153,7 +142,7 @@ export default async function CatalogPage({
     stageTotal =
       stage === "approve"
         ? Math.max(pendingPushCount - approvedCount, mapped.length)
-        : mapped.length;
+        : Math.max(approvedCount, mapped.length);
     stageNoun = stage === "approve" ? "за одобрение" : "за качване";
     rows = mapped.slice(offset, offset + PAGE_SIZE);
   } else {
@@ -219,7 +208,7 @@ export default async function CatalogPage({
         ) : null}
         <span className="text-cream-faint/70">
           · ръчно обновяване от{" "}
-          <Link href="/settings" className="underline hover:text-brass">
+          <Link href="/settings" className="-my-2 inline-flex items-center py-2 underline hover:text-brass">
             Настройки
           </Link>
         </span>
