@@ -1,11 +1,12 @@
 import Link from "next/link";
-import { Badge } from "@/components/ui/badge";
 import { Icons } from "@/components/ui/icons";
 import { EmptyState } from "@/components/ui/empty";
-import { VideoStudio, type StudioProduct } from "@/components/studio/video-studio";
+import { StudioSurface } from "@/components/studio/studio-surface";
+import { type StudioProduct } from "@/components/studio/video-studio";
 import { DeleteJobButton } from "@/components/studio/delete-job-button";
 import { getProducts } from "@/lib/products";
 import { getStudioJobs, type StudioJob } from "@/lib/studio";
+import { isLiveMode } from "@/lib/app-settings";
 
 const STATUS_META: Record<
   StudioJob["status"],
@@ -46,9 +47,10 @@ function formatWhen(iso: string): string {
 }
 
 export default async function StudioPage() {
-  const [{ rows, total }, jobs] = await Promise.all([
+  const [{ rows, total }, jobs, liveMode] = await Promise.all([
     getProducts({ limit: 500 }),
     getStudioJobs(12),
+    isLiveMode(),
   ]);
 
   // Default showcase: the priciest bottles with photos (collector tier looks
@@ -98,82 +100,108 @@ export default async function StudioPage() {
           }
         />
       ) : (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
           {jobs.map((j) => {
             const meta = jobMeta(j);
+            const stale = meta.label === "прекъснато";
+            const ready = j.status === "ready" && !!j.video_url;
+            const failed = j.status === "failed";
+            const inProgress =
+              (j.status === "running" || j.status === "queued") && !stale;
+            // Lead with the bottle the clip was generated from — it reads at a
+            // glance, unlike a near-identical dark video frame. Fall back to the
+            // video poster, then a placeholder.
+            const bottle = j.product?.image ?? j.poster_url ?? null;
             return (
               <article
                 key={j.id}
-                className="flex gap-3 rounded-xl border border-line bg-surface-2 p-3"
+                className="group flex flex-col overflow-hidden rounded-xl border border-line bg-surface transition-colors hover:border-line-strong"
               >
-                <div className="relative grid h-[54px] w-[34px] shrink-0 place-items-center overflow-hidden rounded-md border border-line bg-ink-2">
-                  {j.poster_url ? (
+                <div className="relative aspect-[4/5] overflow-hidden bg-gradient-to-b from-surface-2 to-surface-3">
+                  {inProgress ? (
+                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-cream-faint">
+                      <Icons.loader className="size-6 animate-spin text-brass" />
+                      <span className="font-mono text-[11px]">Генерира…</span>
+                    </div>
+                  ) : failed ? (
+                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-danger/5 text-danger">
+                      <Icons.info className="size-6" />
+                      <span className="text-[11px] font-medium">Неуспешно</span>
+                    </div>
+                  ) : bottle ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
-                      src={j.poster_url}
-                      alt=""
+                      src={bottle}
+                      alt={j.product_name ?? ""}
                       loading="lazy"
-                      className="h-full w-full object-cover"
+                      className="h-full w-full object-contain p-2.5"
                     />
                   ) : (
-                    <Icons.image className="size-4 text-cream-faint" />
+                    <div className="absolute inset-0 grid place-items-center">
+                      <Icons.image className="size-6 text-cream-faint" />
+                    </div>
                   )}
+
+                  {/* Watch the generated clip — the poster is the play affordance. */}
+                  {ready ? (
+                    <Link
+                      href={j.video_url ?? "#"}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`Гледай видеото за ${j.product_name ?? "продукта"}`}
+                      className="group/p absolute inset-0 grid place-items-center"
+                    >
+                      <span className="grid size-10 place-items-center rounded-full border border-white/70 bg-ink/40 text-white backdrop-blur-sm transition-transform group-hover/p:scale-105">
+                        <Icons.play className="size-4" />
+                      </span>
+                    </Link>
+                  ) : null}
+
+                  {ready && j.duration_sec ? (
+                    <span className="absolute bottom-1.5 left-1.5 rounded bg-ink/75 px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-white tabular-nums">
+                      {formatDuration(j.duration_sec)}
+                    </span>
+                  ) : null}
+
+                  {inProgress || stale ? (
+                    <span
+                      className={`absolute right-1.5 top-1.5 rounded-full px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur-sm ${stale ? "bg-ink/70" : "bg-warning/90"}`}
+                    >
+                      {stale ? "прекъснато" : "в процес"}
+                    </span>
+                  ) : null}
                 </div>
-                <div className="min-w-0 flex-1">
+
+                <div className="flex-1 px-2.5 pb-1 pt-2">
                   <h3 className="line-clamp-2 text-[12.5px] font-medium leading-snug text-cream">
                     {j.product_name ?? "(без име)"}
                   </h3>
-                  <div className="mt-1 flex items-center gap-1.5 font-mono text-[10.5px] text-cream-faint">
-                    <span className="tabular-nums">
-                      {formatDuration(j.duration_sec)}
+                  <p className="mt-0.5 font-mono text-[10.5px] text-cream-faint tabular-nums">
+                    {formatWhen(j.created_at)}
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-1 border-t border-line px-2 py-1">
+                  {ready ? (
+                    <a
+                      href={j.video_url ?? "#"}
+                      download
+                      className="inline-flex min-h-9 items-center gap-1.5 rounded-md px-2 text-[12px] text-cream-muted transition-colors hover:bg-surface-2 hover:text-cream"
+                    >
+                      <Icons.download className="size-3.5" />
+                      Свали
+                    </a>
+                  ) : failed ? (
+                    <span className="px-1.5 text-[11px] text-cream-faint">
+                      Пусни отново от горе
                     </span>
-                    <span>·</span>
-                    <span>{formatWhen(j.created_at)}</span>
-                  </div>
-                  <div className="mt-2">
-                    <Badge tone={meta.tone}>
-                      {meta.tone === "success" ? (
-                        <Icons.check className="size-3" />
-                      ) : null}
-                      {meta.label}
-                    </Badge>
-                  </div>
-                  {j.status === "ready" && j.video_url ? (
-                    <div className="mt-2 flex flex-wrap items-center gap-3">
-                      <Link
-                        href={j.video_url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 px-1.5 py-2.5 -mx-1.5 -my-2.5 text-[11px] text-brass hover:underline"
-                      >
-                        <Icons.playCircle className="size-3" />
-                        Виж
-                      </Link>
-                      <a
-                        href={j.video_url}
-                        download
-                        className="inline-flex items-center gap-1 px-1.5 py-2.5 -mx-1.5 -my-2.5 text-[11px] text-cream-muted hover:text-cream"
-                      >
-                        <Icons.download className="size-3" />
-                        Свали
-                      </a>
-                      <DeleteJobButton jobId={j.id} />
-                    </div>
-                  ) : j.status === "failed" ? (
-                    // error_message holds the raw (English) pipeline error —
-                    // keep it in the DB, never in the UI.
-                    <div className="mt-2 space-y-1">
-                      <p className="flex items-center gap-1 text-[11px] text-danger">
-                        <Icons.info className="size-3 shrink-0" />
-                        Грешка при генерирането. Опитай отново.
-                      </p>
-                      <DeleteJobButton jobId={j.id} />
-                    </div>
                   ) : (
-                    <div className="mt-2">
-                      <DeleteJobButton jobId={j.id} />
-                    </div>
+                    <span className="px-1.5 text-[11px] text-cream-faint">
+                      {inProgress ? "Малко търпение…" : ""}
+                    </span>
                   )}
+                  <span className="flex-1" />
+                  <DeleteJobButton jobId={j.id} />
                 </div>
               </article>
             );
@@ -188,14 +216,15 @@ export default async function StudioPage() {
 
   return (
     <div className="space-y-8">
-      {/* The whole search-forward flow (header + 3 steps + recents slot) lives
-          inside the client component, which owns the real search/generate flow
-          and the local bottle/style selection state. */}
-      <VideoStudio
+      {/* Студио surface: a Видео / Публикация toggle over the two generators.
+          The video flow (header + 3 steps + recents slot) and the image-post
+          composer each own their own state; only one is mounted at a time. */}
+      <StudioSurface
         products={products}
         catalogTotal={catalogTotal}
         jobsCount={jobs.length}
         recents={recents}
+        liveMode={liveMode}
         // The render pipeline (Python + ffmpeg) can't run in a Vercel function.
         // It's available when running locally (operator's machine) OR when a
         // remote render worker is configured (STUDIO_WORKER_URL). Only when

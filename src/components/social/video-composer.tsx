@@ -493,7 +493,7 @@ export function VideoComposer({
             <div className="rounded-lg border border-dashed border-line-strong bg-ink p-6 text-center text-xs text-cream-faint">
               {loadError
                 ? "Списъкът с видеа не се зареди."
-                : "Още няма видеа. Генерирай във Видео студио или качи файл горе."}
+                : "Още няма видеа. Генерирай в Студио или качи файл горе."}
             </div>
           ) : (
             <div className="grid max-h-[280px] grid-cols-1 gap-2 overflow-y-auto pr-0.5 sm:grid-cols-2 lg:max-h-[150px]">
