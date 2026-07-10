@@ -117,7 +117,7 @@ async function upsertRawBatch(rows: unknown[]): Promise<number> {
 
 async function scrapeOne(
   adapter: Adapter,
-  maxRowsPerShop = 2000,
+  maxRowsPerShop = 6000,
   deadlineAt = Infinity,
 ): Promise<{ id: string; scraped: number; upserted: number; cutoff?: boolean; error?: string }> {
   const buffer: Record<string, unknown>[] = [];
@@ -184,7 +184,14 @@ const SCRAPE_BUDGET_MS = 200_000;
 async function stageScrape(): Promise<CronStageResult> {
   const t0 = Date.now();
   const deadlineAt = t0 + SCRAPE_BUDGET_MS;
-  const results = await Promise.all(ADAPTERS.map((a) => scrapeOne(a, 2000, deadlineAt)));
+  // 6000 (was 2000): the old cap truncated big shops (didico's catalog is
+  // ~5k, sid similar) to their first ~2000 products, so the tail's
+  // competitor_prices aged out of the 7-day competitor_prices_latest window
+  // and disappeared from /competitors. Raising it is budget-safe — the
+  // SCRAPE_BUDGET_MS wall still cuts any shop mid-list, so a bigger cap only
+  // helps shops that finish early (didico's 2000 rows take ~50s, far under
+  // the 200s wall), never blows the 300s Vercel budget.
+  const results = await Promise.all(ADAPTERS.map((a) => scrapeOne(a, 6000, deadlineAt)));
   const totals = results.reduce(
     (acc, r) => {
       acc.scraped += r.scraped;
