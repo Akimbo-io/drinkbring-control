@@ -86,25 +86,63 @@ Return STRICT JSON only, no prose, in exactly this shape:
 {{"beats": [{{"scenes": ["..."], "vo": "...", "caption": "..."}}, ...]}}"""
 
 
+def _first_json_object(text: str) -> str:
+    """The FIRST balanced {...} object in text, ignoring anything after it. The
+    model sometimes appends commentary or a whole second attempt after the JSON;
+    `text.find('{')..rfind('}')` would swallow that and fail with 'Extra data'.
+    Brace counting skips string literals so braces inside narration don't count."""
+    start = text.find("{")
+    if start == -1:
+        raise ValueError(f"no JSON object in model output: {text[:200]}")
+    depth = 0
+    in_str = False
+    esc = False
+    for i in range(start, len(text)):
+        c = text[i]
+        if in_str:
+            if esc:
+                esc = False
+            elif c == "\\":
+                esc = True
+            elif c == '"':
+                in_str = False
+            continue
+        if c == '"':
+            in_str = True
+        elif c == "{":
+            depth += 1
+        elif c == "}":
+            depth -= 1
+            if depth == 0:
+                return text[start : i + 1]
+    return text[start:]  # unbalanced (truncated) — let the parser report it
+
+
+def _repair_json(s: str) -> str:
+    """Fix the two malformations this model reliably emits for this prompt:
+      1. A beat's single "scenes" array double-closed: `[...]], "vo"` — a stray
+         extra `]` right before the next key. (~80% of failures.)
+      2. Raw "\\N" caption line breaks (an INVALID JSON escape the prompt itself
+         invites): double any backslash that doesn't start a legal escape."""
+    s = re.sub(r"\]\s*\]\s*(,\s*\")", r"]\1", s)
+    s = re.sub(r'\\(?![\\/"bfnrtu])', r"\\\\", s)
+    return s
+
+
 def _extract_json(text: str) -> dict:
     text = text.strip()
     # strip code fences if present
     text = re.sub(r"^```(?:json)?", "", text).strip()
     text = re.sub(r"```$", "", text).strip()
-    start = text.find("{")
-    end = text.rfind("}")
-    if start == -1 or end == -1:
-        raise ValueError(f"no JSON object in model output: {text[:200]}")
-    blob = text[start : end + 1]
-    try:
-        # strict=False tolerates literal control chars inside strings
-        return json.loads(blob, strict=False)
-    except json.JSONDecodeError:
-        # The caption spec invites "\N" line breaks — an INVALID JSON escape
-        # the model sometimes emits raw. Double any backslash that doesn't
-        # start a legal escape sequence, then retry.
-        repaired = re.sub(r'\\(?![\\/"bfnrtu])', r"\\\\", blob)
-        return json.loads(repaired, strict=False)
+    blob = _first_json_object(text)
+    # strict=False tolerates literal control chars inside strings. Try the raw
+    # object first, then the repaired one, so clean output is never touched.
+    for candidate in (blob, _repair_json(blob)):
+        try:
+            return json.loads(candidate, strict=False)
+        except json.JSONDecodeError:
+            continue
+    return json.loads(_repair_json(blob), strict=False)  # re-raise for the caller
 
 
 # The classic origin-story structure; a render style may replace it (styles.json).
@@ -198,10 +236,10 @@ def generate_storyboard(product: dict, n: int = 6, story_rule: str | None = None
     # (unparseable JSON, or a beat that came back with no scenes). Try a few times
     # for a CLEAN storyboard; keep the last parseable one to repair as a fallback
     # so a single soft beat never fails the whole render.
-    good = None       # every beat has scenes
-    best = None       # last parseable beats (repair fallback)
+    good = None       # every beat has narration (missing scenes get repaired)
     last_err: Exception | None = None
-    for _attempt in range(3):
+    attempts = 4
+    for _attempt in range(attempts):
         try:
             with urllib.request.urlopen(req, timeout=120) as r:
                 resp = json.loads(r.read())
@@ -216,15 +254,18 @@ def generate_storyboard(product: dict, n: int = 6, story_rule: str | None = None
         if not beats:
             last_err = ValueError("model returned no beats")
             continue
-        best = beats
-        if all(_clean_scenes(b) for b in beats):
+        # Narration is the ONE field we cannot repair: a missing "scenes" gets a
+        # cinematic fallback in _normalize, but an empty "vo" means a silent,
+        # ~3.5s video (the exact bug we're fixing). Only accept a storyboard
+        # where every beat actually speaks; otherwise retry, and fail loud rather
+        # than render slop.
+        if all((b.get("vo") or "").strip() for b in beats):
             good = beats
             break
-        last_err = ValueError("a beat returned with no scenes")
-    beats = good or best
-    if not beats:
-        raise ValueError(f"storyboard unusable after 3 attempts: {last_err}")
-    return {"product": product.get("name"), "beats": _normalize(beats, product)}
+        last_err = ValueError("a beat returned with empty narration (vo)")
+    if not good:
+        raise ValueError(f"storyboard unusable after {attempts} attempts: {last_err}")
+    return {"product": product.get("name"), "beats": _normalize(good, product)}
 
 
 if __name__ == "__main__":
