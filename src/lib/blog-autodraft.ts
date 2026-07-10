@@ -100,6 +100,43 @@ export function pickSeedBrief(
   );
 }
 
+/** The shape returned when a coverless draft is (or fails to be) repaired. */
+export type CoverHealResult = NonNullable<AutoDraftSummary["healed"]>;
+
+/**
+ * Repair the OLDEST auto-draft with no cover image, if any. Generates its hero +
+ * cover with a fresh serverless budget for JUST the two images — the drafting
+ * run does article + images serially and can blow the 300s cap mid-cover (that
+ * is exactly how a draft is born coverless); this dedicated pass never races the
+ * article, so it has the whole budget. Returns null when nothing needs healing.
+ *
+ * Shared by the twice-weekly drafting cron (self-correcting) AND the frequent
+ * blog-cover-heal cron (fast recovery). Callers meter `charge` as system spend.
+ */
+export async function healOldestCoverlessDraft(): Promise<CoverHealResult | null> {
+  const sb = getSupabaseAdminClient();
+  if (!sb) return null;
+  const { data: baldRow } = await sb
+    .from("blog_posts")
+    .select("id, title")
+    .eq("status", "draft")
+    .eq("source", "ai")
+    .is("cover_image_url", null)
+    .order("created_at", { ascending: true })
+    .limit(1)
+    .maybeSingle();
+  const bald = baldRow as { id: number; title: string | null } | null;
+  if (!bald) return null;
+  try {
+    const img = await generatePostImages(bald.id);
+    return img.ok
+      ? { id: bald.id, title: bald.title, ok: true, imagesOk: img.meta.imagesOk, charge: img.charge }
+      : { id: bald.id, title: bald.title, ok: false, error: img.error };
+  } catch (e) {
+    return { id: bald.id, title: bald.title, ok: false, error: (e as Error).message };
+  }
+}
+
 export async function generateDailyDraft(
   opts: { force?: boolean } = {},
 ): Promise<AutoDraftSummary> {
@@ -115,31 +152,12 @@ export async function generateDailyDraft(
 
   const today = sofiaDate();
 
-  // Self-heal BEFORE anything else: a previous run killed at Vercel's 300s cap
-  // (kie cover renders can run past 5 minutes) leaves an AI draft with no
-  // cover. Repair the oldest one and STOP — one image job per invocation is
-  // exactly what fits the cap, and running two is how those runs died. The
-  // next scheduled run drafts the new article.
-  const { data: baldRow } = await sb
-    .from("blog_posts")
-    .select("id, title")
-    .eq("status", "draft")
-    .eq("source", "ai")
-    .is("cover_image_url", null)
-    .order("created_at", { ascending: true })
-    .limit(1)
-    .maybeSingle();
-  const bald = baldRow as { id: number; title: string | null } | null;
-  if (bald) {
-    let healed: AutoDraftSummary["healed"];
-    try {
-      const img = await generatePostImages(bald.id);
-      healed = img.ok
-        ? { id: bald.id, title: bald.title, ok: true, imagesOk: img.meta.imagesOk, charge: img.charge }
-        : { id: bald.id, title: bald.title, ok: false, error: img.error };
-    } catch (e) {
-      healed = { id: bald.id, title: bald.title, ok: false, error: (e as Error).message };
-    }
+  // Self-heal BEFORE anything else: a run killed at Vercel's 300s cap can leave
+  // an AI draft with no cover. Repair the oldest one and STOP (the dedicated
+  // blog-cover-heal cron does this every few minutes too; this keeps the
+  // twice-weekly run self-correcting even if that cron is ever disabled).
+  const healed = await healOldestCoverlessDraft();
+  if (healed) {
     return {
       ok: healed.ok,
       enabled,
