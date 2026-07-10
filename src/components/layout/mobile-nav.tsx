@@ -9,6 +9,9 @@ import { Button } from "@/components/ui/button";
 import { navSections, type NavCounts } from "./nav-config";
 import { useLocale } from "./locale-provider";
 import { BrandMark } from "./brand-mark";
+import { ModeChip } from "./mode-chip";
+import { CreditsBadge } from "@/components/credits/credits-badge";
+import { ActiveJobsPanel } from "@/components/jobs/active-jobs-panel";
 import { cn } from "@/lib/cn";
 
 function isActive(pathname: string, href: string) {
@@ -22,9 +25,15 @@ function waitingLabel(count: number) {
 
 export function MobileNav({
   counts,
+  liveMode = false,
+  canToggleMode = false,
 }: {
   /** Live approval-queue counts; items with a countKey show them as badges. */
   counts?: NavCounts;
+  /** Master test/live state (app_settings.live_mode), shown in the Режим chip. */
+  liveMode?: boolean;
+  /** True for active owners, makes the Режим chip a real one-click switch. */
+  canToggleMode?: boolean;
 }) {
   const pathname = usePathname();
   const { t } = useLocale();
@@ -62,6 +71,9 @@ export function MobileNav({
               </Button>
             </Dialog.Close>
           </div>
+          <div className="px-3 pt-4">
+            <ModeChip liveMode={liveMode} canToggle={canToggleMode} />
+          </div>
           <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-6">
             {navSections.map((section) => (
               <div key={section.labelKey}>
@@ -85,7 +97,7 @@ export function MobileNav({
                               : undefined
                           }
                           className={cn(
-                            "flex items-center gap-3 rounded-md px-3 py-2 text-sm",
+                            "flex items-center gap-3 rounded-md px-3 py-2.5 text-sm",
                             active
                               ? "bg-surface-2 text-cream"
                               : "text-cream-muted hover:bg-surface/60 hover:text-cream",
@@ -119,6 +131,10 @@ export function MobileNav({
               </div>
             ))}
           </nav>
+          <div className="border-t border-line p-4 space-y-3">
+            <ActiveJobsPanel />
+            <CreditsBadge />
+          </div>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

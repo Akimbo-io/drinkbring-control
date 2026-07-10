@@ -118,7 +118,7 @@ export function LoginForm() {
             onClick={() => setShowPassword((v) => !v)}
             aria-label={showPassword ? "Скрий паролата" : "Покажи паролата"}
             aria-pressed={showPassword}
-            className="absolute right-2 top-1/2 flex -translate-y-1/2 items-center justify-center rounded-md p-1.5 text-cream-faint transition-colors hover:text-cream focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass"
+            className="absolute right-1 top-1/2 flex -translate-y-1/2 items-center justify-center rounded-md p-2.5 text-cream-faint transition-colors hover:text-cream focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass"
           >
             {showPassword ? (
               <Icons.eyeOff className="size-4" />

@@ -81,7 +81,7 @@ export function RowEnrichButton({ url, name }: { url: string; name: string }) {
       {error ? (
         <span
           title={error}
-          className="max-w-[16ch] truncate text-[11px] text-danger"
+          className="max-w-[40vw] break-words text-[11px] text-danger lg:max-w-[16ch] lg:truncate"
         >
           {error}
         </span>

@@ -134,7 +134,7 @@ export function ActiveJobsPanel() {
                 type="button"
                 onClick={() => (cancellable ? void cancel(job.id) : dismiss(job.id))}
                 aria-label={cancellable ? "Спри задачата" : "Скрий"}
-                className="shrink-0 text-cream-faint hover:text-cream cursor-pointer"
+                className="grid size-9 shrink-0 place-items-center -m-[11px] text-cream-faint hover:text-cream cursor-pointer"
               >
                 <Icons.x className="size-3.5" />
               </button>
@@ -146,7 +146,7 @@ export function ActiveJobsPanel() {
                   void navigator.clipboard?.writeText(caption);
                   toast.success("Текстът е копиран");
                 }}
-                className="mt-1.5 inline-flex items-center gap-1 text-[10px] text-brass underline hover:text-cream cursor-pointer"
+                className="-mt-0.5 -mb-2 -mx-1.5 inline-flex items-center gap-1 px-1.5 py-2 text-[10px] text-brass underline hover:text-cream cursor-pointer"
               >
                 <Icons.copy className="size-3" /> Копирай текста
               </button>

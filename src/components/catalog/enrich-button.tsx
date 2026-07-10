@@ -81,7 +81,7 @@ export function EnrichButton({ batchSize = 10 }: { batchSize?: number }) {
         </span>
       ) : null}
       {error ? (
-        <span className="text-[11px] text-danger truncate max-w-[20ch]">{error}</span>
+        <span className="text-[11px] text-danger break-words max-w-[20ch] lg:truncate">{error}</span>
       ) : null}
       <Button size="sm" onClick={run} disabled={running}>
         {running ? (

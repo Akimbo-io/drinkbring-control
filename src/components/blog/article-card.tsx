@@ -296,15 +296,6 @@ export function ArticleCard({
     }
   };
 
-  const flipStatus = async (next: "draft" | "in_review") => {
-    const data = await call("status", {
-      url: `/api/blog/${post.id}`,
-      method: "PATCH",
-      body: { status: next },
-    });
-    if (data?.ok) router.refresh();
-  };
-
   /** Shared tail of every editor save: sync the draft to the SANITISED body
    *  the server actually stored, confirm, refresh the server props. */
   const afterSave = (data: Record<string, unknown>, fallbackBody: string) => {
@@ -478,15 +469,6 @@ export function ArticleCard({
             />
           </div>
           <div className="min-w-0 flex-1 p-5">
-            {post.status === "in_review" ? (
-              <p className="mb-2 flex items-center gap-1.5 text-[11px] uppercase tracking-[0.16em] text-brass">
-                <span
-                  className="inline-block size-1.5 rounded-[1px] bg-brass"
-                  aria-hidden
-                />
-                Чака твоя преглед
-              </p>
-            ) : null}
             <button
               onClick={() => setOpen(true)}
               aria-haspopup="dialog"
@@ -587,7 +569,7 @@ export function ArticleCard({
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-ink/80 backdrop-blur-sm" />
           <Dialog.Content
-            className="fixed left-1/2 top-1/2 z-50 flex h-[90vh] w-[calc(100%-1.5rem)] max-w-5xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border border-line-strong bg-ink-2 shadow-2xl"
+            className="fixed left-1/2 top-1/2 z-50 flex h-[90dvh] w-[calc(100%-1.5rem)] max-w-5xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border border-line-strong bg-ink-2 shadow-2xl"
             onInteractOutside={(e) => busy && e.preventDefault()}
             onEscapeKeyDown={(e) => busy && e.preventDefault()}
           >
@@ -604,7 +586,7 @@ export function ArticleCard({
                 <button
                   aria-label="Затвори"
                   disabled={!!busy}
-                  className="shrink-0 text-cream-faint transition-colors hover:text-cream disabled:opacity-40"
+                  className="shrink-0 -m-2.5 p-2.5 text-cream-faint transition-colors hover:text-cream disabled:opacity-40"
                 >
                   <Icons.x className="size-5" />
                 </button>
@@ -612,9 +594,9 @@ export function ArticleCard({
             </header>
 
             {/* ── Body: config rail (left) + live preview (right) ─────── */}
-            <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
               {/* LEFT — config rail (two cards) */}
-              <div className="w-full shrink-0 space-y-4 overflow-y-auto border-b border-line bg-ink p-4 lg:w-[360px] lg:border-b-0 lg:border-r">
+              <div className="w-full shrink-0 space-y-4 border-b border-line bg-ink p-4 lg:w-[360px] lg:overflow-y-auto lg:border-b-0 lg:border-r">
                 {editable ? (
                   <>
                     {/* Бриф card — the regeneration inputs */}
@@ -655,7 +637,7 @@ export function ArticleCard({
                               type="button"
                               onClick={() => setBriefType(t.value)}
                               aria-pressed={briefType === t.value}
-                              className={`rounded-md border px-2.5 py-1.5 text-xs transition-colors cursor-pointer ${
+                              className={`min-h-10 rounded-md border px-2.5 py-1.5 text-xs transition-colors cursor-pointer lg:min-h-0 ${
                                 briefType === t.value
                                   ? "border-brass bg-brass text-white"
                                   : "border-line-strong bg-surface text-cream-muted hover:border-brass hover:text-brass-strong"
@@ -695,7 +677,7 @@ export function ArticleCard({
                               type="button"
                               onClick={() => toggleType(g)}
                               aria-pressed={typesFilter.includes(g)}
-                              className={`rounded-full border px-2.5 py-1 text-[11px] transition-colors cursor-pointer ${
+                              className={`min-h-10 rounded-full border px-2.5 py-1 text-[11px] transition-colors cursor-pointer lg:min-h-0 ${
                                 typesFilter.includes(g)
                                   ? "border-brass/40 bg-brass/10 text-brass-strong"
                                   : "border-line-strong bg-surface text-cream-muted hover:border-brass hover:text-brass-strong"
@@ -821,7 +803,7 @@ export function ArticleCard({
               </div>
 
               {/* RIGHT — review state, preview, advanced HTML */}
-              <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-5">
+              <div className="flex min-h-fit flex-1 flex-col gap-4 p-5 lg:min-h-0 lg:overflow-y-auto">
                 {warnings.length > 0 ? (
                   <div className="space-y-1.5">
                     {warnings.map((w) => (
@@ -932,17 +914,6 @@ export function ArticleCard({
                     Заглавно изображение
                   </Button>
                 ) : null}
-                {post.status !== "published" ? (
-                  post.status === "draft" ? (
-                    <Button variant="ghost" size="sm" onClick={() => flipStatus("in_review")} disabled={!!busy}>
-                      <Icons.eye /> За преглед
-                    </Button>
-                  ) : (
-                    <Button variant="ghost" size="sm" onClick={() => flipStatus("draft")} disabled={!!busy}>
-                      <Icons.pen /> Обратно в чернова
-                    </Button>
-                  )
-                ) : null}
                 <Button variant="ghost" size="sm" onClick={copyHtml}>
                   {copied ? <Icons.check /> : <Icons.copy />}
                   {copied ? "Копирано" : "Копирай HTML"}
@@ -971,7 +942,7 @@ export function ArticleCard({
               <Dialog.Close asChild>
                 <button
                   aria-label="Затвори"
-                  className="text-cream-faint hover:text-cream transition-colors cursor-pointer"
+                  className="-m-2.5 p-2.5 text-cream-faint hover:text-cream transition-colors cursor-pointer"
                 >
                   <Icons.x className="size-5" />
                 </button>

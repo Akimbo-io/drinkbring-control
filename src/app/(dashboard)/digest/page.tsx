@@ -157,8 +157,28 @@ export default async function DigestPage() {
                             <span className="mt-1 block text-[13px] leading-relaxed text-cream-muted">
                               {it.summary_bg}
                             </span>
+                            <span className="mt-1.5 flex items-center gap-1.5 font-mono text-[11px] text-cream-faint sm:hidden">
+                              {it.source}
+                              {it.published_at ? (
+                                <span className="tabular-nums">
+                                  {new Date(it.published_at).toLocaleDateString(
+                                    "bg-BG",
+                                    { day: "numeric", month: "short" },
+                                  )}
+                                </span>
+                              ) : null}
+                              {it.lang === "en" ? (
+                                <span className="uppercase tracking-wider">
+                                  EN
+                                </span>
+                              ) : null}
+                              <Icons.external
+                                className="size-3 text-cream-faint/70 transition-colors group-hover:text-brass"
+                                aria-hidden
+                              />
+                            </span>
                           </span>
-                          <span className="ml-auto flex shrink-0 items-center gap-1.5 whitespace-nowrap pl-3 font-mono text-[11px] text-cream-faint">
+                          <span className="ml-auto hidden shrink-0 items-center gap-1.5 whitespace-nowrap pl-3 font-mono text-[11px] text-cream-faint sm:flex">
                             {it.source}
                             {it.published_at ? (
                               <span className="tabular-nums">
@@ -278,7 +298,7 @@ export default async function DigestPage() {
                             href={it.url}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="text-xs text-brass hover:underline"
+                            className="inline-flex min-h-8 items-center text-xs text-brass hover:underline"
                           >
                             {it.title_bg}
                             <Icons.external className="ml-1 inline size-3 align-[-1.5px]" />

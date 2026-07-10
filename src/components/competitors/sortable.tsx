@@ -95,7 +95,7 @@ export function SortableTh<K extends string>({
         onClick={() => onToggle(sortKey)}
         title={hint ?? `Сортирай по ${label}`}
         className={cn(
-          "inline-flex items-center gap-1 cursor-pointer select-none",
+          "-my-2.5 inline-flex items-center gap-1 py-2.5 cursor-pointer select-none",
           align === "center" && "justify-center",
           "transition-colors hover:text-cream",
           dir ? "text-cream" : "text-cream-faint",

@@ -82,11 +82,11 @@ function CellInput({
       disabled={disabled}
       onChange={(e) => onChange(e.target.value)}
       className={cn(
-        "w-full rounded-md border border-transparent bg-transparent px-2 py-1.5 text-[13px] text-cream",
+        "w-full rounded-md border border-line/40 bg-surface-2/30 px-2 py-1.5 text-[13px] text-cream sm:border-transparent sm:bg-transparent",
         "transition-colors placeholder:text-cream-faint",
         "hover:border-line hover:bg-surface-2",
         "focus:border-brass focus:bg-surface focus:outline-none",
-        "disabled:cursor-default disabled:opacity-100 disabled:hover:border-transparent disabled:hover:bg-transparent",
+        "disabled:cursor-default disabled:opacity-100 disabled:border-transparent disabled:bg-transparent disabled:hover:border-transparent disabled:hover:bg-transparent",
         align === "right" && "text-right mono-num",
         className,
       )}
@@ -444,15 +444,15 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
       {/* The ledger */}
       <div className="rounded-xl border border-line card-varnish overflow-hidden">
         <Table>
-          <THead className="sticky top-0 z-10 bg-surface/95 backdrop-blur">
+          <THead className="bg-surface/95 backdrop-blur">
             <Tr className="hover:bg-transparent">
-              <Th className="w-10 text-center text-cream-faint">#</Th>
-              <Th className="min-w-[16rem]">Наименование</Th>
+              <Th className="hidden w-10 text-center text-cream-faint sm:table-cell">#</Th>
+              <Th className="min-w-0 break-words md:min-w-[16rem]">Наименование</Th>
               <Th className="w-28 hidden sm:table-cell">Код</Th>
               <Th className="w-56 hidden md:table-cell">Категория</Th>
-              <Th className="w-28 text-right">Цена</Th>
-              <Th className="w-32 text-center">Статус</Th>
-              <Th className="w-40 text-right">Действие</Th>
+              <Th className="w-20 text-right md:w-28">Цена</Th>
+              <Th className="text-center md:w-32">Статус</Th>
+              <Th className="text-right md:w-40">Действие</Th>
             </Tr>
           </THead>
           <TBody>
@@ -463,7 +463,7 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
               return (
                 <React.Fragment key={row.id}>
                   <Tr className={cn(done && "bg-success/5", row.status === "error" && "bg-danger/5")}>
-                    <Td className="text-center tabular-nums text-cream-faint">{i + 1}</Td>
+                    <Td className="hidden text-center tabular-nums text-cream-faint sm:table-cell">{i + 1}</Td>
 
                     {/* Name */}
                     <Td>
@@ -473,23 +473,28 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
                         <div className="space-y-1">
                           <CellInput value={row.name} disabled={!editable} onChange={(v) => patchRow(row.id, { name: v })} />
                           {row.duplicate ? (
-                            <span
-                              className={cn(
-                                "ml-2 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium",
-                                row.duplicate.tier === "likely"
-                                  ? "bg-warning/15 text-warning"
-                                  : "bg-surface-2 text-cream-faint",
-                              )}
-                              title={`Прилича на: ${row.duplicate.name} (${row.duplicate.confidence.toFixed(2)})`}
-                            >
-                              {row.duplicate.tier === "likely" ? (
-                                <>
-                                  <Icons.alert className="size-3 shrink-0" /> Възможен дубликат
-                                </>
-                              ) : (
-                                "Прилича на съществуващ"
-                              )}
-                            </span>
+                            <div>
+                              <span
+                                className={cn(
+                                  "ml-2 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium",
+                                  row.duplicate.tier === "likely"
+                                    ? "bg-warning/15 text-warning"
+                                    : "bg-surface-2 text-cream-faint",
+                                )}
+                                title={`Прилича на: ${row.duplicate.name} (${row.duplicate.confidence.toFixed(2)})`}
+                              >
+                                {row.duplicate.tier === "likely" ? (
+                                  <>
+                                    <Icons.alert className="size-3 shrink-0" /> Възможен дубликат
+                                  </>
+                                ) : (
+                                  "Прилича на съществуващ"
+                                )}
+                              </span>
+                              <span className="ml-2 mt-0.5 line-clamp-1 text-[10px] text-cream-faint md:hidden">
+                                {row.duplicate.name}
+                              </span>
+                            </div>
                           ) : null}
                         </div>
                       )}
@@ -556,16 +561,20 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
                   {expanded.has(row.id) && !done ? (
                     <Tr className="hover:bg-transparent">
                       <Td colSpan={7} className="bg-surface-2/40 p-0">
-                        <ProductPanel
-                          row={row}
-                          onGenerate={() => startApprove(row.id)}
-                          onGenerateImages={(src?: string) => startImages(row.id, src)}
-                          onChange={(v) => editDescription(row.id, v)}
-                          onConfirm={() => requestCreate(row.id)}
-                          awaitingDupConfirm={dupConfirmId === row.id}
-                          onCancelDupConfirm={() => setDupConfirmId(null)}
-                          onClose={() => collapse(row.id)}
-                        />
+                        <div className="sticky left-0 max-w-[calc(100vw-2rem-2px)] sm:max-w-[calc(100vw-3rem-2px)] md:static md:max-w-none">
+                          <ProductPanel
+                            row={row}
+                            categories={categories}
+                            onPatch={(patch) => patchRow(row.id, patch)}
+                            onGenerate={() => startApprove(row.id)}
+                            onGenerateImages={(src?: string) => startImages(row.id, src)}
+                            onChange={(v) => editDescription(row.id, v)}
+                            onConfirm={() => requestCreate(row.id)}
+                            awaitingDupConfirm={dupConfirmId === row.id}
+                            onCancelDupConfirm={() => setDupConfirmId(null)}
+                            onClose={() => collapse(row.id)}
+                          />
+                        </div>
                       </Td>
                     </Tr>
                   ) : null}
@@ -655,7 +664,7 @@ function RowAction({
   const busy = row.status === "describing" || row.status === "creating";
 
   return (
-    <div className="flex items-center justify-end gap-1">
+    <div className="flex items-center justify-end gap-2 lg:gap-1">
       <Button
         variant={expanded ? "secondary" : row.status === "error" ? "outline" : "primary"}
         size="sm"
@@ -673,7 +682,7 @@ function RowAction({
           type="button"
           onClick={onAskDelete}
           aria-label="Изтрий реда"
-          className="rounded-md p-1.5 text-cream-faint transition-colors hover:bg-danger/10 hover:text-danger"
+          className="-m-1.5 grid size-10 shrink-0 place-items-center rounded-md text-cream-faint transition-colors hover:bg-danger/10 hover:text-danger lg:m-0 lg:size-auto lg:p-1.5"
         >
           <Icons.trash className="size-3.5" />
         </button>
@@ -702,6 +711,8 @@ function parseSpecs(specs: string): Array<[label: string, value: string]> {
 
 function ProductPanel({
   row,
+  categories,
+  onPatch,
   onGenerate,
   onGenerateImages,
   onChange,
@@ -711,6 +722,8 @@ function ProductPanel({
   onClose,
 }: {
   row: ReviewRow;
+  categories: CcCategory[];
+  onPatch: (patch: Partial<ReviewRow>) => void;
   onGenerate: () => void;
   onGenerateImages: (manualSource?: string) => void;
   onChange: (v: string) => void;
@@ -734,7 +747,7 @@ function ProductPanel({
   const showEditor = handMode || hasDesc;
 
   return (
-    <div className="grid gap-5 px-4 py-4 md:grid-cols-[1fr_15rem]">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-5 px-4 py-4 md:grid-cols-[1fr_15rem]">
       {/* Sheet facts (region, grape, vintage, volume, ABV) — read-only, the exact
           data the description AI is handed. Shown only when the sheet had them. */}
       {row.specs ? (
@@ -758,6 +771,28 @@ function ProductPanel({
         <DuplicateCallout dup={row.duplicate} alternatives={row.alternatives} offerPrice={row.price} />
       ) : null}
 
+      {/* Код + категория, чиито колони в таблицата са скрити на тесни екрани. */}
+      <div className="space-y-3 md:hidden">
+        <label className="block space-y-1 sm:hidden">
+          <span className="text-[11px] uppercase tracking-[0.12em] text-cream-faint">Код</span>
+          <CellInput
+            value={row.sku ?? ""}
+            placeholder="—"
+            disabled={busy}
+            onChange={(v) => onPatch({ sku: v || null })}
+          />
+        </label>
+        <div className="space-y-1">
+          <span className="block text-[11px] uppercase tracking-[0.12em] text-cream-faint">Категория</span>
+          <CategorySelect
+            categories={categories}
+            value={row.categoryId}
+            disabled={busy}
+            onChange={(id) => onPatch({ categoryId: id })}
+          />
+        </div>
+      </div>
+
       {/* AI description */}
       <div className="space-y-2.5">
         <div className="flex items-center justify-between gap-2">
@@ -768,7 +803,7 @@ function ProductPanel({
             <button
               type="button"
               onClick={onGenerate}
-              className="flex items-center gap-1 text-[11px] text-cream-faint transition-colors hover:text-brass"
+              className="-mx-2 -my-2.5 flex items-center gap-1 px-2 py-2.5 text-[11px] text-cream-faint transition-colors hover:text-brass"
             >
               <Icons.refresh className="size-3" /> Напиши наново
             </button>
@@ -826,7 +861,7 @@ function ProductPanel({
             <button
               type="button"
               onClick={() => setHandMode(true)}
-              className="text-[11px] text-cream-faint underline-offset-2 transition-colors hover:text-brass hover:underline"
+              className="-m-2 p-2 text-[11px] text-cream-faint underline-offset-2 transition-colors hover:text-brass hover:underline"
             >
               или напиши на ръка
             </button>
@@ -970,8 +1005,8 @@ function DuplicateCallout({
           <div className="text-[11px] text-cream-faint">
             Друг близък:{" "}
             {alternatives.map((a, i) => (
-              <span key={a.productId}>
-                {i > 0 ? ", " : ""}
+              <span key={a.productId} className="block py-1.5 md:inline md:py-0">
+                {i > 0 ? <span className="hidden md:inline">, </span> : null}
                 {a.url ? (
                   <a
                     href={a.url}
@@ -1039,7 +1074,7 @@ function ImagePanel({
           <button
             type="button"
             onClick={go}
-            className="flex items-center gap-1 text-[11px] text-cream-faint transition-colors hover:text-brass"
+            className="-mx-2 -my-2.5 flex items-center gap-1 px-2 py-2.5 text-[11px] text-cream-faint transition-colors hover:text-brass"
           >
             <Icons.refresh className="size-3" /> Регенерирай
           </button>
@@ -1096,7 +1131,7 @@ function ImagePanel({
               value={manual}
               onChange={(e) => setManual(e.target.value)}
               placeholder="https://…"
-              className="w-full rounded-md border border-line bg-surface px-2.5 py-1.5 text-[11.5px] text-cream placeholder:text-cream-faint focus:border-brass focus:outline-none"
+              className="w-full rounded-md border border-line bg-surface px-2.5 py-2 text-[11.5px] text-cream placeholder:text-cream-faint focus:border-brass focus:outline-none sm:py-1.5"
             />
           </label>
           <Button variant="secondary" size="sm" className="w-full" onClick={go}>

@@ -129,7 +129,7 @@ export function AutonomousToggle({
           disabled={!canToggle || saving}
           onClick={toggle}
           className={cn(
-            "relative mt-0.5 inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors",
+            "relative mt-0.5 inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors before:absolute before:-inset-2.5 before:content-['']",
             "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass/60",
             "disabled:cursor-not-allowed disabled:opacity-60",
             enabled ? "border-brass bg-brass/80" : "border-line-strong bg-surface-2",

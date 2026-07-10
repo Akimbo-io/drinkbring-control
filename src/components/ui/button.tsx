@@ -30,10 +30,11 @@ const buttonVariants = cva(
         link: "text-brass underline-offset-4 hover:underline",
       },
       size: {
-        sm: "h-8 px-3 text-xs",
+        // Touch-first heights: 40px below lg (phones/tablets), compact on desktop.
+        sm: "h-10 px-3 text-xs lg:h-8",
         md: "h-10 px-4",
         lg: "h-12 px-6 text-base",
-        icon: "size-9",
+        icon: "size-10 lg:size-9",
       },
     },
     defaultVariants: { variant: "primary", size: "md" },

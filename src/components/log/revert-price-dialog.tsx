@@ -104,7 +104,7 @@ export function RevertPriceDialog({
       <div
         ref={panelRef}
         {...panelProps}
-        className="relative w-full max-w-md rounded-xl border border-line-strong bg-ink-2 shadow-2xl overflow-hidden"
+        className="relative w-full max-w-md rounded-xl border border-line-strong bg-ink-2 shadow-2xl max-h-[calc(100dvh-2rem)] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         <header className="flex items-center justify-between gap-3 border-b border-line px-5 h-14">
@@ -121,7 +121,7 @@ export function RevertPriceDialog({
             disabled={busy}
             aria-label="Затвори"
             className={cn(
-              "rounded p-1 text-cream-faint hover:text-cream transition-colors cursor-pointer",
+              "rounded p-2.5 -m-1.5 text-cream-faint hover:text-cream transition-colors cursor-pointer",
               "disabled:opacity-40 disabled:cursor-default",
             )}
           >

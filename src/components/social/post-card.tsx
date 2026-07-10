@@ -289,10 +289,10 @@ export function PostCard({
             </div>
             <Badge tone={status.tone}>{status.label}</Badge>
           </header>
-          <h3 className="display text-lg text-cream mt-2 leading-snug">
+          <h3 className="display text-lg text-cream mt-2 leading-snug break-words">
             {post.title}
           </h3>
-          <p className="text-sm text-cream-muted mt-1.5 leading-relaxed">
+          <p className="text-sm text-cream-muted mt-1.5 leading-relaxed break-words">
             {post.body}
           </p>
           {post.status === "failed" ? (
@@ -444,7 +444,7 @@ function PublishConfirmModal({
           <button
             onClick={onClose}
             aria-label="Затвори"
-            className="text-cream-faint hover:text-cream transition-colors cursor-pointer"
+            className="p-2.5 -m-2.5 text-cream-faint hover:text-cream transition-colors cursor-pointer"
           >
             <Icons.x className="size-5" />
           </button>

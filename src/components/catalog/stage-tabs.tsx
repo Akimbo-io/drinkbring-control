@@ -41,7 +41,7 @@ export function StageTabs({
     <div
       role="tablist"
       aria-label="Етап"
-      className="inline-flex gap-0.5 rounded-[10px] border border-line bg-surface p-[3px]"
+      className="inline-flex max-w-full gap-0.5 overflow-x-auto rounded-[10px] border border-line bg-surface p-[3px]"
     >
       {STAGE_ORDER.map((stage) => {
         const on = stage === active;
@@ -53,7 +53,7 @@ export function StageTabs({
             href={stageHref(stage)}
             scroll={false}
             className={cn(
-              "inline-flex min-h-11 items-center gap-2 rounded-[7px] px-3 text-[13px] font-medium",
+              "inline-flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-[7px] px-3 text-[13px] font-medium",
               "transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass",
               on
                 ? "bg-cream text-white font-semibold"

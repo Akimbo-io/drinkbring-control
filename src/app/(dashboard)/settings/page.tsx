@@ -196,7 +196,7 @@ export default async function SettingsPage() {
                     </span>
                     {check?.techDetail ? (
                       <details className="mt-1">
-                        <summary className="cursor-pointer text-[11px] text-cream-faint/70 hover:text-cream-faint">
+                        <summary className="cursor-pointer py-3 -my-3 text-[11px] text-cream-faint/70 hover:text-cream-faint">
                           технически детайли
                         </summary>
                         <p className="mt-1 break-all text-[11px] font-mono text-cream-faint/80">

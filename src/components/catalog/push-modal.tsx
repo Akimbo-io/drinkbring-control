@@ -335,7 +335,7 @@ export function PushModal({
       <button
         className={cn(
           "size-9 flex-none rounded-full border border-line-strong/70 bg-ink-2/90 backdrop-blur-sm sm:size-12",
-          "flex items-center justify-center text-cream-faint transition-all cursor-pointer",
+          "hidden items-center justify-center text-cream-faint transition-all cursor-pointer sm:flex",
           navPrevDisabled
             ? "cursor-not-allowed opacity-20"
             : "hover:border-line-strong hover:text-cream",
@@ -355,7 +355,7 @@ export function PushModal({
         ref={panelRef}
         {...panelProps}
         tabIndex={-1}
-        className="relative flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-line-strong bg-ink-2 shadow-2xl outline-none"
+        className="relative flex max-h-[90dvh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-line-strong bg-ink-2 shadow-2xl outline-none"
         onClick={(e) => e.stopPropagation()}
       >
         {/* ── Header: thumbnail · name · price · mode · close ──────────────── */}
@@ -399,7 +399,7 @@ export function PushModal({
             <button
               onClick={onClose}
               aria-label="Затвори"
-              className="text-cream-faint transition-colors hover:text-cream cursor-pointer"
+              className="-m-3 grid size-11 place-items-center text-cream-faint transition-colors hover:text-cream cursor-pointer"
             >
               <Icons.x className="size-5" />
             </button>
@@ -414,9 +414,45 @@ export function PushModal({
                 Продукт <b className="font-semibold text-cream">{reviewed}</b> от{" "}
                 {queue.length}
               </span>
-              <span className="text-cream-faint mono-num">
-                {remaining > 0 ? `остават още ${remaining}` : "последният"}
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="text-cream-faint mono-num">
+                  {remaining > 0 ? `остават още ${remaining}` : "последният"}
+                </span>
+                <div className="-my-1.5 flex items-center gap-1 sm:hidden">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!navPrevDisabled) onNavigate(index - 1);
+                    }}
+                    aria-label="Предишен продукт"
+                    aria-disabled={navPrevDisabled}
+                    className={cn(
+                      "grid size-9 place-items-center rounded-md border border-line text-cream-faint",
+                      navPrevDisabled
+                        ? "cursor-not-allowed opacity-30"
+                        : "hover:border-line-strong hover:text-cream",
+                    )}
+                  >
+                    <Icons.chevronLeft className="size-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!navNextDisabled) onNavigate(index + 1);
+                    }}
+                    aria-label="Следващ продукт"
+                    aria-disabled={navNextDisabled}
+                    className={cn(
+                      "grid size-9 place-items-center rounded-md border border-line text-cream-faint",
+                      navNextDisabled
+                        ? "cursor-not-allowed opacity-30"
+                        : "hover:border-line-strong hover:text-cream",
+                    )}
+                  >
+                    <Icons.chevronRight className="size-4" />
+                  </button>
+                </div>
+              </div>
             </div>
             <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface-3">
               <div
@@ -558,7 +594,7 @@ export function PushModal({
                         type="button"
                         onClick={() => refine(q)}
                         disabled={!canAct}
-                        className="rounded-full border border-line-strong bg-surface px-3 py-1 text-xs text-cream-muted transition-colors hover:border-brass hover:text-brass-strong disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+                        className="rounded-full border border-line-strong bg-surface px-3 py-2 text-xs text-cream-muted transition-colors hover:border-brass hover:text-brass-strong disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer sm:py-1"
                       >
                         {q}
                       </button>
@@ -688,7 +724,7 @@ export function PushModal({
       <button
         className={cn(
           "size-9 flex-none rounded-full border border-line-strong/70 bg-ink-2/90 backdrop-blur-sm sm:size-12",
-          "flex items-center justify-center text-cream-faint transition-all cursor-pointer",
+          "hidden items-center justify-center text-cream-faint transition-all cursor-pointer sm:flex",
           navNextDisabled
             ? "cursor-not-allowed opacity-20"
             : "hover:border-line-strong hover:text-cream",

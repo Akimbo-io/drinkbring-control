@@ -228,7 +228,7 @@ export function PriceModal({
   };
 
   const navButtonClass = cn(
-    "rounded p-1 text-cream-faint hover:text-cream transition-colors cursor-pointer",
+    "grid size-10 shrink-0 place-items-center sm:size-auto rounded p-1 text-cream-faint hover:text-cream transition-colors cursor-pointer",
     "disabled:opacity-40 disabled:cursor-default disabled:hover:text-cream-faint",
   );
 
