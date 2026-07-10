@@ -67,6 +67,7 @@ export function VideoStudio({
   jobsCount,
   recents,
   generateAvailable = true,
+  liveMode = false,
 }: {
   products: StudioProduct[];
   catalogTotal: number;
@@ -75,6 +76,8 @@ export function VideoStudio({
   recents: React.ReactNode;
   /** False in the cloud, where the render pipeline is not bundled (route 501s). */
   generateAvailable?: boolean;
+  /** Master live/training switch — hides the "training mode" note when live. */
+  liveMode?: boolean;
 }) {
   const [active, setActive] = React.useState<StudioProduct | null>(null);
   const [phase, setPhase] = React.useState<Phase>("generating");
@@ -707,11 +710,13 @@ export function VideoStudio({
               </div>
 
               {generateAvailable ? (
-                <p className="mt-3 flex items-start gap-1.5 text-xs leading-relaxed text-cream-faint">
-                  <Icons.flag className="mt-px size-3.5 shrink-0 text-warning" />
-                  В режим Тренировка видеата се рендират в чернови, нищо не се
-                  публикува автоматично.
-                </p>
+                liveMode ? null : (
+                  <p className="mt-3 flex items-start gap-1.5 text-xs leading-relaxed text-cream-faint">
+                    <Icons.flag className="mt-px size-3.5 shrink-0 text-warning" />
+                    В режим Тренировка видеата се рендират в чернови, нищо не се
+                    публикува автоматично.
+                  </p>
+                )
               ) : (
                 <p className="mt-3 flex items-start gap-1.5 text-xs leading-relaxed text-warning">
                   <Icons.info className="mt-px size-3.5 shrink-0" />

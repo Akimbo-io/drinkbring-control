@@ -72,12 +72,21 @@ export async function getStudioJobs(limit = 12): Promise<StudioJob[]> {
   const { data, error } = await sb
     .from("studio_jobs")
     .select(
-      "id, product_id, product_name, status, beats, video_url, poster_url, duration_sec, error_message, created_at, finished_at",
+      "id, product_id, product_name, status, beats, video_url, poster_url, duration_sec, error_message, created_at, finished_at, products(name, image, price, currency, category, brand_name, sku)",
     )
     .order("created_at", { ascending: false })
     .limit(limit);
   if (error) return [];
-  return (data ?? []) as StudioJob[];
+  // Embedded `products` is a to-one join but supabase-js types it loosely —
+  // normalize array|object|null into a single source-bottle card so the recents
+  // grid can lead with the product the video was generated from.
+  type Row = Omit<StudioJob, "product"> & {
+    products: StudioJobProduct | StudioJobProduct[] | null;
+  };
+  return ((data ?? []) as Row[]).map(({ products, ...j }) => ({
+    ...j,
+    product: Array.isArray(products) ? (products[0] ?? null) : (products ?? null),
+  }));
 }
 
 export async function startStudioJob(input: {
