@@ -192,11 +192,6 @@ export function PriceMonitor({
     setConveyor({ queue: suggestions, index });
   };
 
-  const openApplyAll = () => {
-    if (suggestions.length === 0) return;
-    setConveyor({ queue: suggestions, index: 0 });
-  };
-
   // The stage filter runs on the SERVER (it needs the whole set, not just this
   // page), so here we only apply the in-stage text filter over the loaded rows.
   const staged = React.useMemo(() => {
@@ -223,7 +218,8 @@ export function PriceMonitor({
 
   return (
     <>
-      {/* ── header (.phead): text left, ONE primary CTA + secondaries right ── */}
+      {/* ── header (.phead): text left, secondary actions right. Applying a
+          suggested price happens per-row (the filled "Приложи" in each row). ── */}
       <header className="flex flex-col gap-4 border-b border-line/70 pb-5 sm:flex-row sm:items-end sm:justify-between">
         <div className="max-w-2xl space-y-2">
           <p className="text-[11px] uppercase tracking-[0.18em] text-brass">
@@ -239,14 +235,6 @@ export function PriceMonitor({
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <DownloadCsvButton rows={csvRows} />
           <RefreshPricesButton />
-          <Button
-            size="sm"
-            onClick={openApplyAll}
-            disabled={suggestions.length === 0}
-            aria-label={`Приложи препоръките (${suggestions.length})`}
-          >
-            <Icons.check /> Приложи препоръките ({suggestions.length})
-          </Button>
         </div>
       </header>
 
