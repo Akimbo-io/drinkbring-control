@@ -9,6 +9,7 @@ const PUBLIC_ENDPOINTS = [
   "/api/cron/news-digest",      // Supabase pg_cron → X-Cron-Secret
   "/api/cron/blog-autodraft",   // Supabase pg_cron → X-Cron-Secret
   "/api/cron/blog-autonomous",  // Supabase pg_cron → X-Cron-Secret
+  "/api/cron/blog-cover-heal",  // Supabase pg_cron → X-Cron-Secret
   "/api/cron/sync-discounts",   // Supabase pg_cron → X-Cron-Secret
 ];
 
