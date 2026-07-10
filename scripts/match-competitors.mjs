@@ -101,7 +101,7 @@ async function loadRaw(shopId) {
   const out = [];
   let from = 0;
   for (;;) {
-    const url = `/competitor_products_raw?select=id,shop_id,url,name,price,currency,volume_ml${shopFilter}${matchedFilter}&order=id&limit=${pageSize}&offset=${from}`;
+    const url = `/competitor_products_raw?select=id,shop_id,url,name,price,currency,volume_ml,in_stock${shopFilter}${matchedFilter}&order=id&limit=${pageSize}&offset=${from}`;
     const batch = await sbGet(url);
     out.push(...batch);
     if (batch.length < pageSize) break;
@@ -174,6 +174,7 @@ async function main() {
           match_confidence: String(top.confidence),
           raw_name: r.name,
           raw_volume_ml: r.volume_ml != null ? String(r.volume_ml) : "",
+          in_stock: r.in_stock === false ? "false" : "true",
         });
       }
     } else {
@@ -189,9 +190,14 @@ async function main() {
   for (const row of priceRows) {
     const key = `${row.product_id}|${row.shop_id}`;
     const existing = dedupedByPair.get(key);
+    if (!existing) { dedupedByPair.set(key, row); continue; }
+    // Prefer an in-stock offer over an out-of-stock one; among equals, cheapest.
+    const rowIn = row.in_stock !== "false";
+    const exIn = existing.in_stock !== "false";
+    if (rowIn !== exIn) { if (rowIn) dedupedByPair.set(key, row); continue; }
     const myPrice = Number(row.price ?? Infinity);
-    const exPrice = existing ? Number(existing.price ?? Infinity) : Infinity;
-    if (!existing || myPrice < exPrice) dedupedByPair.set(key, row);
+    const exPrice = Number(existing.price ?? Infinity);
+    if (myPrice < exPrice) dedupedByPair.set(key, row);
   }
   const deduped = [...dedupedByPair.values()];
   log(`  dedupe: ${priceRows.length} → ${deduped.length} unique (product, shop) pairs`);

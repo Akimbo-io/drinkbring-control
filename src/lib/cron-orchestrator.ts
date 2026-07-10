@@ -213,6 +213,7 @@ type SbRaw = {
   currency: string | null;
   volume_ml: number | null;
   scraped_at: string | null;
+  in_stock: boolean | null;
 };
 
 /** Statutory BGN→EUR rate (fixed by law at euro adoption, 2026-01-01). */
@@ -273,7 +274,7 @@ async function loadRawForMatch(): Promise<SbRaw[]> {
   for (;;) {
     const { data, error } = await sb
       .from("competitor_products_raw")
-      .select("id, shop_id, url, name, price, currency, volume_ml, scraped_at")
+      .select("id, shop_id, url, name, price, currency, volume_ml, scraped_at, in_stock")
       .gte("scraped_at", cutoff)
       .order("id", { ascending: true })
       .range(from, from + size - 1);
@@ -335,17 +336,25 @@ async function stageMatch(): Promise<CronStageResult> {
         match_confidence: String(top.confidence),
         raw_name: r.name,
         raw_volume_ml: r.volume_ml != null ? String(r.volume_ml) : "",
+        // Carry stock state into competitor_prices so the read layer can exclude
+        // out-of-stock offers. Absent/unknown stays in-stock (fail-open).
+        in_stock: r.in_stock === false ? "false" : "true",
       });
     }
 
-    // Dedupe by (product, shop) — keep cheapest
+    // Dedupe by (product, shop): prefer an in-stock offer over an out-of-stock
+    // one, and among equals keep the cheapest.
     const byPair = new Map<string, Record<string, string>>();
     for (const row of priceRows) {
       const key = `${row.product_id}|${row.shop_id}`;
       const existing = byPair.get(key);
+      if (!existing) { byPair.set(key, row); continue; }
+      const rowIn = row.in_stock !== "false";
+      const exIn = existing.in_stock !== "false";
+      if (rowIn !== exIn) { if (rowIn) byPair.set(key, row); continue; }
       const myPrice = Number(row.price || "Infinity");
-      const exPrice = existing ? Number(existing.price || "Infinity") : Infinity;
-      if (!existing || myPrice < exPrice) byPair.set(key, row);
+      const exPrice = Number(existing.price || "Infinity");
+      if (myPrice < exPrice) byPair.set(key, row);
     }
     const deduped = [...byPair.values()];
 
