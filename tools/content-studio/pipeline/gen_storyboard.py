@@ -79,11 +79,64 @@ RULES
   - "vo": the spoken Bulgarian narration a narrator reads aloud ({vo_words}).
   - "caption": the same idea as clean WRITTEN Bulgarian for on-screen subtitles.
     You may use a single "\\N" to break two short lines.
-- Keep numbers/years spoken naturally in "vo"; "caption" is the written form.
+- SPOKEN-VOICE SAFETY for "vo" (a text-to-speech voice reads it aloud): NEVER put
+  digits in "vo". Spell every number as Bulgarian words (1918 -> "хиляда
+  деветстотин и осемнайсета", 12 -> "дванадесет", 40% -> "четиридесет процента"),
+  and prefer an evocative phrase ("преди повече от век", "от няколко поколения")
+  over an exact figure when the number is not essential. Keep brand names (the
+  product's brand and "DrinkBring") in their ORIGINAL spelling in BOTH "vo" and
+  "caption"; do NOT transliterate them to Cyrillic. If a name contains a number
+  (an age like "Chivas Regal 12"), keep the Latin letters but say the number as a
+  Bulgarian word in "vo" ("Chivas Regal дванадесет"). Translate any OTHER
+  non-Bulgarian word (e.g. eaux-de-vie -> "винени спиртове"). "caption" MAY use
+  digits normally.
 - Never use em dashes in "vo" or "caption" — use commas or a full stop instead.{length_rule}
 
 Return STRICT JSON only, no prose, in exactly this shape:
 {{"beats": [{{"scenes": ["..."], "vo": "...", "caption": "..."}}, ...]}}"""
+
+
+def _first_json_object(text: str) -> str:
+    """The FIRST balanced {...} object in text, ignoring anything after it. The
+    model sometimes appends commentary or a whole second attempt after the JSON;
+    `text.find('{')..rfind('}')` would swallow that and fail with 'Extra data'.
+    Brace counting skips string literals so braces inside narration don't count."""
+    start = text.find("{")
+    if start == -1:
+        raise ValueError(f"no JSON object in model output: {text[:200]}")
+    depth = 0
+    in_str = False
+    esc = False
+    for i in range(start, len(text)):
+        c = text[i]
+        if in_str:
+            if esc:
+                esc = False
+            elif c == "\\":
+                esc = True
+            elif c == '"':
+                in_str = False
+            continue
+        if c == '"':
+            in_str = True
+        elif c == "{":
+            depth += 1
+        elif c == "}":
+            depth -= 1
+            if depth == 0:
+                return text[start : i + 1]
+    return text[start:]  # unbalanced (truncated) — let the parser report it
+
+
+def _repair_json(s: str) -> str:
+    """Fix the two malformations this model reliably emits for this prompt:
+      1. A beat's single "scenes" array double-closed: `[...]], "vo"` — a stray
+         extra `]` right before the next key. (~80% of failures.)
+      2. Raw "\\N" caption line breaks (an INVALID JSON escape the prompt itself
+         invites): double any backslash that doesn't start a legal escape."""
+    s = re.sub(r"\]\s*\]\s*(,\s*\")", r"]\1", s)
+    s = re.sub(r'\\(?![\\/"bfnrtu])', r"\\\\", s)
+    return s
 
 
 def _extract_json(text: str) -> dict:
@@ -91,20 +144,15 @@ def _extract_json(text: str) -> dict:
     # strip code fences if present
     text = re.sub(r"^```(?:json)?", "", text).strip()
     text = re.sub(r"```$", "", text).strip()
-    start = text.find("{")
-    end = text.rfind("}")
-    if start == -1 or end == -1:
-        raise ValueError(f"no JSON object in model output: {text[:200]}")
-    blob = text[start : end + 1]
-    try:
-        # strict=False tolerates literal control chars inside strings
-        return json.loads(blob, strict=False)
-    except json.JSONDecodeError:
-        # The caption spec invites "\N" line breaks — an INVALID JSON escape
-        # the model sometimes emits raw. Double any backslash that doesn't
-        # start a legal escape sequence, then retry.
-        repaired = re.sub(r'\\(?![\\/"bfnrtu])', r"\\\\", blob)
-        return json.loads(repaired, strict=False)
+    blob = _first_json_object(text)
+    # strict=False tolerates literal control chars inside strings. Try the raw
+    # object first, then the repaired one, so clean output is never touched.
+    for candidate in (blob, _repair_json(blob)):
+        try:
+            return json.loads(candidate, strict=False)
+        except json.JSONDecodeError:
+            continue
+    return json.loads(_repair_json(blob), strict=False)  # re-raise for the caller
 
 
 # The classic origin-story structure; a render style may replace it (styles.json).
@@ -123,6 +171,13 @@ def _clean_scenes(b: dict) -> list:
     return [s.strip() for s in scenes if isinstance(s, str) and s.strip()][:3]
 
 
+def _no_dashes(s: str) -> str:
+    """Guarantee no em/en dashes in narration or captions (DrinkBring brand
+    style). The prompt forbids them, but the model still slips one in now and
+    then, so enforce it here: turn ' — ' into ', '."""
+    return re.sub(r"\s*[—–]\s*", ", ", s or "").strip()
+
+
 def _normalize(beats: list, product: dict) -> list:
     """Model beats -> pipeline shape. A beat that came back with NO usable scenes
     is REPAIRED with a safe cinematic fallback (never raises), so one soft beat
@@ -139,8 +194,8 @@ def _normalize(beats: list, product: dict) -> list:
         out.append({
             "id": i + 1,
             "scenes": scenes,
-            "vo": (b.get("vo") or "").strip(),
-            "caption": (b.get("caption") or "").strip(),
+            "vo": _no_dashes(b.get("vo") or ""),
+            "caption": _no_dashes(b.get("caption") or ""),
         })
     return out
 
@@ -198,10 +253,10 @@ def generate_storyboard(product: dict, n: int = 6, story_rule: str | None = None
     # (unparseable JSON, or a beat that came back with no scenes). Try a few times
     # for a CLEAN storyboard; keep the last parseable one to repair as a fallback
     # so a single soft beat never fails the whole render.
-    good = None       # every beat has scenes
-    best = None       # last parseable beats (repair fallback)
+    good = None       # every beat has narration (missing scenes get repaired)
     last_err: Exception | None = None
-    for _attempt in range(3):
+    attempts = 4
+    for _attempt in range(attempts):
         try:
             with urllib.request.urlopen(req, timeout=120) as r:
                 resp = json.loads(r.read())
@@ -216,15 +271,18 @@ def generate_storyboard(product: dict, n: int = 6, story_rule: str | None = None
         if not beats:
             last_err = ValueError("model returned no beats")
             continue
-        best = beats
-        if all(_clean_scenes(b) for b in beats):
+        # Narration is the ONE field we cannot repair: a missing "scenes" gets a
+        # cinematic fallback in _normalize, but an empty "vo" means a silent,
+        # ~3.5s video (the exact bug we're fixing). Only accept a storyboard
+        # where every beat actually speaks; otherwise retry, and fail loud rather
+        # than render slop.
+        if all((b.get("vo") or "").strip() for b in beats):
             good = beats
             break
-        last_err = ValueError("a beat returned with no scenes")
-    beats = good or best
-    if not beats:
-        raise ValueError(f"storyboard unusable after 3 attempts: {last_err}")
-    return {"product": product.get("name"), "beats": _normalize(beats, product)}
+        last_err = ValueError("a beat returned with empty narration (vo)")
+    if not good:
+        raise ValueError(f"storyboard unusable after {attempts} attempts: {last_err}")
+    return {"product": product.get("name"), "beats": _normalize(good, product)}
 
 
 if __name__ == "__main__":
