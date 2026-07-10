@@ -45,18 +45,16 @@ const CLEAN_STUDIO_MODE: "code" | "ai" =
 
 /**
  * How the lifestyle scene slide is produced:
- *   "glossy" (default) — no AI: isolate the product off its white studio
- *     background in code, stand it on a dark reflective floor, and mirror it
- *     (bottle + gift box together). Deterministic, free, and the reflection is
- *     GUARANTEED every time — this is the look Frina asked for. Falls back to
- *     "ai" automatically when the source isn't a product-on-white.
- *   "ai" — the previous behaviour: gpt-image-2 places the product into a
- *     category lifestyle scene and is merely *asked* for "a subtle reflection"
- *     (which it obeyed inconsistently — the reason the effect looked missing).
- * Flip via env CATALOG_SCENE_MODE=ai to revert to the AI lifestyle scene.
+ *   "ai" (default) — gpt-image-2 places the product into a category lifestyle
+ *     scene. The look the catalog shipped with and that Frina expects.
+ *   "glossy" — no AI: isolate the product off its white studio background in
+ *     code, stand it on a dark reflective floor, and mirror it (bottle + box).
+ *     Deterministic and free, but reads as "product on a black background" and
+ *     its white-key can punch holes in white labels on clear bottles — so it is
+ *     OPT-IN, not the default. Enable per-env with CATALOG_SCENE_MODE=glossy.
  */
 const SCENE_MODE: "glossy" | "ai" =
-  process.env.CATALOG_SCENE_MODE === "ai" ? "ai" : "glossy";
+  process.env.CATALOG_SCENE_MODE === "glossy" ? "glossy" : "ai";
 
 /**
  * Reflection strength for the glossy scene. Deliberately SUBTLE by default —
