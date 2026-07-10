@@ -1,13 +1,12 @@
 "use client";
 
 /**
- * Оферта — the offer-post composer. Pick a discounted product, choose a −XX%
- * badge style, write the caption, and generate. The server (POST
- * /api/social/generate-offer) renders a premium scene FROM the real product photo
- * on gpt-image-2 (label locked) and composites the code brand layer — DrinkBring
- * badge, the picked badge, name, struck old + new price and CTA — then creates a
- * draft per channel. The −XX% is computed from the product's real discount, so it
- * only offers products that are actually marked down.
+ * Публикация — the product-post composer. Pick a product, pick one of four
+ * styles (Витрина / Сцена / Оферта / Разказ), write the caption, and generate.
+ * The server (POST /api/social/generate-post) renders the style's scene FROM the
+ * real product photo on gpt-image-2 (label locked) and composites the code brand
+ * layer, then creates a draft per channel. „Оферта" additionally shows the −XX%
+ * badge picker and requires a product that is genuinely marked down.
  */
 import * as React from "react";
 import { useRouter } from "next/navigation";
@@ -24,10 +23,18 @@ const CHANNELS = [
 ] as const;
 type ChannelValue = (typeof CHANNELS)[number]["value"];
 
+const STYLES = [
+  { id: "vitrina", name: "Витрина", en: "Studio", hint: "Светло, чисто · ново" },
+  { id: "scena", name: "Сцена", en: "Lifestyle", hint: "Атмосферна сцена" },
+  { id: "oferta", name: "Оферта", en: "Promo", hint: "Намаление с −XX%" },
+  { id: "razkaz", name: "Разказ", en: "Editorial", hint: "Тъмно, кинематографично" },
+] as const;
+type StyleId = (typeof STYLES)[number]["id"];
+
 const BADGES = [
-  { id: "ribbon", name: "Панделка", note: "Ъглова лента" },
-  { id: "min", name: "Минимал", note: "Изчистено" },
-  { id: "star", name: "Звезда", note: "Разпродажба" },
+  { id: "ribbon", name: "Панделка" },
+  { id: "min", name: "Минимал" },
+  { id: "star", name: "Звезда" },
 ] as const;
 type BadgeId = (typeof BADGES)[number]["id"];
 
@@ -66,20 +73,26 @@ function bg(n: number): string {
   return n.toFixed(2).replace(".", ",");
 }
 
-/** The offer figures from a product's real prices, or null when not marked down. */
 function offerOf(p: SearchProduct | null): { pct: number; save: number; oldStr: string; newStr: string } | null {
   const oldP = Number(p?.price ?? 0);
   const newP = Number(p?.discount_price ?? 0);
   if (!(oldP > 0) || !(newP > 0) || newP >= oldP) return null;
-  return {
-    pct: Math.round((1 - newP / oldP) * 100),
-    save: Math.round(oldP - newP),
-    oldStr: bg(oldP),
-    newStr: `${bg(newP)} €`,
-  };
+  return { pct: Math.round((1 - newP / oldP) * 100), save: Math.round(oldP - newP), oldStr: bg(oldP), newStr: `${bg(newP)} €` };
 }
 
-/** Compact badge preview (both the picker chip and the live preview use it). */
+let STAR_PTS = "";
+function starPoints(): string {
+  if (STAR_PTS) return STAR_PTS;
+  const pts: string[] = [];
+  for (let i = 0; i < 32; i++) {
+    const r = i % 2 ? 39 : 48;
+    const a = (Math.PI * i) / 16 - Math.PI / 2;
+    pts.push(`${(50 + r * Math.cos(a)).toFixed(1)},${(50 + r * Math.sin(a)).toFixed(1)}`);
+  }
+  STAR_PTS = pts.join(" ");
+  return STAR_PTS;
+}
+
 function BadgePreview({ badge, tone, pct, save }: { badge: BadgeId; tone: ToneId; pct: number; save: number }) {
   const t = TONES.find((x) => x.id === tone) ?? TONES[0];
   const grad = `linear-gradient(135deg, ${t.a}, ${t.b})`;
@@ -98,9 +111,7 @@ function BadgePreview({ badge, tone, pct, save }: { badge: BadgeId; tone: ToneId
   }
   if (badge === "min") {
     return (
-      <span
-        className="pointer-events-none absolute right-2 top-2 flex items-center gap-1.5 rounded-lg bg-white/95 px-2 py-1 shadow-lg"
-      >
+      <span className="pointer-events-none absolute right-2 top-2 flex items-center gap-1.5 rounded-lg bg-white/95 px-2 py-1 shadow-lg">
         <span className="display text-sm font-extrabold" style={{ color: t.b }}>
           {pctStr}
         </span>
@@ -111,17 +122,10 @@ function BadgePreview({ badge, tone, pct, save }: { badge: BadgeId; tone: ToneId
       </span>
     );
   }
-  // star
   return (
     <span className="pointer-events-none absolute right-1.5 top-1.5 grid size-[30%] place-items-center">
       <svg viewBox="0 0 100 100" className="absolute inset-0 size-full drop-shadow-md">
-        <polygon
-          points={starPoints()}
-          fill={t.b}
-          stroke="rgba(255,255,255,.55)"
-          strokeWidth={2}
-          strokeLinejoin="round"
-        />
+        <polygon points={starPoints()} fill={t.b} stroke="rgba(255,255,255,.55)" strokeWidth={2} strokeLinejoin="round" />
       </svg>
       <span className="display relative z-10 text-[10px] font-bold" style={{ color: t.ink }}>
         {pctStr}
@@ -130,37 +134,26 @@ function BadgePreview({ badge, tone, pct, save }: { badge: BadgeId; tone: ToneId
   );
 }
 
-let STAR_PTS = "";
-function starPoints(): string {
-  if (STAR_PTS) return STAR_PTS;
-  const pts: string[] = [];
-  for (let i = 0; i < 32; i++) {
-    const r = i % 2 ? 39 : 48;
-    const a = (Math.PI * i) / 16 - Math.PI / 2;
-    pts.push(`${(50 + r * Math.cos(a)).toFixed(1)},${(50 + r * Math.sin(a)).toFixed(1)}`);
-  }
-  STAR_PTS = pts.join(" ");
-  return STAR_PTS;
-}
-
-export function OfferComposeButton({ live }: { live: boolean }) {
+export function PostComposeButton({ live }: { live: boolean }) {
   const [open, setOpen] = React.useState(false);
   return (
     <>
       <Button size="sm" onClick={() => setOpen(true)}>
-        <Icons.tag /> Оферта
+        <Icons.image /> Публикация
       </Button>
-      {open ? <OfferComposeModal live={live} onClose={() => setOpen(false)} /> : null}
+      {open ? <PostComposeModal live={live} onClose={() => setOpen(false)} /> : null}
     </>
   );
 }
 
-function OfferComposeModal({ live, onClose }: { live: boolean; onClose: () => void }) {
+function PostComposeModal({ live, onClose }: { live: boolean; onClose: () => void }) {
   const router = useRouter();
 
+  const [style, setStyle] = React.useState<StyleId>("vitrina");
   const [channels, setChannels] = React.useState<ChannelValue[]>(["instagram", "facebook"]);
   const [product, setProduct] = React.useState<SearchProduct | null>(null);
   const [name, setName] = React.useState("");
+  const [headline, setHeadline] = React.useState("");
   const [badge, setBadge] = React.useState<BadgeId>("ribbon");
   const [tone, setTone] = React.useState<ToneId>("brand");
   const [caption, setCaption] = React.useState("");
@@ -178,32 +171,35 @@ function OfferComposeModal({ live, onClose }: { live: boolean; onClose: () => vo
   const { panelRef, panelProps } = useDialogA11y({ onClose, titleId });
   const searchRef = React.useRef<HTMLInputElement>(null);
 
+  const isOffer = style === "oferta";
   const offer = offerOf(product);
+  const needsHeadline = style === "scena" || style === "razkaz";
 
   React.useEffect(() => {
     const q = query.trim();
     let cancelled = false;
-    // All state updates live inside the timer callback (never synchronously in
-    // the effect body) so React's set-state-in-effect rule stays happy.
-    const t = setTimeout(async () => {
-      if (q.length < 2) {
-        if (!cancelled) {
-          setResults([]);
-          setSearching(false);
+    const t = setTimeout(
+      async () => {
+        if (q.length < 2) {
+          if (!cancelled) {
+            setResults([]);
+            setSearching(false);
+          }
+          return;
         }
-        return;
-      }
-      if (!cancelled) setSearching(true);
-      try {
-        const res = await fetch(`/api/products/search?q=${encodeURIComponent(q)}`);
-        const data = (await res.json()) as { products?: SearchProduct[] };
-        if (!cancelled) setResults(Array.isArray(data.products) ? data.products : []);
-      } catch {
-        if (!cancelled) setResults([]);
-      } finally {
-        if (!cancelled) setSearching(false);
-      }
-    }, q.length < 2 ? 0 : 300);
+        if (!cancelled) setSearching(true);
+        try {
+          const res = await fetch(`/api/products/search?q=${encodeURIComponent(q)}`);
+          const data = (await res.json()) as { products?: SearchProduct[] };
+          if (!cancelled) setResults(Array.isArray(data.products) ? data.products : []);
+        } catch {
+          if (!cancelled) setResults([]);
+        } finally {
+          if (!cancelled) setSearching(false);
+        }
+      },
+      q.length < 2 ? 0 : 300,
+    );
     return () => {
       cancelled = true;
       clearTimeout(t);
@@ -234,7 +230,7 @@ function OfferComposeModal({ live, onClose }: { live: boolean; onClose: () => vo
             name: product.name,
             category: product.category ?? undefined,
             brand_name: product.brand_name ?? undefined,
-            price: product.discount_price ?? product.price ?? undefined,
+            price: (isOffer ? product.discount_price : product.price) ?? product.price ?? undefined,
             currency: product.currency ?? undefined,
             description: product.description ?? undefined,
           },
@@ -251,7 +247,8 @@ function OfferComposeModal({ live, onClose }: { live: boolean; onClose: () => vo
   };
 
   const generate = async () => {
-    if (genBusy || !product || !offer || !caption.trim() || channels.length === 0) return;
+    if (genBusy || !product || !caption.trim() || channels.length === 0) return;
+    if (isOffer && !offer) return;
     setGenBusy(true);
     setError(null);
     let scheduled_at: string | null = null;
@@ -265,17 +262,18 @@ function OfferComposeModal({ live, onClose }: { live: boolean; onClose: () => vo
       scheduled_at = d.toISOString();
     }
     try {
-      const res = await fetch("/api/social/generate-offer", {
+      const res = await fetch("/api/social/generate-post", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
+          style,
           sku: product.sku,
-          badge,
-          tone,
           name: name.trim() || product.name,
           caption: caption.trim(),
           channels,
           scheduled_at,
+          ...(isOffer ? { badge, tone } : {}),
+          ...(needsHeadline && headline.trim() ? { headline: headline.trim() } : {}),
         }),
       });
       const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
@@ -290,13 +288,13 @@ function OfferComposeModal({ live, onClose }: { live: boolean; onClose: () => vo
   };
 
   const canGen =
-    !genBusy && !aiBusy && !!product && !!offer && caption.trim().length > 0 && channels.length > 0;
+    !genBusy && !aiBusy && !!product && caption.trim().length > 0 && channels.length > 0 && (!isOffer || !!offer);
+
+  const dark = style !== "vitrina";
+  const previewHeadline = headline.trim() || caption.split("\n")[0]?.trim() || (name || product?.name || "");
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-ink/80 p-4 backdrop-blur-sm"
-      onClick={onClose}
-    >
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/80 p-4 backdrop-blur-sm" onClick={onClose}>
       <div
         ref={panelRef}
         {...panelProps}
@@ -305,9 +303,9 @@ function OfferComposeModal({ live, onClose }: { live: boolean; onClose: () => vo
       >
         <header className="flex h-14 shrink-0 items-center justify-between border-b border-line px-5">
           <div className="flex items-center gap-2">
-            <Icons.tag className="size-4 text-brass" />
+            <Icons.image className="size-4 text-brass" />
             <h2 id={titleId} className="text-sm font-medium text-cream">
-              Оферта
+              Публикация
             </h2>
           </div>
           <button
@@ -321,6 +319,30 @@ function OfferComposeModal({ live, onClose }: { live: boolean; onClose: () => vo
 
         <div className="grid flex-1 gap-5 overflow-y-auto p-5 md:grid-cols-[1.5fr_1fr]">
           <section className="space-y-5">
+            {/* Style */}
+            <div>
+              <span className="mb-2.5 block text-[11px] font-semibold uppercase tracking-[0.14em] text-cream-faint">
+                Стил
+              </span>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {STYLES.map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => setStyle(s.id)}
+                    aria-pressed={style === s.id}
+                    className={cn(
+                      "rounded-lg border p-2 text-left transition-colors cursor-pointer",
+                      style === s.id ? "border-brass bg-brass/10" : "border-line-strong bg-surface hover:border-brass",
+                    )}
+                  >
+                    <span className="block text-xs font-semibold text-cream">{s.name}</span>
+                    <span className="block text-[10px] text-cream-faint">{s.hint}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
             {/* Channels */}
             <div>
               <span className="mb-2.5 block text-[11px] font-semibold uppercase tracking-[0.14em] text-cream-faint">
@@ -352,20 +374,16 @@ function OfferComposeModal({ live, onClose }: { live: boolean; onClose: () => vo
               </div>
             </div>
 
-            {/* Product (required) */}
+            {/* Product */}
             <div>
               <span className="mb-2.5 block text-[11px] font-semibold uppercase tracking-[0.14em] text-cream-faint">
-                Продукт с намаление
+                {isOffer ? "Продукт с намаление" : "Продукт"}
               </span>
               {product ? (
                 <div className="flex items-center gap-3 rounded-lg border border-line bg-surface p-2.5">
                   {product.image ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={product.image}
-                      alt=""
-                      className="size-12 shrink-0 rounded-lg border border-line object-cover"
-                    />
+                    <img src={product.image} alt="" className="size-12 shrink-0 rounded-lg border border-line object-cover" />
                   ) : (
                     <span className="grid size-12 shrink-0 place-items-center rounded-lg border border-brass/25 bg-brass/10 text-brass">
                       <Icons.wine className="size-5" />
@@ -373,13 +391,19 @@ function OfferComposeModal({ live, onClose }: { live: boolean; onClose: () => vo
                   )}
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-sm font-medium text-cream">{product.name}</div>
-                    <div className="truncate font-mono text-[11px] text-cream-faint">
-                      {offer ? (
-                        <span className="text-success">
-                          {offer.oldStr} → {offer.newStr} · −{offer.pct}%
-                        </span>
+                    <div className="truncate font-mono text-[11px]">
+                      {isOffer ? (
+                        offer ? (
+                          <span className="text-success">
+                            {offer.oldStr} → {offer.newStr} · −{offer.pct}%
+                          </span>
+                        ) : (
+                          <span className="text-warning">няма отстъпка — избери намален продукт</span>
+                        )
                       ) : (
-                        <span className="text-warning">няма отстъпка — избери намален продукт</span>
+                        <span className="text-cream-faint">
+                          {product.price != null ? `${bg(Number(product.price))} €` : "без цена"}
+                        </span>
                       )}
                     </div>
                   </div>
@@ -435,7 +459,7 @@ function OfferComposeModal({ live, onClose }: { live: boolean; onClose: () => vo
                                     </span>
                                   ) : (
                                     <span className="text-cream-faint">
-                                      {p.price != null ? `${bg(Number(p.price))} € · без отстъпка` : "без цена"}
+                                      {p.price != null ? `${bg(Number(p.price))} €` : "без цена"}
                                     </span>
                                   )}
                                 </span>
@@ -447,69 +471,84 @@ function OfferComposeModal({ live, onClose }: { live: boolean; onClose: () => vo
                     </ul>
                   ) : null}
                   <p className="mt-2 text-[11px] text-cream-faint">
-                    Показва се реалната отстъпка. −XX% се смята от продажната цена, не се пише на ръка.
+                    Снимката се пази точно — сцената се рисува около реалната бутилка.
                   </p>
                 </div>
               )}
             </div>
 
-            {/* Editable display name */}
+            {/* Name + optional headline */}
             {product ? (
-              <div>
-                <label className="mb-2.5 block text-[11px] font-semibold uppercase tracking-[0.14em] text-cream-faint">
-                  Име на картинката
-                </label>
-                <input
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="напр. Beluga Noble 1 л"
-                  className="h-9 w-full rounded-md border border-line-strong bg-surface px-3 text-sm text-cream focus:border-brass focus:outline-none"
-                />
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-2.5 block text-[11px] font-semibold uppercase tracking-[0.14em] text-cream-faint">
+                    Име върху снимката
+                  </label>
+                  <input
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="напр. Beluga Noble 1 л"
+                    className="h-9 w-full rounded-md border border-line-strong bg-surface px-3 text-sm text-cream focus:border-brass focus:outline-none"
+                  />
+                </div>
+                {needsHeadline ? (
+                  <div>
+                    <label className="mb-2.5 block text-[11px] font-semibold uppercase tracking-[0.14em] text-cream-faint">
+                      Заглавие (по избор)
+                    </label>
+                    <input
+                      value={headline}
+                      onChange={(e) => setHeadline(e.target.value)}
+                      placeholder="празно = първият ред от текста"
+                      className="h-9 w-full rounded-md border border-line-strong bg-surface px-3 text-sm text-cream focus:border-brass focus:outline-none"
+                    />
+                  </div>
+                ) : null}
               </div>
             ) : null}
 
-            {/* Badge style */}
-            <div>
-              <span className="mb-2.5 block text-[11px] font-semibold uppercase tracking-[0.14em] text-cream-faint">
-                Стил на баджа (−XX%)
-              </span>
-              <div className="grid grid-cols-3 gap-2">
-                {BADGES.map((b) => (
-                  <button
-                    key={b.id}
-                    type="button"
-                    onClick={() => setBadge(b.id)}
-                    aria-pressed={badge === b.id}
-                    className={cn(
-                      "flex flex-col items-center gap-1 rounded-lg border p-2 transition-colors cursor-pointer",
-                      badge === b.id
-                        ? "border-brass bg-brass/10"
-                        : "border-line-strong bg-surface hover:border-brass",
-                    )}
-                  >
-                    <span className="relative grid h-12 w-full place-items-center overflow-hidden rounded bg-gradient-to-br from-surface-3 to-surface-2">
-                      <BadgePreview badge={b.id} tone={tone} pct={offer?.pct ?? 29} save={offer?.save ?? 16} />
-                    </span>
-                    <span className="text-[11px] font-medium text-cream">{b.name}</span>
-                  </button>
-                ))}
+            {/* Badge picker (offer only) */}
+            {isOffer ? (
+              <div>
+                <span className="mb-2.5 block text-[11px] font-semibold uppercase tracking-[0.14em] text-cream-faint">
+                  Стил на баджа (−XX%)
+                </span>
+                <div className="grid grid-cols-3 gap-2">
+                  {BADGES.map((b) => (
+                    <button
+                      key={b.id}
+                      type="button"
+                      onClick={() => setBadge(b.id)}
+                      aria-pressed={badge === b.id}
+                      className={cn(
+                        "flex flex-col items-center gap-1 rounded-lg border p-2 transition-colors cursor-pointer",
+                        badge === b.id ? "border-brass bg-brass/10" : "border-line-strong bg-surface hover:border-brass",
+                      )}
+                    >
+                      <span className="relative grid h-12 w-full place-items-center overflow-hidden rounded bg-gradient-to-br from-surface-3 to-surface-2">
+                        <BadgePreview badge={b.id} tone={tone} pct={offer?.pct ?? 29} save={offer?.save ?? 16} />
+                      </span>
+                      <span className="text-[11px] font-medium text-cream">{b.name}</span>
+                    </button>
+                  ))}
+                </div>
+                <div className="mt-2 inline-flex overflow-hidden rounded-full border border-line-strong">
+                  {TONES.map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setTone(t.id)}
+                      className={cn(
+                        "px-3 py-1 text-[11px] font-semibold transition-colors cursor-pointer",
+                        tone === t.id ? "bg-brass text-white" : "bg-surface text-cream-muted hover:text-brass-strong",
+                      )}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
               </div>
-              <div className="mt-2 inline-flex overflow-hidden rounded-full border border-line-strong">
-                {TONES.map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => setTone(t.id)}
-                    className={cn(
-                      "px-3 py-1 text-[11px] font-semibold transition-colors cursor-pointer",
-                      tone === t.id ? "bg-brass text-white" : "bg-surface text-cream-muted hover:text-brass-strong",
-                    )}
-                  >
-                    {t.label}
-                  </button>
-                ))}
-              </div>
-            </div>
+            ) : null}
 
             {/* Caption */}
             <div>
@@ -533,7 +572,7 @@ function OfferComposeModal({ live, onClose }: { live: boolean; onClose: () => vo
                 onChange={(e) => setCaption(e.target.value)}
                 disabled={aiBusy}
                 rows={5}
-                placeholder="Първият ред става заглавие…"
+                placeholder="Първият ред става заглавие за Сцена/Разказ…"
                 className="min-h-28 w-full resize-y rounded-lg border border-line-strong bg-surface p-3.5 text-sm leading-relaxed text-cream focus:border-brass focus:outline-none disabled:opacity-60"
               />
               <div className="mt-1.5 text-right">
@@ -562,10 +601,7 @@ function OfferComposeModal({ live, onClose }: { live: boolean; onClose: () => vo
             </div>
 
             {error ? (
-              <div
-                role="alert"
-                className="flex items-start gap-2 rounded-lg border border-danger/30 bg-danger/5 p-3 text-xs text-cream-muted"
-              >
+              <div role="alert" className="flex items-start gap-2 rounded-lg border border-danger/30 bg-danger/5 p-3 text-xs text-cream-muted">
                 <Icons.x className="mt-0.5 size-3.5 shrink-0 text-danger" />
                 {error}
               </div>
@@ -574,9 +610,7 @@ function OfferComposeModal({ live, onClose }: { live: boolean; onClose: () => vo
 
           {/* Live preview */}
           <aside className="md:sticky md:top-0 md:self-start">
-            <div className="mb-3 text-center text-[11px] uppercase tracking-[0.12em] text-cream-faint">
-              Преглед
-            </div>
+            <div className="mb-3 text-center text-[11px] uppercase tracking-[0.12em] text-cream-faint">Преглед</div>
             <div className="mx-auto w-full max-w-[260px] overflow-hidden rounded-2xl border border-line-strong bg-surface shadow-xl">
               <div className="relative grid aspect-square place-items-center overflow-hidden bg-gradient-to-br from-surface-3 via-surface to-ink">
                 {product?.image ? (
@@ -584,23 +618,51 @@ function OfferComposeModal({ live, onClose }: { live: boolean; onClose: () => vo
                   <img src={product.image} alt="" className="absolute inset-0 size-full object-cover" />
                 ) : (
                   <div className="flex flex-col items-center gap-2 text-cream-faint">
-                    <Icons.tag className="size-5" />
+                    <Icons.image className="size-5" />
                     <span className="text-[11px]">Избери продукт</span>
                   </div>
                 )}
-                {product && offer ? (
+                {product ? (
                   <>
-                    <span className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/60 to-transparent" />
-                    <BadgePreview badge={badge} tone={tone} pct={offer.pct} save={offer.save} />
-                    <div className="absolute inset-x-3 bottom-3 text-right text-white">
-                      <div className="text-[8px] font-bold uppercase tracking-[0.16em] text-gold">
-                        Само тази седмица
-                      </div>
-                      <div className="display truncate text-sm font-bold">{name || product.name}</div>
-                      <div className="mt-0.5 flex items-baseline justify-end gap-1.5">
-                        <span className="text-[10px] text-white/60 line-through">{offer.oldStr}</span>
-                        <span className="display text-base font-bold">{offer.newStr}</span>
-                      </div>
+                    <span
+                      className={cn(
+                        "absolute inset-x-0 bottom-0 h-1/2",
+                        dark ? "bg-gradient-to-t from-black/65 to-transparent" : "bg-gradient-to-t from-white/80 to-transparent",
+                      )}
+                    />
+                    {isOffer && offer ? <BadgePreview badge={badge} tone={tone} pct={offer.pct} save={offer.save} /> : null}
+                    <div className={cn("absolute inset-x-3 bottom-3", dark ? "text-white" : "text-ink")}>
+                      {isOffer && offer ? (
+                        <div className="text-right">
+                          <div className="text-[8px] font-bold uppercase tracking-[0.16em] text-gold">Само тази седмица</div>
+                          <div className="display truncate text-sm font-bold">{name || product.name}</div>
+                          <div className="mt-0.5 flex items-baseline justify-end gap-1.5">
+                            <span className="text-[10px] text-white/60 line-through">{offer.oldStr}</span>
+                            <span className="display text-base font-bold">{offer.newStr}</span>
+                          </div>
+                        </div>
+                      ) : style === "vitrina" ? (
+                        <div className="flex items-end justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="display truncate text-sm font-bold">{name || product.name}</div>
+                            <div className="truncate text-[8px] font-semibold uppercase tracking-wide opacity-70">
+                              {product.category ?? ""}
+                            </div>
+                          </div>
+                          {product.price != null ? (
+                            <div className="display shrink-0 text-sm font-bold text-brass-strong">
+                              {bg(Number(product.discount_price ?? product.price))} €
+                            </div>
+                          ) : null}
+                        </div>
+                      ) : (
+                        <div>
+                          <div className="display line-clamp-2 text-sm font-bold leading-tight">{previewHeadline}</div>
+                          <div className="mt-1 truncate text-[8px] font-semibold uppercase tracking-wide opacity-80">
+                            {name || product.name}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </>
                 ) : null}
@@ -613,7 +675,7 @@ function OfferComposeModal({ live, onClose }: { live: boolean; onClose: () => vo
               </div>
             </div>
             <p className="mx-auto mt-3 max-w-[260px] text-center text-[10.5px] text-cream-faint">
-              Готовата снимка се рисува с реалния етикет и брандовия слой при генериране.
+              Прегледът е приблизителен. Готовата снимка се рисува с реалния етикет при генериране.
             </p>
           </aside>
         </div>
@@ -630,7 +692,7 @@ function OfferComposeModal({ live, onClose }: { live: boolean; onClose: () => vo
             </Button>
             <Button size="sm" onClick={generate} disabled={!canGen}>
               {genBusy ? <Icons.loader className="animate-spin" /> : <Icons.sparkles />}
-              {genBusy ? "Генерирам… ~1 мин" : "Генерирай офертата"}
+              {genBusy ? "Генерирам… ~1 мин" : "Генерирай"}
             </Button>
           </div>
         </footer>
