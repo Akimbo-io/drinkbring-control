@@ -129,7 +129,7 @@ export function CategorySelect({
       {open ? (
         <div
           className={cn(
-            "absolute z-30 mt-1 w-[min(20rem,80vw)] overflow-hidden rounded-lg",
+            "absolute right-0 z-30 mt-1 w-[min(20rem,calc(100vw-2rem))] overflow-hidden rounded-lg sm:left-0 sm:right-auto",
             "border border-line-strong bg-surface shadow-[0_12px_32px_-8px_oklch(0.3_0.02_40/0.25)]",
           )}
         >

@@ -763,7 +763,7 @@ export function VideoStudio({
           <div
             ref={panelRef}
             {...panelProps}
-            className="relative w-full max-w-sm overflow-hidden rounded-xl border border-line-strong bg-surface shadow-2xl"
+            className="relative max-h-[calc(100dvh-2rem)] w-full max-w-sm overflow-y-auto rounded-xl border border-line-strong bg-surface shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex h-12 items-center justify-between border-b border-line px-4">
@@ -779,7 +779,7 @@ export function VideoStudio({
               </div>
               <button
                 onClick={close}
-                className="cursor-pointer text-cream-faint transition-colors hover:text-cream"
+                className="grid size-10 shrink-0 -mr-3 cursor-pointer place-items-center text-cream-faint transition-colors hover:text-cream"
                 aria-label="Затвори"
               >
                 <Icons.x className="size-4" />
@@ -949,7 +949,7 @@ function SettingRow({
   return (
     <div
       className={cn(
-        "flex items-center gap-3 border-b border-line py-3.5",
+        "flex flex-wrap items-center gap-3 border-b border-line py-3.5",
         first && "pt-0",
       )}
     >
@@ -983,7 +983,7 @@ function ToggleSwitch({
       aria-label={label}
       onClick={() => onChange(!on)}
       className={cn(
-        "relative h-6 w-[42px] shrink-0 cursor-pointer rounded-full border-none transition-colors",
+        "relative h-6 w-[42px] shrink-0 cursor-pointer rounded-full border-none transition-colors before:absolute before:-inset-2 before:content-['']",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass focus-visible:ring-offset-2 focus-visible:ring-offset-ink",
         on ? "bg-success" : "bg-line-strong",
       )}

@@ -192,11 +192,6 @@ export function PriceMonitor({
     setConveyor({ queue: suggestions, index });
   };
 
-  const openApplyAll = () => {
-    if (suggestions.length === 0) return;
-    setConveyor({ queue: suggestions, index: 0 });
-  };
-
   // The stage filter runs on the SERVER (it needs the whole set, not just this
   // page), so here we only apply the in-stage text filter over the loaded rows.
   const staged = React.useMemo(() => {
@@ -223,7 +218,8 @@ export function PriceMonitor({
 
   return (
     <>
-      {/* ── header (.phead): text left, ONE primary CTA + secondaries right ── */}
+      {/* ── header (.phead): text left, secondary actions right. Applying a
+          suggested price happens per-row (the filled "Приложи" in each row). ── */}
       <header className="flex flex-col gap-4 border-b border-line/70 pb-5 sm:flex-row sm:items-end sm:justify-between">
         <div className="max-w-2xl space-y-2">
           <p className="text-[11px] uppercase tracking-[0.18em] text-brass">
@@ -239,14 +235,6 @@ export function PriceMonitor({
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <DownloadCsvButton rows={csvRows} />
           <RefreshPricesButton />
-          <Button
-            size="sm"
-            onClick={openApplyAll}
-            disabled={suggestions.length === 0}
-            aria-label={`Приложи препоръките (${suggestions.length})`}
-          >
-            <Icons.check /> Приложи препоръките ({suggestions.length})
-          </Button>
         </div>
       </header>
 
@@ -338,21 +326,22 @@ export function PriceMonitor({
                 <SortableTh label="Продукт" sortKey="name" sort={sort} onToggle={toggle} />
                 <SortableTh label="Нашата цена" sortKey="our" align="right" sort={sort} onToggle={toggle} />
                 <SortableTh label="Най-ниска у конкурент" sortKey="lowest" align="right" sort={sort} onToggle={toggle} />
-                <Th scope="col">Магазин</Th>
+                <Th scope="col" className="hidden md:table-cell">Магазин</Th>
                 <SortableTh
                   label="Съвпадение"
                   sortKey="confidence"
                   align="center"
                   sort={sort}
                   onToggle={toggle}
+                  className="hidden md:table-cell"
                   hint="Колко добре офертата на конкурента съвпада с нашия продукт (същата марка и обем). По-висок процент означава по-надеждно сравнение на цената. Подредено с най-сигурните най-отгоре."
                 />
-                <Th scope="col" className="text-right">
+                <Th scope="col" className="hidden text-right md:table-cell">
                   Пазар ср·макс
                 </Th>
                 <SortableTh label="Разлика" sortKey="diff" align="right" sort={sort} onToggle={toggle} />
-                <Th scope="col">Тренд 7 дни</Th>
-                <Th scope="col" className="text-right">
+                <Th scope="col" className="hidden md:table-cell">Тренд 7 дни</Th>
+                <Th scope="col" className="hidden text-right md:table-cell">
                   Позиция
                 </Th>
                 <Th scope="col" className="text-right">
@@ -468,8 +457,13 @@ export function PriceMonitor({
                       ) : (
                         eur(lowest)
                       )}
+                      {shopLabel !== "—" ? (
+                        <div className="mt-0.5 text-[11px] text-cream-faint md:hidden">
+                          {shopLabel}
+                        </div>
+                      ) : null}
                     </Td>
-                    <Td>
+                    <Td className="hidden md:table-cell">
                       {r.lowestShopUrl ? (
                         <a
                           href={r.lowestShopUrl}
@@ -487,7 +481,7 @@ export function PriceMonitor({
                         </span>
                       )}
                     </Td>
-                    <Td className="text-center">
+                    <Td className="hidden text-center md:table-cell">
                       {r.matchConfidence != null ? (
                         <Badge tone={confTone} className="tabular-nums">
                           {Math.round(conf * 100)}%
@@ -496,7 +490,7 @@ export function PriceMonitor({
                         <span className="text-cream-faint">—</span>
                       )}
                     </Td>
-                    <Td className="text-right font-mono text-[12px] tabular-nums text-cream-faint">
+                    <Td className="hidden text-right font-mono text-[12px] tabular-nums text-cream-faint md:table-cell">
                       {r.marketAvg != null && r.marketMax != null ? (
                         <span title={`Средна и най-висока сред ${compsCount} конкурентни оферти`}>
                           {r.marketAvg.toFixed(2)} · {r.marketMax.toFixed(2)}
@@ -524,13 +518,13 @@ export function PriceMonitor({
                         <span className="text-cream-faint">—</span>
                       )}
                     </Td>
-                    <Td>
+                    <Td className="hidden md:table-cell">
                       <Sparkline
                         trend={r.trend7d}
                         fallback={<TrendLine label="7д" trend={r.trend7d} />}
                       />
                     </Td>
-                    <Td className="text-right">
+                    <Td className="hidden text-right md:table-cell">
                       <span className="inline-flex items-baseline justify-end gap-1 whitespace-nowrap tabular-nums">
                         <span
                           className={
@@ -552,7 +546,7 @@ export function PriceMonitor({
                           <Icons.check className="size-3" aria-hidden /> приложена
                         </Badge>
                       ) : (
-                        <div className="inline-flex items-center justify-end gap-1.5">
+                        <div className="inline-flex items-center justify-end gap-2.5 lg:gap-1.5">
                           {eligible ? (
                             <Button
                               size="sm"
@@ -592,7 +586,7 @@ export function PriceMonitor({
                               }
                               title="Грешно съвпадение — различен продукт"
                               aria-label={`Маркирай съвпадението за ${r.productName} от ${shopLabel} като грешно`}
-                              className="grid size-8 shrink-0 place-items-center rounded-md text-cream-faint transition-colors hover:bg-oxblood/10 hover:text-oxblood-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass/60"
+                              className="grid size-10 lg:size-8 shrink-0 place-items-center rounded-md text-cream-faint transition-colors hover:bg-oxblood/10 hover:text-oxblood-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass/60"
                             >
                               <Icons.flag className="size-3.5" aria-hidden />
                             </button>
@@ -606,6 +600,13 @@ export function PriceMonitor({
             </TBody>
           </Table>
         )}
+        {sorted.length > 0 ? (
+          <p className="hidden border-t border-line/70 px-4 py-2.5 text-[11.5px] leading-relaxed text-cream-faint md:block lg:hidden">
+            Съвпадение показва колко добре офертата на конкурента съвпада с
+            нашия продукт (същата марка и обем). По-висок процент означава
+            по-надеждно сравнение на цената.
+          </p>
+        ) : null}
       </div>
       )}
 

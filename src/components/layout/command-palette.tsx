@@ -303,7 +303,7 @@ export function CommandPalette() {
         aria-haspopup="dialog"
         aria-label="Търсене"
         className={cn(
-          "sm:hidden inline-flex size-9 items-center justify-center rounded-md",
+          "sm:hidden inline-flex size-10 -m-0.5 items-center justify-center rounded-md",
           "text-cream-muted hover:text-cream hover:bg-surface-2 cursor-pointer",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass/60",
         )}
@@ -326,7 +326,7 @@ export function CommandPalette() {
             className={cn(
               "mx-auto mt-[10vh] w-[calc(100%-2rem)] max-w-xl",
               "rounded-lg border border-line bg-ink-2 shadow-2xl",
-              "flex max-h-[70vh] flex-col overflow-hidden",
+              "flex max-h-[70dvh] flex-col overflow-hidden",
             )}
           >
             <h2 id={TITLE_ID} className="sr-only">
@@ -421,7 +421,7 @@ export function CommandPalette() {
               ) : null}
             </div>
 
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 sm:gap-4 border-t border-line px-4 py-2 text-[10px] sm:text-[11px] text-cream-faint">
+            <div className="hidden sm:flex flex-wrap items-center gap-x-3 gap-y-1 sm:gap-4 border-t border-line px-4 py-2 text-[10px] sm:text-[11px] text-cream-faint">
               <span className="whitespace-nowrap">↑↓ — придвижване</span>
               <span className="whitespace-nowrap">
                 {activeItem?.kind === "product"

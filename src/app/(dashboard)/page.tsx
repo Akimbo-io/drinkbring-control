@@ -4,20 +4,20 @@ import { Button } from "@/components/ui/button";
 import { Icons } from "@/components/ui/icons";
 import { eur } from "@/lib/format";
 import { getProducts, getProductDescriptionStatus } from "@/lib/products";
-import { getBlogInReviewCount, getPulsePriceMetrics } from "@/lib/pulse-metrics";
+import { getBlogPendingCount, getPulsePriceMetrics } from "@/lib/pulse-metrics";
 import { getSocialPosts } from "@/lib/social";
 import { getPendingPushCount } from "@/lib/push";
 import { getAuthUser } from "@/lib/auth";
 
 export default async function PulsePage() {
-  const [productPage, priceMetrics, posts, descStatus, pendingPush, blogInReview, user] =
+  const [productPage, priceMetrics, posts, descStatus, pendingPush, blogPending, user] =
     await Promise.all([
       getProducts({ limit: 1 }),
       getPulsePriceMetrics(),
       getSocialPosts(4),
       getProductDescriptionStatus(),
       getPendingPushCount(),
-      getBlogInReviewCount(),
+      getBlogPendingCount(),
       getAuthUser(),
     ]);
 
@@ -74,7 +74,7 @@ export default async function PulsePage() {
       Icon: Icons.pen,
       label: "Блог статии",
       sub: "SEO чернови, готови за публикуване",
-      count: blogInReview,
+      count: blogPending,
     },
   ];
 
@@ -152,7 +152,7 @@ export default async function PulsePage() {
             Сега · най-важното
           </div>
           <div className="p-5 sm:p-6">
-            <div className="flex items-start justify-between gap-5">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between sm:gap-5">
               <div>
                 <h2 className="display text-[20px] sm:text-[22px] font-bold leading-tight text-cream">
                   {undercut.toLocaleString("bg-BG")} продукта под конкурент
@@ -162,7 +162,7 @@ export default async function PulsePage() {
                   нищо не тръгва без теб.
                 </p>
               </div>
-              <div className="shrink-0 text-right">
+              <div className="shrink-0 sm:text-right">
                 <div className="display text-[40px] sm:text-[46px] font-bold leading-none text-brass tabular-nums">
                   {undercut.toLocaleString("bg-BG")}
                 </div>
@@ -181,7 +181,7 @@ export default async function PulsePage() {
             {spot ? (
               <div className="mt-4 overflow-hidden rounded-lg border border-line">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 bg-ink px-3.5 py-3 text-[13px]">
-                  <span className="font-semibold text-cream">{spot.productName}</span>
+                  <span className="min-w-0 max-w-full break-words font-semibold text-cream">{spot.productName}</span>
                   <span className="font-mono text-xs font-semibold text-cream tabular-nums">
                     {eur(spot.ourPrice)}
                   </span>

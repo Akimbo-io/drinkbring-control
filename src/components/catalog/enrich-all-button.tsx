@@ -179,12 +179,12 @@ export function EnrichAllButton({
 
   return (
     <>
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         {running ? (
           <span
             role="status"
             aria-live="polite"
-            className="text-[11px] text-cream-faint mono-num whitespace-nowrap"
+            className="min-w-0 text-[11px] text-cream-faint mono-num sm:whitespace-nowrap"
           >
             {processed.toLocaleString("bg-BG")} от{" "}
             {target.toLocaleString("bg-BG")}

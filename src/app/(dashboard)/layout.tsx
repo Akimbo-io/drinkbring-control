@@ -51,7 +51,12 @@ export default async function DashboardLayout({
           className="z-[1]"
         />
         <div className="relative z-[1] flex flex-1 flex-col min-w-0">
-          <Topbar userEmail={userEmail} counts={queueCounts} liveMode={liveMode} />
+          <Topbar
+            userEmail={userEmail}
+            counts={queueCounts}
+            liveMode={liveMode}
+            canToggleMode={canToggleMode}
+          />
           <main
             id="sadarzhanie"
             tabIndex={-1}

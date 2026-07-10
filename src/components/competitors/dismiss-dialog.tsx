@@ -114,10 +114,10 @@ export function DismissDialog({
       <div
         ref={panelRef}
         {...panelProps}
-        className="relative w-full max-w-md rounded-xl border border-line-strong bg-ink-2 shadow-2xl overflow-hidden"
+        className="relative w-full max-w-md max-h-[90dvh] flex flex-col rounded-xl border border-line-strong bg-ink-2 shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <header className="flex items-center justify-between gap-3 border-b border-line px-5 h-14">
+        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-line px-5 h-14">
           <div className="flex items-center gap-3 min-w-0">
             <Icons.eyeOff className="size-4 text-brass shrink-0" aria-hidden />
             <div id={titleId} className="text-sm text-cream truncate">
@@ -131,13 +131,13 @@ export function DismissDialog({
             }}
             disabled={busy}
             aria-label="Затвори"
-            className="rounded p-1 text-cream-faint hover:text-cream transition-colors cursor-pointer disabled:opacity-40"
+            className="grid size-10 shrink-0 place-items-center sm:size-auto rounded p-1 text-cream-faint hover:text-cream transition-colors cursor-pointer disabled:opacity-40"
           >
             <Icons.x className="size-5" aria-hidden />
           </button>
         </header>
 
-        <div className="p-5 space-y-4">
+        <div className="flex-1 overflow-y-auto p-5 space-y-4">
           <p className="text-xs text-cream-muted leading-relaxed">
             {isWrongMatch ? (
               <>
@@ -222,7 +222,7 @@ export function DismissDialog({
           ) : null}
         </div>
 
-        <footer className="border-t border-line px-5 py-3 flex items-center justify-end gap-2">
+        <footer className="border-t border-line px-5 py-3 flex shrink-0 items-center justify-end gap-2">
           <Button variant="ghost" size="sm" onClick={onClose} disabled={busy}>
             Откажи
           </Button>

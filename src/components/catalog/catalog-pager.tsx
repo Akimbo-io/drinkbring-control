@@ -88,7 +88,7 @@ export function CatalogPager({
       </p>
 
       {totalPages > 1 ? (
-        <nav aria-label="Страници" className="flex items-center gap-1">
+        <nav aria-label="Страници" className="flex flex-wrap items-center justify-end gap-1">
           <PageLink
             href={href(page - 1)}
             disabled={!hasPrev}

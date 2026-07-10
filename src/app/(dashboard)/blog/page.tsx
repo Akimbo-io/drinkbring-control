@@ -39,7 +39,7 @@ export default async function BlogPage() {
       {/* Centered editorial masthead. The primary CTA sits top-right while the
           eyebrow/title/subtitle are centered, so it can't be PageHeader. */}
       <header className="relative pb-6">
-        <div className="absolute right-0 top-0">
+        <div className="mb-3 flex justify-end sm:absolute sm:right-0 sm:top-0 sm:mb-0">
           <NewArticleButton />
         </div>
         <div className="mx-auto max-w-2xl pt-1 text-center sm:pt-0">

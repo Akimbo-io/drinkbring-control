@@ -70,11 +70,11 @@ export function GenerateDigestButton() {
   }
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex flex-wrap items-center justify-end gap-2">
       {error ? (
         <span
           role="alert"
-          className="text-[11px] text-danger max-w-[18rem] truncate"
+          className="w-full text-right text-[11px] text-danger sm:w-auto sm:max-w-[18rem] sm:truncate sm:text-left"
           title={error}
         >
           {error}

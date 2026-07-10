@@ -24,18 +24,18 @@ export function DeleteJobButton({ jobId }: { jobId: string }) {
 
   if (confirming) {
     return (
-      <span className="flex items-center gap-2">
+      <span className="flex items-center gap-4 sm:gap-2">
         <button
           onClick={handleDelete}
           disabled={pending}
-          className="text-[11px] text-danger hover:underline disabled:opacity-50 cursor-pointer"
+          className="px-1.5 py-2.5 -mx-1.5 -my-2.5 text-[11px] text-danger hover:underline disabled:opacity-50 cursor-pointer"
         >
           {pending ? "Изтрива…" : "Потвърди"}
         </button>
         {!pending && (
           <button
             onClick={() => setConfirming(false)}
-            className="text-[11px] text-cream-faint hover:text-cream cursor-pointer"
+            className="px-1.5 py-2.5 -mx-1.5 -my-2.5 text-[11px] text-cream-faint hover:text-cream cursor-pointer"
           >
             Откажи
           </button>
@@ -47,7 +47,7 @@ export function DeleteJobButton({ jobId }: { jobId: string }) {
   return (
     <button
       onClick={() => setConfirming(true)}
-      className="inline-flex items-center gap-1 text-[11px] text-cream-faint hover:text-danger transition-colors cursor-pointer"
+      className="inline-flex items-center gap-1 px-1.5 py-2.5 -mx-1.5 -my-2.5 text-[11px] text-cream-faint hover:text-danger transition-colors cursor-pointer"
       aria-label="Изтрий видеото"
     >
       <Icons.trash className="size-3" />

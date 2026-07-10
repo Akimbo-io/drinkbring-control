@@ -144,7 +144,7 @@ export default async function StudioPage() {
                         href={j.video_url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-[11px] text-brass hover:underline"
+                        className="inline-flex items-center gap-1 px-1.5 py-2.5 -mx-1.5 -my-2.5 text-[11px] text-brass hover:underline"
                       >
                         <Icons.playCircle className="size-3" />
                         Виж
@@ -152,7 +152,7 @@ export default async function StudioPage() {
                       <a
                         href={j.video_url}
                         download
-                        className="inline-flex items-center gap-1 text-[11px] text-cream-muted hover:text-cream"
+                        className="inline-flex items-center gap-1 px-1.5 py-2.5 -mx-1.5 -my-2.5 text-[11px] text-cream-muted hover:text-cream"
                       >
                         <Icons.download className="size-3" />
                         Свали

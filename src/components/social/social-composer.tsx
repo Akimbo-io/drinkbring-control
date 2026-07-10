@@ -314,7 +314,7 @@ function SocialComposeModal({
           <button
             onClick={onClose}
             aria-label="Затвори"
-            className="text-cream-faint transition-colors hover:text-cream cursor-pointer"
+            className="p-2.5 -m-2.5 text-cream-faint transition-colors hover:text-cream cursor-pointer"
           >
             <Icons.x className="size-5" />
           </button>
@@ -342,7 +342,7 @@ function SocialComposeModal({
                       onClick={() => toggleChannel(c.value)}
                       aria-pressed={on}
                       className={cn(
-                        "inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer",
+                        "inline-flex min-h-10 items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer sm:min-h-0",
                         on
                           ? "border-brass/50 bg-brass/10 text-brass-strong"
                           : "border-line-strong bg-surface text-cream-muted hover:border-brass hover:text-brass-strong",
@@ -483,7 +483,7 @@ function SocialComposeModal({
                   onClick={aiWrite}
                   disabled={aiBusy || !product}
                   title={!product ? "Прикачи продукт, за да напише AI" : undefined}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-brass transition-colors hover:text-brass-strong disabled:cursor-not-allowed disabled:text-cream-faint cursor-pointer"
+                  className="-my-2 inline-flex items-center gap-1.5 py-2 text-xs font-semibold text-brass transition-colors hover:text-brass-strong disabled:cursor-not-allowed disabled:text-cream-faint cursor-pointer"
                 >
                   {aiBusy ? (
                     <Icons.loader className="size-3.5 animate-spin" />
@@ -493,6 +493,11 @@ function SocialComposeModal({
                   {caption.trim() ? "Пренапиши с AI" : "Напиши с AI"}
                 </button>
               </div>
+              {!product ? (
+                <p className="mb-2 text-[11px] text-cream-faint sm:hidden">
+                  Прикачи продукт, за да напише AI.
+                </p>
+              ) : null}
               <textarea
                 ref={captionRef}
                 id={`${captionLabelId}-ta`}
@@ -531,7 +536,7 @@ function SocialComposeModal({
                       onClick={() => addHashtag(tag)}
                       aria-pressed={used}
                       className={cn(
-                        "rounded-full border px-3 py-1 text-xs transition-colors cursor-pointer",
+                        "inline-flex min-h-10 items-center rounded-full border px-3 py-1 text-xs transition-colors cursor-pointer sm:min-h-0",
                         used
                           ? "border-brass/40 bg-brass/10 text-brass-strong"
                           : "border-line-strong bg-surface text-cream-muted hover:border-brass hover:text-brass-strong",

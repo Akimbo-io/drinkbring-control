@@ -182,7 +182,7 @@ export function QuarantineStrip({ rows }: { rows: PriceOutlier[] }) {
                 {o.hint} <span className="text-cream-faint">· {o.shopName}</span>
               </p>
 
-              <div className="ms-auto flex items-center gap-2">
+              <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
                 {/* Local acknowledge only — see component header. */}
                 <button
                   type="button"
@@ -190,7 +190,7 @@ export function QuarantineStrip({ rows }: { rows: PriceOutlier[] }) {
                   disabled={busy != null}
                   title="Скрий за тази сесия (не се запазва)"
                   aria-label={`Потвърди ${o.productName} за тази сесия`}
-                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md px-2.5 text-[12px] font-medium text-cream-muted transition-colors hover:bg-surface-2 hover:text-cream focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass/60 disabled:opacity-50"
+                  className="inline-flex min-h-11 lg:min-h-[36px] items-center gap-1.5 rounded-md px-2.5 text-[12px] font-medium text-cream-muted transition-colors hover:bg-surface-2 hover:text-cream focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass/60 disabled:opacity-50"
                 >
                   <Icons.check className="size-3.5" aria-hidden /> Потвърди
                 </button>
@@ -200,7 +200,7 @@ export function QuarantineStrip({ rows }: { rows: PriceOutlier[] }) {
                   disabled={busy != null}
                   title="Различен продукт — премахни от сравнението и не свързвай повече"
                   aria-label={`Маркирай ${o.productName} от ${o.shopName} като грешно съвпадение`}
-                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md px-2.5 text-[12px] font-medium text-oxblood-strong transition-colors hover:bg-oxblood/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass/60 disabled:opacity-50"
+                  className="inline-flex min-h-11 lg:min-h-[36px] items-center gap-1.5 rounded-md px-2.5 text-[12px] font-medium text-oxblood-strong transition-colors hover:bg-oxblood/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass/60 disabled:opacity-50"
                 >
                   {busy === k ? (
                     <Icons.loader className="size-3.5 animate-spin" aria-hidden />
@@ -215,7 +215,7 @@ export function QuarantineStrip({ rows }: { rows: PriceOutlier[] }) {
                   disabled={busy != null}
                   title="Скрий само от предложенията (цената остава в сравнението)"
                   aria-label={`Пренебрегни ${o.productName} от ${o.shopName}`}
-                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md px-2.5 text-[12px] font-medium text-cream-muted transition-colors hover:bg-surface-2 hover:text-cream focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass/60 disabled:opacity-50"
+                  className="inline-flex min-h-11 lg:min-h-[36px] items-center gap-1.5 rounded-md px-2.5 text-[12px] font-medium text-cream-muted transition-colors hover:bg-surface-2 hover:text-cream focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass/60 disabled:opacity-50"
                 >
                   {busy === k ? (
                     <Icons.loader className="size-3.5 animate-spin" aria-hidden />

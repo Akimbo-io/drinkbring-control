@@ -12,12 +12,15 @@ export function Topbar({
   userEmail,
   counts,
   liveMode = false,
+  canToggleMode = false,
 }: {
   userEmail?: string | null;
   /** Live approval-queue counts, forwarded to the mobile drawer badges. */
   counts?: NavCounts;
   /** Master test/live state (app_settings.live_mode), shown as a status pill. */
   liveMode?: boolean;
+  /** True for active owners, makes the drawer's Режим chip a real switch. */
+  canToggleMode?: boolean;
 }) {
   return (
     <header
@@ -27,7 +30,7 @@ export function Topbar({
       )}
     >
       <div className="h-full px-4 sm:px-6 flex items-center gap-3">
-        <MobileNav counts={counts} />
+        <MobileNav counts={counts} liveMode={liveMode} canToggleMode={canToggleMode} />
         <CommandPalette />
         <div className="ml-auto flex items-center gap-2 sm:gap-3">
           {/* Status pill, not a switch — deep-links to the mode card in
@@ -37,7 +40,7 @@ export function Topbar({
             title="Смяната на режима става от Настройки"
             aria-label={`Режим: ${liveMode ? "на живо" : "тренировка"}. Смяната става от Настройки.`}
             className={cn(
-              "hidden sm:inline-flex items-center gap-2 rounded-md border px-3 py-1.5",
+              "inline-flex min-h-10 items-center gap-2 rounded-md border px-3.5 py-2 sm:min-h-0 sm:px-3 sm:py-1.5",
               "font-mono text-[11px] font-semibold uppercase tracking-[0.08em]",
               "transition-colors",
               liveMode
@@ -46,7 +49,7 @@ export function Topbar({
             )}
           >
             <span className="size-[7px] rounded-full bg-current" aria-hidden />
-            {liveMode ? "На живо" : "Тренировка"}
+            <span className="hidden sm:inline">{liveMode ? "На живо" : "Тренировка"}</span>
           </Link>
           <AccountMenu userEmail={userEmail} />
         </div>

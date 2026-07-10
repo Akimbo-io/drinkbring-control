@@ -59,7 +59,7 @@ export function PricePager({
     return qs ? `?${qs}` : "?";
   };
   const cell =
-    "inline-flex min-w-[32px] h-8 items-center justify-center rounded-lg border px-2 text-[12.5px] font-semibold tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass/60";
+    "inline-flex min-w-10 h-10 sm:min-w-[32px] sm:h-8 items-center justify-center rounded-lg border px-2 text-[12.5px] font-semibold tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass/60";
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-4 px-0.5 py-1">

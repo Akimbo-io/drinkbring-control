@@ -195,7 +195,7 @@ export function MembersManager({
               <Th>Член</Th>
               <Th>Роля</Th>
               <Th>Статус</Th>
-              <Th>Последен вход</Th>
+              <Th className="hidden md:table-cell">Последен вход</Th>
               <Th>
                 <span className="sr-only">Действия</span>
               </Th>
@@ -226,7 +226,7 @@ export function MembersManager({
                       {m.active ? "активен" : "спрян"}
                     </Badge>
                   </Td>
-                  <Td className="whitespace-nowrap text-xs text-cream-muted">
+                  <Td className="hidden whitespace-nowrap text-xs text-cream-muted md:table-cell">
                     {formatWhen(m.lastSignInAt)}
                   </Td>
                   <Td className="text-right">

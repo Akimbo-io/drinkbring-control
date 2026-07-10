@@ -10,7 +10,7 @@ export const Input = React.forwardRef<
       type={type}
       ref={ref}
       className={cn(
-        "flex h-10 w-full rounded-md border border-line bg-ink-2 px-3 py-2 text-sm",
+        "flex h-10 w-full rounded-md border border-line bg-ink-2 px-3 py-2 text-base sm:text-sm",
         "text-cream placeholder:text-cream-faint",
         "transition-colors duration-150",
         "hover:border-line-strong",
@@ -33,7 +33,7 @@ export const Textarea = React.forwardRef<
     <textarea
       ref={ref}
       className={cn(
-        "flex min-h-24 w-full rounded-md border border-line bg-ink-2 px-3 py-2 text-sm",
+        "flex min-h-24 w-full rounded-md border border-line bg-ink-2 px-3 py-2 text-base sm:text-sm",
         "text-cream placeholder:text-cream-faint",
         "transition-colors duration-150",
         "hover:border-line-strong",

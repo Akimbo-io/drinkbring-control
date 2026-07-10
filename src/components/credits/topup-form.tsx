@@ -73,7 +73,7 @@ export function TopUpForm() {
             key={amount}
             type="button"
             onClick={() => setEur(String(amount))}
-            className="rounded-md border border-line bg-surface px-3 py-1.5 text-xs font-medium text-cream-muted transition-colors hover:border-brass/50 hover:text-cream"
+            className="inline-flex min-h-10 items-center justify-center rounded-md border border-line bg-surface px-3.5 py-1.5 text-xs font-medium text-cream-muted transition-colors hover:border-brass/50 hover:text-cream lg:min-h-0 lg:px-3"
           >
             €{amount}
           </button>

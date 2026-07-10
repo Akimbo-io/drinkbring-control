@@ -242,7 +242,7 @@ export function LogFeed({
               onClick={() => setFilter(f.value)}
               aria-pressed={filter === f.value}
               className={cn(
-                "inline-flex items-center gap-1.5 rounded-[7px] px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer",
+                "inline-flex min-h-10 items-center gap-1.5 rounded-[7px] px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer lg:min-h-0",
                 filter === f.value
                   ? "bg-cream font-semibold text-white"
                   : "text-cream-muted hover:text-cream",
@@ -268,7 +268,7 @@ export function LogFeed({
             <select
               value={who}
               onChange={(e) => setWho(e.target.value)}
-              className="rounded-md border border-line bg-surface/40 px-2 py-1.5 text-xs text-cream hover:border-line-strong focus:border-brass focus:outline-none cursor-pointer"
+              className="min-h-10 rounded-md border border-line bg-surface/40 px-2 py-1.5 text-xs text-cream hover:border-line-strong focus:border-brass focus:outline-none cursor-pointer lg:min-h-0"
             >
               <option value="all">Всички хора</option>
               {people.map((p) => (
@@ -369,7 +369,7 @@ export function LogFeed({
                   } else if (entry.after) {
                     detail = (
                       <span
-                        className="min-w-0 truncate text-cream-faint"
+                        className="min-w-0 line-clamp-2 text-cream-faint sm:line-clamp-1"
                         title={entry.after}
                       >
                         {entry.after}
@@ -460,7 +460,7 @@ export function LogFeed({
                                 href={entry.url}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 font-medium text-brass underline-offset-2 hover:underline"
+                                className="inline-flex items-center gap-1 py-2.5 -my-2.5 font-medium text-brass underline-offset-2 hover:underline"
                               >
                                 Виж детайли
                                 <Icons.chevronRight className="size-3" aria-hidden />

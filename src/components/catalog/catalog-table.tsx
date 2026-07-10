@@ -291,7 +291,7 @@ export function CatalogTable({
                   />
                   <th
                     scope="col"
-                    className="sticky top-0 z-10 border-b border-line bg-ink px-3.5 py-3 text-left text-[10.5px] font-semibold uppercase tracking-[0.1em] text-cream-faint"
+                    className="sticky top-0 z-10 hidden border-b border-line bg-ink px-3.5 py-3 text-left text-[10.5px] font-semibold uppercase tracking-[0.1em] text-cream-faint md:table-cell"
                   >
                     Категория
                   </th>
@@ -317,6 +317,7 @@ export function CatalogTable({
                     dir={sortDir}
                     ariaSort={ariaSort("updated")}
                     onClick={() => toggleSort("updated")}
+                    className="hidden md:table-cell"
                   />
                   {selectable || enrichable ? (
                     <th
@@ -370,7 +371,7 @@ export function CatalogTable({
                           </div>
                         </div>
                       </td>
-                      <td className="px-3.5 py-2.5 align-middle text-cream-faint">
+                      <td className="hidden px-3.5 py-2.5 align-middle text-cream-faint md:table-cell">
                         {row.category ?? "—"}
                       </td>
                       <td className="px-3.5 py-2.5 align-middle text-right font-semibold text-cream tabular-nums">
@@ -381,7 +382,7 @@ export function CatalogTable({
                           <AiBadge status={status} />
                         </td>
                       ) : null}
-                      <td className="px-3.5 py-2.5 align-middle text-cream-faint tabular-nums">
+                      <td className="hidden px-3.5 py-2.5 align-middle text-cream-faint tabular-nums md:table-cell">
                         {relTime(row.updatedAt)}
                       </td>
                       {selectable || enrichable ? (
@@ -434,6 +435,7 @@ function SortableTh({
   dir,
   ariaSort,
   onClick,
+  className,
 }: {
   label: string;
   align?: "left" | "right";
@@ -441,6 +443,7 @@ function SortableTh({
   dir: SortDir;
   ariaSort: React.AriaAttributes["aria-sort"];
   onClick: () => void;
+  className?: string;
 }) {
   return (
     <th
@@ -450,13 +453,14 @@ function SortableTh({
         "sticky top-0 z-10 border-b border-line bg-ink px-3.5 py-3 text-[10.5px] font-semibold uppercase tracking-[0.1em]",
         align === "right" ? "text-right" : "text-left",
         active ? "text-cream" : "text-cream-faint",
+        className,
       )}
     >
       <button
         type="button"
         onClick={onClick}
         className={cn(
-          "inline-flex items-center gap-1.5 uppercase tracking-[0.1em] hover:text-cream-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass rounded",
+          "-mx-2 -my-3 inline-flex items-center gap-1.5 px-2 py-3 uppercase tracking-[0.1em] hover:text-cream-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass rounded",
           align === "right" ? "flex-row-reverse" : "",
         )}
       >
@@ -495,7 +499,7 @@ function CheckBox({
       aria-label={label}
       onClick={onChange}
       className={cn(
-        "grid size-[18px] place-items-center rounded-[5px] border-[1.5px] transition-colors",
+        "relative grid size-[18px] place-items-center rounded-[5px] border-[1.5px] transition-colors before:absolute before:-inset-3 before:content-['']",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass focus-visible:ring-offset-1",
         state === "empty"
           ? "border-line-strong bg-surface-2 hover:border-cream-faint"

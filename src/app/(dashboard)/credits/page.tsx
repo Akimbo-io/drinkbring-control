@@ -66,7 +66,7 @@ export default async function CreditsPage() {
       {/* ===================== BALANCE + TOP-UP ===================== */}
       <Card aria-labelledby="balance-h">
         <CardHeader className="border-b border-line">
-          <div className="flex items-center gap-3.5">
+          <div className="flex flex-wrap items-center gap-3.5">
             <span
               className={
                 low
@@ -84,7 +84,7 @@ export default async function CreditsPage() {
             </div>
             <div className="ml-auto text-right">
               {configured ? (
-                <div className="display text-3xl font-medium tabular-nums text-cream">
+                <div className="display whitespace-nowrap text-3xl font-medium tabular-nums text-cream">
                   {formatEur(balance)}
                 </div>
               ) : (

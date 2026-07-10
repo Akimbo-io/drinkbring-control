@@ -22,21 +22,25 @@ import { EmptyState } from "@/components/ui/empty";
 import { ArticleCard } from "@/components/blog/article-card";
 import type { BlogPostRow } from "@/lib/blog";
 
-type Segment = "all" | "draft" | "in_review" | "published";
+type Segment = "all" | "draft" | "published";
 
 const TABS: { value: Segment; label: string }[] = [
   { value: "all", label: "Всички" },
   { value: "draft", label: "Чернови" },
-  { value: "in_review", label: "За преглед" },
   { value: "published", label: "Публикувани" },
 ];
 
 const SEGMENT_LABEL: Record<Segment, string> = {
   all: "Всички",
   draft: "Чернови",
-  in_review: "За преглед",
   published: "Публикувани",
 };
+
+/** The review step was retired — a post is either a draft or published. Any
+ *  legacy "in_review" row folds into Чернови so it's never orphaned. */
+function bucketOf(status: BlogPostRow["status"]): "draft" | "published" {
+  return status === "published" ? "published" : "draft";
+}
 
 export function BlogQueue({
   posts,
@@ -53,23 +57,21 @@ export function BlogQueue({
    *  column so the real per-status counts/search stay in one client component. */
   rail: React.ReactNode;
 }) {
-  // Live per-status counts over the loaded slice. (Публикувани here = published
-  // rows in the loaded window, so the four counts stay internally consistent:
-  // Всички = Чернови + За преглед + Публикувани.)
+  // Live per-status counts over the loaded slice, so the three counts stay
+  // internally consistent: Всички = Чернови + Публикувани.
   const counts = React.useMemo(() => {
     const c: Record<Segment, number> = {
       all: posts.length,
       draft: 0,
-      in_review: 0,
       published: 0,
     };
-    for (const p of posts) c[p.status] += 1;
+    for (const p of posts) c[bucketOf(p.status)] += 1;
     return c;
   }, [posts]);
 
-  // Land on the bucket that needs a human: за преглед, else чернови, else all.
+  // Land on the bucket that needs a human: чернови, else all.
   const [segment, setSegment] = React.useState<Segment>(() =>
-    counts.in_review > 0 ? "in_review" : counts.draft > 0 ? "draft" : "all",
+    counts.draft > 0 ? "draft" : "all",
   );
   const [query, setQuery] = React.useState("");
   const [warningsOnly, setWarningsOnly] = React.useState(false);
@@ -83,7 +85,7 @@ export function BlogQueue({
   const filtered = React.useMemo(() => {
     const q = query.trim().toLowerCase();
     return posts.filter((p) => {
-      if (segment !== "all" && p.status !== segment) return false;
+      if (segment !== "all" && bucketOf(p.status) !== segment) return false;
       if (warningsOnly && (p.warnings?.length ?? 0) === 0) return false;
       if (q) {
         const hay = `${p.title} ${p.keyword} ${p.cluster ?? ""}`.toLowerCase();
@@ -93,15 +95,12 @@ export function BlogQueue({
     });
   }, [posts, segment, query, warningsOnly]);
 
-  // The featured "lead" slot falls back honestly: the in-review article that
-  // needs a human, else the next draft, else the first filtered post. Never a
-  // fabricated card — if the filter is empty, we render an EmptyState instead.
+  // The featured "lead" slot falls back honestly: the next draft that needs a
+  // human, else the first filtered post. Never a fabricated card — if the
+  // filter is empty, we render an EmptyState instead.
   const featured = React.useMemo(() => {
     return (
-      filtered.find((p) => p.status === "in_review") ??
-      filtered.find((p) => p.status === "draft") ??
-      filtered[0] ??
-      null
+      filtered.find((p) => p.status === "draft") ?? filtered[0] ?? null
     );
   }, [filtered]);
 
@@ -186,12 +185,6 @@ export function BlogQueue({
                 >
                   {counts[t.value]}
                 </span>
-                {t.value === "in_review" && counts.in_review > 0 ? (
-                  <span
-                    className="size-1.5 rounded-full bg-warning"
-                    aria-hidden
-                  />
-                ) : null}
               </button>
             );
           })}
@@ -213,7 +206,7 @@ export function BlogQueue({
             <button
               onClick={() => setQuery("")}
               aria-label="Изчисти търсенето"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer text-cream-faint transition-colors hover:text-cream"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 cursor-pointer text-cream-faint transition-colors before:absolute before:-inset-3 before:content-[''] hover:text-cream"
             >
               <Icons.x className="size-3.5" />
             </button>

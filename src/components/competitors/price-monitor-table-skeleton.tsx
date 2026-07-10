@@ -24,18 +24,18 @@ export function PriceMonitorTableSkeleton({ rows = 8 }: { rows?: number }) {
             <Th scope="col" className="text-right">
               Най-ниска у конкурент
             </Th>
-            <Th scope="col">Магазин</Th>
-            <Th scope="col" className="text-center">
+            <Th scope="col" className="hidden md:table-cell">Магазин</Th>
+            <Th scope="col" className="hidden text-center md:table-cell">
               Съвпадение
             </Th>
-            <Th scope="col" className="text-right">
+            <Th scope="col" className="hidden text-right md:table-cell">
               Пазар ср·макс
             </Th>
             <Th scope="col" className="text-right">
               Разлика
             </Th>
-            <Th scope="col">Тренд 7 дни</Th>
-            <Th scope="col" className="text-right">
+            <Th scope="col" className="hidden md:table-cell">Тренд 7 дни</Th>
+            <Th scope="col" className="hidden text-right md:table-cell">
               Позиция
             </Th>
             <Th scope="col" className="text-right">
@@ -63,17 +63,18 @@ export function PriceMonitorTableSkeleton({ rows = 8 }: { rows?: number }) {
               {/* 3 · Най-ниска у конкурент */}
               <Td className="text-right">
                 <Skeleton className="ml-auto h-3.5 w-14 rounded" />
+                <Skeleton className="ml-auto mt-1 h-2.5 w-16 rounded md:hidden" />
               </Td>
               {/* 4 · Магазин */}
-              <Td>
+              <Td className="hidden md:table-cell">
                 <Skeleton className="h-3 w-24 rounded" />
               </Td>
               {/* 5 · Съвпадение (pill badge) */}
-              <Td className="text-center">
+              <Td className="hidden text-center md:table-cell">
                 <Skeleton className="mx-auto h-5 w-12 rounded-full" />
               </Td>
               {/* 6 · Пазар ср·макс (mono) */}
-              <Td className="text-right">
+              <Td className="hidden text-right md:table-cell">
                 <Skeleton className="ml-auto h-3 w-20 rounded" />
               </Td>
               {/* 7 · Разлика */}
@@ -81,11 +82,11 @@ export function PriceMonitorTableSkeleton({ rows = 8 }: { rows?: number }) {
                 <Skeleton className="ml-auto h-5 w-16 rounded-md" />
               </Td>
               {/* 8 · Тренд 7 дни (sparkline) */}
-              <Td>
+              <Td className="hidden md:table-cell">
                 <Skeleton className="h-6 w-20 rounded" />
               </Td>
               {/* 9 · Позиция */}
-              <Td className="text-right">
+              <Td className="hidden text-right md:table-cell">
                 <Skeleton className="ml-auto h-3.5 w-12 rounded" />
               </Td>
               {/* 10 · Действие (pill button) */}

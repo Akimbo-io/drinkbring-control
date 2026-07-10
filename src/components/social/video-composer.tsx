@@ -496,7 +496,7 @@ export function VideoComposer({
                 : "Още няма видеа. Генерирай във Видео студио или качи файл горе."}
             </div>
           ) : (
-            <div className="grid max-h-[150px] grid-cols-1 gap-2 overflow-y-auto pr-0.5 sm:grid-cols-2">
+            <div className="grid max-h-[280px] grid-cols-1 gap-2 overflow-y-auto pr-0.5 sm:grid-cols-2 lg:max-h-[150px]">
               {videos.map((v) => (
                 <VideoRow
                   key={v.id}
@@ -585,7 +585,7 @@ export function VideoComposer({
               onClick={generateCaption}
               disabled={!selected || captionBusy}
               title={selected ? `Генерирай текст за ${channelLabel}` : "Първо избери видео"}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-brass transition-colors hover:text-brass-strong disabled:cursor-not-allowed disabled:text-cream-faint cursor-pointer"
+              className="-my-2 inline-flex items-center gap-1.5 py-2 text-xs font-semibold text-brass transition-colors hover:text-brass-strong disabled:cursor-not-allowed disabled:text-cream-faint cursor-pointer"
             >
               {captionBusy ? (
                 <Icons.loader className="size-3.5 animate-spin" />
@@ -595,6 +595,11 @@ export function VideoComposer({
               {captionBusy ? "Пише…" : caption.trim() ? "Пренапиши с AI" : "Напиши с AI"}
             </button>
           </SectionHead>
+          {!selected ? (
+            <p className="mb-2 text-[11px] text-cream-faint sm:hidden">
+              Първо избери видео, за да напише AI.
+            </p>
+          ) : null}
           <textarea
             id="video-caption"
             value={caption}
@@ -819,7 +824,7 @@ function ChipButton({
       onClick={onClick}
       aria-pressed={active}
       className={cn(
-        "rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer",
+        "inline-flex min-h-10 items-center rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer sm:min-h-0",
         active
           ? "border-brass/50 bg-brass/10 text-brass-strong"
           : "border-line-strong bg-surface text-cream-muted hover:border-brass hover:text-brass-strong",
@@ -969,7 +974,7 @@ function PickedStrip({
           <button
             type="button"
             onClick={onChange}
-            className="text-[10px] text-cream-faint underline hover:text-cream cursor-pointer"
+            className="inline-block p-3 -m-3 text-[10px] text-cream-faint underline hover:text-cream cursor-pointer"
           >
             смени
           </button>
@@ -1038,7 +1043,7 @@ function ProductAttachSearch({
           type="button"
           onClick={onCancel}
           aria-label="Затвори търсенето"
-          className="shrink-0 text-cream-faint hover:text-cream cursor-pointer"
+          className="shrink-0 p-2.5 -my-2 -mr-2 text-cream-faint hover:text-cream cursor-pointer"
         >
           <Icons.x className="size-4" />
         </button>
