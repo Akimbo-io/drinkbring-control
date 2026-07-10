@@ -268,25 +268,39 @@ export default async function CatalogPage({
           <CardContent className="space-y-3">
             <SectionLabel>Какво прави Claude</SectionLabel>
             <ul className="space-y-1.5 text-xs text-cream-muted">
-              <li>· 150–250 думи, 3–4 кратки абзаца на български</li>
-              <li>· Запазва проверимите факти от оригиналното описание</li>
-              <li>· Вкусов профил + сервиране и съчетаване</li>
-              <li>· Без „Купи СЕГА“ и без здравни обещания</li>
+              <li className="flex gap-2">
+                <span className="shrink-0 text-brass" aria-hidden>·</span>
+                <span>150–250 думи, 3–4 кратки абзаца на български</span>
+              </li>
+              <li className="flex gap-2">
+                <span className="shrink-0 text-brass" aria-hidden>·</span>
+                <span>Запазва проверимите факти от оригиналното описание</span>
+              </li>
+              <li className="flex gap-2">
+                <span className="shrink-0 text-brass" aria-hidden>·</span>
+                <span>Вкусов профил + сервиране и съчетаване</span>
+              </li>
+              <li className="flex gap-2">
+                <span className="shrink-0 text-brass" aria-hidden>·</span>
+                <span>Без „Купи СЕГА“ и без здравни обещания</span>
+              </li>
             </ul>
-            <div className="pt-1 text-[11px] text-cream-faint tabular-nums">
-              Готови: {descStatus.with_description.toLocaleString("bg-BG")} /{" "}
-              {descStatus.total.toLocaleString("bg-BG")} продукта
-            </div>
-            {pendingEnrichment > 0 ? (
-              <div className="flex justify-end pt-1">
+            {/* Status + action share one row (divider above) so the CTA anchors
+                the card instead of floating loose in the bottom-right corner. */}
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-line pt-4">
+              <span className="text-[11px] text-cream-faint tabular-nums">
+                Готови {descStatus.with_description.toLocaleString("bg-BG")} /{" "}
+                {descStatus.total.toLocaleString("bg-BG")} продукта
+              </span>
+              {pendingEnrichment > 0 ? (
                 <EnrichButton batchSize={10} />
-              </div>
-            ) : (
-              <div className="flex items-center gap-1.5 pt-1 text-xs text-success">
-                <Icons.check className="size-3.5" />
-                Всичко обогатено
-              </div>
-            )}
+              ) : (
+                <span className="flex items-center gap-1.5 text-xs text-success">
+                  <Icons.check className="size-3.5" />
+                  Всичко обогатено
+                </span>
+              )}
+            </div>
           </CardContent>
         </Card>
       </div>
