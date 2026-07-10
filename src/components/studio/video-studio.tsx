@@ -403,7 +403,7 @@ export function VideoStudio({
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-[11px] uppercase tracking-[0.18em] text-brass">
-            Видео студио
+            Студио
           </p>
           <h1 className="display mt-1 text-3xl font-medium leading-[1.05] text-cream">
             Създай видео

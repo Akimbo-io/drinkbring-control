@@ -305,3 +305,190 @@ export async function composeOfferPost(sceneBuf: Buffer, params: OfferParams): P
 
   return canvas.toBuffer("image/png");
 }
+
+/* ---------------------------------------------------------------------------
+   The other three post styles (no discount badge). Same real-photo recipe:
+   gpt-image-2 renders the scene FROM the product photo, we bake the brand layer.
+--------------------------------------------------------------------------- */
+
+export type PostStyle = "vitrina" | "scena" | "oferta" | "razkaz";
+
+async function drawSceneBg(ctx: SKRSContext2D, W: number, H: number, buf: Buffer) {
+  const bg = await loadImage(sanitizePngForCanvas(buf));
+  const sc = Math.max(W / bg.width, H / bg.height);
+  ctx.drawImage(bg, (W - bg.width * sc) / 2, (H - bg.height * sc) / 2, bg.width * sc, bg.height * sc);
+}
+
+async function drawLogo(ctx: SKRSContext2D, W: number, corner: "tl" | "tr") {
+  try {
+    if (fs.existsSync(LOGO_PATH)) {
+      const l = await loadImage(LOGO_PATH);
+      const ls = W * 0.13, m = W * 0.045, r = ls / 2;
+      const lx = corner === "tr" ? W - ls - m : m, ly = m;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(lx + r, ly + r, r, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.drawImage(l, lx, ly, ls, ls);
+      ctx.restore();
+    }
+  } catch {
+    // badge optional
+  }
+}
+
+function drawScrim(ctx: SKRSContext2D, W: number, H: number, dark: boolean) {
+  const g = ctx.createLinearGradient(0, H * 0.5, 0, H);
+  if (dark) {
+    g.addColorStop(0, "rgba(8,5,3,0)");
+    g.addColorStop(1, "rgba(8,5,3,0.62)");
+  } else {
+    g.addColorStop(0, "rgba(246,243,238,0)");
+    g.addColorStop(1, "rgba(246,243,238,0.72)");
+  }
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+}
+
+function wrapLines(ctx: SKRSContext2D, text: string, maxW: number): string[] {
+  const words = text.split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  let cur = "";
+  for (const w of words) {
+    const tr = cur ? `${cur} ${w}` : w;
+    if (!cur || ctx.measureText(tr).width <= maxW) cur = tr;
+    else {
+      lines.push(cur);
+      cur = w;
+    }
+  }
+  if (cur) lines.push(cur);
+  return lines;
+}
+
+export type PostParams = {
+  style: PostStyle;
+  name: string;
+  /** oferta only */
+  offer?: OfferComputed;
+  badge?: BadgeStyle;
+  tone?: BadgeTone;
+  /** vitrina */
+  priceStr?: string;
+  subStr?: string;
+  /** scena / razkaz on-image headline (kept short) */
+  headline?: string;
+  overline?: string;
+  cta?: string;
+};
+
+async function composeStudioPost(sceneBuf: Buffer, p: PostParams): Promise<Buffer> {
+  const W = 1080, H = 1080;
+  const canvas = createCanvas(W, H);
+  const ctx = canvas.getContext("2d");
+  await drawSceneBg(ctx, W, H, sceneBuf);
+  drawScrim(ctx, W, H, false); // bright: light scrim, dark ink text
+  await drawLogo(ctx, W, "tr");
+
+  ctx.fillStyle = "#c2410c";
+  ctx.textAlign = "left";
+  ctx.textBaseline = "alphabetic";
+  ctx.font = `700 ${Math.round(W * 0.022)}px ${FONT}`;
+  ctx.fillText((p.overline ?? "Ново в DrinkBring").toUpperCase(), W * 0.06, W * 0.1);
+
+  ctx.fillStyle = "#17140f";
+  ctx.font = `700 ${Math.round(W * 0.055)}px ${FONT}`;
+  ctx.fillText(p.name, W * 0.06, H - W * 0.1);
+  if (p.subStr) {
+    ctx.fillStyle = "#5a5348";
+    ctx.font = `700 ${Math.round(W * 0.02)}px ${FONT}`;
+    ctx.fillText(p.subStr.toUpperCase(), W * 0.06, H - W * 0.065);
+  }
+  ctx.textAlign = "right";
+  if (p.priceStr) {
+    ctx.fillStyle = "#c2410c";
+    ctx.font = `700 ${Math.round(W * 0.052)}px ${FONT}`;
+    ctx.fillText(p.priceStr, W - W * 0.06, H - W * 0.1);
+  }
+  ctx.fillStyle = "#17140f";
+  ctx.font = `700 ${Math.round(W * 0.02)}px ${FONT}`;
+  ctx.fillText((p.cta ?? "Виж в магазина →").toUpperCase(), W - W * 0.06, H - W * 0.065);
+
+  return canvas.toBuffer("image/png");
+}
+
+async function composeScenePost(sceneBuf: Buffer, p: PostParams): Promise<Buffer> {
+  const W = 1080, H = 1080;
+  const canvas = createCanvas(W, H);
+  const ctx = canvas.getContext("2d");
+  await drawSceneBg(ctx, W, H, sceneBuf);
+  drawScrim(ctx, W, H, true);
+  await drawLogo(ctx, W, "tr");
+
+  ctx.textAlign = "left";
+  ctx.textBaseline = "alphabetic";
+  ctx.fillStyle = "#ffffff";
+  ctx.font = `700 ${Math.round(W * 0.052)}px ${FONT}`;
+  const lines = wrapLines(ctx, p.headline || p.name, W * 0.72).slice(0, 2);
+  let y = H - W * 0.11 - (lines.length - 1) * W * 0.058;
+  for (const ln of lines) {
+    ctx.fillText(ln, W * 0.06, y);
+    y += W * 0.058;
+  }
+  ctx.fillStyle = "#dbe6ee";
+  ctx.font = `700 ${Math.round(W * 0.021)}px ${FONT}`;
+  ctx.fillText(p.name.toUpperCase(), W * 0.06, H - W * 0.06);
+
+  return canvas.toBuffer("image/png");
+}
+
+async function composeStoryPost(sceneBuf: Buffer, p: PostParams): Promise<Buffer> {
+  const W = 1080, H = 1080;
+  const canvas = createCanvas(W, H);
+  const ctx = canvas.getContext("2d");
+  await drawSceneBg(ctx, W, H, sceneBuf);
+  drawScrim(ctx, W, H, true);
+  await drawLogo(ctx, W, "tl");
+
+  ctx.textAlign = "left";
+  ctx.textBaseline = "alphabetic";
+  ctx.fillStyle = "#f4ead8";
+  ctx.font = `700 ${Math.round(W * 0.056)}px ${FONT}`;
+  const lines = wrapLines(ctx, p.headline || p.name, W * 0.7).slice(0, 2);
+  let y = H - W * 0.12 - (lines.length - 1) * W * 0.062;
+  for (const ln of lines) {
+    ctx.fillText(ln, W * 0.06, y);
+    y += W * 0.062;
+  }
+  ctx.fillStyle = "#cbb99e";
+  ctx.font = `700 ${Math.round(W * 0.02)}px ${FONT}`;
+  ctx.fillText(p.name.toUpperCase(), W * 0.06, H - W * 0.065);
+  ctx.textAlign = "right";
+  ctx.fillStyle = "#e0623a";
+  ctx.fillText((p.cta ?? "Открий →").toUpperCase(), W - W * 0.06, H - W * 0.065);
+
+  return canvas.toBuffer("image/png");
+}
+
+/** Dispatch to the right brand layer for a post style. */
+export async function composePost(sceneBuf: Buffer, p: PostParams): Promise<Buffer> {
+  switch (p.style) {
+    case "oferta":
+      if (!p.offer || !p.badge) throw new Error("oferta needs offer + badge");
+      return composeOfferPost(sceneBuf, {
+        name: p.name,
+        offer: p.offer,
+        badge: p.badge,
+        tone: p.tone,
+        overline: p.overline,
+        cta: p.cta,
+      });
+    case "scena":
+      return composeScenePost(sceneBuf, p);
+    case "razkaz":
+      return composeStoryPost(sceneBuf, p);
+    case "vitrina":
+    default:
+      return composeStudioPost(sceneBuf, p);
+  }
+}
