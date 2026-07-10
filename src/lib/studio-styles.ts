@@ -1,7 +1,9 @@
 /**
- * The Video Studio render styles — shared by the client picker
- * (components/studio/style-chooser.tsx) and the generate route, which
- * validates the id and forwards it to the pipeline as `--style`.
+ * The Video Studio render styles. The generate route validates the id and
+ * forwards it to the pipeline as `--style`. The UI no longer offers a picker
+ * step — it always renders DEFAULT_STYLE_ID ("story" / История на марката), the
+ * one vetted treatment; the extra entries remain valid ids the route accepts and
+ * are kept for the inline preview frame + easy re-enablement later.
  *
  * The actual render behaviour of each style (image-prompt grade + story
  * structure) lives in tools/content-studio/pipeline/styles.json; the ids here

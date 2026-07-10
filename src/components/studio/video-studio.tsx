@@ -9,13 +9,11 @@ import { Badge } from "@/components/ui/badge";
 import { Icons } from "@/components/ui/icons";
 import { useDialogA11y } from "@/components/ui/use-dialog-a11y";
 import {
-  StyleChooser,
   STUDIO_STYLES,
-  type StudioStyle,
-} from "@/components/studio/style-chooser";
-import {
   STUDIO_DURATIONS,
   DEFAULT_DURATION,
+  DEFAULT_STYLE_ID,
+  type StudioStyle,
   type StudioDuration,
 } from "@/lib/studio-styles";
 
@@ -92,9 +90,11 @@ export function VideoStudio({
   // explicit Рендирай / Преглед CTAs.
   const [selectedProduct, setSelectedProduct] =
     React.useState<StudioProduct | null>(null);
-  const [selectedStyle, setSelectedStyle] = React.useState<StudioStyle>(
-    STUDIO_STYLES[0],
-  );
+  // The render style is fixed to the flagship "История на марката" treatment —
+  // the only vetted style — so the picker step was removed. Kept as a value
+  // because the preview frame and the pipeline still need its grade + preview.
+  const selectedStyle: StudioStyle =
+    STUDIO_STYLES.find((s) => s.id === DEFAULT_STYLE_ID) ?? STUDIO_STYLES[0];
   const [duration, setDuration] = React.useState<Duration>(DEFAULT_DURATION);
   // Музика + Воден знак are COSMETIC / local-only: the generate route accepts
   // only { product, beats }, so these toggles do NOT change the output and are
@@ -396,7 +396,7 @@ export function VideoStudio({
 
   return (
     <>
-      {/* page header lives in the server page; this client owns all 3 steps */}
+      {/* page header lives in the server page; this client owns both steps */}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-[11px] uppercase tracking-[0.18em] text-brass">
@@ -406,7 +406,7 @@ export function VideoStudio({
             Създай видео
           </h1>
           <p className="mt-1.5 text-sm leading-relaxed text-cream-muted">
-            Първо избери бутилка, после стил. Готово видео за Reels и TikTok,{" "}
+            Избери бутилка и готово. Разказно видео за Reels и TikTok,{" "}
             <b className="font-semibold text-cream">9:16</b>.
           </p>
         </div>
@@ -584,40 +584,15 @@ export function VideoStudio({
         </p>
       </section>
 
-      {/* ── STEP 2 · Избери стил ──────────────────────────────────────────── */}
+      {/* ── STEP 2 · Преглед и рендиране ──────────────────────────────────── */}
       <section
         className="relative space-y-4 sm:pl-11"
         aria-labelledby="studio-step-2"
       >
-        <span
-          aria-hidden
-          className="absolute left-[14px] top-9 -bottom-7 hidden w-0.5 bg-line sm:block"
-        />
         <StepHead
           id="studio-step-2"
           done={false}
           n={2}
-          title="Избери стил"
-          hint={`${selectedStyle.label} е избран`}
-        />
-        <StyleChooser
-          selectedId={selectedStyle.id}
-          onSelect={setSelectedStyle}
-        />
-        <p className="text-xs text-cream-faint">
-          Стилът определя визията на кадрите и структурата на историята.
-        </p>
-      </section>
-
-      {/* ── STEP 3 · Преглед и рендиране ──────────────────────────────────── */}
-      <section
-        className="relative space-y-4 sm:pl-11"
-        aria-labelledby="studio-step-3"
-      >
-        <StepHead
-          id="studio-step-3"
-          done={false}
-          n={3}
           title="Преглед и рендиране"
           last
         />
@@ -699,7 +674,7 @@ export function VideoStudio({
                       <b className="font-semibold text-cream">
                         {selectedProduct.name}
                       </b>{" "}
-                      · стил {selectedStyle.label} ·{" "}
+                      ·{" "}
                       <span className="tabular-nums">{duration}</span>с видео
                     </>
                   ) : (
