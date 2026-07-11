@@ -1,21 +1,18 @@
 /**
- * GET /api/competitors/offers/search?q=макалан — competitor price lookup.
+ * GET /api/competitors/offers/search?q=maccalan — typo-tolerant competitor price lookup.
  *
- * The catalog page's in-stage filter only re-orders the ~50 rows already on
- * screen. This endpoint is the opposite: it searches EVERY scraped competitor
- * offer so a worker can type any bottle and see what the shops charge for it —
- * even for products DrinkBring doesn't stock yet (the main use case).
+ * Searches EVERY scraped competitor offer (`competitor_products_raw`, ~21k rows,
+ * matched or not) so a worker can type any bottle — even one DrinkBring doesn't
+ * stock — and see what the shops charge. NOT `competitor_prices`/`_latest`
+ * (those hold only catalog-matched offers).
  *
- * Reads `competitor_products_raw` (the raw-offer store, ~21k rows) directly, NOT
- * `competitor_prices` / `competitor_prices_latest` — those hold only offers
- * matched to our catalog and would silently drop every unstocked product.
- *
- * Bulgarian users type cyrillic ("макалан") while most offers are latin
- * ("Macallan"), so we reuse the matcher's curated brand-alias map to search
- * BOTH spellings. Relevance is a lightweight token-overlap score (the full
- * matcher's findMatches is tuned for full-catalog SKU matching and misfires on
- * a pre-filtered single-brand candidate set); results are then sorted by price
- * ascending within each relevance tier so the cheapest genuine match leads.
+ * Matching is fuzzy via pg_trgm `strict_word_similarity` (the RPC
+ * `competitor_offers_search`, db/050): "Maccalan" finds "Macallan". We gate on
+ * the single most-distinctive token (≈ the brand) — extra generic words like
+ * "double"/"cask"/"honey" would fuzzy-match half the catalog, so they only BOOST
+ * ranking, not the gate. Cyrillic input is bridged to latin via the alias map.
+ * Results are sorted by boost then price ascending (the fuzzy brand gate already
+ * excludes cheap noise, so price leads and a rare pricey outlier sinks).
  */
 import { NextResponse } from "next/server";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
@@ -35,18 +32,19 @@ function toEur(price: number | null, currency: string | null): number | null {
 }
 
 /** Only offers seen within this window are shown — the raw table keeps rows for
- *  URLs that later vanished from a shop, so an unbounded search would surface
- *  long-dead listings. Daily cron keeps live shops well inside 30 days. Tunable. */
+ *  URLs that later vanished from a shop. Daily cron keeps live shops well inside
+ *  30 days. Tunable. */
 const FRESH_DAYS = 30;
-
-/** Rows pulled from the DB for JS ranking, and rows returned to the client.
- *  RESULT_CAP is generous because the client filters the flat list by volume
- *  (0.7 л vs miniatures), so every size present must survive the cap. */
-const CANDIDATE_CAP = 500;
+/** Rows pulled from the RPC before dedupe, and rows returned to the client. */
+const CANDIDATE_LIMIT = 300;
 const RESULT_CAP = 150;
+/** strict_word_similarity gate: real matches score ~0.5, "mac*" lookalikes
+ *  (MacGregor/Machos) ≤0.33, so 0.4 cleanly separates them. Lower = more
+ *  forgiving of typos but noisier. Tuned against live data (db/050). */
+const SIM_THRESHOLD = 0.4;
 
-/** Category / descriptor words that aren't brand-distinctive — dropped from the
- *  relevance tokens so "уиски"/"vodka" alone don't gate or inflate a score. */
+/** Category / descriptor words that aren't brand-distinctive — dropped so the
+ *  gate keys off the brand, not "уиски"/"gin". */
 const STOPWORDS = new Set([
   "уиски", "whisky", "whiskey", "водка", "vodka", "джин", "gin", "ром", "rum",
   "ракия", "бренди", "brandy", "коняк", "cognac", "ликьор", "liqueur", "текила",
@@ -58,8 +56,7 @@ const STOPWORDS = new Set([
 const VOLUME_RE = /^\d+(?:[.,]\d+)?(?:ml|мл|l|л|cl|kl)?$/i;
 
 /** Lowercase, drop apostrophes so "Daniel's" → "daniels", split the rest on any
- *  non-letter/digit. Used for BOTH the query and offer names so scoring is
- *  apostrophe/punctuation-safe on either side. */
+ *  non-letter/digit. Used for both query and offer names. */
 function normTokens(s: string): string[] {
   return s
     .toLowerCase()
@@ -69,31 +66,24 @@ function normTokens(s: string): string[] {
     .filter(Boolean);
 }
 
-/** Fold a trailing "s" so possessive/plural spellings match: the alias map
- *  sometimes targets the singular ("гордонс"→"gordon") while the offer name
- *  normalizes to "gordons" ("Gordon's"), and vice-versa. Only length ≥ 4 tokens
- *  are stemmed, so short words ("don") stay exact and precision holds. */
+/** Fold a trailing "s" so possessive/plural spellings match (Gordon's ↔ gordons).
+ *  Only length ≥ 4 tokens are stemmed, so short words stay exact. */
 function stem(t: string): string {
   return t.length >= 4 && t.endsWith("s") ? t.slice(0, -1) : t;
 }
 
-/** Distinctive query tokens for the relevance gate: brand/variant words only —
- *  no numbers, volumes, stopwords, or 1–2 char noise. */
+/** Distinctive query tokens: brand/variant words only — no numbers, volumes,
+ *  stopwords, or 1–2 char noise. */
 function distinctiveTokens(s: string): string[] {
   return normTokens(s).filter(
     (t) => t.length >= 3 && !VOLUME_RE.test(t) && !/^\d+$/.test(t) && !STOPWORDS.has(t),
   );
 }
 
-/** The query as typed plus its brand-alias-expanded (cyrillic→latin) variant,
- *  so a cyrillic query also searches the latin spelling shops actually use. */
-function queryVariants(q: string): string[] {
-  const low = q.toLowerCase();
-  const expanded = low
-    .split(/\s+/)
-    .map((tok) => (aliasFor(tok)?.[0] as string | undefined) ?? tok)
-    .join(" ");
-  return expanded !== low ? [low, expanded] : [low];
+/** A token plus its cyrillic→latin alias (stemmed), for the ranking boost. */
+function tokenForms(t: string): string[] {
+  const a = aliasFor(t)?.[0] as string | undefined;
+  return (a && a !== t ? [t, a] : [t]).map(stem);
 }
 
 export type OfferResult = {
@@ -109,7 +99,7 @@ export type OfferResult = {
   scrapedAt: string | null;
 };
 
-type RawRow = {
+type RpcRow = {
   id: number;
   name: string;
   brand: string | null;
@@ -120,8 +110,9 @@ type RawRow = {
   url: string | null;
   image: string | null;
   shop_id: string;
+  shop_name: string | null;
   scraped_at: string | null;
-  competitor_shops: { name: string } | { name: string }[] | null;
+  sim: number;
 };
 
 export async function GET(req: Request) {
@@ -132,42 +123,33 @@ export async function GET(req: Request) {
     return NextResponse.json({ ok: true, offers: [], count: 0 });
   }
 
-  const variants = queryVariants(q);
-  // Union of distinctive tokens across both spellings — an offer scores for
-  // whichever spelling it happens to use.
-  const qTokens = [...new Set(variants.flatMap(distinctiveTokens))];
-
-  // ILIKE patterns for the coarse fetch: each distinctive token, plus its
-  // s-stripped stem (Gordon's/Grant's/Daniel's keep the apostrophe in the raw
-  // DB text, so "%gordons%" wouldn't retrieve "Gordon's" — "%gordon%" does; the
-  // JS token score below re-confirms precision on the apostrophe-stripped name).
-  const patternSet = new Set<string>();
-  for (const t of qTokens) {
-    patternSet.add(t);
-    if (t.endsWith("s") && t.length >= 5) patternSet.add(t.slice(0, -1));
+  const tokens = distinctiveTokens(q);
+  const base = tokens.length ? tokens : normTokens(q);
+  if (base.length === 0) {
+    return NextResponse.json({ ok: true, offers: [], count: 0 });
   }
-  // No distinctive tokens (e.g. someone typed just a volume) → fall back to the
-  // whole query as one substring so the search still returns something sane.
-  if (patternSet.size === 0) patternSet.add(normTokens(q).join(" "));
 
-  const orExpr = [...patternSet]
-    .map((p) => `name.ilike.%${p}%,brand.ilike.%${p}%`)
-    .join(",");
+  // Fuzzy-gate on the single most-distinctive token (≈ brand). Extra words only
+  // boost ranking below — gating on the whole phrase floods noise (every
+  // "double cask" / "honey" bottle would match).
+  const primary = base.reduce((a, b) => (b.length > a.length ? b : a));
+  const pQ2 = (aliasFor(primary)?.[0] as string | undefined) ?? "";
 
-  const freshCutoff = new Date(
-    Date.now() - FRESH_DAYS * 24 * 60 * 60 * 1000,
-  ).toISOString();
+  // Non-primary distinctive tokens (alias-expanded, stemmed) drive the boost.
+  const boostGroups = tokens
+    .filter((t) => t !== primary)
+    .map((t) => tokenForms(t));
+
+  const since = new Date(Date.now() - FRESH_DAYS * 24 * 60 * 60 * 1000).toISOString();
 
   const sb = await getSupabaseServerClient();
-  const { data, error } = await sb
-    .from("competitor_products_raw")
-    .select(
-      "id, name, brand, price, currency, volume_ml, in_stock, url, image, shop_id, scraped_at, competitor_shops ( name )",
-    )
-    .gte("scraped_at", freshCutoff)
-    .or(orExpr)
-    .order("scraped_at", { ascending: false })
-    .limit(CANDIDATE_CAP);
+  const { data, error } = await sb.rpc("competitor_offers_search", {
+    p_q: primary,
+    p_q2: pQ2,
+    p_since: since,
+    p_limit: CANDIDATE_LIMIT,
+    p_threshold: SIM_THRESHOLD,
+  });
 
   if (error) {
     return NextResponse.json(
@@ -176,41 +158,38 @@ export async function GET(req: Request) {
     );
   }
 
-  const scored = ((data ?? []) as RawRow[])
-    .map((r) => {
-      const offStems = new Set(
-        [...normTokens(r.name), ...normTokens(r.brand ?? "")].map(stem),
-      );
-      // How many distinctive query tokens the offer actually contains (compared
-      // by stem). This rejects substring false-positives from the coarse ILIKE
-      // (e.g. query "don" ILIKE-matches "London" but "don" ∉ {london, dry, gin}).
-      const score = qTokens.length
-        ? qTokens.reduce((n, t) => n + (offStems.has(stem(t)) ? 1 : 0), 0)
-        : 1;
-      const shop = Array.isArray(r.competitor_shops)
-        ? r.competitor_shops[0]
-        : r.competitor_shops;
-      const offer: OfferResult = {
-        id: r.id,
-        name: r.name,
-        shopId: r.shop_id,
-        shopName: shop?.name ?? r.shop_id,
-        priceEur: toEur(r.price, r.currency),
-        volumeMl: r.volume_ml,
-        inStock: r.in_stock !== false, // fail-open, mirrors src/lib/competitors.ts
-        url: r.url,
-        image: r.image,
-        scrapedAt: r.scraped_at,
-      };
-      return { offer, score };
-    })
-    .filter((s) => s.score >= 1);
+  const scored = ((data ?? []) as RpcRow[]).map((r) => {
+    const offStems = new Set(
+      [...normTokens(r.name), ...normTokens(r.brand ?? "")].map(stem),
+    );
+    // +1 per non-primary query token whose (alias) form appears in the offer —
+    // floats "Macallan Double Cask" above plain "Macallan" for a 3-word query,
+    // WITHOUT counting the (possibly typo'd) primary token, so a lone exact
+    // misspelling can never outrank the real bottles.
+    const boost = boostGroups.reduce(
+      (n, forms) => n + (forms.some((f) => offStems.has(f)) ? 1 : 0),
+      0,
+    );
+    const offer: OfferResult = {
+      id: r.id,
+      name: r.name,
+      shopId: r.shop_id,
+      shopName: r.shop_name ?? r.shop_id,
+      priceEur: toEur(r.price, r.currency),
+      volumeMl: r.volume_ml,
+      inStock: r.in_stock !== false, // fail-open, mirrors src/lib/competitors.ts
+      url: r.url,
+      image: r.image,
+      scrapedAt: r.scraped_at,
+    };
+    return { offer, boost };
+  });
 
-  // Best matches first; within a relevance tier the cheapest offer leads (the
-  // worker's chosen sort), nulls last. scraped_at breaks remaining ties.
+  // More matched extra-words first; cheapest within each tier (the worker's
+  // chosen sort), nulls last; scraped_at breaks remaining ties.
   scored.sort(
     (a, b) =>
-      b.score - a.score ||
+      b.boost - a.boost ||
       (a.offer.priceEur == null
         ? 1
         : b.offer.priceEur == null
@@ -219,10 +198,8 @@ export async function GET(req: Request) {
       (b.offer.scrapedAt ?? "").localeCompare(a.offer.scrapedAt ?? ""),
   );
 
-  // A shop often lists the same bottle under two URLs (raw is unique on
-  // shop_id+url, not product), which would show as identical duplicate rows.
-  // Collapse exact same-shop, same-name, same-price repeats (list is already
-  // sorted, so the best-ranked survives), and cap the output.
+  // A shop often lists the same bottle under two URLs; collapse exact same-shop,
+  // same-name, same-price repeats (list already sorted), and cap the output.
   const seen = new Set<string>();
   const offers: OfferResult[] = [];
   for (const { offer } of scored) {

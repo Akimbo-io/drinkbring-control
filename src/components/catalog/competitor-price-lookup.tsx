@@ -2,10 +2,11 @@
 
 /**
  * Competitor price lookup — the catalog page's "search any bottle across every
- * competitor" panel. A worker types a name and gets a flat, cheapest-first list
- * of what the shops charge, even for products DrinkBring doesn't stock. Talks to
- * GET /api/competitors/offers/search. This is unrelated to the in-stage filter
- * inside CatalogTable, which only re-orders the rows already loaded on screen.
+ * competitor" panel. A worker types a name (typos OK — the API matches fuzzily)
+ * and gets a flat, cheapest-first list of what the shops charge, even for
+ * products DrinkBring doesn't stock. An autocomplete dropdown of matching
+ * product names lets them narrow. Talks to GET /api/competitors/offers/search.
+ * Unrelated to the in-stage filter inside CatalogTable.
  */
 import * as React from "react";
 import {
@@ -33,12 +34,12 @@ type Offer = {
 };
 
 const MIN_CHARS = 2;
-const DEBOUNCE_MS = 350;
+const DEBOUNCE_MS = 250;
 /** Volumes ≥ this are "standard retail" (0.5–1.75 л); below it are miniatures. */
 const STANDARD_FLOOR_ML = 500;
+const MAX_SUGGESTIONS = 7;
 
-/** 700 → "0,7 л", 1000 → "1 л", 1750 → "1,75 л", 50 → "50 мл". Small pours show
- *  in ml the way BG shops write them; standard bottles in liters. */
+/** 700 → "0,7 л", 1000 → "1 л", 1750 → "1,75 л", 50 → "50 мл". */
 function volumeLabel(ml: number | null): string | null {
   if (!ml || ml <= 0) return null;
   if (ml < STANDARD_FLOOR_ML) return `${ml} мл`;
@@ -51,8 +52,7 @@ function volumeLabel(ml: number | null): string | null {
 }
 
 /** The volume tab to preselect: the most common standard size, so a search
- *  lands on an apples-to-apples 0.7 л comparison instead of 50 ml miniatures.
- *  Falls back to "all" when nothing standard is present. */
+ *  lands on an apples-to-apples 0.7 л comparison instead of 50 ml miniatures. */
 function defaultVolume(list: Offer[]): number | "all" {
   const counts = new Map<number, number>();
   for (const o of list) {
@@ -78,6 +78,58 @@ function freshness(iso: string | null): string | null {
   if (days <= 0) return "проверено днес";
   if (days === 1) return "проверено вчера";
   return `проверено преди ${days} д`;
+}
+
+/** Words dropped from a suggestion: category nouns, packaging, age descriptors,
+ *  "the". Matched per-token (case-insensitive), NOT via regex \b — JS word
+ *  boundaries don't fire around cyrillic, so "\bконяк\b" would never match. */
+const CLEAN_DROP = new Set([
+  "уиски", "whisky", "whiskey", "джин", "gin", "водка", "vodka", "ром", "rum",
+  "бренди", "brandy", "коняк", "cognac", "ликьор", "liqueur", "текила", "tequila",
+  "вино", "wine", "бира", "beer", "спиртна", "напитка", "the", "с", "кутия",
+  "box", "gift", "подаръчна", "мини", "mini", "miniature", "pvc", "бутилка",
+  "years", "year", "old", "г", "год",
+]);
+
+function latinCount(s: string): number {
+  return (s.match(/[a-z]/gi) ?? []).length;
+}
+
+/** Turn a messy competitor offer name into a tidy suggestion: prefer the Latin
+ *  half of a "cyrillic / latin" name, strip volume + ABV, drop category /
+ *  packaging tokens, and fold age suffixes ("12YO"/"12г" → "12") so "12 Years
+ *  Old" and "12YO" dedupe. Best-effort — competitor names are inconsistent. */
+function cleanName(raw: string): string {
+  const s = raw.includes("/")
+    ? raw.split("/").reduce((best, p) => (latinCount(p) > latinCount(best) ? p : best))
+    : raw;
+  return s
+    // volumes ("50ml", "0,7 л") and ABV ("40%"); no \b so cyrillic units work.
+    .replace(/\d+([.,]\d+)?\s*(?:ml|мл|l|л|cl|kl)(?![a-zа-я])/gi, " ")
+    .replace(/\d+([.,]\d+)?\s*%/g, " ")
+    .split(/\s+/)
+    .map((t) => t.replace(/[.,]+$/, "").replace(/^(\d+)(?:yo|г|год)$/i, "$1"))
+    .filter((t) => t && !CLEAN_DROP.has(t.toLowerCase()))
+    .join(" ")
+    .trim();
+}
+
+/** Distinct, cleaned product-name suggestions from the current result set,
+ *  most-listed first (popular products lead). */
+function buildSuggestions(offers: Offer[]): string[] {
+  const seen = new Map<string, { name: string; count: number }>();
+  for (const o of offers) {
+    const c = cleanName(o.name);
+    if (c.length < 3) continue;
+    const k = c.toLowerCase();
+    const e = seen.get(k);
+    if (e) e.count += 1;
+    else seen.set(k, { name: c, count: 1 });
+  }
+  return [...seen.values()]
+    .sort((a, b) => b.count - a.count || a.name.length - b.name.length)
+    .slice(0, MAX_SUGGESTIONS)
+    .map((e) => e.name);
 }
 
 /** A volume filter pill above the results (e.g. "0,7 л 12"). */
@@ -118,6 +170,9 @@ export function CompetitorPriceLookup() {
   const [searched, setSearched] = React.useState<string | null>(null);
   // Active volume tab (a specific size or "all"); reselected per result set.
   const [activeVol, setActiveVol] = React.useState<number | "all">("all");
+  // Autocomplete dropdown open state + keyboard-highlighted row (-1 = none).
+  const [suggestOpen, setSuggestOpen] = React.useState(false);
+  const [activeSuggest, setActiveSuggest] = React.useState(-1);
   const abortRef = React.useRef<AbortController | null>(null);
 
   const reset = React.useCallback(() => {
@@ -177,6 +232,33 @@ export function CompetitorPriceLookup() {
     return () => clearTimeout(id);
   }, [query, runSearch, reset]);
 
+  const suggestions = React.useMemo(() => buildSuggestions(offers), [offers]);
+  const showSuggest =
+    suggestOpen && query.trim().length >= MIN_CHARS && suggestions.length > 0;
+
+  const selectSuggestion = React.useCallback((s: string) => {
+    setQuery(s); // the debounced effect re-runs the search, narrowing results
+    setSuggestOpen(false);
+    setActiveSuggest(-1);
+  }, []);
+
+  const onInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (!showSuggest) return;
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setActiveSuggest((i) => Math.min(i + 1, suggestions.length - 1));
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setActiveSuggest((i) => Math.max(i - 1, -1));
+    } else if (e.key === "Enter" && activeSuggest >= 0) {
+      e.preventDefault();
+      selectSuggestion(suggestions[activeSuggest]);
+    } else if (e.key === "Escape") {
+      setSuggestOpen(false);
+      setActiveSuggest(-1);
+    }
+  };
+
   const volCounts = React.useMemo(() => {
     const m = new Map<number, number>();
     for (const o of offers) {
@@ -218,7 +300,7 @@ export function CompetitorPriceLookup() {
           <CardTitle>Провери цени при конкуренти</CardTitle>
           <CardDescription>
             Търси всяка напитка и виж на каква цена я продават конкурентите, дори
-            да я нямаме в каталога.
+            да я нямаме в каталога. Правописът няма значение.
           </CardDescription>
         </div>
         <Icons.search className="size-5 text-brass" />
@@ -228,6 +310,7 @@ export function CompetitorPriceLookup() {
         <form
           onSubmit={(e) => {
             e.preventDefault();
+            setSuggestOpen(false);
             runSearch(query);
           }}
           className="flex flex-wrap items-center gap-2"
@@ -241,11 +324,54 @@ export function CompetitorPriceLookup() {
             <input
               type="search"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setSuggestOpen(true);
+                setActiveSuggest(-1);
+              }}
+              onFocus={() => setSuggestOpen(true)}
+              onBlur={() => setSuggestOpen(false)}
+              onKeyDown={onInputKeyDown}
+              role="combobox"
+              aria-expanded={showSuggest}
+              aria-controls="competitor-suggest-list"
+              aria-activedescendant={
+                activeSuggest >= 0 ? `competitor-suggest-${activeSuggest}` : undefined
+              }
+              aria-autocomplete="list"
               aria-label="Търси напитка при конкурентите"
               placeholder="Търси напитка… напр. Macallan 12"
               className="h-11 w-full rounded-[9px] border border-line bg-surface-2 pl-9 pr-3 text-[13px] text-cream placeholder:text-cream-faint focus:border-brass focus:outline-none"
             />
+
+            {showSuggest ? (
+              <ul
+                id="competitor-suggest-list"
+                role="listbox"
+                className="absolute left-0 right-0 top-full z-20 mt-1 max-h-72 overflow-auto rounded-[9px] border border-line bg-surface shadow-lg"
+              >
+                {suggestions.map((s, i) => (
+                  <li
+                    key={s}
+                    id={`competitor-suggest-${i}`}
+                    role="option"
+                    aria-selected={i === activeSuggest}
+                    // preventDefault on mousedown so the click lands before blur
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => selectSuggestion(s)}
+                    onMouseEnter={() => setActiveSuggest(i)}
+                    className={`flex cursor-pointer items-center gap-2 px-3 py-2 text-[13px] ${
+                      i === activeSuggest
+                        ? "bg-brass/10 text-cream"
+                        : "text-cream-muted"
+                    }`}
+                  >
+                    <Icons.search className="size-3.5 shrink-0 text-cream-faint" aria-hidden />
+                    <span className="truncate">{s}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
           </div>
           <button
             type="submit"
