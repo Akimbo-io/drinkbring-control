@@ -33,6 +33,15 @@ type Offer = {
   scrapedAt: string | null;
 };
 
+type WebResult = {
+  name: string;
+  domain: string;
+  url: string;
+  priceEur: number | null;
+  volumeMl: number | null;
+  image: string | null;
+};
+
 const MIN_CHARS = 2;
 const DEBOUNCE_MS = 250;
 /** Volumes ≥ this are "standard retail" (0.5–1.75 л); below it are miniatures. */
@@ -250,6 +259,44 @@ function OfferCard({ offer, cheapest }: { offer: Offer; cheapest: boolean }) {
   );
 }
 
+/** One web-scraped lead as a card: same shell as OfferCard but flagged
+ *  "непроверена" with the source domain, and always links out to the shop. */
+function WebCard({ result }: { result: WebResult }) {
+  const vol = volumeLabel(result.volumeMl);
+  return (
+    <a
+      href={result.url}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="group flex flex-col overflow-hidden rounded-xl border border-line bg-surface transition hover:border-cream-faint"
+    >
+      <CardImage name={result.name || result.domain} image={result.image} />
+      <div className="flex flex-1 flex-col gap-2 p-3">
+        <p className="line-clamp-2 min-h-[2.4em] text-[13px] font-medium leading-snug text-cream">
+          {result.name || result.domain}
+        </p>
+        <div className="mt-auto flex items-end justify-between gap-2">
+          <div className="text-lg font-semibold text-cream tabular-nums">
+            {eur(result.priceEur)}
+          </div>
+          {vol ? (
+            <span className="text-[11px] text-cream-faint tabular-nums">{vol}</span>
+          ) : null}
+        </div>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px]">
+          <span className="inline-flex items-center rounded-full border border-warning/40 bg-warning/10 px-2 py-0.5 text-warning">
+            непроверена
+          </span>
+          <span className="max-w-[9rem] truncate text-cream-faint">{result.domain}</span>
+          <span className="ml-auto inline-flex items-center gap-0.5 text-brass group-hover:underline">
+            Виж <Icons.external className="size-3" aria-hidden />
+          </span>
+        </div>
+      </div>
+    </a>
+  );
+}
+
 export function CompetitorPriceLookup() {
   const [query, setQuery] = React.useState("");
   const [offers, setOffers] = React.useState<Offer[]>([]);
@@ -263,6 +310,12 @@ export function CompetitorPriceLookup() {
   const [suggestOpen, setSuggestOpen] = React.useState(false);
   const [activeSuggest, setActiveSuggest] = React.useState(-1);
   const abortRef = React.useRef<AbortController | null>(null);
+  const webAbortRef = React.useRef<AbortController | null>(null);
+  const [webResults, setWebResults] = React.useState<WebResult[]>([]);
+  const [webLoading, setWebLoading] = React.useState(false);
+  const [webError, setWebError] = React.useState<string | null>(null);
+  // The term whose web results are shown (null = web search not run for this term).
+  const [webSearchedTerm, setWebSearchedTerm] = React.useState<string | null>(null);
 
   const reset = React.useCallback(() => {
     abortRef.current?.abort();
@@ -271,6 +324,11 @@ export function CompetitorPriceLookup() {
     setError(false);
     setSearched(null);
     setActiveVol("all");
+    webAbortRef.current?.abort();
+    setWebResults([]);
+    setWebLoading(false);
+    setWebError(null);
+    setWebSearchedTerm(null);
   }, []);
 
   const runSearch = React.useCallback(
@@ -283,6 +341,11 @@ export function CompetitorPriceLookup() {
       abortRef.current?.abort();
       const ctrl = new AbortController();
       abortRef.current = ctrl;
+      // A fresh tracked-shop search supersedes any prior web lookup for another term.
+      webAbortRef.current?.abort();
+      setWebResults([]);
+      setWebError(null);
+      setWebSearchedTerm(null);
       setLoading(true);
       setError(false);
       try {
@@ -308,6 +371,43 @@ export function CompetitorPriceLookup() {
     },
     [reset],
   );
+
+  const runWebSearch = React.useCallback(async () => {
+    const term = query.trim();
+    if (term.length < MIN_CHARS) return;
+    webAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    webAbortRef.current = ctrl;
+    setWebLoading(true);
+    setWebError(null);
+    setSuggestOpen(false);
+    try {
+      const res = await fetch(
+        `/api/competitors/offers/web-search?q=${encodeURIComponent(term)}`,
+        { signal: ctrl.signal },
+      );
+      const json = (await res.json()) as {
+        ok: boolean;
+        results?: WebResult[];
+        message?: string;
+      };
+      if (ctrl.signal.aborted) return;
+      if (!res.ok || !json.ok) {
+        setWebError(json.message ?? "Уеб търсенето се провали. Опитай пак.");
+        setWebResults([]);
+      } else {
+        setWebResults(json.results ?? []);
+      }
+      setWebSearchedTerm(term);
+    } catch (e) {
+      if ((e as Error).name === "AbortError") return;
+      setWebError("Уеб търсенето се провали. Опитай пак.");
+      setWebResults([]);
+      setWebSearchedTerm(term);
+    } finally {
+      if (!ctrl.signal.aborted) setWebLoading(false);
+    }
+  }, [query]);
 
   // Debounced search as the worker types; submit (Enter / button) fires now.
   // The decision runs inside the timeout (a callback, not the effect body) so
@@ -476,6 +576,11 @@ export function CompetitorPriceLookup() {
           </button>
         </form>
 
+        <p className="text-[11px] text-cream-faint">
+          ⚡ Мигновено търсене в 8-те следени магазина. За други сайтове натисни
+          „Търси в уеб“.
+        </p>
+
         <div aria-live="polite">
           {/* Idle — nothing typed yet */}
           {searched == null && !loading ? (
@@ -549,6 +654,73 @@ export function CompetitorPriceLookup() {
                   />
                 ))}
               </div>
+            </div>
+          ) : null}
+
+          {/* Broader web search, available once a tracked search has run */}
+          {searched != null && !loading ? (
+            <div className="mt-4 space-y-3 border-t border-line pt-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[11px] text-cream-faint">
+                  {offers.length === 0
+                    ? "Няма в следените магазини. Провери цената в целия уеб."
+                    : "Търси същата напитка и в други сайтове извън следените магазини."}
+                </p>
+                <button
+                  type="button"
+                  onClick={runWebSearch}
+                  disabled={webLoading || query.trim().length < MIN_CHARS}
+                  className={`inline-flex min-h-9 items-center gap-2 rounded-[9px] border px-3 text-[12px] font-medium transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                    offers.length === 0
+                      ? "border-brass bg-brass/10 text-cream hover:bg-brass/20"
+                      : "border-line-strong bg-surface-2 text-cream-muted hover:border-cream-faint"
+                  }`}
+                >
+                  {webLoading ? (
+                    <Icons.loader className="size-4 animate-spin" aria-hidden />
+                  ) : (
+                    <Icons.search className="size-4" aria-hidden />
+                  )}
+                  Търси в уеб
+                </button>
+              </div>
+
+              {webLoading ? (
+                <div className="flex items-center gap-2 py-2 text-xs text-cream-faint">
+                  <Icons.loader className="size-4 animate-spin" aria-hidden />
+                  Търсене в уеб… отваряме страниците на магазините.
+                </div>
+              ) : null}
+
+              {webError && !webLoading ? (
+                <p className="text-xs text-warning">{webError}</p>
+              ) : null}
+
+              {!webLoading &&
+              !webError &&
+              webSearchedTerm != null &&
+              webResults.length === 0 ? (
+                <p className="text-xs text-cream-faint">
+                  Нищо не намерихме в уеб за „{webSearchedTerm}“.
+                </p>
+              ) : null}
+
+              {webResults.length > 0 ? (
+                <div className="space-y-2">
+                  <div>
+                    <h3 className="text-sm font-medium text-cream">Още от уеб</h3>
+                    <p className="text-[11px] text-cream-faint">
+                      Непроверени оферти от други сайтове. Натисни, за да отвориш
+                      магазина и провериш цената.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+                    {webResults.map((r) => (
+                      <WebCard key={r.url} result={r} />
+                    ))}
+                  </div>
+                </div>
+              ) : null}
             </div>
           ) : null}
         </div>

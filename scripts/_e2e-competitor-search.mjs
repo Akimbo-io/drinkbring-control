@@ -72,6 +72,30 @@ try {
   if (!stillHasResults) fail("results disappeared after selecting a suggestion");
   await page.screenshot({ path: `${OUT}/competitor-after-select.png` });
 
+  // Broader web search, click the button and assert the section resolves. This
+  // hits the live web, so it is best-effort: we assert the section RENDERS a
+  // terminal state (results, empty, or a friendly error), not a specific count.
+  const webBtn = page.getByRole("button", { name: "Търси в уеб" });
+  if (await webBtn.count()) {
+    await webBtn.first().click();
+    console.log("✓ clicked 'Търси в уеб'");
+    await page
+      .waitForFunction(() => !/Търсене в уеб/.test(document.body.innerText), {
+        timeout: 30000,
+      })
+      .catch(() => {});
+    const resolved = await page.evaluate(() =>
+      /Още от уеб|Нищо не намерихме в уеб|временно недостъпно|се провали/.test(
+        document.body.innerText,
+      ),
+    );
+    if (!resolved) fail("web-search section did not resolve to a terminal state");
+    else console.log("✓ web-search section resolved");
+    await page.screenshot({ path: `${OUT}/competitor-web.png` });
+  } else {
+    fail("'Търси в уеб' button not found after a tracked search");
+  }
+
   if (process.exitCode === 1) console.error("✗ one or more assertions FAILED");
   else console.log("✓✓ ALL PASS — screenshots in", OUT);
 } catch (e) {
