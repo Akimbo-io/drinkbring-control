@@ -20,6 +20,13 @@
  *     where natural — no stuffing
  *   - the bans that fixed Frina's complaint remain: no "Купи СЕГА", no
  *     exclamation marks, no health claims, no invented stats/awards
+ *
+ * v3 adds the CloudCart SUBHEADING (short_description, shown right under the
+ * product title on the storefront). Every existing product in the shop follows
+ * one convention — category word + Cyrillic-transliterated name + volume + ABV
+ * („Уиски Аберлор 10 г. Форест Ризърв 700 мл 40%“) — so the model produces it
+ * in the SAME call via a marker first line („ПОДЗАГЛАВИЕ: …“), parsed off
+ * fail-soft: no marker → subheading null, whole text stays the description.
  */
 import { autocomplete } from "@/lib/blog-keywords";
 import { callClaude } from "@/lib/anthropic";
@@ -38,7 +45,19 @@ export type EnrichInput = {
 
 const SYSTEM_PROMPT = `Ти си експерт-дегустатор и опитен e-commerce редактор. Пишеш описания на спиртни напитки, вина и шоколад за български онлайн магазин — едновременно красиви за ценители и оптимизирани за търсачки.
 
-СТРУКТУРА (3–4 къси абзаца, разделени с празен ред; 150–250 думи общо):
+ФОРМАТ НА ОТГОВОРА:
+Първият ред е ВИНАГИ подзаглавие във вида:
+ПОДЗАГЛАВИЕ: <категорийна дума> <име на продукта на кирилица> <обем> <алкохолен процент>
+След него остави празен ред и напиши описанието.
+
+ПРАВИЛА ЗА ПОДЗАГЛАВИЕТО (то се показва под заглавието на продуктовата страница):
+- Транслитерирай латинското име на кирилица по звучене (Aberlour → Аберлор, Glenfiddich → Гленфидих, Passion → Пешън). Числа, години и обозначения като VSOP, XO остават както са.
+- Категорийната дума е една (Уиски, Водка, Джин, Ром, Коняк, Вино…); пропусни я, ако името вече започва с нея.
+- Обемът във вида „700 мл“ или „1 л“ и процентът във вида „40%“ — САМО ако присъстват в подадените данни (име, спецификации, описание). Никога не ги измисляй; липсват ли, просто ги пропусни.
+- Един ред, до 100 знака, без HTML, без точка накрая, без удивителни.
+- Примери: „Уиски Гленфарклас Пешън Шери Каск 700 мл 46%“, „Водка Пепеша Томи Гън 1 л 40%“.
+
+СТРУКТУРА НА ОПИСАНИЕТО (3–4 къси абзаца, разделени с празен ред; 150–250 думи общо):
 1. Водещ абзац: какво е продуктът и за кого е. Първото изречение съдържа името на продукта (без обема/процента) и категорията с естествени думи (напр. „руска водка“, „шотландско уиски“). Без рекламен патос.
 2. Вкусов профил: нос, небце, финал — конкретика, не общи суперлативи.
 3. Факти (САМО ако ги има в подаденото текущо описание): история, година, съставки, производство, регион, отличия. Запази проверимите факти — те правят описанието уникално. Ако няма факти в източника, пропусни този абзац.
@@ -57,7 +76,7 @@ SEO ПРАВИЛА:
 - Без дълго тире (—). Свързвай изреченията със запетая или скоби.
 - Без клишета: „синоним на изисканост“, „истински ценители“, „неподражаем“, „идеалният избор“, „в днешния забързан свят“.
 
-Връщай само текста на описанието — без обяснения, без префикси, без markdown.`;
+Връщай само реда ПОДЗАГЛАВИЕ, празен ред и текста на описанието — без обяснения, без други префикси, без markdown.`;
 
 function buildUserPrompt(p: EnrichInput): string {
   const lines = [
@@ -71,7 +90,7 @@ function buildUserPrompt(p: EnrichInput): string {
     "Текущо описание — ИЗТОЧНИК НА ФАКТИ (запази проверимото, махни рекламния тон):",
     p.original_description?.trim() || "(няма — пропусни фактологичния абзац)",
     "",
-    "Напиши новото описание според структурата и правилата.",
+    "Напиши подзаглавието и новото описание според формата, структурата и правилата.",
   ];
   return lines.filter((l) => l !== null).join("\n");
 }
@@ -125,9 +144,43 @@ export async function mineProductKeywords(
   }
 }
 
-export async function generateAiDescription(p: EnrichInput): Promise<string> {
-  const text = await callClaude({ system: SYSTEM_PROMPT, user: buildUserPrompt(p), model: MODEL });
-  return stripEmDashes(text);
+export type AiProductCopy = {
+  description: string;
+  /** Shop-convention subheading (CloudCart short_description), or null when
+   *  the model skipped the marker line — callers treat it as optional. */
+  subheading: string | null;
+};
+
+/**
+ * One line, plain text, ≤120 chars: the shape CloudCart's subheading renders
+ * well at (live catalog maxes out around 100). Applied to model output AND to
+ * operator-edited text arriving at the API routes, so no path can push HTML or
+ * a multi-line blob into short_description.
+ */
+export function normalizeSubheading(s: string | null | undefined): string | null {
+  if (!s) return null;
+  const line = s
+    .replace(/<[^>]*>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/[.!\s]+$/, "");
+  if (!line) return null;
+  return line.length > 120 ? line.slice(0, 120).trimEnd() : line;
+}
+
+const SUBHEADING_MARKER = /^ПОДЗАГЛАВИЕ:\s*(.*)$/iu;
+
+export async function generateAiDescription(p: EnrichInput): Promise<AiProductCopy> {
+  const text = stripEmDashes(
+    await callClaude({ system: SYSTEM_PROMPT, user: buildUserPrompt(p), model: MODEL }),
+  ).trim();
+  const lines = text.split("\n");
+  const m = SUBHEADING_MARKER.exec(lines[0]?.trim() ?? "");
+  if (!m) return { description: text, subheading: null };
+  return {
+    description: lines.slice(1).join("\n").trim(),
+    subheading: normalizeSubheading(m[1]),
+  };
 }
 
 /* ---------------------------------------------------------------------------

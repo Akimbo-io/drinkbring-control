@@ -14,7 +14,11 @@
  *
  * Body: { action, product: { name, sku?, category?, categoryId?, price?, description? } }
  */
-import { generateAiDescription, mineProductKeywords } from "@/lib/ai-enrichment";
+import {
+  generateAiDescription,
+  mineProductKeywords,
+  normalizeSubheading,
+} from "@/lib/ai-enrichment";
 import { createProduct, createVariant, attachProductImages } from "@/lib/cloudcart";
 import { resolveCategoryId } from "@/lib/category-map";
 import { getAuthUser, unauthorized } from "@/lib/auth";
@@ -48,6 +52,10 @@ type ProductPayload = {
   categoryId?: number;
   price?: number | null;
   description?: string | null;
+  /** Storefront subheading (CloudCart short_description) — plain text, shop
+   *  convention „Уиски Аберлор 10 г. 700 мл 40%“. Generated with the
+   *  description; editable in the review sheet before create. */
+  subheading?: string | null;
   /** Sheet attributes (region, grape, vintage, volume, ABV) as a fact line —
    *  fed to the AI as its fact source so wine copy stays accurate. */
   specs?: string | null;
@@ -78,7 +86,7 @@ export async function POST(req: Request) {
     if (!gate.ok) return insufficientCredits(gate);
     try {
       const keywords = await mineProductKeywords(p.name, null, p.category ?? null);
-      const description = await generateAiDescription({
+      const { description, subheading } = await generateAiDescription({
         name: p.name,
         category: p.category ?? null,
         brand_name: null,
@@ -101,7 +109,7 @@ export async function POST(req: Request) {
         entityType: "product",
         entityLabel: p.name,
       });
-      return json({ description });
+      return json({ description, subheading });
     } catch (e) {
       return json({ error: (e as Error).message }, 502);
     }
@@ -115,6 +123,9 @@ export async function POST(req: Request) {
         {
           name: p.name,
           description: p.description || undefined,
+          // Normalized here too — the operator can hand-edit the field, and
+          // short_description must stay a single plain-text line.
+          shortDescription: normalizeSubheading(p.subheading) ?? undefined,
           categoryId,
           active: "yes",
           // Publish straight to the storefront (not a hidden draft) — reviewed

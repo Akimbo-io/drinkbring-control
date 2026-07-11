@@ -11,10 +11,17 @@
  * Re-fetches the current shop text BEFORE patching, stores it in the audit
  * log as `previous_text` so revert is one click.
  *
+ * A live PATCH also refreshes two sibling copy fields:
+ *   - short_description (subheading) when the body carries one — overwrites
+ *     the shop's old subheading by design (operator saw/edited it in preview)
+ *   - seo_description, re-derived ≤160 chars from the pushed text, so pushes
+ *     gradually heal the legacy over-long metas
+ *
  * Never bulk. Never any other product. One PATCH per call.
  */
 import { NextResponse } from "next/server";
-import { getProduct, patchProductDescription } from "@/lib/cloudcart";
+import { getProduct, patchProductDescription, toMetaDescription } from "@/lib/cloudcart";
+import { normalizeSubheading } from "@/lib/ai-enrichment";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { sanitizeHtml, MAX_DESCRIPTION_LENGTH } from "@/lib/sanitize";
@@ -28,6 +35,9 @@ export const dynamic = "force-dynamic";
 type PushBody = {
   cloudcart_id?: number;
   text?: string;
+  /** Storefront subheading (plain text, one line). Optional — absent means
+   *  "leave the shop's short_description untouched". */
+  subheading?: string;
   confirmed?: boolean;
   dry_run?: boolean;
   previous_seen?: string; // the shop text the operator reviewed (preview-proof)
@@ -75,6 +85,9 @@ export async function POST(req: Request) {
       { status: 400 },
     );
   }
+  // One plain-text line whatever the operator typed; null → don't touch the
+  // shop's subheading.
+  const subheading = normalizeSubheading(body.subheading);
 
   const dryRun = body.dry_run === true;
   const sb = await getSupabaseServerClient();
@@ -108,6 +121,7 @@ export async function POST(req: Request) {
         .from("products")
         .update({
           approved_text: text,
+          approved_subheading: subheading,
           approved_at: new Date().toISOString(),
         } as never)
         .eq("cloudcart_id", ccId);
@@ -130,7 +144,7 @@ export async function POST(req: Request) {
       after: text,
       mode,
       status,
-      metadata: { cloudcart_id: ccId },
+      metadata: { cloudcart_id: ccId, subheading },
     });
 
   if (dryRun || !liveEnabled) {
@@ -156,6 +170,7 @@ export async function POST(req: Request) {
       reason: dryRun ? "requested" : "push disabled by env",
       previous_text: previousText,
       pushed_text: text,
+      pushed_subheading: subheading,
       log_id: logId,
       log_write_error: logErr?.message ?? null,
     });
@@ -191,7 +206,12 @@ export async function POST(req: Request) {
   let httpStatus = 0;
   let errorMessage: string | null = null;
   try {
-    const res = await patchProductDescription(ccId, text);
+    const res = await patchProductDescription(ccId, text, {
+      shortDescription: subheading ?? undefined,
+      // Re-derive the ≤160-char meta from the text we're pushing — keeps the
+      // meta in sync and heals legacy over-long ones product by product.
+      seoDescription: toMetaDescription(text),
+    });
     httpStatus = res.status;
     if (res.status < 200 || res.status >= 300) {
       errorMessage = `CloudCart ${res.status}: ${JSON.stringify(res.body).slice(0, 200)}`;
@@ -251,6 +271,7 @@ export async function POST(req: Request) {
       http_status: httpStatus,
       previous_text: previousText,
       pushed_text: text,
+      pushed_subheading: subheading,
       error: errorMessage,
       warning: markWarn,
       log_id: logId,

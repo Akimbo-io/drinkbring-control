@@ -54,6 +54,10 @@ export type ReviewRow = {
   status: RowStatus;
   /** AI description, editable before push. */
   description: string;
+  /** Storefront subheading (CloudCart short_description) — plain text, shop
+   *  convention „Уиски Аберлор 10 г. 700 мл 40%“. Generated with the
+   *  description, editable before push; absent on older persisted states. */
+  subheading?: string;
   error?: string;
   /** Non-fatal note, e.g. created but price/variant failed. */
   warn?: string;

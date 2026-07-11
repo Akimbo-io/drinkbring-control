@@ -15,9 +15,11 @@ type PreviewResponse = {
   name: string;
   url: string;
   ai_description: string;
+  ai_subheading: string | null;
   ai_enriched_at: string | null;
   cloudcart_pushed_at: string | null;
   shop_description_live: string | null;
+  shop_subheading_live: string | null;
   shop_description_live_error: string | null;
   image_url: string | null;
   price: number | null;
@@ -63,6 +65,17 @@ function htmlIsEmpty(html: string | null): boolean {
   return html.replace(/<[^>]*>/g, "").replace(/&nbsp;/gi, " ").trim().length === 0;
 }
 
+/** Visible text of an HTML snippet — for showing the shop's current subheading
+ *  as one plain line regardless of how it was formatted in admin. */
+function htmlToText(html: string | null): string {
+  if (!html) return "";
+  return html
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 export function PushModal({
   queue,
   index,
@@ -87,6 +100,10 @@ export function PushModal({
   const [phase, setPhase] = React.useState<Phase>("loading");
   const [preview, setPreview] = React.useState<PreviewResponse | null>(null);
   const [editedText, setEditedText] = React.useState<string>("");
+  // The storefront subheading pushed alongside the description. Prefilled from
+  // the AI value when there is one, editable; empty means "leave the shop's
+  // subheading untouched".
+  const [editedSubheading, setEditedSubheading] = React.useState<string>("");
   const [commitResult, setCommitResult] = React.useState<CommitResponse | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
@@ -116,6 +133,7 @@ export function PushModal({
     setPhase("loading");
     setPreview(null);
     setEditedText("");
+    setEditedSubheading("");
     setCommitResult(null);
     setError(null);
     setRefining(false);
@@ -141,6 +159,7 @@ export function PushModal({
         if (cancelled) return;
         setPreview(data);
         setEditedText(data.ai_description ?? "");
+        setEditedSubheading(data.ai_subheading ?? "");
         setPhase("ready");
       } catch (e) {
         if (!cancelled) {
@@ -211,6 +230,7 @@ export function PushModal({
         body: JSON.stringify({
           cloudcart_id: cloudcartId,
           text: editedText,
+          subheading: editedSubheading,
           confirmed: true,
           dry_run: dryRun,
           // Preview-proof: prove we approved against the text the shop shows now.
@@ -542,6 +562,18 @@ export function PushModal({
                     }}
                   />
                 )}
+                {/* Current subheading, flattened to one plain line for comparison
+                    with the editable field on the right. */}
+                {!htmlIsEmpty(preview.shop_subheading_live) ? (
+                  <div className="space-y-1">
+                    <span className="block text-[10.5px] font-semibold uppercase tracking-[0.14em] text-cream-faint">
+                      Текущо подзаглавие
+                    </span>
+                    <div className="rounded-lg border border-line bg-ink px-3 py-2 text-xs leading-relaxed text-cream-muted">
+                      {htmlToText(preview.shop_subheading_live)}
+                    </div>
+                  </div>
+                ) : null}
               </aside>
 
               {/* Hero column — the editable AI version */}
@@ -555,6 +587,23 @@ export function PushModal({
                     AI
                   </Badge>
                 </div>
+                {/* Subheading — pushed to the storefront line under the product
+                    title together with the description. Empty = don't touch it. */}
+                <label className="block space-y-1">
+                  <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-cream-faint">
+                    Подзаглавие
+                  </span>
+                  <input
+                    type="text"
+                    value={editedSubheading}
+                    onChange={(e) => setEditedSubheading(e.target.value)}
+                    disabled={refining}
+                    maxLength={120}
+                    placeholder="напр. Уиски Аберлор 10 г. 700 мл 40% · празно = без промяна"
+                    aria-label="Редактирай подзаглавието"
+                    className="w-full rounded-lg border border-line-strong bg-surface px-3.5 py-2 text-[13px] text-cream focus:border-brass focus:outline-none focus:ring-4 focus:ring-brass/10 disabled:opacity-60"
+                  />
+                </label>
                 <textarea
                   value={editedText}
                   onChange={(e) => setEditedText(e.target.value)}

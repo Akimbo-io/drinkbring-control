@@ -37,7 +37,9 @@ export async function POST(req: Request) {
   const sb = await getSupabaseServerClient();
   const { data: row, error } = await sb
     .from("products")
-    .select("name, ai_description, ai_enriched_at, cloudcart_pushed_at, url, image, price")
+    .select(
+      "name, ai_description, ai_subheading, ai_enriched_at, cloudcart_pushed_at, url, image, price",
+    )
     .eq("cloudcart_id", ccId)
     .maybeSingle();
   if (error || !row) {
@@ -53,16 +55,21 @@ export async function POST(req: Request) {
     );
   }
 
-  // 2. CloudCart: get the LIVE current shop description (not our cached one).
-  // Sanitised server-side before sending to the modal — this string crosses
-  // the trust boundary, and the modal renders it via dangerouslySetInnerHTML.
+  // 2. CloudCart: get the LIVE current shop description + subheading (not our
+  // cached ones). Sanitised server-side before sending to the modal — these
+  // strings cross the trust boundary, and the modal renders the description
+  // via dangerouslySetInnerHTML.
   let liveCurrent: string | null = null;
+  let liveSubheading: string | null = null;
   let liveError: string | null = null;
   try {
     const fresh = await getProduct(ccId);
     const raw =
       (fresh.data.attributes.description as string | null | undefined) ?? "";
     liveCurrent = sanitizeHtml(raw);
+    const rawShort =
+      (fresh.data.attributes.short_description as string | null | undefined) ?? "";
+    liveSubheading = sanitizeHtml(rawShort);
   } catch (e) {
     liveError = (e as Error).message;
   }
@@ -72,9 +79,11 @@ export async function POST(req: Request) {
     name: row.name,
     url: row.url,
     ai_description: row.ai_description,
+    ai_subheading: row.ai_subheading ?? null,
     ai_enriched_at: row.ai_enriched_at,
     cloudcart_pushed_at: row.cloudcart_pushed_at,
     shop_description_live: liveCurrent,
+    shop_subheading_live: liveSubheading,
     shop_description_live_error: liveError,
     image_url: row.image ?? null,
     price: row.price ?? null,

@@ -9,7 +9,7 @@ import { Textarea } from "@/components/ui/input";
 import { Icons } from "@/components/ui/icons";
 import { Table, THead, TBody, Tr, Th, Td } from "@/components/ui/table";
 import { eur } from "@/lib/format";
-import { resolveCategoryId } from "@/lib/category-map";
+import { resolveCategoryId, applyCategoryNamePrefix } from "@/lib/category-map";
 import type { CcCategory } from "@/lib/cloudcart";
 import type { DuplicateMatch } from "@/lib/catalog-dedup";
 import { CategorySelect } from "@/components/catalog/category-select";
@@ -61,6 +61,7 @@ function CellInput({
   align = "left",
   placeholder,
   disabled,
+  maxLength,
   className,
 }: {
   value: string;
@@ -69,6 +70,7 @@ function CellInput({
   align?: "left" | "right";
   placeholder?: string;
   disabled?: boolean;
+  maxLength?: number;
   className?: string;
 }) {
   return (
@@ -80,6 +82,7 @@ function CellInput({
       value={value}
       placeholder={placeholder}
       disabled={disabled}
+      maxLength={maxLength}
       onChange={(e) => onChange(e.target.value)}
       className={cn(
         "w-full rounded-md border border-line/40 bg-surface-2/30 px-2 py-1.5 text-[13px] text-cream sm:border-transparent sm:bg-transparent",
@@ -118,19 +121,27 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
     } else if (stored?.kind === "parsed") {
       // Fresh hand-off from the upload card: initialise review rows.
       next = {
-        rows: stored.rows.map((r, i) => ({
-          id: `r${i}`,
-          name: r.name,
-          sku: r.sku,
-          category: r.category,
-          categoryId: resolveCategoryId(r.category, r.country, r.name),
-          price: r.price,
-          specs: r.specs,
-          duplicate: r.duplicate ?? null,
-          alternatives: r.alternatives ?? [],
-          status: "pending" as const,
-          description: "",
-        })),
+        rows: stored.rows.map((r, i) => {
+          const categoryId = resolveCategoryId(r.category, r.country, r.name);
+          // Live-catalog naming convention: lead with the Bulgarian type word
+          // („Водка Beluga“, „Бяло вино Manzanos“). Applied once here so the
+          // reviewer sees exactly the name that will be created; still editable.
+          const catName = categories.find((c) => c.id === categoryId)?.name;
+          return {
+            id: `r${i}`,
+            name: applyCategoryNamePrefix(r.name, catName),
+            sku: r.sku,
+            category: r.category,
+            categoryId,
+            price: r.price,
+            specs: r.specs,
+            duplicate: r.duplicate ?? null,
+            alternatives: r.alternatives ?? [],
+            status: "pending" as const,
+            description: "",
+            subheading: "",
+          };
+        }),
         mapping: stored.mapping,
         fileName: stored.fileName,
       };
@@ -141,6 +152,9 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
     // immediately visible (otherwise it isn't obvious rows expand).
     const firstPending = next?.rows.find((r) => r.status !== "created");
     if (firstPending) setExpanded(new Set([firstPending.id]));
+    // `categories` is intentionally NOT a dependency: it's a mount-stable server
+    // prop, and re-running this one-time init would wipe the operator's edits.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Persist on every change so a refresh restores the same view.
@@ -216,6 +230,13 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
     [getRow, patchRow],
   );
 
+  // The subheading is a companion field — editing it never changes the row
+  // status (only description text drives pending ↔ review).
+  const editSubheading = React.useCallback(
+    (id: string, v: string) => patchRow(id, { subheading: v }),
+    [patchRow],
+  );
+
   /* --- approve (generate description) --- */
   const startApprove = React.useCallback(
     async (id: string) => {
@@ -231,9 +252,19 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
             product: { name: row.name, sku: row.sku, category: row.category, specs: row.specs ?? null },
           }),
         });
-        const data = (await res.json().catch(() => ({}))) as { description?: string; error?: string };
+        const data = (await res.json().catch(() => ({}))) as {
+          description?: string;
+          subheading?: string | null;
+          error?: string;
+        };
         if (!res.ok || !data.description) throw new Error(data.error || `HTTP ${res.status}`);
-        patchRow(id, { status: "review", description: data.description });
+        patchRow(id, {
+          status: "review",
+          description: data.description,
+          // Regenerating overwrites a hand-typed subheading too — the pair is
+          // written together, and the field stays editable afterwards.
+          subheading: data.subheading ?? "",
+        });
       } catch (e) {
         patchRow(id, { status: "error", error: (e as Error).message });
       }
@@ -345,6 +376,7 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
               category: row.category,
               price: row.price,
               description: row.description,
+              subheading: row.subheading || null,
               images,
             },
           }),
@@ -569,6 +601,7 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
                             onGenerate={() => startApprove(row.id)}
                             onGenerateImages={(src?: string) => startImages(row.id, src)}
                             onChange={(v) => editDescription(row.id, v)}
+                            onSubheadingChange={(v) => editSubheading(row.id, v)}
                             onConfirm={() => requestCreate(row.id)}
                             awaitingDupConfirm={dupConfirmId === row.id}
                             onCancelDupConfirm={() => setDupConfirmId(null)}
@@ -716,6 +749,7 @@ function ProductPanel({
   onGenerate,
   onGenerateImages,
   onChange,
+  onSubheadingChange,
   onConfirm,
   awaitingDupConfirm,
   onCancelDupConfirm,
@@ -727,6 +761,7 @@ function ProductPanel({
   onGenerate: () => void;
   onGenerateImages: (manualSource?: string) => void;
   onChange: (v: string) => void;
+  onSubheadingChange: (v: string) => void;
   onConfirm: () => void;
   /** True once the reviewer clicked "create" on a likely-duplicate row, so the
    *  action area shows a "create anyway?" confirm instead of the normal button. */
@@ -822,6 +857,20 @@ function ProductPanel({
           </div>
         ) : showEditor ? (
           <>
+            {/* Subheading — the line CloudCart shows under the product title.
+                Shop convention: category word + Cyrillic name + volume + ABV. */}
+            <label className="block space-y-1">
+              <span className="text-[11px] uppercase tracking-[0.12em] text-cream-faint">
+                Подзаглавие
+              </span>
+              <CellInput
+                value={row.subheading ?? ""}
+                placeholder="напр. Уиски Аберлор 10 г. 700 мл 40%"
+                disabled={creating}
+                maxLength={120}
+                onChange={onSubheadingChange}
+              />
+            </label>
             {/* Editable draft: tweak the AI text or write over it. */}
             <Textarea
               value={row.description}
