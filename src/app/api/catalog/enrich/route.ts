@@ -123,7 +123,7 @@ export async function POST(req: Request) {
         const p = queue[i];
         try {
           const keywords = await mineProductKeywords(p.name, p.brand_name, p.category);
-          const text = await generateAiDescription({
+          const copy = await generateAiDescription({
             name: p.name,
             category: p.category,
             brand_name: p.brand_name,
@@ -132,7 +132,7 @@ export async function POST(req: Request) {
           });
           const { error: saveErr } = await supabase.rpc(
             "products_save_ai_description",
-            { p_url: p.url, p_text: text },
+            { p_url: p.url, p_text: copy.description, p_subheading: copy.subheading },
           );
           if (saveErr) throw new Error(`save: ${saveErr.message}`);
           ok += 1;

@@ -61,6 +61,7 @@ function CellInput({
   align = "left",
   placeholder,
   disabled,
+  maxLength,
   className,
 }: {
   value: string;
@@ -69,6 +70,7 @@ function CellInput({
   align?: "left" | "right";
   placeholder?: string;
   disabled?: boolean;
+  maxLength?: number;
   className?: string;
 }) {
   return (
@@ -80,6 +82,7 @@ function CellInput({
       value={value}
       placeholder={placeholder}
       disabled={disabled}
+      maxLength={maxLength}
       onChange={(e) => onChange(e.target.value)}
       className={cn(
         "w-full rounded-md border border-line/40 bg-surface-2/30 px-2 py-1.5 text-[13px] text-cream sm:border-transparent sm:bg-transparent",
@@ -130,6 +133,7 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
           alternatives: r.alternatives ?? [],
           status: "pending" as const,
           description: "",
+          subheading: "",
         })),
         mapping: stored.mapping,
         fileName: stored.fileName,
@@ -216,6 +220,13 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
     [getRow, patchRow],
   );
 
+  // The subheading is a companion field — editing it never changes the row
+  // status (only description text drives pending ↔ review).
+  const editSubheading = React.useCallback(
+    (id: string, v: string) => patchRow(id, { subheading: v }),
+    [patchRow],
+  );
+
   /* --- approve (generate description) --- */
   const startApprove = React.useCallback(
     async (id: string) => {
@@ -231,9 +242,19 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
             product: { name: row.name, sku: row.sku, category: row.category, specs: row.specs ?? null },
           }),
         });
-        const data = (await res.json().catch(() => ({}))) as { description?: string; error?: string };
+        const data = (await res.json().catch(() => ({}))) as {
+          description?: string;
+          subheading?: string | null;
+          error?: string;
+        };
         if (!res.ok || !data.description) throw new Error(data.error || `HTTP ${res.status}`);
-        patchRow(id, { status: "review", description: data.description });
+        patchRow(id, {
+          status: "review",
+          description: data.description,
+          // Regenerating overwrites a hand-typed subheading too — the pair is
+          // written together, and the field stays editable afterwards.
+          subheading: data.subheading ?? "",
+        });
       } catch (e) {
         patchRow(id, { status: "error", error: (e as Error).message });
       }
@@ -345,6 +366,7 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
               category: row.category,
               price: row.price,
               description: row.description,
+              subheading: row.subheading || null,
               images,
             },
           }),
@@ -569,6 +591,7 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
                             onGenerate={() => startApprove(row.id)}
                             onGenerateImages={(src?: string) => startImages(row.id, src)}
                             onChange={(v) => editDescription(row.id, v)}
+                            onSubheadingChange={(v) => editSubheading(row.id, v)}
                             onConfirm={() => requestCreate(row.id)}
                             awaitingDupConfirm={dupConfirmId === row.id}
                             onCancelDupConfirm={() => setDupConfirmId(null)}
@@ -716,6 +739,7 @@ function ProductPanel({
   onGenerate,
   onGenerateImages,
   onChange,
+  onSubheadingChange,
   onConfirm,
   awaitingDupConfirm,
   onCancelDupConfirm,
@@ -727,6 +751,7 @@ function ProductPanel({
   onGenerate: () => void;
   onGenerateImages: (manualSource?: string) => void;
   onChange: (v: string) => void;
+  onSubheadingChange: (v: string) => void;
   onConfirm: () => void;
   /** True once the reviewer clicked "create" on a likely-duplicate row, so the
    *  action area shows a "create anyway?" confirm instead of the normal button. */
@@ -822,6 +847,20 @@ function ProductPanel({
           </div>
         ) : showEditor ? (
           <>
+            {/* Subheading — the line CloudCart shows under the product title.
+                Shop convention: category word + Cyrillic name + volume + ABV. */}
+            <label className="block space-y-1">
+              <span className="text-[11px] uppercase tracking-[0.12em] text-cream-faint">
+                Подзаглавие
+              </span>
+              <CellInput
+                value={row.subheading ?? ""}
+                placeholder="напр. Уиски Аберлор 10 г. 700 мл 40%"
+                disabled={creating}
+                maxLength={120}
+                onChange={onSubheadingChange}
+              />
+            </label>
             {/* Editable draft: tweak the AI text or write over it. */}
             <Textarea
               value={row.description}

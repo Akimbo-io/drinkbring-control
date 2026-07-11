@@ -344,18 +344,48 @@ export async function patchVariantPrice(
   throw new Error("CloudCart variant PATCH: exhausted 429 retries");
 }
 
+/** Minimal HTML-escape for plain text we wrap in tags ourselves. */
+function escapeHtmlText(s: string): string {
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
 /**
- * Send a single-attribute PATCH for one product. Only ever called from the
- * approval modal. Returns the CloudCart response on 200, or throws.
+ * The shop-wide subheading markup: every live product stores it as a single
+ * `<p>…</p>` paragraph, so ours match. Input is PLAIN TEXT (callers normalize
+ * via normalizeSubheading) and gets escaped here.
+ */
+function toShortDescriptionHtml(subheading: string): string {
+  return `<p>${escapeHtmlText(subheading)}</p>`;
+}
+
+/**
+ * PATCH one product's copy fields. Only ever called from the approval modal /
+ * selection bar commit path. Returns the CloudCart response on 200, or throws.
+ *
+ * Always sends `description`; optionally (opts) also:
+ *   - short_description — the storefront subheading, plain text in, wrapped
+ *     as the shop-convention `<p>…</p>` here
+ *   - seo_description — the ≤160-char meta (callers derive via
+ *     toMetaDescription so pushes heal over-long legacy metas)
  *
  * The body is the JSON:API "update" shape:
- *   { data: { type, id, attributes: { description } } }
+ *   { data: { type, id, attributes: { description, … } } }
  */
 export async function patchProductDescription(
   id: string | number,
   newDescription: string,
+  opts?: { shortDescription?: string; seoDescription?: string },
 ): Promise<{ status: number; body: unknown }> {
   const e = env();
+  const attributes: Record<string, string> = { description: newDescription };
+  if (opts?.shortDescription) {
+    attributes.short_description = toShortDescriptionHtml(opts.shortDescription);
+  }
+  if (opts?.seoDescription) attributes.seo_description = opts.seoDescription;
   // Mirror fetchJSON's 429 retry — the token bucket should prevent it, but a
   // second client using the same key (CLI sync running concurrently) could
   // push us over.
@@ -368,7 +398,7 @@ export async function patchProductDescription(
         data: {
           type: "products",
           id: String(id),
-          attributes: { description: newDescription },
+          attributes,
         },
       }),
     });
@@ -443,6 +473,12 @@ export type CcProductCreateInput = {
   name: string;
   description?: string;
   /**
+   * Storefront subheading (CloudCart `short_description`, shown right under
+   * the product title). PLAIN TEXT — wrapped in the shop-convention `<p>…</p>`
+   * on send.
+   */
+  shortDescription?: string;
+  /**
    * SEO meta description. Optional: when omitted, createProduct derives a
    * ≤160-char one from `description` (falling back to `name`) so the product
    * never ships an over-long auto-generated meta.
@@ -489,6 +525,9 @@ export async function createProduct(
     draft: input.draft ?? "yes",
   };
   if (input.description) attrs.description = input.description;
+  if (input.shortDescription) {
+    attrs.short_description = toShortDescriptionHtml(input.shortDescription);
+  }
   if (input.tracking) attrs.tracking = input.tracking;
   // Always ship a short, valid SEO meta (≤160). Derived from the body copy when
   // not given explicitly, so CloudCart never auto-generates an over-long one.

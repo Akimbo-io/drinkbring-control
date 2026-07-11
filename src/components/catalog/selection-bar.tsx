@@ -34,6 +34,7 @@ type CommitOutcome = {
 
 type PreviewResponse = {
   ai_description: string;
+  ai_subheading: string | null;
   shop_description_live: string | null;
 };
 
@@ -109,6 +110,9 @@ export function SelectionBar({
           body: JSON.stringify({
             cloudcart_id: row.cloudcartId,
             text,
+            // Bulk path pushes the AI subheading as-is (no per-product edit
+            // here — that's what the modal is for). Absent → left untouched.
+            subheading: preview.ai_subheading ?? undefined,
             confirmed: true,
             dry_run: false,
             previous_seen: preview.shop_description_live ?? "",
