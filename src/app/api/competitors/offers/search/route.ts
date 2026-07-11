@@ -18,6 +18,7 @@ import { NextResponse } from "next/server";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getAuthUser, unauthorized } from "@/lib/auth";
 import { aliasFor } from "@/lib/scrape/brand-aliases.mjs";
+import { normTokens, stem, distinctiveTokens } from "@/lib/competitor-tokens.mjs";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -42,43 +43,6 @@ const RESULT_CAP = 150;
  *  (MacGregor/Machos) ≤0.33, so 0.4 cleanly separates them. Lower = more
  *  forgiving of typos but noisier. Tuned against live data (db/050). */
 const SIM_THRESHOLD = 0.4;
-
-/** Category / descriptor words that aren't brand-distinctive — dropped so the
- *  gate keys off the brand, not "уиски"/"gin". */
-const STOPWORDS = new Set([
-  "уиски", "whisky", "whiskey", "водка", "vodka", "джин", "gin", "ром", "rum",
-  "ракия", "бренди", "brandy", "коняк", "cognac", "ликьор", "liqueur", "текила",
-  "tequila", "вино", "wine", "бира", "beer", "годишно", "години", "год", "years",
-  "year", "single", "malt", "молт", "blended", "the", "and", "дъбова",
-]);
-
-/** A bare number or a volume token like 700ml / 0.7l / 70cl / 1л. */
-const VOLUME_RE = /^\d+(?:[.,]\d+)?(?:ml|мл|l|л|cl|kl)?$/i;
-
-/** Lowercase, drop apostrophes so "Daniel's" → "daniels", split the rest on any
- *  non-letter/digit. Used for both query and offer names. */
-function normTokens(s: string): string[] {
-  return s
-    .toLowerCase()
-    .replace(/['’`ʼ]/g, "")
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .split(/\s+/)
-    .filter(Boolean);
-}
-
-/** Fold a trailing "s" so possessive/plural spellings match (Gordon's ↔ gordons).
- *  Only length ≥ 4 tokens are stemmed, so short words stay exact. */
-function stem(t: string): string {
-  return t.length >= 4 && t.endsWith("s") ? t.slice(0, -1) : t;
-}
-
-/** Distinctive query tokens: brand/variant words only — no numbers, volumes,
- *  stopwords, or 1–2 char noise. */
-function distinctiveTokens(s: string): string[] {
-  return normTokens(s).filter(
-    (t) => t.length >= 3 && !VOLUME_RE.test(t) && !/^\d+$/.test(t) && !STOPWORDS.has(t),
-  );
-}
 
 /** A token plus its cyrillic→latin alias (stemmed), for the ranking boost. */
 function tokenForms(t: string): string[] {
@@ -123,8 +87,8 @@ export async function GET(req: Request) {
     return NextResponse.json({ ok: true, offers: [], count: 0 });
   }
 
-  const tokens = distinctiveTokens(q);
-  const base = tokens.length ? tokens : normTokens(q);
+  const tokens: string[] = distinctiveTokens(q);
+  const base: string[] = tokens.length ? tokens : normTokens(q);
   if (base.length === 0) {
     return NextResponse.json({ ok: true, offers: [], count: 0 });
   }
