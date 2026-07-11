@@ -305,3 +305,109 @@ export async function composeOfferPost(sceneBuf: Buffer, params: OfferParams): P
 
   return canvas.toBuffer("image/png");
 }
+
+export type AdParams = {
+  name: string;
+  /** Current sell price, pre-formatted, e.g. "40,00 €". */
+  priceStr: string;
+  overline?: string;
+  cta?: string;
+  /** Accent colour for the overline. */
+  tone?: BadgeTone;
+};
+
+/**
+ * Composite the general-ad brand layer onto a generated 1:1 scene. Same brand
+ * furniture as composeOfferPost (circle logo, name, price, CTA pill, scrim) but
+ * with a single current price and NO discount badge or struck price — so it
+ * works for ANY product, not only marked-down ones.
+ * @param sceneBuf PNG/JPEG bytes of the gpt-image-2 scene (bottle, no text)
+ * @returns PNG buffer of the finished ad post
+ */
+export async function composeAdPost(sceneBuf: Buffer, params: AdParams): Promise<Buffer> {
+  const W = 1080, H = 1080;
+  ensureFont();
+  const canvas = createCanvas(W, H);
+  const ctx = canvas.getContext("2d");
+
+  // scene, cover-fit. Sanitise first (strips the C2PA caBX chunk the pinned
+  // @napi-rs/canvas decoder rejects) — same guard the offer path uses.
+  const bgImg = await loadImage(sanitizePngForCanvas(sceneBuf));
+  const sc = Math.max(W / bgImg.width, H / bgImg.height);
+  ctx.drawImage(bgImg, (W - bgImg.width * sc) / 2, (H - bgImg.height * sc) / 2, bgImg.width * sc, bgImg.height * sc);
+
+  // bottom scrim for type legibility
+  const gr = ctx.createLinearGradient(0, H * 0.5, 0, H);
+  gr.addColorStop(0, "rgba(10,6,4,0)");
+  gr.addColorStop(1, "rgba(10,6,4,0.5)");
+  ctx.fillStyle = gr;
+  ctx.fillRect(0, 0, W, H);
+
+  // DrinkBring badge, top-left, clipped to a circle
+  try {
+    if (fs.existsSync(LOGO_PATH)) {
+      const logo = await loadImage(LOGO_PATH);
+      const ls = W * 0.13, lx = W * 0.045, ly = W * 0.045, r = ls / 2;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(lx + r, ly + r, r, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.drawImage(logo, lx, ly, ls, ls);
+      ctx.restore();
+    }
+  } catch {
+    // badge is optional, never fail the post over it
+  }
+
+  const rightX = W - W * 0.06;
+
+  // CTA pill (bottom-right)
+  const ctaTxt = params.cta ?? "Поръчай сега";
+  ctx.font = `700 ${Math.round(W * 0.026)}px ${FONT}`;
+  const ctaW = ctx.measureText(ctaTxt).width + W * 0.05, ctaH = W * 0.062;
+  const ctaX = rightX - ctaW, ctaY = H - W * 0.06 - ctaH;
+  ctx.shadowColor = "rgba(0,0,0,.28)";
+  ctx.shadowBlur = W * 0.014;
+  ctx.shadowOffsetY = W * 0.005;
+  roundRect(ctx, ctaX, ctaY, ctaW, ctaH, ctaH / 2);
+  ctx.fillStyle = "#ffffff";
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
+  ctx.fillStyle = "#9a3412";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(ctaTxt, ctaX + ctaW / 2, ctaY + ctaH / 2 + W * 0.002);
+
+  // single current price (big, white — no strikethrough)
+  const py = ctaY - W * 0.03;
+  ctx.textAlign = "right";
+  ctx.textBaseline = "alphabetic";
+  ctx.font = `700 ${Math.round(W * 0.072)}px ${FONT}`;
+  ctx.fillStyle = "#ffffff";
+  ctx.fillText(params.priceStr, rightX, py);
+
+  // product name (shrink to fit the right ~62% so it never crosses the bottle)
+  const ny = py - W * 0.072 - W * 0.024;
+  const maxNameW = W * 0.62;
+  let nameSize = 0.056;
+  for (; nameSize >= 0.036; nameSize -= 0.003) {
+    ctx.font = `700 ${Math.round(W * nameSize)}px ${FONT}`;
+    if (ctx.measureText(params.name).width <= maxNameW) break;
+  }
+  ctx.fillStyle = "#ffffff";
+  ctx.textAlign = "right";
+  ctx.fillText(params.name, rightX, ny);
+
+  // overline (optional accent line above the name)
+  const over = (params.overline ?? "").trim();
+  if (over) {
+    const t = TONES[params.tone ?? "brand"];
+    const oy = ny - W * nameSize - W * 0.02;
+    ctx.fillStyle = t.a;
+    ctx.font = `700 ${Math.round(W * 0.023)}px ${FONT}`;
+    ctx.fillText(over.toUpperCase(), rightX, oy);
+  }
+
+  return canvas.toBuffer("image/png");
+}
