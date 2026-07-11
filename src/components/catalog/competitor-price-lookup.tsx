@@ -17,7 +17,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Icons } from "@/components/ui/icons";
-import { ProductThumb } from "@/components/ui/product-thumb";
+import { productInitials, productTint } from "@/lib/product-thumb";
 import { eur } from "@/lib/format";
 
 type Offer = {
@@ -158,6 +158,95 @@ function VolChip({
       {label}
       <span className="tabular-nums text-cream-faint">{count}</span>
     </button>
+  );
+}
+
+/** Product photo for a card: the real image on white (bottles are shot on
+ *  white), falling back to a colored initials chip. Taller than the old list
+ *  thumbnail so the bottle is actually legible. */
+function CardImage({ name, image }: { name: string; image: string | null }) {
+  const [failed, setFailed] = React.useState(false);
+  return (
+    <div className="flex h-40 items-center justify-center overflow-hidden border-b border-line bg-white p-3">
+      {image && !failed ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={image}
+          alt=""
+          aria-hidden
+          loading="lazy"
+          onError={() => setFailed(true)}
+          className="max-h-full max-w-full object-contain"
+        />
+      ) : (
+        <span
+          aria-hidden
+          style={{ background: productTint(name) }}
+          className="grid size-16 place-items-center rounded-lg text-lg font-semibold text-white"
+        >
+          {productInitials(name)}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** One competitor offer as a card: big image, prominent price, shop, volume and
+ *  stock. The whole card links to the competitor's product page. */
+function OfferCard({ offer, cheapest }: { offer: Offer; cheapest: boolean }) {
+  const vol = volumeLabel(offer.volumeMl);
+  const fresh = freshness(offer.scrapedAt);
+  const cls = `group flex flex-col overflow-hidden rounded-xl border bg-surface transition ${
+    cheapest ? "border-brass" : "border-line hover:border-cream-faint"
+  }`;
+  const body = (
+    <>
+      <CardImage name={offer.name} image={offer.image} />
+      <div className="flex flex-1 flex-col gap-2 p-3">
+        <p className="line-clamp-2 min-h-[2.4em] text-[13px] font-medium leading-snug text-cream">
+          {offer.name}
+        </p>
+        <div className="mt-auto flex items-end justify-between gap-2">
+          <div className="min-w-0">
+            <div className="text-lg font-semibold text-cream tabular-nums">
+              {eur(offer.priceEur)}
+            </div>
+            {cheapest ? (
+              <span className="text-[10px] font-medium uppercase tracking-wide text-brass">
+                най-ниска
+              </span>
+            ) : null}
+          </div>
+          {offer.inStock ? (
+            <span className="shrink-0 text-[11px] text-success">✓ склад</span>
+          ) : (
+            <span className="shrink-0 text-[11px] text-warning">изчерпан</span>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-cream-faint">
+          <span className="inline-flex items-center gap-1 rounded-full border border-line bg-surface-2 px-2 py-0.5 text-cream-muted">
+            <Icons.bag className="size-3" aria-hidden />
+            <span className="max-w-[8rem] truncate">{offer.shopName}</span>
+          </span>
+          {vol ? <span className="tabular-nums">{vol}</span> : null}
+          {offer.url ? (
+            <span className="ml-auto inline-flex items-center gap-0.5 text-brass group-hover:underline">
+              Виж <Icons.external className="size-3" aria-hidden />
+            </span>
+          ) : null}
+        </div>
+        {fresh ? (
+          <span className="text-[10px] text-cream-faint/70">{fresh}</span>
+        ) : null}
+      </div>
+    </>
+  );
+  return offer.url ? (
+    <a href={offer.url} target="_blank" rel="noopener noreferrer" className={cls}>
+      {body}
+    </a>
+  ) : (
+    <div className={cls}>{body}</div>
   );
 }
 
@@ -451,56 +540,15 @@ export function CompetitorPriceLookup() {
                   </>
                 ) : null}
               </p>
-              <ul className="divide-y divide-line/60 overflow-hidden rounded-lg border border-line">
-                {shown.map((o) => {
-                  const vol = volumeLabel(o.volumeMl);
-                  const fresh = freshness(o.scrapedAt);
-                  return (
-                    <li
-                      key={o.id}
-                      className="flex items-center gap-3 px-3 py-2.5"
-                    >
-                      <ProductThumb name={o.name} image={o.image} size={40} />
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-[13px] font-medium text-cream">
-                          {o.name}
-                        </p>
-                        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-cream-faint">
-                          <span className="inline-flex items-center gap-1 rounded-full border border-line bg-surface-2 px-2 py-0.5 text-cream-muted">
-                            <Icons.bag className="size-3" aria-hidden />
-                            {o.shopName}
-                          </span>
-                          {vol ? <span className="tabular-nums">{vol}</span> : null}
-                          {o.inStock ? (
-                            <span className="text-success">✓ склад</span>
-                          ) : (
-                            <span className="text-warning">изчерпан</span>
-                          )}
-                          {fresh ? (
-                            <span className="text-cream-faint/70">· {fresh}</span>
-                          ) : null}
-                        </div>
-                      </div>
-                      <div className="flex shrink-0 flex-col items-end gap-1">
-                        <span className="text-sm font-semibold text-cream tabular-nums">
-                          {eur(o.priceEur)}
-                        </span>
-                        {o.url ? (
-                          <a
-                            href={o.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-[11px] text-brass hover:underline"
-                          >
-                            Виж
-                            <Icons.external className="size-3" aria-hidden />
-                          </a>
-                        ) : null}
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+                {shown.map((o) => (
+                  <OfferCard
+                    key={o.id}
+                    offer={o}
+                    cheapest={o.priceEur != null && o.priceEur === lowest}
+                  />
+                ))}
+              </div>
             </div>
           ) : null}
         </div>
