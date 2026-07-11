@@ -14,6 +14,19 @@ const BROWSER_UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
   "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 
+/** fetch() with a hard timeout. Returns the Response, or null on error/timeout. */
+async function fetchWithTimeout(url, opts, timeoutMs) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...opts, signal: ctrl.signal });
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(t);
+  }
+}
+
 /** True if a URL points back at a search engine (an undecoded redirect), so we
  *  drop it rather than fetch the engine instead of the shop. */
 function isEngineHost(url) {
@@ -31,7 +44,7 @@ function isEngineHost(url) {
 export function unwrapBing(href) {
   try {
     const u = new URL(href, "https://www.bing.com");
-    if (u.hostname.endsWith("bing.com") && u.pathname.includes("/ck/a")) {
+    if (/(^|\.)bing\.com$/.test(u.hostname) && u.pathname.includes("/ck/a")) {
       let p = u.searchParams.get("u") || "";
       if (p.startsWith("a1")) p = p.slice(2);
       const decoded = Buffer.from(p, "base64url").toString("utf8");
@@ -48,7 +61,7 @@ function unwrapDdg(href) {
   try {
     const u = new URL(href, "https://duckduckgo.com");
     const t = u.searchParams.get("uddg");
-    return t ? decodeURIComponent(t) : href;
+    return t || href;
   } catch {
     return href;
   }
@@ -102,7 +115,7 @@ export function parseBingOrganic(html) {
 /** DuckDuckGo HTML endpoint: clean result URLs, best quality when reachable. */
 async function ddgHtmlSearch(query) {
   try {
-    const res = await fetch(
+    const res = await fetchWithTimeout(
       `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}&kl=bg-bg`,
       {
         headers: {
@@ -111,8 +124,9 @@ async function ddgHtmlSearch(query) {
           accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         },
       },
+      6000,
     );
-    if (!res.ok) return [];
+    if (!res || !res.ok) return [];
     return parseDdgHtml(await res.text());
   } catch {
     return [];
@@ -126,15 +140,19 @@ async function bingOrganic(query) {
     `https://www.bing.com/search?q=${encodeURIComponent(query)}` +
     `&setmkt=bg-BG&setlang=bg&count=20`;
   try {
-    const res = await fetch(url, {
-      headers: {
-        "user-agent": BROWSER_UA,
-        "accept-language": "bg-BG,bg;q=0.9,en;q=0.8",
-        accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-        cookie: "SRCHHPGUSR=SRCHLANG=bg; _EDGE_S=mkt=bg-bg; SRCHD=AF=NOFORM; _EDGE_CD=m=bg-bg",
+    const res = await fetchWithTimeout(
+      url,
+      {
+        headers: {
+          "user-agent": BROWSER_UA,
+          "accept-language": "bg-BG,bg;q=0.9,en;q=0.8",
+          accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+          cookie: "SRCHHPGUSR=SRCHLANG=bg; _EDGE_S=mkt=bg-bg; SRCHD=AF=NOFORM; _EDGE_CD=m=bg-bg",
+        },
       },
-    });
-    if (!res.ok) return [];
+      6000,
+    );
+    if (!res || !res.ok) return [];
     return parseBingOrganic(await res.text());
   } catch {
     return [];
@@ -153,8 +171,8 @@ async function serpApiOrganic(query) {
     u.searchParams.set("hl", "bg");
     u.searchParams.set("num", "20");
     u.searchParams.set("api_key", key);
-    const res = await fetch(u);
-    if (!res.ok) return [];
+    const res = await fetchWithTimeout(u, {}, 6000);
+    if (!res || !res.ok) return [];
     const data = await res.json();
     return (data.organic_results ?? [])
       .map((r) => ({ title: r.title ?? "", url: r.link ?? "", snippet: r.snippet ?? "" }))

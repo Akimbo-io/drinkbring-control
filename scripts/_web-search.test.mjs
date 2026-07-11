@@ -32,3 +32,12 @@ test("parseDdgHtml decodes uddg redirects and dedupes by URL", () => {
   assert.match(hits[0].snippet, /цена/i);
   assert.equal(hits[1].url, "https://vinaritrade.com/bg/p/i1");
 });
+
+test("parseDdgHtml decodes uddg exactly once, preserving encoded reserved chars", () => {
+  const real = "https://shop.bg/p?q=A%26B"; // %26 is a literal ampersand in the value
+  const href = `//duckduckgo.com/l/?uddg=${encodeURIComponent(real)}&rut=z`;
+  const html = `<div class="result__body"><a class="result__a" href="${href}">A and B</a></div>`;
+  const hits = parseDdgHtml(html);
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].url, real); // NOT "https://shop.bg/p?q=A&B"
+});
