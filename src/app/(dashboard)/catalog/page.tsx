@@ -25,6 +25,7 @@ import {
 } from "@/components/catalog/import-button";
 import { StageTabs, type CatalogStage } from "@/components/catalog/stage-tabs";
 import { CatalogTable } from "@/components/catalog/catalog-table";
+import { CompetitorPriceLookup } from "@/components/catalog/competitor-price-lookup";
 import { CatalogPager } from "@/components/catalog/catalog-pager";
 import type { CatalogRow } from "@/components/catalog/catalog-row";
 import {
@@ -214,6 +215,11 @@ export default async function CatalogPage({
           </Link>
         </span>
       </div>
+
+      {/* Competitor price lookup — search ANY bottle across every competitor,
+          even ones we don't stock. Distinct from the in-stage filter inside
+          CatalogTable below (which only re-orders the loaded rows). */}
+      <CompetitorPriceLookup />
 
       {/* Stage tabs + in-stage filter/sort share one row to save vertical space
           (the table owns search/sort, so they're passed in as `tabs`). The
