@@ -60,6 +60,27 @@ function isTracked(host: string): boolean {
   return TRACKED_DOMAINS.some((d) => host === d || host.endsWith(`.${d}`));
 }
 
+/** Reject obviously-private / loopback / link-local hosts before we fetch an
+ *  arbitrary search-result URL server-side (defense-in-depth SSRF guard). This
+ *  catches naive poisoned results; it does NOT resolve DNS or follow redirect
+ *  chains, so it is a cheap guard, not full SSRF protection. */
+function isPublicHost(host: string): boolean {
+  if (!host) return false;
+  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local")) return false;
+  if (host === "::1" || host === "[::1]") return false;
+  const m = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (m) {
+    const a = Number(m[1]);
+    const b = Number(m[2]);
+    if (a === 0 || a === 10 || a === 127) return false;
+    if (a === 192 && b === 168) return false;
+    if (a === 169 && b === 254) return false;
+    if (a === 172 && b >= 16 && b <= 31) return false;
+    if (a >= 224) return false;
+  }
+  return true;
+}
+
 /** A token's cyrillic->latin alias (or itself), for the search phrase. */
 function latinize(token: string): string {
   return (aliasFor(token)?.[0] as string | undefined) ?? token;
@@ -107,7 +128,7 @@ export async function GET(req: Request) {
   const candidates = hits
     .filter((h) => {
       const host = hostOf(h.url);
-      return host !== "" && !isTracked(host);
+      return host !== "" && !isTracked(host) && isPublicHost(host);
     })
     .slice(0, MAX_PAGES);
 
@@ -115,11 +136,15 @@ export async function GET(req: Request) {
   const extracted = await Promise.all(
     candidates.map((h) =>
       limit(async () => {
-        const html = await fetchPage(h.url, FETCH_TIMEOUT_MS);
-        if (!html) return null;
-        const off = extractOffer(html, h.url) as ExtractedOffer | null;
-        if (!off || off.priceEur == null) return null;
-        return { ...off, url: h.url, domain: hostOf(h.url), title: h.title };
+        try {
+          const html = await fetchPage(h.url, FETCH_TIMEOUT_MS);
+          if (!html) return null;
+          const off = extractOffer(html, h.url) as ExtractedOffer | null;
+          if (!off || off.priceEur == null) return null;
+          return { ...off, url: h.url, domain: hostOf(h.url), title: h.title };
+        } catch {
+          return null;
+        }
       }),
     ),
   );

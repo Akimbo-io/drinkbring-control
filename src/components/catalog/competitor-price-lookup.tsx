@@ -344,6 +344,7 @@ export function CompetitorPriceLookup() {
       // A fresh tracked-shop search supersedes any prior web lookup for another term.
       webAbortRef.current?.abort();
       setWebResults([]);
+      setWebLoading(false);
       setWebError(null);
       setWebSearchedTerm(null);
       setLoading(true);
@@ -373,7 +374,7 @@ export function CompetitorPriceLookup() {
   );
 
   const runWebSearch = React.useCallback(async () => {
-    const term = query.trim();
+    const term = (searched ?? query).trim();
     if (term.length < MIN_CHARS) return;
     webAbortRef.current?.abort();
     const ctrl = new AbortController();
@@ -407,7 +408,7 @@ export function CompetitorPriceLookup() {
     } finally {
       if (!ctrl.signal.aborted) setWebLoading(false);
     }
-  }, [query]);
+  }, [searched, query]);
 
   // Debounced search as the worker types; submit (Enter / button) fires now.
   // The decision runs inside the timeout (a callback, not the effect body) so
@@ -662,9 +663,11 @@ export function CompetitorPriceLookup() {
             <div className="mt-4 space-y-3 border-t border-line pt-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-[11px] text-cream-faint">
-                  {offers.length === 0
-                    ? "Няма в следените магазини. Провери цената в целия уеб."
-                    : "Търси същата напитка и в други сайтове извън следените магазини."}
+                  {error
+                    ? "Търси директно в целия уеб."
+                    : offers.length === 0
+                      ? "Няма в следените магазини. Провери цената в целия уеб."
+                      : "Търси същата напитка и в други сайтове извън следените магазини."}
                 </p>
                 <button
                   type="button"
