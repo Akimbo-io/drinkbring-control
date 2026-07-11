@@ -12,6 +12,11 @@ const nextConfig: NextConfig = {
   // so include them explicitly or they'd be missing from the serverless function.
   outputFileTracingIncludes: {
     "/api/blog/**": ["./src/assets/fonts/**", "./public/brand/**"],
+    // The social post/ad compositor (social-offer-image.ts) bakes the Unbounded
+    // brand font and stamps the circular DrinkBring badge (public/brand), both
+    // read via fs at runtime. The tracer can't see those reads, so include them
+    // or generated ads lose the brand font + badge on Vercel.
+    "/api/social/**": ["./src/assets/fonts/**", "./public/brand/**"],
     // The catalog slide-1 compositor (reflection.ts) stamps the circular
     // DrinkBring badge, reading public/brand/drinkbring-logo.png via fs. The
     // tracer can't see that runtime read, so include it or the badge silently
