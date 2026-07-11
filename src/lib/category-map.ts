@@ -181,3 +181,85 @@ export function resolveCategoryId(
 
   return DEFAULT_CATEGORY_ID;
 }
+
+/* ---------------------------------------------------------------------------
+   Category prefix for PRODUCT NAMES — the live-catalog naming convention.
+
+   Frina's products lead with the Bulgarian type word before the (usually
+   Latin) brand name: „Водка Pepesza Tommy Gun“, „Уиски Aberlour 12“,
+   „Бяло вино Manzanos Castillo“ (verified across 800 live products,
+   2026-07-11). Names that already start in Cyrillic (Bulgarian rakia brands,
+   already-prefixed rows) are left alone — that also matches the live data,
+   where „Стара Соколова“ carries no „Ракия“ prefix.
+--------------------------------------------------------------------------- */
+
+/** Category-NAME pattern → the type word the product name should lead with.
+ *  First match wins; more specific wine types come before the generic „Вино“.
+ *  Works for every category in the tree (country variants like „Френско бяло
+ *  вино“ contain the type words), so it holds even for operator-picked leaves. */
+const NAME_PREFIX_RULES: Array<[re: RegExp, prefix: string]> = [
+  [/уиски|бърбън/i, "Уиски"],
+  [/водка/i, "Водка"],
+  [/червено вино/i, "Червено вино"],
+  [/бяло вино/i, "Бяло вино"],
+  [/оранжево/i, "Оранжево вино"],
+  [/десертно вино/i, "Десертно вино"],
+  [/розе/i, "Розе"],
+  [/шампанско/i, "Шампанско"],
+  [/просеко/i, "Просеко"],
+  [/спуманте/i, "Спуманте"],
+  [/фризанте/i, "Фризанте"],
+  // NB: no \b here — JS word boundaries are ASCII-only and never fire around
+  // Cyrillic letters, so these two are anchored explicitly instead.
+  [/^вино$/i, "Вино"], // the generic parent only — never „Порто и Шери“ etc.
+  [/джин/i, "Джин"],
+  [/ракия/i, "Ракия"],
+  [/(^|[^а-яё])ром([^а-яё]|$)/i, "Ром"],
+  [/узо/i, "Узо"],
+  [/ликьор/i, "Ликьор"],
+  [/мастика/i, "Мастика"],
+  [/мента/i, "Мента"],
+  [/бира/i, "Бира"],
+];
+
+/**
+ * The Bulgarian type word a product name should lead with, derived from its
+ * CloudCart CATEGORY name, or null when the category has no clear type
+ * (Порто и Шери, За подарък, Други, the generic Алкохолни напитки bucket…).
+ * Mixed categories are split by the product name: Коняк и Бренди → Бренди when
+ * the name says brandy/armagnac (else Коняк), Текила и Мескал → Мескал when
+ * the name says mezcal (else Текила).
+ */
+export function categoryNamePrefix(
+  categoryName: string | null | undefined,
+  productName: string,
+): string | null {
+  if (!categoryName) return null;
+  if (/коняк|бренди/i.test(categoryName)) {
+    return /brandy|armagnac|бренди|арманяк/i.test(productName) ? "Бренди" : "Коняк";
+  }
+  if (/текила|мескал/i.test(categoryName)) {
+    return /mezcal|мескал/i.test(productName) ? "Мескал" : "Текила";
+  }
+  for (const [re, prefix] of NAME_PREFIX_RULES) {
+    if (re.test(categoryName)) return prefix;
+  }
+  return null;
+}
+
+/**
+ * Prefix a product name with its category type word, live-catalog style:
+ * „Beluga Noble 700ml“ + Водка → „Водка Beluga Noble 700ml“. No-ops when the
+ * category gives no prefix or the name already starts in Cyrillic (it either
+ * carries a prefix already or is a Bulgarian brand that the live catalog
+ * leaves bare).
+ */
+export function applyCategoryNamePrefix(
+  name: string,
+  categoryName: string | null | undefined,
+): string {
+  const trimmed = name.trim();
+  if (!trimmed || /^[А-Яа-яЁё]/.test(trimmed)) return name;
+  const prefix = categoryNamePrefix(categoryName, trimmed);
+  return prefix ? `${prefix} ${trimmed}` : name;
+}

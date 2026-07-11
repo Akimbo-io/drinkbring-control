@@ -9,7 +9,7 @@ import { Textarea } from "@/components/ui/input";
 import { Icons } from "@/components/ui/icons";
 import { Table, THead, TBody, Tr, Th, Td } from "@/components/ui/table";
 import { eur } from "@/lib/format";
-import { resolveCategoryId } from "@/lib/category-map";
+import { resolveCategoryId, applyCategoryNamePrefix } from "@/lib/category-map";
 import type { CcCategory } from "@/lib/cloudcart";
 import type { DuplicateMatch } from "@/lib/catalog-dedup";
 import { CategorySelect } from "@/components/catalog/category-select";
@@ -121,20 +121,27 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
     } else if (stored?.kind === "parsed") {
       // Fresh hand-off from the upload card: initialise review rows.
       next = {
-        rows: stored.rows.map((r, i) => ({
-          id: `r${i}`,
-          name: r.name,
-          sku: r.sku,
-          category: r.category,
-          categoryId: resolveCategoryId(r.category, r.country, r.name),
-          price: r.price,
-          specs: r.specs,
-          duplicate: r.duplicate ?? null,
-          alternatives: r.alternatives ?? [],
-          status: "pending" as const,
-          description: "",
-          subheading: "",
-        })),
+        rows: stored.rows.map((r, i) => {
+          const categoryId = resolveCategoryId(r.category, r.country, r.name);
+          // Live-catalog naming convention: lead with the Bulgarian type word
+          // („Водка Beluga“, „Бяло вино Manzanos“). Applied once here so the
+          // reviewer sees exactly the name that will be created; still editable.
+          const catName = categories.find((c) => c.id === categoryId)?.name;
+          return {
+            id: `r${i}`,
+            name: applyCategoryNamePrefix(r.name, catName),
+            sku: r.sku,
+            category: r.category,
+            categoryId,
+            price: r.price,
+            specs: r.specs,
+            duplicate: r.duplicate ?? null,
+            alternatives: r.alternatives ?? [],
+            status: "pending" as const,
+            description: "",
+            subheading: "",
+          };
+        }),
         mapping: stored.mapping,
         fileName: stored.fileName,
       };
@@ -145,6 +152,9 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
     // immediately visible (otherwise it isn't obvious rows expand).
     const firstPending = next?.rows.find((r) => r.status !== "created");
     if (firstPending) setExpanded(new Set([firstPending.id]));
+    // `categories` is intentionally NOT a dependency: it's a mount-stable server
+    // prop, and re-running this one-time init would wipe the operator's edits.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Persist on every change so a refresh restores the same view.
