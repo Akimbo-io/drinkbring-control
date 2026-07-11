@@ -1,12 +1,12 @@
 /**
- * Shared query-tokenization helpers for competitor search — used by BOTH the
+ * Shared query-tokenization helpers for competitor search, used by BOTH the
  * instant tracked-shop search (api/competitors/offers/search) and the broader
  * web search (api/competitors/offers/web-search) so they tokenize identically.
  * Plain .mjs so it is node-testable and importable straight into the TS routes,
  * matching src/lib/scrape/*.mjs.
  */
 
-/** Category / descriptor words that are not brand-distinctive — dropped so the
+/** Category / descriptor words that are not brand-distinctive, dropped so the
  *  gate keys off the brand, not "уиски"/"gin". */
 export const STOPWORDS = new Set([
   "уиски", "whisky", "whiskey", "водка", "vodka", "джин", "gin", "ром", "rum",

@@ -1,4 +1,4 @@
-# Catalog competitor „Търси в уеб" broader search — Implementation Plan
+# Catalog competitor „Търси в уеб" broader search, Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -11,13 +11,13 @@
 ## Global Constraints
 
 - **Next.js route handlers**, not server actions. Every route file: `export const runtime = "nodejs"` and `export const dynamic = "force-dynamic"`.
-- **pnpm only** — never run `npm install` (it corrupts the tree; repair is `pnpm install --force`).
-- **No em dashes** anywhere — in UI copy, generated copy, or comments. Use commas or parentheses.
+- **pnpm only**, never run `npm install` (it corrupts the tree; repair is `pnpm install --force`).
+- **No em dashes** anywhere, in UI copy, generated copy, or comments. Use commas or parentheses.
 - **UI copy is informal Bulgarian** (ти-address). Chat/PR text is English.
 - **All prices are EUR.** BGN→EUR at the statutory `BGN_PER_EUR = 1.95583` (already in `scrape/common.mjs`).
-- **New lib logic is `.mjs`** (node-runnable, no build step), imported into `.ts` routes with the explicit `.mjs` extension — mirrors `src/lib/scrape/*.mjs`.
+- **New lib logic is `.mjs`** (node-runnable, no build step), imported into `.ts` routes with the explicit `.mjs` extension, mirrors `src/lib/scrape/*.mjs`.
 - **Auth-gate every route** with `getAuthUser` / `unauthorized` from `@/lib/auth`.
-- **Fail soft** — one dead page or a dead search engine must never throw out of the request; skip it and return what resolved.
+- **Fail soft**, one dead page or a dead search engine must never throw out of the request; skip it and return what resolved.
 - **Verification commands** (run from repo root `C:/Users/babas/OneDrive/Documents/Coding/Alcohol`):
   - Typecheck: `pnpm exec tsc --noEmit`
   - Lint: `pnpm exec eslint <changed files>`
@@ -40,13 +40,13 @@
 | `scripts/_competitor-tokens.test.mjs` | Unit test for the tokenizer | Create |
 | `scripts/_price-extract.test.mjs` | Unit test for extraction | Create |
 | `scripts/_web-search.test.mjs` | Unit test for the Bing organic parser | Create |
-| `scripts/_e2e-competitor-search.mjs` | e2e — extend with the web-search flow | Modify |
+| `scripts/_e2e-competitor-search.mjs` | e2e, extend with the web-search flow | Modify |
 
 ---
 
 ## Task 1: Shared tokenizer (`competitor-tokens.mjs`)
 
-Pull the query tokenizer out of the instant search route into a shared `.mjs` so the new web-search route reuses the exact same tokenization. Pure refactor — the instant route's behavior must not change.
+Pull the query tokenizer out of the instant search route into a shared `.mjs` so the new web-search route reuses the exact same tokenization. Pure refactor, the instant route's behavior must not change.
 
 **Files:**
 - Create: `src/lib/competitor-tokens.mjs`
@@ -85,7 +85,7 @@ test("distinctiveTokens keeps brand words, drops numbers, volumes and stopwords"
 - [ ] **Step 2: Run the test to verify it fails**
 
 Run: `node --test scripts/_competitor-tokens.test.mjs`
-Expected: FAIL — `Cannot find module '.../src/lib/competitor-tokens.mjs'`.
+Expected: FAIL, `Cannot find module '.../src/lib/competitor-tokens.mjs'`.
 
 - [ ] **Step 3: Create the shared module**
 
@@ -93,14 +93,14 @@ Create `src/lib/competitor-tokens.mjs`:
 
 ```js
 /**
- * Shared query-tokenization helpers for competitor search — used by BOTH the
+ * Shared query-tokenization helpers for competitor search, used by BOTH the
  * instant tracked-shop search (api/competitors/offers/search) and the broader
  * web search (api/competitors/offers/web-search) so they tokenize identically.
  * Plain .mjs so it is node-testable and importable straight into the TS routes,
  * matching src/lib/scrape/*.mjs.
  */
 
-/** Category / descriptor words that are not brand-distinctive — dropped so the
+/** Category / descriptor words that are not brand-distinctive, dropped so the
  *  gate keys off the brand, not "уиски"/"gin". */
 export const STOPWORDS = new Set([
   "уиски", "whisky", "whiskey", "водка", "vodka", "джин", "gin", "ром", "rum",
@@ -141,7 +141,7 @@ export function distinctiveTokens(s) {
 - [ ] **Step 4: Run the test to verify it passes**
 
 Run: `node --test scripts/_competitor-tokens.test.mjs`
-Expected: PASS — 3 tests.
+Expected: PASS, 3 tests.
 
 - [ ] **Step 5: Refactor the instant route to import the shared module**
 
@@ -154,7 +154,7 @@ import { aliasFor } from "@/lib/scrape/brand-aliases.mjs";
 import { normTokens, stem, distinctiveTokens } from "@/lib/competitor-tokens.mjs";
 ```
 
-2. Delete the now-duplicated local declarations — the `STOPWORDS` constant, the `VOLUME_RE` constant, and the `normTokens`, `stem`, and `distinctiveTokens` functions (the block spanning from the `/** Category / descriptor words ... */` comment through the end of the `distinctiveTokens` function). Keep everything else, including `tokenForms` (it uses `aliasFor` + the now-imported `stem`) and the `SIM_THRESHOLD` / `FRESH_DAYS` / `toEur` code.
+2. Delete the now-duplicated local declarations, the `STOPWORDS` constant, the `VOLUME_RE` constant, and the `normTokens`, `stem`, and `distinctiveTokens` functions (the block spanning from the `/** Category / descriptor words ... */` comment through the end of the `distinctiveTokens` function). Keep everything else, including `tokenForms` (it uses `aliasFor` + the now-imported `stem`) and the `SIM_THRESHOLD` / `FRESH_DAYS` / `toEur` code.
 
 - [ ] **Step 6: Verify the refactor compiles and the instant search still behaves**
 
@@ -252,7 +252,7 @@ test("returns null when there is no extractable price", () => {
 - [ ] **Step 2: Run the test to verify it fails**
 
 Run: `node --test scripts/_price-extract.test.mjs`
-Expected: FAIL — `Cannot find module '.../src/lib/price-extract.mjs'`.
+Expected: FAIL, `Cannot find module '.../src/lib/price-extract.mjs'`.
 
 - [ ] **Step 3: Implement the extractor**
 
@@ -378,7 +378,7 @@ export function extractOffer(html, url) {
 - [ ] **Step 4: Run the test to verify it passes**
 
 Run: `node --test scripts/_price-extract.test.mjs`
-Expected: PASS — 5 tests.
+Expected: PASS, 5 tests.
 
 - [ ] **Step 5: Verify types + lint**
 
@@ -439,7 +439,7 @@ test("parseBingOrganic extracts organic results, skipping ads and schemeless lin
 - [ ] **Step 2: Run the test to verify it fails**
 
 Run: `node --test scripts/_web-search.test.mjs`
-Expected: FAIL — `Cannot find module '.../src/lib/web-search.mjs'`.
+Expected: FAIL, `Cannot find module '.../src/lib/web-search.mjs'`.
 
 - [ ] **Step 3: Implement the web search**
 
@@ -497,7 +497,7 @@ async function bingOrganic(query) {
   }
 }
 
-/** Paid SerpAPI google-engine fallback — no key means no-op, no cost. */
+/** Paid SerpAPI google-engine fallback, no key means no-op, no cost. */
 async function serpApiOrganic(query) {
   const key = process.env.SERPAPI_API_KEY;
   if (!key) return [];
@@ -520,14 +520,14 @@ async function serpApiOrganic(query) {
   }
 }
 
-/** Organic web results for a query — Bing keyless first, SerpAPI fallback. */
+/** Organic web results for a query, Bing keyless first, SerpAPI fallback. */
 export async function webSearch(query) {
   const bing = await bingOrganic(query);
   if (bing.length) return bing;
   return serpApiOrganic(query);
 }
 
-/** Single-attempt HTML GET for a shop page — NO retries, so a dead host costs at
+/** Single-attempt HTML GET for a shop page, NO retries, so a dead host costs at
  *  most `timeoutMs` (user-facing latency matters here, unlike the cron scraper).
  *  Returns the HTML text, or null on any non-200 / error / timeout. */
 export async function fetchPage(url, timeoutMs = 5000) {
@@ -556,7 +556,7 @@ export async function fetchPage(url, timeoutMs = 5000) {
 - [ ] **Step 4: Run the test to verify it passes**
 
 Run: `node --test scripts/_web-search.test.mjs`
-Expected: PASS — 1 test.
+Expected: PASS, 1 test.
 
 - [ ] **Step 5: Lint**
 
@@ -591,7 +591,7 @@ Create `src/app/api/competitors/offers/web-search/route.ts`:
 
 ```ts
 /**
- * GET /api/competitors/offers/web-search?q=Macallan%2012 — broader price lookup.
+ * GET /api/competitors/offers/web-search?q=Macallan%2012, broader price lookup.
  *
  * When the instant tracked-shop search comes up short, this scrapes the open web:
  * a BG-biased web search for the bottle, then fetches the top result pages and
@@ -613,7 +613,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 
 /** Our own 8 tracked competitor shops (the instant search covers these) plus our
- *  own storefront — excluded so the web section shows only genuinely-new shops. */
+ *  own storefront, excluded so the web section shows only genuinely-new shops. */
 const TRACKED_DOMAINS = [
   "drinkstrade.bg", "partydrinks.bg", "avanti-bg.com", "sid-shop.com",
   "didico.bg", "whiskeybrands.bg", "whiskystore.bg", "nokovandson.com",
@@ -657,7 +657,7 @@ function latinize(token: string): string {
   return (aliasFor(token)?.[0] as string | undefined) ?? token;
 }
 
-/** A token plus its cyrillic->latin alias, stemmed — for relevance matching. */
+/** A token plus its cyrillic->latin alias, stemmed, for relevance matching. */
 function forms(token: string): string[] {
   const a = aliasFor(token)?.[0] as string | undefined;
   return (a && a !== token ? [token, a] : [token]).map((t) => stem(t) as string);
@@ -739,7 +739,7 @@ export async function GET(req: Request) {
         (a.r.priceEur ?? Infinity) - (b.r.priceEur ?? Infinity),
     );
 
-  // A shop repeats across search results — dedupe by domain+price; cap the output.
+  // A shop repeats across search results, dedupe by domain+price; cap the output.
   const seen = new Set<string>();
   const results: WebResult[] = [];
   for (const { r } of ranked) {
@@ -764,7 +764,7 @@ export async function GET(req: Request) {
 - [ ] **Step 2: Verify types + lint**
 
 Run: `pnpm exec tsc --noEmit`
-Expected: no errors. (If tsc flags an implicit-any on a `.mjs` import, mirror the existing `aliasFor(...) as string | undefined` cast used in the instant route — the `.mjs` modules are intentionally untyped, same as `brand-aliases.mjs`.)
+Expected: no errors. (If tsc flags an implicit-any on a `.mjs` import, mirror the existing `aliasFor(...) as string | undefined` cast used in the instant route, the `.mjs` modules are intentionally untyped, same as `brand-aliases.mjs`.)
 
 Run: `pnpm exec eslint src/app/api/competitors/offers/web-search/route.ts`
 Expected: clean.
@@ -777,7 +777,7 @@ The dev server on :3000 reads the prod Supabase project, so auth works. Use the 
 MSYS_NO_PATHCONV=1 node --env-file=.env scripts/dev-api.mjs "/api/competitors/offers/web-search?q=Nikka%20From%20The%20Barrel"
 ```
 
-Expected: JSON with `ok: true` and a `results` array. Confirm the `domain` values are shops OUTSIDE the tracked set (not drinkstrade/partydrinks/etc.), each has a `priceEur`, and the array is cheapest-first. (`Nikka From The Barrel` is a good probe — a real bottle most small BG shops list but our 8 may not.) If `dev-api.mjs` reports missing env vars, its parser choked on CRLF `.env`; pre-export the vars CR-stripped first (see the memory note on `dev-api.mjs`).
+Expected: JSON with `ok: true` and a `results` array. Confirm the `domain` values are shops OUTSIDE the tracked set (not drinkstrade/partydrinks/etc.), each has a `priceEur`, and the array is cheapest-first. (`Nikka From The Barrel` is a good probe, a real bottle most small BG shops list but our 8 may not.) If `dev-api.mjs` reports missing env vars, its parser choked on CRLF `.env`; pre-export the vars CR-stripped first (see the memory note on `dev-api.mjs`).
 
 Then a junk probe:
 
@@ -798,7 +798,7 @@ Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>"
 
 ---
 
-## Task 5: Panel UI — button, scope note, „Още от уеб" section
+## Task 5: Panel UI, button, scope note, „Още от уеб" section
 
 Add the scope note, the „Търси в уеб" trigger (nudged when the tracked search found nothing), the loading/empty/error states, and the web card grid to the existing panel. Reuse `CardImage`, `volumeLabel`, `eur`, and `Icons`.
 
@@ -879,7 +879,7 @@ Inside `CompetitorPriceLookup`, add state after the existing `abortRef` (line 26
   const [webSearchedTerm, setWebSearchedTerm] = React.useState<string | null>(null);
 ```
 
-Extend the existing `reset` callback (line 267-274) so clearing the box also clears the web section — add these lines inside its body:
+Extend the existing `reset` callback (line 267-274) so clearing the box also clears the web section, add these lines inside its body:
 
 ```tsx
     webAbortRef.current?.abort();
@@ -889,7 +889,7 @@ Extend the existing `reset` callback (line 267-274) so clearing the box also cle
     setWebSearchedTerm(null);
 ```
 
-In `runSearch`, right after `abortRef.current = ctrl;` (line ~285), clear any prior web results — a fresh tracked search supersedes an earlier web lookup:
+In `runSearch`, right after `abortRef.current = ctrl;` (line ~285), clear any prior web results, a fresh tracked search supersedes an earlier web lookup:
 
 ```tsx
       // A fresh tracked-shop search supersedes any prior web lookup for another term.
@@ -956,7 +956,7 @@ In the JSX, immediately after the closing `</form>` (line 477) and before the `<
 Inside the `<div aria-live="polite">`, after the Results block closes (after line 553's `) : null}` that ends the `{offers.length > 0 ? ...}` block, still inside the aria-live div), add:
 
 ```tsx
-          {/* Broader web search — available once a tracked search has run */}
+          {/* Broader web search, available once a tracked search has run */}
           {searched != null && !loading ? (
             <div className="mt-4 space-y-3 border-t border-line pt-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1037,7 +1037,7 @@ Expected: clean.
 In `scripts/_e2e-competitor-search.mjs`, after the existing "results still present after narrowing" block and before the final `if (process.exitCode === 1)` summary (around line 74), add:
 
 ```js
-  // Broader web search — click the button and assert the section resolves. This
+  // Broader web search, click the button and assert the section resolves. This
   // hits the live web, so it is best-effort: we assert the section RENDERS a
   // terminal state (results, empty, or a friendly error), not a specific count.
   const webBtn = page.getByRole("button", { name: "Търси в уеб" });
@@ -1065,7 +1065,7 @@ In `scripts/_e2e-competitor-search.mjs`, after the existing "results still prese
 - [ ] **Step 7: Run the e2e**
 
 Run (dev server on :3000): `node --env-file=.env scripts/_e2e-competitor-search.mjs`
-Expected: all prior assertions PASS, plus "✓ web-search section resolved". Then open `.uiverify/competitor-web.png` (Read it) and confirm the „Още от уеб" section renders cards with the `непроверена · <domain>` tag, big images, and prices — or a clean empty/error line if the live web returned nothing.
+Expected: all prior assertions PASS, plus "✓ web-search section resolved". Then open `.uiverify/competitor-web.png` (Read it) and confirm the „Още от уеб" section renders cards with the `непроверена · <domain>` tag, big images, and prices, or a clean empty/error line if the live web returned nothing.
 
 - [ ] **Step 8: Commit**
 
@@ -1106,8 +1106,8 @@ Append a note to `drinkbring-catalog-competitor-price-search.md` (and its `MEMOR
 
 ## Self-Review
 
-**Spec coverage:** Every spec section maps to a task — scope note + button + section (Task 5), web-search route with BG-bias/tracked-exclusion/relevance/dedupe (Task 4), `web-search.mjs` keyless-Bing+SerpAPI (Task 3), `price-extract.mjs` JSON-LD→OG→heuristic (Task 2), shared token helpers refactor (Task 1), error handling / fail-soft (route + UI states in Tasks 4-5), testing (unit tests Tasks 1-3, dev-api smoke Task 4, e2e Task 5). No gaps.
+**Spec coverage:** Every spec section maps to a task, scope note + button + section (Task 5), web-search route with BG-bias/tracked-exclusion/relevance/dedupe (Task 4), `web-search.mjs` keyless-Bing+SerpAPI (Task 3), `price-extract.mjs` JSON-LD→OG→heuristic (Task 2), shared token helpers refactor (Task 1), error handling / fail-soft (route + UI states in Tasks 4-5), testing (unit tests Tasks 1-3, dev-api smoke Task 4, e2e Task 5). No gaps.
 
-**Placeholder scan:** No TBD/TODO/"handle edge cases" — every code step has complete code and every command has an expected result.
+**Placeholder scan:** No TBD/TODO/"handle edge cases", every code step has complete code and every command has an expected result.
 
 **Type consistency:** `WebResult` has identical fields in the route (Task 4) and the component (Task 5). `extractOffer` returns `{name, priceEur, volumeMl, image}` in Task 2 and is consumed with that exact shape in Task 4 (`ExtractedOffer`). `webSearch`/`fetchPage`/`parseBingOrganic` signatures in Task 3 match their use in Task 4 and the test in Task 3. `normTokens`/`stem`/`distinctiveTokens` exported in Task 1 match their imports in Tasks 1 (route) and 4.
