@@ -36,6 +36,7 @@ export const navSections: NavSection[] = [
     labelKey: "nav.section.growth",
     items: [
       { href: "/social", labelKey: "nav.social", icon: "sparkles" },
+      { href: "/social/ad", labelKey: "nav.ad", icon: "image", badge: "ново" },
       { href: "/blog", labelKey: "nav.blog", icon: "pen", badge: "ново", countKey: "blog" },
       { href: "/studio", labelKey: "nav.studio", icon: "wand", badge: "ново" },
     ],
