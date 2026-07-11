@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { Icons } from "@/components/ui/icons";
 import { EmptyState } from "@/components/ui/empty";
-import { VideoStudio, type StudioProduct } from "@/components/studio/video-studio";
+import { StudioSurface } from "@/components/studio/studio-surface";
+import { type StudioProduct } from "@/components/studio/video-studio";
 import { DeleteJobButton } from "@/components/studio/delete-job-button";
 import { getProducts } from "@/lib/products";
 import { getStudioJobs, type StudioJob } from "@/lib/studio";
@@ -215,10 +216,10 @@ export default async function StudioPage() {
 
   return (
     <div className="space-y-8">
-      {/* The whole search-forward flow (header + 3 steps + recents slot) lives
-          inside the client component, which owns the real search/generate flow
-          and the local bottle/style selection state. */}
-      <VideoStudio
+      {/* Студио surface: a Видео / Публикация toggle over the two generators.
+          The video flow (header + 3 steps + recents slot) and the image-post
+          composer each own their own state; only one is mounted at a time. */}
+      <StudioSurface
         products={products}
         catalogTotal={catalogTotal}
         jobsCount={jobs.length}
