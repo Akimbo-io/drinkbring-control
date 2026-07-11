@@ -36,6 +36,21 @@ function typeIncludes(t, want) {
   return arr.some((x) => String(x).toLowerCase() === want);
 }
 
+/** A schema.org image value (string, ImageObject, or an array of either) to the
+ *  first usable URL string, or null. */
+function pickImage(img) {
+  if (!img) return null;
+  if (typeof img === "string") return img;
+  if (Array.isArray(img)) {
+    for (const x of img) {
+      const u = typeof x === "string" ? x : x?.url;
+      if (typeof u === "string" && u) return u;
+    }
+    return null;
+  }
+  return typeof img.url === "string" ? img.url : null;
+}
+
 /** First JSON-LD Product node with a usable price -> {name, priceEur, image}. */
 function fromJsonLd($) {
   for (const el of $('script[type="application/ld+json"]').toArray()) {
@@ -47,20 +62,23 @@ function fromJsonLd($) {
     }
     for (const node of jsonLdNodes(data)) {
       if (!typeIncludes(node["@type"], "product")) continue;
-      const offer = Array.isArray(node.offers) ? node.offers[0] : node.offers;
-      const priceRaw =
-        offer?.price ?? offer?.lowPrice ?? offer?.priceSpecification?.price;
-      const priceEur = toEur(
-        priceRaw,
-        offer?.priceCurrency ?? offer?.priceSpecification?.priceCurrency,
-      );
+      const offerList = Array.isArray(node.offers)
+        ? node.offers
+        : node.offers
+          ? [node.offers]
+          : [];
+      let priceEur = null;
+      for (const offer of offerList) {
+        const priceRaw = offer?.price ?? offer?.lowPrice ?? offer?.priceSpecification?.price;
+        const cur = offer?.priceCurrency ?? offer?.priceSpecification?.priceCurrency;
+        const p = toEur(priceRaw, cur);
+        if (p != null) {
+          priceEur = p;
+          break;
+        }
+      }
       if (priceEur == null) continue;
-      const image =
-        typeof node.image === "string"
-          ? node.image
-          : Array.isArray(node.image)
-            ? node.image[0]
-            : (node.image?.url ?? null);
+      const image = pickImage(node.image);
       const name = typeof node.name === "string" ? node.name : "";
       return { name, priceEur, image: image ?? null };
     }
@@ -95,7 +113,7 @@ function fromMeta($) {
 /** Resolve a possibly-relative image URL against the page URL. Absolute URLs
  *  and null pass through unchanged; a parse failure yields the original. */
 function absolutize(image, pageUrl) {
-  if (!image) return null;
+  if (typeof image !== "string" || !image) return null;
   try {
     return new URL(image, pageUrl).href;
   } catch {

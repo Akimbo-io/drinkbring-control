@@ -63,3 +63,26 @@ test("resolves a relative image URL against the page URL", () => {
   assert.equal(o.image, "https://shop.bg/media/bottle.jpg");
   assert.equal(o.priceEur, 19.99);
 });
+
+const arrayImage = `<script type="application/ld+json">{"@type":"Product","name":"Arr 700ml","image":[{"@type":"ImageObject","url":"https://x.bg/a.jpg"}],"offers":{"price":"50","priceCurrency":"EUR"}}</script>`;
+test("unwraps a JSON-LD image given as an array of ImageObject", () => {
+  const o = extractOffer(arrayImage, "https://x.bg/p");
+  assert.equal(o.image, "https://x.bg/a.jpg");
+  assert.equal(o.priceEur, 50);
+});
+
+const multiSource = `<html><head>
+<meta property="og:price:amount" content="99.00"/>
+<meta property="og:price:currency" content="EUR"/>
+<script type="application/ld+json">{"@type":"Product","name":"Both 700ml","offers":{"price":"66.00","priceCurrency":"EUR"}}</script>
+</head><body></body></html>`;
+test("JSON-LD price wins over Open Graph when both are present", () => {
+  const o = extractOffer(multiSource, "https://x.bg/p");
+  assert.equal(o.priceEur, 66);
+});
+
+const multiOffer = `<script type="application/ld+json">{"@type":"Product","name":"Multi 700ml","offers":[{"@type":"Offer"},{"@type":"Offer","price":"42.00","priceCurrency":"EUR"}]}</script>`;
+test("scans past an offer with no price to the next usable one", () => {
+  const o = extractOffer(multiOffer, "https://x.bg/p");
+  assert.equal(o.priceEur, 42);
+});
