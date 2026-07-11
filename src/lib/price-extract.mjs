@@ -92,9 +92,17 @@ function fromMeta($) {
   return toEur(amount, currency);
 }
 
-// `url` is part of the public interface (reserved for future relative-image
-// URL resolution); unused for now since every fixture here is absolute.
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
+/** Resolve a possibly-relative image URL against the page URL. Absolute URLs
+ *  and null pass through unchanged; a parse failure yields the original. */
+function absolutize(image, pageUrl) {
+  if (!image) return null;
+  try {
+    return new URL(image, pageUrl).href;
+  } catch {
+    return image;
+  }
+}
+
 export function extractOffer(html, url) {
   const $ = cheerio.load(html);
   const ogTitle = metaContent($, ['meta[property="og:title"]']);
@@ -113,5 +121,5 @@ export function extractOffer(html, url) {
 
   const name = (ld?.name?.trim() || ogTitle || $("title").first().text() || "").trim();
   const image = ld?.image || ogImage || null;
-  return { name, priceEur, volumeMl: parseVolumeMl(name), image };
+  return { name, priceEur, volumeMl: parseVolumeMl(name), image: absolutize(image, url) };
 }

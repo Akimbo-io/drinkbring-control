@@ -50,3 +50,16 @@ const noPrice = `<html><head><title>Blog post about whisky</title></head><body><
 test("returns null when there is no extractable price", () => {
   assert.equal(extractOffer(noPrice, "https://x.bg/p"), null);
 });
+
+const relImage = `<html><head>
+<meta property="og:title" content="Rel Image Bottle"/>
+<meta property="og:image" content="/media/bottle.jpg"/>
+<meta property="product:price:amount" content="19.99"/>
+<meta property="product:price:currency" content="EUR"/>
+</head><body></body></html>`;
+
+test("resolves a relative image URL against the page URL", () => {
+  const o = extractOffer(relImage, "https://shop.bg/p/rel-image-bottle");
+  assert.equal(o.image, "https://shop.bg/media/bottle.jpg");
+  assert.equal(o.priceEur, 19.99);
+});
