@@ -389,7 +389,28 @@ export function CatalogTable({
                         <td className="px-3.5 py-2.5 align-middle text-right">
                           {enrichable ? (
                             row.url ? (
-                              <RowEnrichButton url={row.url} name={row.name} />
+                              <RowEnrichButton
+                                url={row.url}
+                                name={row.name}
+                                // Straight into review: show the operator the
+                                // text that was just written (rows without a
+                                // cloudcart_id fall back to the silent refresh).
+                                onGenerated={
+                                  id != null
+                                    ? () =>
+                                        setSession({
+                                          queue: [
+                                            {
+                                              cloudcart_id: id,
+                                              name: row.name,
+                                              url: row.url ?? "",
+                                            },
+                                          ],
+                                          index: 0,
+                                        })
+                                    : undefined
+                                }
+                              />
                             ) : (
                               <span className="text-cream-faint">—</span>
                             )

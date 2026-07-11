@@ -101,7 +101,8 @@ export function PushModal({
   const [preview, setPreview] = React.useState<PreviewResponse | null>(null);
   const [editedText, setEditedText] = React.useState<string>("");
   // The storefront subheading pushed alongside the description. Prefilled from
-  // the AI value when there is one, editable; empty means "leave the shop's
+  // the AI value, falling back to the shop's current line so the field always
+  // shows what the subheading will be; empty means "leave the shop's
   // subheading untouched".
   const [editedSubheading, setEditedSubheading] = React.useState<string>("");
   const [commitResult, setCommitResult] = React.useState<CommitResponse | null>(null);
@@ -159,7 +160,10 @@ export function PushModal({
         if (cancelled) return;
         setPreview(data);
         setEditedText(data.ai_description ?? "");
-        setEditedSubheading(data.ai_subheading ?? "");
+        // Products enriched before subheadings existed have no AI value — show
+        // the shop's current line instead of a mysteriously empty field. Pushing
+        // it back unchanged is a no-op content-wise (it just normalises markup).
+        setEditedSubheading(data.ai_subheading ?? htmlToText(data.shop_subheading_live));
         setPhase("ready");
       } catch (e) {
         if (!cancelled) {

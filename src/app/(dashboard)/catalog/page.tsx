@@ -158,7 +158,8 @@ export default async function CatalogPage({
     stageTotal = productPage.total; // == descStatus.without_description
     stageNoun = "чакат описание";
     rows = productPage.rows.map((r) => ({
-      cloudcartId: null, // products table rows don't expose cloudcart_id here
+      // Lets the row open the review modal right after its text is generated.
+      cloudcartId: r.cloudcart_id ?? null,
       name: r.name,
       url: r.url,
       sku: r.sku,
