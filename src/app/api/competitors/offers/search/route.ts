@@ -39,9 +39,11 @@ function toEur(price: number | null, currency: string | null): number | null {
  *  long-dead listings. Daily cron keeps live shops well inside 30 days. Tunable. */
 const FRESH_DAYS = 30;
 
-/** Rows pulled from the DB for JS ranking, and rows returned to the client. */
+/** Rows pulled from the DB for JS ranking, and rows returned to the client.
+ *  RESULT_CAP is generous because the client filters the flat list by volume
+ *  (0.7 л vs miniatures), so every size present must survive the cap. */
 const CANDIDATE_CAP = 500;
-const RESULT_CAP = 60;
+const RESULT_CAP = 150;
 
 /** Category / descriptor words that aren't brand-distinctive — dropped from the
  *  relevance tokens so "уиски"/"vodka" alone don't gate or inflate a score. */

@@ -34,16 +34,41 @@ type Offer = {
 
 const MIN_CHARS = 2;
 const DEBOUNCE_MS = 350;
+/** Volumes ≥ this are "standard retail" (0.5–1.75 л); below it are miniatures. */
+const STANDARD_FLOOR_ML = 500;
 
-/** 700 → "0,7 л", 1000 → "1 л", 1750 → "1,75 л", 50 → "0,05 л". */
+/** 700 → "0,7 л", 1000 → "1 л", 1750 → "1,75 л", 50 → "50 мл". Small pours show
+ *  in ml the way BG shops write them; standard bottles in liters. */
 function volumeLabel(ml: number | null): string | null {
   if (!ml || ml <= 0) return null;
+  if (ml < STANDARD_FLOOR_ML) return `${ml} мл`;
   const liters = ml / 1000;
   const text =
     liters >= 1
       ? String(liters)
       : liters.toFixed(2).replace(/0+$/, "").replace(/\.$/, "");
   return `${text.replace(".", ",")} л`;
+}
+
+/** The volume tab to preselect: the most common standard size, so a search
+ *  lands on an apples-to-apples 0.7 л comparison instead of 50 ml miniatures.
+ *  Falls back to "all" when nothing standard is present. */
+function defaultVolume(list: Offer[]): number | "all" {
+  const counts = new Map<number, number>();
+  for (const o of list) {
+    if (o.volumeMl && o.volumeMl >= STANDARD_FLOOR_ML) {
+      counts.set(o.volumeMl, (counts.get(o.volumeMl) ?? 0) + 1);
+    }
+  }
+  let best: number | "all" = "all";
+  let bestN = -1;
+  for (const [vol, n] of counts) {
+    if (n > bestN || (n === bestN && vol < (best as number))) {
+      best = vol;
+      bestN = n;
+    }
+  }
+  return best;
 }
 
 /** "проверено днес" / "…вчера" / "…преди N д" from the scrape timestamp. */
@@ -55,6 +80,35 @@ function freshness(iso: string | null): string | null {
   return `проверено преди ${days} д`;
 }
 
+/** A volume filter pill above the results (e.g. "0,7 л 12"). */
+function VolChip({
+  label,
+  count,
+  active,
+  onClick,
+}: {
+  label: string;
+  count: number;
+  active: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] transition ${
+        active
+          ? "border-brass bg-brass/10 text-cream"
+          : "border-line bg-surface-2 text-cream-muted hover:border-cream-faint"
+      }`}
+    >
+      {label}
+      <span className="tabular-nums text-cream-faint">{count}</span>
+    </button>
+  );
+}
+
 export function CompetitorPriceLookup() {
   const [query, setQuery] = React.useState("");
   const [offers, setOffers] = React.useState<Offer[]>([]);
@@ -62,6 +116,8 @@ export function CompetitorPriceLookup() {
   const [error, setError] = React.useState(false);
   // The term whose results are currently shown (null = nothing searched yet).
   const [searched, setSearched] = React.useState<string | null>(null);
+  // Active volume tab (a specific size or "all"); reselected per result set.
+  const [activeVol, setActiveVol] = React.useState<number | "all">("all");
   const abortRef = React.useRef<AbortController | null>(null);
 
   const reset = React.useCallback(() => {
@@ -70,6 +126,7 @@ export function CompetitorPriceLookup() {
     setLoading(false);
     setError(false);
     setSearched(null);
+    setActiveVol("all");
   }, []);
 
   const runSearch = React.useCallback(
@@ -92,8 +149,10 @@ export function CompetitorPriceLookup() {
         if (!res.ok) throw new Error(String(res.status));
         const json = (await res.json()) as { ok: boolean; offers: Offer[] };
         if (ctrl.signal.aborted) return;
-        setOffers(json.offers ?? []);
+        const list = json.offers ?? [];
+        setOffers(list);
         setSearched(term);
+        setActiveVol(defaultVolume(list));
       } catch (e) {
         if ((e as Error).name === "AbortError") return;
         setError(true);
@@ -118,7 +177,36 @@ export function CompetitorPriceLookup() {
     return () => clearTimeout(id);
   }, [query, runSearch, reset]);
 
-  const prices = offers
+  const volCounts = React.useMemo(() => {
+    const m = new Map<number, number>();
+    for (const o of offers) {
+      if (o.volumeMl) m.set(o.volumeMl, (m.get(o.volumeMl) ?? 0) + 1);
+    }
+    return m;
+  }, [offers]);
+
+  // Chip order: standard sizes (by count, then ascending), then miniatures
+  // (largest first). Rendered only when there's more than one size to pick.
+  const volChips = React.useMemo(() => {
+    const entries = [...volCounts.entries()];
+    const std = entries
+      .filter(([v]) => v >= STANDARD_FLOOR_ML)
+      .sort((a, b) => b[1] - a[1] || a[0] - b[0]);
+    const mini = entries
+      .filter(([v]) => v < STANDARD_FLOOR_ML)
+      .sort((a, b) => b[0] - a[0]);
+    return [...std, ...mini];
+  }, [volCounts]);
+
+  const shown = React.useMemo(
+    () =>
+      activeVol === "all"
+        ? offers
+        : offers.filter((o) => o.volumeMl === activeVol),
+    [offers, activeVol],
+  );
+
+  const prices = shown
     .map((o) => o.priceEur)
     .filter((p): p is number => p != null);
   const lowest = prices.length ? Math.min(...prices) : null;
@@ -207,8 +295,27 @@ export function CompetitorPriceLookup() {
           {/* Results */}
           {offers.length > 0 ? (
             <div className="space-y-2">
+              {volChips.length > 1 ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <VolChip
+                    label="Всички"
+                    count={offers.length}
+                    active={activeVol === "all"}
+                    onClick={() => setActiveVol("all")}
+                  />
+                  {volChips.map(([vol, n]) => (
+                    <VolChip
+                      key={vol}
+                      label={volumeLabel(vol) ?? String(vol)}
+                      count={n}
+                      active={activeVol === vol}
+                      onClick={() => setActiveVol(vol)}
+                    />
+                  ))}
+                </div>
+              ) : null}
               <p className="text-[11px] text-cream-faint">
-                {offers.length} {offers.length === 1 ? "оферта" : "оферти"}
+                {shown.length} {shown.length === 1 ? "оферта" : "оферти"}
                 {lowest != null ? (
                   <>
                     {" · най-ниска цена "}
@@ -219,7 +326,7 @@ export function CompetitorPriceLookup() {
                 ) : null}
               </p>
               <ul className="divide-y divide-line/60 overflow-hidden rounded-lg border border-line">
-                {offers.map((o) => {
+                {shown.map((o) => {
                   const vol = volumeLabel(o.volumeMl);
                   const fresh = freshness(o.scrapedAt);
                   return (
