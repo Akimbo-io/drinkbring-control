@@ -11,8 +11,20 @@ import { Icons } from "@/components/ui/icons";
  * ({ urls: [url] } targets exactly that product). Mirrors EnrichButton's NDJSON
  * streaming + StrictMode-safe inFlightRef, then router.refresh() so the row
  * leaves the no-desc stage once its description exists.
+ *
+ * `onGenerated` fires after a successful run — the table uses it to open the
+ * review modal on this product, so the operator SEES the fresh text instead of
+ * the row silently disappearing into the next stage.
  */
-export function RowEnrichButton({ url, name }: { url: string; name: string }) {
+export function RowEnrichButton({
+  url,
+  name,
+  onGenerated,
+}: {
+  url: string;
+  name: string;
+  onGenerated?: () => void;
+}) {
   const router = useRouter();
   const [running, setRunning] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -68,13 +80,14 @@ export function RowEnrichButton({ url, name }: { url: string; name: string }) {
         return;
       }
       router.refresh();
+      onGenerated?.();
     } catch (e) {
       setError((e as Error).message || "грешка");
     } finally {
       inFlightRef.current = false;
       setRunning(false);
     }
-  }, [url, router]);
+  }, [url, router, onGenerated]);
 
   return (
     <div className="flex items-center justify-end gap-2">

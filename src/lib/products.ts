@@ -23,6 +23,9 @@ export type DrinkbringProduct = {
   url: string;
   sku: string | null;
   name: string;
+  /** CloudCart product id from the mirror (db/048). Optional: absent in older
+   *  data/products.json snapshots, which fall back gracefully. */
+  cloudcart_id?: number | null;
   description: string | null;
   ai_description?: string | null;
   ai_enriched_at?: string | null;
