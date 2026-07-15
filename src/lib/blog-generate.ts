@@ -25,6 +25,7 @@ import {
   TYPE_GROUPS,
   buildSystemPrompt,
   buildUserBrief,
+  isCigarBrief,
   seasonFor,
   slugify,
   type BlogBrief,
@@ -816,7 +817,7 @@ export async function generateBlogPost(brief: BlogBrief): Promise<GenerateResult
       return { ok: false, ...empty, error: `твърде малко кандидат-продукти за: ${groups.join(", ")}` };
     }
 
-    const system = buildSystemPrompt(brief.type);
+    const system = buildSystemPrompt(brief.type, { cigar: isCigarBrief(brief) });
     const user = buildUserBrief(brief, season, cands);
 
     let doc: BlogDoc;
@@ -1032,7 +1033,7 @@ export async function regenerateBlogPost(
       return { ok: false, ...empty, error: `твърде малко кандидат-продукти за: ${groups.join(", ")}` };
     }
 
-    const system = buildSystemPrompt(brief.type);
+    const system = buildSystemPrompt(brief.type, { cigar: isCigarBrief(brief) });
     const user = buildUserBrief(brief, season, cands);
     let doc: BlogDoc;
     try {
