@@ -22,6 +22,7 @@
  */
 
 const DEFAULT_CATEGORY_ID = 502; // "Алкохолни напитки" — generic alcohol bucket
+const CIGAR_CATEGORY_ID = 477; // "Пури" — cigars/cigarillos/tobacco (catalog-only)
 
 const WINE_PARENT = 264;
 const RED_PARENT = 265;
@@ -79,6 +80,10 @@ function leaf(group: string): string {
 
 /** Resolve a group/type STRING (already lowercased) to a category id, or null. */
 function matchCategoryText(l: string, cc: string | null): number | null {
+  // Cigars, cigarillos and pipe tobacco — the catalog-only "Пури" section.
+  // Checked first: it is neither wine nor spirit and must not fall through.
+  if (/пур/.test(l)) return CIGAR_CATEGORY_ID;
+
   // Wine types — checked before the spirit rules.
   if (/червен/.test(l)) return (cc && RED_BY_COUNTRY[cc]) || RED_PARENT;
   if (/бял/.test(l)) return (cc && WHITE_BY_COUNTRY[cc]) || WHITE_PARENT;

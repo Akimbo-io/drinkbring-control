@@ -1,0 +1,59 @@
+# DrinkBring
+
+> DrinkBring (drinkbring.com) е български онлайн магазин за премиум алкохол, вино и подаръци: уиски, водка, джин, ром, вино и шампанско, ракия и балкански специалитети, пури и луксозни подаръчни комплекти, с доставка в цяла България. DrinkBring is a Bulgarian online retailer of premium spirits, wine and gifts, with nationwide delivery.
+
+Този файл е кратка карта на сайта за AI асистенти (llms.txt). Всички цени са в EUR. Продажбата на алкохол е само за пълнолетни (18+). Секцията „Пури" е каталог за информация; покупка и консултация само на място в магазина.
+
+## Категории напитки
+
+- [Уиски](https://drinkbring.com/category/whiskey): премиум селекция, вкл. шотландско, ирландско, американско/бърбън, японско, канадско и др.
+- [Водка](https://drinkbring.com/category/vodka): класически, премиум и дизайнерски водки от цял свят.
+- [Джин](https://drinkbring.com/category/djin): класически и крафт джинове.
+- [Ром](https://drinkbring.com/category/rom): бял, златен и отлежал ром.
+- [Текила и Мескал](https://drinkbring.com/category/tekila): 100% агаве текила и мескал.
+- [Коняк и Бренди](https://drinkbring.com/category/konyak): френски коняк и бренди.
+- [Ликьор](https://drinkbring.com/category/likyor): десертни и билкови ликьори.
+- [Ракия](https://drinkbring.com/category/rakiya): гроздова, кайсиева и специални ракии.
+- [Узо](https://drinkbring.com/category/uzo), [Мента](https://drinkbring.com/category/menta), [Мастика](https://drinkbring.com/category/mastika): балкански и средиземноморски специалитети.
+
+## Вино и пенливи
+
+- [Вино](https://drinkbring.com/category/vino): пълна селекция вина по вид и произход.
+- [Червено вино](https://drinkbring.com/category/cherveno-vino) · [Бяло вино](https://drinkbring.com/category/byalo-vino) · [Розе](https://drinkbring.com/category/rose-vino) · [Оранжево вино](https://drinkbring.com/category/oranjevo-vino)
+- [Шампанско](https://drinkbring.com/category/shampansko) · [Просеко](https://drinkbring.com/category/prosecco) · [Спуманте](https://drinkbring.com/category/spumante) · [Фризанте](https://drinkbring.com/category/frizzante)
+- [Порто и Шери](https://drinkbring.com/category/porto-sherry) · [Десертно вино](https://drinkbring.com/category/sladko-vino)
+
+## Бира и безалкохолни
+
+- [Бира](https://drinkbring.com/category/bira)
+- [Безалкохолни напитки](https://drinkbring.com/category/bezalkoholni-napitki) · [Тоник](https://drinkbring.com/category/tonik) · [Лимонада](https://drinkbring.com/category/limonada) · [Вода](https://drinkbring.com/category/voda)
+
+## Пури и аксесоари
+
+- [Пури](https://drinkbring.com/category/puri): каталог с премиум пури; покупка и консултация само на място в магазина. Подходящи за подарък в комбинация с уиски, ром или коняк.
+- [Аксесоари](https://drinkbring.com/category/aksesoari): чаши, аксесоари за сервиране и бар.
+- [Луксозни подаръчни кутии и кошници](https://drinkbring.com/category/podarachni-koshnici)
+
+## Подаръци
+
+- [За подарък](https://drinkbring.com/category/za-podarak): подаръчна селекция алкохол и премиум напитки.
+- [Подарък за мъж](https://drinkbring.com/category/for-men) · [Подарък за жена](https://drinkbring.com/category/for-women)
+- [За рожден ден](https://drinkbring.com/category/men-birthday-gifts) · [За юбилей](https://drinkbring.com/category/gift-for-jubille) · [За сватба](https://drinkbring.com/category/za-svatba)
+- [Бизнес събития](https://drinkbring.com/category/oficialni-biznes-sabitiya) · [VIP подаръци](https://drinkbring.com/category/vip-gifts) · [За колекционери](https://drinkbring.com/category/za-kolekcioneri)
+
+## Блог и ръководства
+
+- [Уиски за подарък: как да избера](https://drinkbring.com/article/uiski-za-podarak-kak-da-izberam)
+- [Летни коктейли за парти](https://drinkbring.com/article/letni-kokteyli-za-parti)
+- [Как да изберете розе за лятото](https://drinkbring.com/article/kak-da-izberete-roze-za-lyatoto)
+- [Вино за скара: най-добрите избори за барбекю](https://drinkbring.com/article/vino-za-skara-nay-dobrite-izbori-za-barbekyv)
+- [Маргарита: рецепта у дома](https://drinkbring.com/article/margarita-retsepta-u-doma)
+- [Целият блог](https://drinkbring.com/blog)
+
+## Информация
+
+- [За компанията](https://drinkbring.com/page/za-kompaniyata)
+- [Контакти](https://drinkbring.com/contacts)
+- [Начини за доставка](https://drinkbring.com/page/nachini-za-dostavka)
+- [Методи за плащане](https://drinkbring.com/page/metodi-za-plashtane)
+- [Често задавани въпроси](https://drinkbring.com/page/chesto-zadavani-vaprosi)
