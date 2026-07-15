@@ -101,3 +101,51 @@ export function stripEmDashes(input: string | null | undefined): string {
     .replace(new RegExp(`,${H}*(\\n|$)`, "g"), "$1")
     .trim();
 }
+
+/**
+ * Emoji / pictograph matcher. Standing operator rule (client request,
+ * 2026-07-13): no emoji or icons in AI-generated, client-facing copy — blog
+ * articles, social captions and product descriptions.
+ *
+ * Matches emoji + ZWJ sequences (👩‍🍳), skin-tone modifiers, flag pairs and
+ * keycaps. Deliberately built on `\p{Extended_Pictographic}` rather than raw
+ * symbol blocks so it NEVER touches:
+ *   - Cyrillic / Latin text (U+0400–04FF etc. are not pictographic),
+ *   - the blog's premium monochrome design accents, which are HTML entities
+ *     (`&#9733;` ★, `&#9670;` ◆) or inline `<svg>` — not literal emoji chars,
+ *     so the "keep the design accents" decision holds automatically.
+ * ® © are Extended_Pictographic and DO get stripped; that is fine for drinks
+ * copy and keeps brand-name clutter out.
+ */
+const EMOJI_RE =
+  /(?:\p{Extended_Pictographic}[\uFE0E\uFE0F]?(?:\u200D\p{Extended_Pictographic}[\uFE0E\uFE0F]?)*|[\u{1F3FB}-\u{1F3FF}]|[\u{1F1E6}-\u{1F1FF}]{2}|[#*0-9]\uFE0F?\u20E3)/gu;
+
+/**
+ * Remove emoji/icons from AI-generated copy. Like {@link stripEmDashes}, this is
+ * the deterministic final pass — the prompts ask for no emoji, but models slip,
+ * so we strip here before anything is saved or pushed live. Tidies the spacing
+ * an removed emoji leaves behind (double space, space-before-punctuation) while
+ * preserving newlines.
+ */
+export function stripEmoji(input: string | null | undefined): string {
+  if (!input) return "";
+  const H = "[^\\S\\r\\n]"; // horizontal whitespace only (never \n / \r)
+  return input
+    .replace(EMOJI_RE, "")
+    // stray variation selectors / combining keycap left by partial sequences
+    .replace(/[\uFE0E\uFE0F\u20E3\u200D]/g, "")
+    .replace(new RegExp(`${H}{2,}`, "g"), " ")
+    .replace(new RegExp(`${H}+([,.!?;:])`, "g"), "$1")
+    .replace(new RegExp(`${H}+(\\n|$)`, "g"), "$1")
+    .trim();
+}
+
+/**
+ * The full client-facing copy pass: strip em dashes AND emoji. Use this on any
+ * AI-generated text destined for a customer (blog body/title, captions,
+ * descriptions). Order matters: strip emoji first, then let the em-dash pass do
+ * the final comma/space tidy.
+ */
+export function sanitizeCopy(input: string | null | undefined): string {
+  return stripEmDashes(stripEmoji(input));
+}

@@ -323,10 +323,11 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
       const row = getRow(id);
       if (!row) return;
       patchRow(id, { status: "creating", error: undefined });
-      // Generated slides to attach as product photos: clean (→ main), scene,
-      // brand. Fall back to the legacy flat urls array for older rows.
+      // Generated slides to attach as product photos: clean studio (→ main),
+      // then brand, then scene. Fall back to the legacy flat urls array for
+      // older rows.
       const slots = row.imageSlots ?? {};
-      let images = [slots.clean, slots.scene, slots.brand].filter(
+      let images = [slots.clean, slots.brand, slots.scene].filter(
         (u): u is string => typeof u === "string" && u.length > 0,
       );
       if (images.length === 0 && Array.isArray(row.imageUrls)) {
@@ -1037,8 +1038,8 @@ const IMAGE_SLOTS: {
   icon: React.ComponentType<{ className?: string }>;
 }[] = [
   { key: "clean", label: "Студио", icon: Icons.wine },
-  { key: "scene", label: "Сцена", icon: Icons.image },
   { key: "brand", label: "Марка", icon: Icons.stamp },
+  { key: "scene", label: "Сцена", icon: Icons.image },
 ];
 
 function ImagePanel({

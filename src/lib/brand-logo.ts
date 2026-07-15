@@ -7,10 +7,11 @@
  * with one Claude-haiku call cached per-process so the same brand across many
  * products only costs one lookup.
  *
- * Output: a 1024×1024 white canvas with the brand logo centred and our
- * DrinkBring badge bottom-right (matching slide 1's corner mark). Returns null
- * if the domain can't be guessed or the logo isn't in Clearbit — the caller
- * degrades gracefully, since a missing brand slide is cosmetic, not fatal.
+ * Output: a 1024×1024 white canvas with the brand logo centred. No DrinkBring
+ * badge — the brand slide shows the product's OWN brand mark only; the round
+ * DrinkBring badge lives on the studio + scene slides. Returns null if the
+ * domain can't be guessed or the logo isn't in Clearbit — the caller degrades
+ * gracefully, since a missing brand slide is cosmetic, not fatal.
  */
 import { createCanvas, loadImage, GlobalFonts, type SKRSContext2D } from "@napi-rs/canvas";
 import path from "node:path";
@@ -20,7 +21,6 @@ import { findLogoImage } from "@/lib/image-search";
 import { generateImageFromRef } from "@/lib/social-image";
 import { sanitizePngForCanvas } from "@/lib/png-sanitize";
 
-const LOGO_PATH = path.join(process.cwd(), "public/brand/drinkbring-logo.png");
 const BRANDFETCH_CDN = "https://cdn.brandfetch.io";
 const MEDIA_BUCKET = "media";
 const HAIKU = "claude-haiku-4-5-20251001";
@@ -376,13 +376,13 @@ export async function composeBrandSlide(logoBuf: Buffer): Promise<Buffer> {
 
   // Trim + plate colour so light/dark/opaque/transparent logos all look
   // intentional instead of boxy or invisible.
-  const { sx, sy, sw, sh, bg, darkBg } = analyzeLogo(logo);
+  const { sx, sy, sw, sh, bg } = analyzeLogo(logo);
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, SIZE, SIZE);
 
   // Fit the TRIMMED logo inside ~62% × 48% of the canvas, preserving aspect
-  // ratio. Wide wordmarks hit the width cap; tall marks hit the height cap.
-  // Either way the badge corner stays clear.
+  // ratio. Wide wordmarks hit the width cap; tall marks hit the height cap, so
+  // the mark always sits centred with a clean margin.
   const maxW = SIZE * 0.62;
   const maxH = SIZE * 0.48;
   const scale = Math.min(maxW / sw, maxH / sh);
@@ -390,37 +390,8 @@ export async function composeBrandSlide(logoBuf: Buffer): Promise<Buffer> {
   const h = sh * scale;
   ctx.drawImage(logo, sx, sy, sw, sh, (SIZE - w) / 2, (SIZE - h) / 2, w, h);
 
-  // DrinkBring badge bottom-right, same circular clip as slide 1 so the black
-  // square corners drop out. Optional — never fail over a missing badge file.
-  if (fs.existsSync(LOGO_PATH)) {
-    try {
-      const badge = await loadImage(LOGO_PATH);
-      const badgeSize = Math.round(SIZE * 0.13);
-      const pad = Math.round(SIZE * 0.04);
-      const bx = SIZE - badgeSize - pad;
-      const by = SIZE - badgeSize - pad;
-      const r = badgeSize / 2;
-      // On a dark plate, lay a white coaster under the badge so it stays legible.
-      if (darkBg) {
-        ctx.save();
-        ctx.fillStyle = "#ffffff";
-        ctx.beginPath();
-        ctx.arc(bx + r, by + r, r * 1.12, 0, Math.PI * 2);
-        ctx.closePath();
-        ctx.fill();
-        ctx.restore();
-      }
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(bx + r, by + r, r, 0, Math.PI * 2);
-      ctx.closePath();
-      ctx.clip();
-      ctx.drawImage(badge, bx, by, badgeSize, badgeSize);
-      ctx.restore();
-    } catch {
-      // badge optional
-    }
-  }
+  // No DrinkBring badge here — the brand slide carries the product's OWN brand
+  // mark only. The round DrinkBring badge belongs on the studio + scene slides.
   return canvas.toBuffer("image/png");
 }
 
@@ -428,9 +399,10 @@ export async function composeBrandSlide(logoBuf: Buffer): Promise<Buffer> {
  * Typographic brand card — the fallback when no clean logo exists (the common
  * case for small wineries/châteaux, which don't publish a transparent wordmark).
  * Renders the brand (or product) name in an elegant serif on a warm off-white
- * plate, framed by two short brand-gold rules, with the DrinkBring badge in the
- * corner. Guarantees the Марка tile always fills with something correct and
- * on-brand instead of staying empty. Auto-fits the name to ≤2 lines.
+ * plate, framed by two short brand-gold rules. No DrinkBring badge (the brand
+ * slide is the product's own mark only). Guarantees the Марка tile always fills
+ * with something correct and on-brand instead of staying empty. Auto-fits the
+ * name to ≤2 lines.
  */
 async function composeBrandNameSlide(label: string): Promise<Buffer> {
   const SIZE = 1024;
@@ -478,26 +450,7 @@ async function composeBrandNameSlide(label: string): Promise<Buffer> {
   const startY = cy - blockH / 2 + lineH / 2;
   lines.forEach((l, i) => ctx.fillText(l, SIZE / 2, startY + i * lineH));
 
-  // DrinkBring badge bottom-right, same circular clip as the other slides.
-  if (fs.existsSync(LOGO_PATH)) {
-    try {
-      const badge = await loadImage(LOGO_PATH);
-      const badgeSize = Math.round(SIZE * 0.13);
-      const pad = Math.round(SIZE * 0.04);
-      const bx = SIZE - badgeSize - pad;
-      const by = SIZE - badgeSize - pad;
-      const r = badgeSize / 2;
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(bx + r, by + r, r, 0, Math.PI * 2);
-      ctx.closePath();
-      ctx.clip();
-      ctx.drawImage(badge, bx, by, badgeSize, badgeSize);
-      ctx.restore();
-    } catch {
-      // badge optional
-    }
-  }
+  // No DrinkBring badge — the brand slide is the product's own mark only.
   return canvas.toBuffer("image/png");
 }
 
@@ -567,36 +520,6 @@ async function isUsableLogo(buf: Buffer, brand: string): Promise<boolean> {
 /** `paid` marks a slide that spent an AI render (the gpt-image-2 brand-mark
  *  extraction), so the route meters it like the clean/scene slides. */
 export type BrandSlideResult = { url: string; paid?: boolean } | { error: string };
-
-/** Stamp the DrinkBring badge bottom-right (same circular clip as the other
- *  slides). Fail-soft: returns the untouched image if the badge file is missing
- *  or decoding fails, so a cosmetic badge never loses a generated brand mark. */
-async function stampBadge(baseImage: Buffer): Promise<Buffer> {
-  try {
-    if (!fs.existsSync(LOGO_PATH)) return baseImage;
-    const base = await loadImage(sanitizePngForCanvas(baseImage));
-    const canvas = createCanvas(base.width, base.height);
-    const ctx = canvas.getContext("2d");
-    ctx.drawImage(base, 0, 0);
-    const logo = await loadImage(LOGO_PATH);
-    const short = Math.min(base.width, base.height);
-    const s = Math.round(short * 0.13);
-    const pad = Math.round(short * 0.04);
-    const bx = base.width - s - pad;
-    const by = base.height - s - pad;
-    const r = s / 2;
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(bx + r, by + r, r, 0, Math.PI * 2);
-    ctx.closePath();
-    ctx.clip();
-    ctx.drawImage(logo, bx, by, s, s);
-    ctx.restore();
-    return canvas.toBuffer("image/png");
-  } catch {
-    return baseImage;
-  }
-}
 
 /** Prompt to lift the real brand mark off the product's own label — the wordmark
  *  and any emblem/crest — onto a clean white card. Passing the known brand name
@@ -680,11 +603,10 @@ export async function generateBrandSlide(
     }
   }
 
-  // 2. Lift the real brand mark off the product's own label.
+  // 2. Lift the real brand mark off the product's own label. No badge transform —
+  //    the brand slide stays free of the DrinkBring badge (studio + scene carry it).
   if (refImageUrl && label) {
-    const g = await generateImageFromRef(brandMarkPrompt(label), storageKeyBase, refImageUrl, {
-      transform: stampBadge,
-    });
+    const g = await generateImageFromRef(brandMarkPrompt(label), storageKeyBase, refImageUrl);
     if ("url" in g) return { url: g.url, paid: true };
   }
 

@@ -30,6 +30,10 @@ import {
   type BlogBrief,
   type ShortlistProduct,
 } from "@/lib/blog-standard";
+import { sanitizeCopy } from "@/lib/sanitize";
+import { SOMMELIER_VOICE_BG, COPY_BANS_BG, EMPHASIS_RULE_BG } from "@/lib/copy-style";
+import { isLiveMode } from "@/lib/app-settings";
+import { updateBlogPost } from "@/lib/cloudcart";
 
 const MODEL = "claude-sonnet-4-6";
 const ANTHROPIC_VERSION = "2023-06-01";
@@ -66,6 +70,12 @@ const PAPER = "#fbf9f5"; // warm off-white for inset blocks
 // CTA button keeps a deeper orange so white label text clears AA (5.15:1);
 // the brand orange ACCENT stays for decorative borders/rules (non-text uses).
 const CTA = "#c63d12";
+// Inline emphasis colour for <strong>/<b> in the prose. Frina wants the key
+// terms in orange so each article reads as bespoke. A deep brand orange
+// (Tailwind orange-700) that clears AA on white for bold body text (~4.9:1);
+// the brighter ACCENT (#f05423) would fail AA at 17px bold, so it stays for
+// decorative rules only.
+const EMPH = "#c2410c";
 
 const SITE_URL = "https://drinkbring.com";
 /** Statutory BGN/EUR rate — dual display is required by law during 2026. */
@@ -259,7 +269,12 @@ function extractJson(text: string): BlogDoc {
   return parsed;
 }
 
-async function callClaude(system: string, user: string): Promise<BlogDoc> {
+async function streamAnthropic(
+  system: string,
+  user: string,
+  maxTokens = MAX_TOKENS,
+  temperature = 0.7,
+): Promise<string> {
   const key = process.env.ANTHROPIC_API_KEY;
   if (!key) throw new Error("ANTHROPIC_API_KEY not configured");
 
@@ -276,8 +291,8 @@ async function callClaude(system: string, user: string): Promise<BlogDoc> {
     },
     body: JSON.stringify({
       model: MODEL,
-      max_tokens: MAX_TOKENS,
-      temperature: 0.7,
+      max_tokens: maxTokens,
+      temperature,
       stream: true,
       system,
       messages: [{ role: "user", content: user }],
@@ -324,9 +339,13 @@ async function callClaude(system: string, user: string): Promise<BlogDoc> {
   }
   if (stopReason === "max_tokens") {
     // Truncated mid-JSON — retrying at the same cap would truncate again.
-    throw new TruncatedError(`отговорът надхвърли ${MAX_TOKENS} токена — съкрати брифа/типа`);
+    throw new TruncatedError(`отговорът надхвърли ${maxTokens} токена — съкрати брифа/типа`);
   }
-  return extractJson(text);
+  return text;
+}
+
+async function callClaude(system: string, user: string): Promise<BlogDoc> {
+  return extractJson(await streamAnthropic(system, user));
 }
 
 // ---------------------------------------------------------------------------
@@ -465,6 +484,13 @@ function trustBlock(): string {
   </div>`;
 }
 
+/** Small-print source note the client asked for under every article (2026-07-13):
+ *  images are the producers', descriptions are compiled from official/public
+ *  product info. Worded honestly — our copy is written FROM that info, not quoted. */
+function sourceNote(): string {
+  return `  <p style="margin:30px 0 0;padding-top:16px;border-top:1px solid ${BORDER};font-size:12px;line-height:1.6;color:${MUTED};">Изображенията са на съответните производители. Описанията и информацията за продуктите са изготвени по официална и публична информация от производителя.</p>`;
+}
+
 // --- prose styling ---------------------------------------------------------
 // The model emits semantic HTML (<p>, <blockquote>, <ul>, <strong>...) with no
 // styling, which renders as flat grey walls of text. CloudCart strips <style>,
@@ -490,8 +516,8 @@ function styleProse(html: string): string {
   h = styleTag(h, "ul", "margin:0 0 20px;padding-left:22px;");
   h = styleTag(h, "ol", "margin:0 0 20px;padding-left:22px;");
   h = styleTag(h, "li", "margin:0 0 10px;line-height:1.7;color:#2b2b2b;");
-  h = styleTag(h, "strong", "font-weight:700;color:#111;");
-  h = styleTag(h, "b", "font-weight:700;color:#111;");
+  h = styleTag(h, "strong", `font-weight:700;color:${EMPH};`);
+  h = styleTag(h, "b", `font-weight:700;color:${EMPH};`);
   h = styleTag(h, "a", `color:${ACCENT};text-decoration:underline;`);
   return h;
 }
@@ -618,11 +644,49 @@ export function wordCount(fragment: string): number {
 
 export type RenderResult = { html: string; warnings: string[]; words: number; productsUsed: number };
 
+/**
+ * Strip emoji + em dashes from every human-readable field of a model doc, in
+ * place, before it is rendered or saved. The code-added template (HTML entities,
+ * &rarr;, inline styles) never passes through this, so the premium monochrome
+ * design accents survive; only the model's own prose / title / meta are cleaned.
+ * Runs at the top of renderArticle, so generate, regenerate, re-render AND
+ * restyle all emit sanitised copy without each caller remembering to.
+ */
+function sanitizeDocInPlace(doc: BlogDoc): void {
+  const s = (v: string | undefined): string | undefined =>
+    typeof v === "string" ? sanitizeCopy(v) : v;
+  doc.title = sanitizeCopy(doc.title);
+  doc.meta_title = s(doc.meta_title);
+  doc.meta_description = s(doc.meta_description);
+  doc.intro_html = s(doc.intro_html);
+  doc.snippet_answer = s(doc.snippet_answer);
+  doc.closing_html = s(doc.closing_html);
+  for (const b of doc.blocks ?? []) {
+    if (b.type === "section") {
+      b.heading = s(b.heading);
+      b.html = s(b.html);
+    } else if (b.type === "product") {
+      b.best_for = s(b.best_for);
+      b.intro_html = s(b.intro_html);
+    } else if (b.type === "recipe") {
+      b.name = s(b.name);
+      b.ingredients = s(b.ingredients);
+      b.glass = s(b.glass);
+      if (Array.isArray(b.steps)) b.steps = b.steps.map((x) => sanitizeCopy(x));
+    }
+  }
+  for (const qa of doc.faq ?? []) {
+    qa.q = sanitizeCopy(qa.q ?? "");
+    qa.a = sanitizeCopy(qa.a ?? "");
+  }
+}
+
 export function renderArticle(
   doc: BlogDoc,
   productsById: Map<number, ShortlistProduct>,
   opts: { heroUrl?: string | null; cluster?: string | null; author?: string; postType?: string; pubDate?: string } = {},
 ): RenderResult {
+  sanitizeDocInPlace(doc);
   const warnings: string[] = [];
   const heroUrl = opts.heroUrl ?? null;
   const author = opts.author ?? "DrinkBring";
@@ -685,6 +749,7 @@ export function renderArticle(
     parts.push(`\n  <hr style="border:none;border-top:1px solid ${BORDER};margin:36px 0;">`);
     parts.push("  " + styleProse(doc.closing_html.trim()));
   }
+  parts.push("", sourceNote());
   parts.push("\n</div>");
   parts.push("");
   parts.push(
@@ -823,14 +888,16 @@ export async function generateBlogPost(brief: BlogBrief): Promise<GenerateResult
  */
 export async function rerenderPost(
   postId: number,
-  opts: { heroUrl?: string | null } = {},
-): Promise<{ ok: boolean; warnings?: string[]; error?: string }> {
+  opts: { heroUrl?: string | null; pushLive?: boolean } = {},
+): Promise<{ ok: boolean; warnings?: string[]; error?: string; ccPatched?: boolean }> {
   const sb = getSupabaseAdminClient();
   if (!sb) return { ok: false, error: "needs SUPABASE_SERVICE_ROLE_KEY configured" };
 
   const { data, error } = await sb
     .from("blog_posts")
-    .select("id, doc, cluster, author, post_type, cover_image_url, created_at")
+    .select(
+      "id, doc, cluster, author, post_type, cover_image_url, created_at, status, title, meta_title, meta_description, cloudcart_post_id",
+    )
     .eq("id", postId)
     .maybeSingle();
   if (error || !data) return { ok: false, error: error?.message ?? "post not found" };
@@ -842,6 +909,11 @@ export async function rerenderPost(
     post_type: string;
     cover_image_url: string | null;
     created_at: string;
+    status: string;
+    title: string;
+    meta_title: string | null;
+    meta_description: string | null;
+    cloudcart_post_id: number | null;
   };
 
   const doc = row.doc;
@@ -892,7 +964,29 @@ export async function rerenderPost(
     } as never)
     .eq("id", postId);
   if (updErr) return { ok: false, error: updErr.message };
-  return { ok: true, warnings };
+
+  // Opt-in: push the re-rendered body onto the live CloudCart post (same URL).
+  // Used to roll a pure-template change (e.g. the source-note footer) onto the
+  // already-published articles without re-running the AI. Gated on live mode.
+  let ccPatched = false;
+  if (
+    opts.pushLive &&
+    row.status === "published" &&
+    row.cloudcart_post_id != null &&
+    (await isLiveMode())
+  ) {
+    const res = await updateBlogPost(row.cloudcart_post_id, {
+      name: row.doc.title,
+      seo_title: row.meta_title ?? row.doc.title,
+      seo_description: row.meta_description ?? "",
+      content: html,
+    });
+    ccPatched = res.status >= 200 && res.status < 300;
+    if (!ccPatched) {
+      return { ok: false, warnings, error: `тук е обновено, но CloudCart PATCH отговори ${res.status}` };
+    }
+  }
+  return { ok: true, warnings, ccPatched };
 }
 
 /**
@@ -990,6 +1084,258 @@ export async function regenerateBlogPost(
       warnings,
       wordCount: words,
       productsUsed,
+    };
+  } catch (e) {
+    return { ok: false, ...empty, error: (e as Error).message };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 5. Restyle — rewrite an existing post's prose into the new voice IN PLACE
+// ---------------------------------------------------------------------------
+/**
+ * A one-shot voice rewrite for posts that were written under the old
+ * (conversational) standard. Unlike regenerate, this does NOT re-pick products
+ * or restructure: it feeds the stored doc's READING prose to the model, gets it
+ * back rewritten in the sommelier voice (with key terms bolded → orange), and
+ * splices those strings back into the SAME structure. Product picks, headings,
+ * SEO title/meta and the slug are all preserved; sanitizeDocInPlace (in
+ * renderArticle) still strips em dashes + emoji from every field regardless.
+ *
+ * For a post that is already live, the rewritten body is PATCHed onto its
+ * existing CloudCart post (same url_handle, so the URL and its SEO stay put) —
+ * gated on live mode, exactly like a normal publish.
+ */
+type Fragment = { key: string; text: string };
+
+/** The reading prose we rewrite. Deliberately NOT title/meta/headings/products
+ *  /recipe measures — those carry SEO or exact values and only need the
+ *  deterministic dash+emoji clean, which renderArticle already applies. */
+function collectFragments(doc: BlogDoc): Fragment[] {
+  const f: Fragment[] = [];
+  const push = (key: string, text: string | undefined) => {
+    if (typeof text === "string" && text.trim()) f.push({ key, text });
+  };
+  push("intro_html", doc.intro_html);
+  push("snippet_answer", doc.snippet_answer);
+  (doc.blocks ?? []).forEach((b, i) => {
+    if (b.type === "section") push(`blocks.${i}.html`, b.html);
+    else if (b.type === "product") push(`blocks.${i}.intro_html`, b.intro_html);
+  });
+  (doc.faq ?? []).forEach((qa, i) => push(`faq.${i}.a`, qa.a));
+  push("closing_html", doc.closing_html);
+  return f;
+}
+
+/** Write a rewritten fragment back to its slot; silently ignores keys whose
+ *  slot no longer exists (defensive — the structure came from us, not the model). */
+function setFragment(doc: BlogDoc, key: string, val: string): void {
+  const parts = key.split(".");
+  if (parts.length === 1) {
+    (doc as unknown as Record<string, unknown>)[parts[0]] = val;
+    return;
+  }
+  if (parts[0] === "blocks") {
+    const blk = doc.blocks?.[Number(parts[1])] as Record<string, unknown> | undefined;
+    if (blk) blk[parts[2]] = val;
+    return;
+  }
+  if (parts[0] === "faq") {
+    const qa = doc.faq?.[Number(parts[1])] as Record<string, unknown> | undefined;
+    if (qa) qa[parts[2]] = val;
+  }
+}
+
+/** Marker line that separates fragments, both ways. HTML values ride between the
+ *  markers verbatim — no JSON escaping of quotes/newlines/tags, which is exactly
+ *  what made a JSON map brittle for HTML-heavy prose. */
+const FRAG_RE = /@@FRAG:([^\n@]+?)@@[^\S\n]*\r?\n/g;
+
+/** Split a marker-delimited model reply into { key: rewritten text }. Throws if
+ *  no markers were found, so the caller's retry can fire on a garbage reply. */
+function parseFragments(text: string): Record<string, string> {
+  const marks = [...text.matchAll(FRAG_RE)];
+  if (marks.length === 0) {
+    throw new Error(`restyle: no fragment markers in model output: ${text.slice(0, 160)}`);
+  }
+  const out: Record<string, string> = {};
+  for (let i = 0; i < marks.length; i++) {
+    const key = marks[i][1].trim();
+    const contentStart = (marks[i].index ?? 0) + marks[i][0].length;
+    const contentEnd = i + 1 < marks.length ? (marks[i + 1].index ?? text.length) : text.length;
+    out[key] = text.slice(contentStart, contentEnd).trim();
+  }
+  return out;
+}
+
+const RESTYLE_SYSTEM = `Ти си SEO редактор и професионален сомелиер от световна класа за блога на DrinkBring.com. Получаваш фрагменти текст от вече написана статия и ги пренаписваш в новия стил, БЕЗ да променяш структурата.
+
+${SOMMELIER_VOICE_BG}
+${COPY_BANS_BG}
+${EMPHASIS_RULE_BG}
+
+ПРАВИЛА:
+- Запази HTML таговете във всеки фрагмент (<p>, <ul>, <li>, <strong>, <blockquote>…). Пренаписваш само човешкия текст между таговете и може да добавиш <strong> около ключови термини.
+- Пренапиши всеки фрагмент поотделно, но със съзнание за целостта на статията. Не сливай, не изтривай и не добавяй фрагменти.
+- Запази смисъла и фактите. Не измисляй нови факти, цени, награди или числа. Запази приблизителната дължина.
+
+ФОРМАТ: всеки фрагмент идва предшестван от маркер на отделен ред във вида @@FRAG:КЛЮЧ@@. Върни СЪЩИТЕ маркери, в същия ред, като след всеки маркер сложиш пренаписания текст на новия ред. Запази ключовете точно. Без JSON, без markdown ограждане, без обяснения, без друг текст извън фрагментите.`;
+
+function buildRestyleUser(fragments: Fragment[]): string {
+  const body = fragments.map((f) => `@@FRAG:${f.key}@@\n${f.text}`).join("\n\n");
+  return `Пренапиши текста след всеки маркер в новия стил и върни същите маркери с пренаписаното съдържание.\n\n${body}`;
+}
+
+export type RestyleResult = GenerateResult & { published?: boolean; ccPatched?: boolean };
+
+export async function restyleBlogPost(postId: number): Promise<RestyleResult> {
+  const empty = { id: postId, warnings: [] as string[], wordCount: 0, productsUsed: 0 };
+  try {
+    const sb = getSupabaseAdminClient();
+    if (!sb) return { ok: false, ...empty, error: "needs SUPABASE_SERVICE_ROLE_KEY configured" };
+
+    const { data, error } = await sb
+      .from("blog_posts")
+      .select("id, slug, status, doc, cluster, author, post_type, created_at, cover_image_url, cloudcart_post_id")
+      .eq("id", postId)
+      .maybeSingle();
+    if (error || !data) return { ok: false, ...empty, error: error?.message ?? "статията не е намерена" };
+    const row = data as {
+      id: number;
+      slug: string;
+      status: string;
+      doc: BlogDoc | null;
+      cluster: string | null;
+      author: string;
+      post_type: string;
+      created_at: string;
+      cover_image_url: string | null;
+      cloudcart_post_id: number | null;
+    };
+    if (!row.doc || !Array.isArray(row.doc.blocks)) {
+      return { ok: false, ...empty, error: "статията няма структуриран doc за пренаписване" };
+    }
+
+    // 1. Rewrite the reading prose (deep-clone so a failure leaves the row intact).
+    const doc = JSON.parse(JSON.stringify(row.doc)) as BlogDoc;
+    const fragments = collectFragments(doc);
+    if (fragments.length === 0) {
+      return { ok: false, ...empty, error: "няма проза за пренаписване" };
+    }
+    // Lower temperature keeps the rewrite faithful; one retry in case the model
+    // omits the fragment markers on a bad run.
+    const restyleUser = buildRestyleUser(fragments);
+    let map: Record<string, string>;
+    try {
+      map = parseFragments(await streamAnthropic(RESTYLE_SYSTEM, restyleUser, MAX_TOKENS, 0.4));
+    } catch (e) {
+      if (e instanceof TruncatedError) throw e;
+      console.warn("blog restyle: first attempt failed, retrying:", (e as Error).message);
+      map = parseFragments(await streamAnthropic(RESTYLE_SYSTEM, restyleUser, MAX_TOKENS, 0.4));
+    }
+    let rewritten = 0;
+    for (const f of fragments) {
+      const val = map[f.key];
+      if (typeof val === "string" && val.trim()) {
+        setFragment(doc, f.key, val);
+        rewritten++;
+      }
+    }
+    if (rewritten === 0) {
+      return { ok: false, ...empty, error: "моделът не върна пренаписан текст" };
+    }
+    doc.slug = row.slug; // identity / URL stays stable
+
+    // 2. Re-render from CURRENT catalog truth (product cards rebuilt fresh).
+    const ids = (doc.blocks ?? [])
+      .filter((b): b is Extract<DocBlock, { type: "product" }> => b.type === "product")
+      .map((b) => Number(b.id));
+    let productsById = new Map<number, ShortlistProduct>();
+    if (ids.length > 0) {
+      const { data: prows } = await sb
+        .from("products")
+        .select("id, name, category, price, image, url")
+        .in("id", ids);
+      type PRow = { id: number; name: string | null; category: string | null; price: number; image: string | null; url: string | null };
+      productsById = new Map(
+        ((prows ?? []) as PRow[])
+          .filter((r) => r.name && r.url && r.image)
+          .map((r) => [
+            r.id,
+            {
+              id: r.id,
+              name: r.name as string,
+              category: r.category ?? "",
+              priceEur: Number(r.price),
+              image: r.image as string,
+              url: r.url as string,
+            },
+          ]),
+      );
+    }
+
+    const { html, warnings, words, productsUsed } = renderArticle(doc, productsById, {
+      heroUrl: row.cover_image_url,
+      cluster: row.cluster,
+      author: row.author,
+      postType: row.post_type,
+      pubDate: String(row.created_at).slice(0, 10),
+    });
+
+    // 3. Persist the restyled body (doc already sanitised by renderArticle).
+    const { error: updErr } = await sb
+      .from("blog_posts")
+      .update({
+        title: doc.title,
+        meta_title: doc.meta_title ?? null,
+        meta_description: doc.meta_description ?? null,
+        excerpt: doc.meta_description ?? null,
+        doc,
+        body_html: html,
+        warnings,
+        word_count: words,
+      } as never)
+      .eq("id", postId);
+    if (updErr) return { ok: false, ...empty, error: `update failed: ${updErr.message}` };
+
+    // 4. Already live? Push the rewrite onto the existing CloudCart post (PATCH,
+    //    same url_handle) so the storefront reflects it. Gated on live mode.
+    const published = row.status === "published" && row.cloudcart_post_id != null;
+    let ccPatched = false;
+    if (published && (await isLiveMode())) {
+      const res = await updateBlogPost(row.cloudcart_post_id as number, {
+        name: doc.title,
+        seo_title: doc.meta_title ?? doc.title,
+        seo_description: doc.meta_description ?? "",
+        content: html,
+      });
+      ccPatched = res.status >= 200 && res.status < 300;
+      if (!ccPatched) {
+        return {
+          ok: false,
+          id: postId,
+          slug: row.slug,
+          title: doc.title,
+          warnings,
+          wordCount: words,
+          productsUsed,
+          published,
+          ccPatched,
+          error: `тук е обновено, но CloudCart PATCH отговори ${res.status}`,
+        };
+      }
+    }
+
+    return {
+      ok: true,
+      id: postId,
+      slug: row.slug,
+      title: doc.title,
+      warnings,
+      wordCount: words,
+      productsUsed,
+      published,
+      ccPatched,
     };
   } catch (e) {
     return { ok: false, ...empty, error: (e as Error).message };

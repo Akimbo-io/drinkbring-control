@@ -69,8 +69,82 @@ const num = (v: string | undefined, dflt: number) => {
   const n = Number(v);
   return Number.isFinite(n) && n > 0 ? n : dflt;
 };
+/** Like num() but allows 0 (so a knob can be turned fully off). */
+const num0 = (v: string | undefined, dflt: number) => {
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 ? n : dflt;
+};
 const SCENE_REFL_OP = Math.min(1, num(process.env.CATALOG_SCENE_REFL_OP, 0.18));
 const SCENE_REFL_LEN = Math.min(0.99, num(process.env.CATALOG_SCENE_REFL_LEN, 0.32));
+
+// Photographic polish for AI-generated slides (client request 2026-07-13:
+// bottles should read sharp and vivid, not murky). A light unsharp pass plus a
+// touch of saturation and contrast. This lifts a soft AI render; it cannot
+// rescue a genuinely low-res source, but the scene slide is the usual culprit
+// and this makes it noticeably crisper. All three are env-tunable without a
+// redeploy so the strength can be dialed to taste; SHARPEN=0 disables the pass.
+const POLISH_SHARPEN = num0(process.env.CATALOG_POLISH_SHARPEN, 0.5);
+const POLISH_SAT = num0(process.env.CATALOG_POLISH_SAT, 1.14);
+const POLISH_CONTRAST = num0(process.env.CATALOG_POLISH_CONTRAST, 1.06);
+
+/**
+ * In-place sharpen + saturation + contrast on a canvas. Sharpen is a light 3×3
+ * unsharp kernel (center 1+4a, 4-neighbours -a); saturation/contrast are simple
+ * per-pixel curves around luma / mid-grey. Uint8ClampedArray clamps for us.
+ * No-op when all three knobs are neutral. ~50-100ms on a 1024² image.
+ */
+function polishImageData(
+  ctx: import("@napi-rs/canvas").SKRSContext2D,
+  w: number,
+  h: number,
+): void {
+  const a = POLISH_SHARPEN;
+  const sat = POLISH_SAT;
+  const con = POLISH_CONTRAST;
+  if (a <= 0 && sat === 1 && con === 1) return;
+
+  const id = ctx.getImageData(0, 0, w, h);
+  const src = id.data;
+  const out = new Uint8ClampedArray(src); // copy: sharpen reads original neighbours
+  const row = w * 4;
+
+  if (a > 0) {
+    for (let y = 1; y < h - 1; y++) {
+      for (let x = 1; x < w - 1; x++) {
+        const o = y * row + x * 4;
+        for (let c = 0; c < 3; c++) {
+          const i = o + c;
+          out[i] = src[i] * (1 + 4 * a) - a * (src[i - 4] + src[i + 4] + src[i - row] + src[i + row]);
+        }
+      }
+    }
+  }
+
+  if (sat !== 1 || con !== 1) {
+    for (let i = 0; i < out.length; i += 4) {
+      let r = out[i];
+      let g = out[i + 1];
+      let b = out[i + 2];
+      if (sat !== 1) {
+        const L = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        r = L + sat * (r - L);
+        g = L + sat * (g - L);
+        b = L + sat * (b - L);
+      }
+      if (con !== 1) {
+        r = (r - 128) * con + 128;
+        g = (g - 128) * con + 128;
+        b = (b - 128) * con + 128;
+      }
+      out[i] = r;
+      out[i + 1] = g;
+      out[i + 2] = b;
+    }
+  }
+
+  src.set(out);
+  ctx.putImageData(id, 0, 0);
+}
 
 const LOGO_PATH = path.join(process.cwd(), "public/brand/drinkbring-logo.png");
 
@@ -96,6 +170,10 @@ async function stampDrinkBringBadge(baseImage: Buffer): Promise<Buffer> {
   const canvas = createCanvas(base.width, base.height);
   const ctx = canvas.getContext("2d");
   ctx.drawImage(base, 0, 0);
+
+  // Polish the photo BEFORE the badge goes on, so the crisp badge PNG isn't
+  // itself sharpened. Turns a soft AI render sharp + vivid (client request).
+  polishImageData(ctx, base.width, base.height);
 
   const logo = await loadImage(LOGO_PATH);
   const short = Math.min(base.width, base.height);

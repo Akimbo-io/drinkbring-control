@@ -52,7 +52,7 @@ type ProductPayload = {
    *  fed to the AI as its fact source so wine copy stays accurate. */
   specs?: string | null;
   /** Generated slide URLs to attach as product photos, in display order
-   *  ([clean, scene, brand]). The first becomes the product's main image. */
+   *  ([clean, brand, scene]). The first becomes the product's main image. */
   images?: string[] | null;
 };
 
@@ -145,7 +145,7 @@ export async function POST(req: Request) {
       }
 
       // Attach the generated slides as product photos — clean studio shot first
-      // so it becomes the main image, then scene, then brand. Fail-soft: partial
+      // so it becomes the main image, then brand, then scene. Fail-soft: partial
       // image trouble is surfaced as a warn, never a failed create.
       const images = Array.isArray(p.images)
         ? p.images.filter((u): u is string => typeof u === "string" && u.length > 0)
