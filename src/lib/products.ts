@@ -11,6 +11,8 @@ import { readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { aliasFor } from "@/lib/scrape/brand-aliases.mjs";
+import { distinctiveTokens } from "@/lib/competitor-tokens.mjs";
 
 export type Availability =
   | "InStock"
@@ -270,6 +272,190 @@ export async function getProductsByCloudcartIds(
     // leave the map empty — callers render "—" for missing meta
   }
   return out;
+}
+
+/* ---------------------------------------------------------------------------
+   Same-brand siblings (for auto-linking "related products" on upload)
+--------------------------------------------------------------------------- */
+
+/** A same-brand product to offer as a CloudCart "related product". */
+export type BrandSibling = {
+  cloudcartId: number;
+  name: string;
+  image: string | null;
+  price: number | null;
+  category: string | null;
+};
+
+export type BrandSiblingsResult = {
+  /** Up to `limit` same-vendor products, most-relevant first. */
+  siblings: BrandSibling[];
+  /** CloudCart vendor id shared by the siblings — for assigning the freshly
+   *  created product to that vendor (it ships with none otherwise). Null when it
+   *  can't be determined. */
+  vendorId: string | null;
+  /** The brand string / token that actually matched, for display. */
+  matchedBrand: string | null;
+};
+
+type SiblingRow = {
+  cloudcart_id: number | null;
+  name: string;
+  image: string | null;
+  price: number | null;
+  category: string | null;
+  availability: string | null;
+  brand_name: string | null;
+  cloudcart_raw: { vendor_id?: number | string | null } | null;
+};
+
+const SIBLING_SELECT =
+  "cloudcart_id, name, image, price, category, availability, brand_name, cloudcart_raw";
+/** Fetch this many candidates before ranking/trimming to the final few. */
+const SIBLING_POOL = 60;
+
+function vendorIdOf(row: SiblingRow): string | null {
+  const v = row.cloudcart_raw?.vendor_id;
+  return v == null || v === "" ? null : String(v);
+}
+
+/**
+ * Find up to `limit` products of the SAME brand (CloudCart vendor) as a product
+ * being created, to auto-link as "related products" on the storefront. Also
+ * returns the shared CloudCart vendor_id so the new product can be assigned to
+ * that vendor.
+ *
+ * `products.brand_name` IS the CloudCart vendor name (they're 1:1) and is
+ * indexed. Match, most-precise first:
+ *   1. exact, case-insensitive:            brand_name = brand
+ *   2. brand's cyrillic→latin alias:       brand_name = aliasFor(brand)
+ *   3. the name's most distinctive token:  brand_name ILIKE %token% (fuzzy)
+ * The fuzzy step can span several vendors, so only the dominant vendor's rows
+ * are kept — the ones we link are always genuinely one brand. Same-category and
+ * in-stock siblings rank first. Best-effort: any error returns an empty result
+ * so linking can never block a create.
+ */
+export async function getBrandSiblings(
+  brand: string | null | undefined,
+  opts: {
+    name?: string | null;
+    categoryHint?: string | null;
+    excludeCloudcartId?: number | null;
+    limit?: number;
+  } = {},
+): Promise<BrandSiblingsResult> {
+  const empty: BrandSiblingsResult = { siblings: [], vendorId: null, matchedBrand: null };
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL) return empty;
+
+  const limit = opts.limit ?? 6;
+  const exclude = opts.excludeCloudcartId ?? null;
+  const categoryHint = (opts.categoryHint ?? "").trim() || null;
+
+  // Ordered candidate brand patterns. Exact matches use a wildcard-free ILIKE
+  // (case-insensitive equality); the fuzzy fallback wraps the token in %…%.
+  // ILIKE wildcards in a value are escaped so a stray %/_ is matched literally.
+  const esc = (t: string) => t.replace(/([%_\\])/g, "\\$1");
+  const exact: Array<{ pattern: string; label: string }> = [];
+  const fuzzy: Array<{ pattern: string; label: string }> = [];
+  const seen = new Set<string>();
+  const addExact = (v: string | null | undefined) => {
+    const t = (v ?? "").trim();
+    if (!t || seen.has(`=${t.toLowerCase()}`)) return;
+    seen.add(`=${t.toLowerCase()}`);
+    exact.push({ pattern: esc(t), label: t });
+  };
+  const addFuzzy = (v: string | null | undefined) => {
+    const t = (v ?? "").trim();
+    // Guard against noise: a 1–2 char %pattern% would match half the catalog.
+    if (t.length < 3 || seen.has(`~${t.toLowerCase()}`)) return;
+    seen.add(`~${t.toLowerCase()}`);
+    fuzzy.push({ pattern: `%${esc(t)}%`, label: t });
+  };
+
+  const brandAliases = brand ? aliasFor(brand.trim().toLowerCase()) ?? [] : [];
+  addExact(brand);
+  for (const a of brandAliases) addExact(a);
+
+  // Fuzzy fallbacks (only reached when NO exact brand match), most-precise first:
+  //   1. the brand as a substring — catches partial brands ("Chivas" →
+  //      "Chivas regal") and its cyrillic→latin alias
+  //   2. the product name's most distinctive token (≈ the brand) + its alias
+  addFuzzy(brand);
+  for (const a of brandAliases) addFuzzy(a);
+  const nameToks: string[] = opts.name ? distinctiveTokens(opts.name) : [];
+  const primaryTok = nameToks.length
+    ? nameToks.reduce((a, b) => (b.length > a.length ? b : a))
+    : null;
+  if (primaryTok) {
+    addFuzzy(primaryTok);
+    for (const a of aliasFor(primaryTok) ?? []) addFuzzy(a);
+  }
+
+  try {
+    const supabase = await getSupabaseServerClient();
+
+    const fetchRows = async (pattern: string): Promise<SiblingRow[]> => {
+      let q = supabase
+        .from("products")
+        .select(SIBLING_SELECT)
+        .ilike("brand_name", pattern)
+        .not("cloudcart_id", "is", null)
+        .limit(SIBLING_POOL);
+      if (exclude != null) q = q.neq("cloudcart_id", exclude);
+      const { data, error } = await q;
+      if (error || !data) return [];
+      return (data as SiblingRow[]).filter((r) => r.cloudcart_id != null);
+    };
+
+    const rank = (rows: SiblingRow[]): SiblingRow[] => {
+      const inStock = (r: SiblingRow) => (/instock/i.test(r.availability ?? "") ? 0 : 1);
+      const sameCat = (r: SiblingRow) =>
+        categoryHint && r.category === categoryHint ? 0 : 1;
+      return [...rows].sort(
+        (a, b) =>
+          sameCat(a) - sameCat(b) ||
+          inStock(a) - inStock(b) ||
+          (a.name ?? "").localeCompare(b.name ?? ""),
+      );
+    };
+
+    for (const c of [...exact, ...fuzzy]) {
+      const rows = await fetchRows(c.pattern);
+      if (rows.length === 0) continue;
+
+      // Keep only the dominant vendor's rows so the links are truly one brand
+      // (matters for the fuzzy %token% step; a no-op for exact-brand matches).
+      const freq = new Map<string, number>();
+      for (const r of rows) {
+        const v = vendorIdOf(r);
+        if (v) freq.set(v, (freq.get(v) ?? 0) + 1);
+      }
+      let vendorId: string | null = null;
+      let best = 0;
+      for (const [v, n] of freq) {
+        if (n > best) {
+          best = n;
+          vendorId = v;
+        }
+      }
+      const scoped = vendorId ? rows.filter((r) => vendorIdOf(r) === vendorId) : rows;
+
+      const siblings: BrandSibling[] = rank(scoped)
+        .slice(0, limit)
+        .map((r) => ({
+          cloudcartId: Number(r.cloudcart_id),
+          name: r.name,
+          image: r.image,
+          price: r.price,
+          category: r.category,
+        }));
+      if (siblings.length === 0) continue;
+      return { siblings, vendorId, matchedBrand: c.label };
+    }
+  } catch {
+    // fall through to empty — linking is best-effort and must never block create
+  }
+  return empty;
 }
 
 export async function getProductDescriptionStatus(): Promise<DescriptionStatus> {

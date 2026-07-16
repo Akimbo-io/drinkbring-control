@@ -40,6 +40,9 @@ export type ReviewRow = {
   sku: string | null;
   /** Original sheet group string, kept for reference / re-resolving. */
   category: string | null;
+  /** Brand / vendor from the offer sheet. Feeds the same-vendor "related
+   *  products" auto-link on create; absent on older persisted states. */
+  brand?: string | null;
   /** Chosen CloudCart category id (prefilled by the auto-resolver). */
   categoryId: number;
   price: number | null;
@@ -61,6 +64,8 @@ export type ReviewRow = {
   error?: string;
   /** Non-fatal note, e.g. created but price/variant failed. */
   warn?: string;
+  /** How many same-brand products were cross-linked on create (0 if none). */
+  linked?: number;
   /** CloudCart product id once created. */
   productId?: number;
   /** Per-row image pipeline state (independent of `status`). */

@@ -414,6 +414,105 @@ export async function patchProductDescription(
   throw new Error("CloudCart PATCH: exhausted 429 retries");
 }
 
+/**
+ * Assign a product to a CloudCart vendor (= brand). Sent as a JSON:API
+ * relationship PATCH on the product (the flat `vendor_id` attribute is
+ * read-only), mirroring how categories are re-assigned. Products created via the
+ * upload flow ship with no vendor; setting it groups them under their brand and
+ * makes them findable as siblings for future uploads.
+ *
+ * Best-effort: the caller treats a non-2xx as a non-fatal warn, never a failed
+ * create. Returns { status, body }.
+ */
+export async function setProductVendor(
+  productId: number | string,
+  vendorId: number | string,
+): Promise<{ status: number; body: unknown }> {
+  const e = env();
+  const payload = {
+    data: {
+      type: "products",
+      id: String(productId),
+      relationships: {
+        vendor: { data: { type: "vendors", id: String(vendorId) } },
+      },
+    },
+  };
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    await awaitSlot();
+    const res = await fetch(`${e.base}/products/${productId}`, {
+      method: "PATCH",
+      headers: authHeaders(e.key),
+      body: JSON.stringify(payload),
+    });
+    parseHeaders(res.headers);
+    if (res.status === 429 && attempt < 3) {
+      const wait = Number(res.headers.get("retry-after") ?? "30");
+      await sleep((wait + 1) * 1000);
+      continue;
+    }
+    const body = await res.json().catch(() => ({}));
+    return { status: res.status, body };
+  }
+  throw new Error("CloudCart set-vendor PATCH: exhausted 429 retries");
+}
+
+/**
+ * Attach "linked products" — the storefront "you might also like" / cross-sell
+ * block — to a product. CloudCart exposes this as a to-many relationship written
+ * through its own endpoint (NOT a product PATCH):
+ *
+ *   POST /products/{id}/relationships/linked-products
+ *   { "type": "linked-products",
+ *     "data": [ { "type": "products", "id": "199416", "two_way": 1 } ] }
+ *   → 204 No Content
+ *
+ * `two_way: 1` ALSO lists this product on each linked product's page (mutual),
+ * matching the manual "two-way" toggle. Self-links and duplicates are dropped.
+ *
+ * Best-effort: the caller treats a non-2xx as a non-fatal warn, never a failed
+ * create. Returns { status, body } (204 on success has no body).
+ */
+export async function linkRelatedProducts(
+  productId: number | string,
+  relatedIds: Array<number | string>,
+  opts?: { twoWay?: boolean },
+): Promise<{ status: number; body: unknown }> {
+  const e = env();
+  const self = String(productId);
+  const ids = [
+    ...new Set(relatedIds.map((x) => String(x)).filter((x) => x && x !== self)),
+  ];
+  if (ids.length === 0) return { status: 204, body: null };
+
+  const twoWay = opts?.twoWay ? 1 : 0;
+  const payload = {
+    type: "linked-products",
+    data: ids.map((id) => ({ type: "products", id, two_way: twoWay })),
+  };
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    await awaitSlot();
+    const res = await fetch(
+      `${e.base}/products/${productId}/relationships/linked-products`,
+      {
+        method: "POST",
+        headers: authHeaders(e.key),
+        body: JSON.stringify(payload),
+      },
+    );
+    parseHeaders(res.headers);
+    if (res.status === 429 && attempt < 3) {
+      const wait = Number(res.headers.get("retry-after") ?? "30");
+      await sleep((wait + 1) * 1000);
+      continue;
+    }
+    // 204 No Content carries no body; guard the parse for error responses.
+    const body = res.status === 204 ? null : await res.json().catch(() => ({}));
+    return { status: res.status, body };
+  }
+  throw new Error("CloudCart linked-products POST: exhausted 429 retries");
+}
+
 // Simple Cyrillic → Latin transliteration for url_handle generation.
 const CYR_MAP: Record<string, string> = {
   а:"a",б:"b",в:"v",г:"g",д:"d",е:"e",ж:"zh",з:"z",и:"i",й:"y",

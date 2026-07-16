@@ -132,6 +132,7 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
             name: applyCategoryNamePrefix(r.name, catName),
             sku: r.sku,
             category: r.category,
+            brand: r.brand,
             categoryId,
             price: r.price,
             specs: r.specs,
@@ -363,6 +364,9 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
       if (images.length === 0 && Array.isArray(row.imageUrls)) {
         images = row.imageUrls.filter((u): u is string => typeof u === "string" && u.length > 0);
       }
+      // Resolved CloudCart category NAME — a relevance hint for ranking the
+      // same-brand siblings that get cross-linked (same-category preferred).
+      const categoryName = categories.find((c) => c.id === row.categoryId)?.name ?? null;
       try {
         const res = await fetch("/api/catalog/approve-product", {
           method: "POST",
@@ -374,6 +378,8 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
               sku: row.sku,
               categoryId: row.categoryId,
               category: row.category,
+              categoryName,
+              brand: row.brand ?? null,
               price: row.price,
               description: row.description,
               subheading: row.subheading || null,
@@ -384,17 +390,24 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
         const data = (await res.json().catch(() => ({}))) as {
           productId?: number;
           warn?: string;
+          linked?: number;
           error?: string;
         };
         if (!res.ok || !data.productId) throw new Error(data.error || `HTTP ${res.status}`);
-        patchRow(id, { status: "created", productId: data.productId, warn: data.warn, error: undefined });
+        patchRow(id, {
+          status: "created",
+          productId: data.productId,
+          warn: data.warn,
+          linked: data.linked ?? 0,
+          error: undefined,
+        });
         setDupConfirmId((cur) => (cur === id ? null : cur));
         collapse(id); // done — fold the panel away, row goes green
       } catch (e) {
         patchRow(id, { status: "error", error: (e as Error).message });
       }
     },
-    [getRow, patchRow, collapse],
+    [getRow, patchRow, collapse, categories],
   );
 
   /* --- create, with a gentle guard on likely-duplicate rows --- */
@@ -617,6 +630,17 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
                       <Td colSpan={7} className="bg-warning/5 py-2">
                         <p className="flex items-start gap-1.5 px-2 text-[12px] text-warning">
                           <Icons.alert className="mt-px size-3.5 shrink-0" /> {row.warn}
+                        </p>
+                      </Td>
+                    </Tr>
+                  ) : null}
+
+                  {done && (row.linked ?? 0) > 0 ? (
+                    <Tr className="hover:bg-transparent">
+                      <Td colSpan={7} className="bg-success/5 py-2">
+                        <p className="flex items-start gap-1.5 px-2 text-[12px] text-success">
+                          <Icons.link className="mt-px size-3.5 shrink-0" /> Свързани{" "}
+                          {row.linked} продукта от същата марка
                         </p>
                       </Td>
                     </Tr>
@@ -928,6 +952,13 @@ function ProductPanel({
           prompts run on top. Takes ~1–3 minutes; the row keeps working. */}
       <ImagePanel row={row} onGenerate={onGenerateImages} />
 
+      {/* Related products that will be auto-linked on create (same brand).
+          Read-only preview — mirrors exactly what the create step links. */}
+      <RelatedPreview
+        row={row}
+        categoryName={categories.find((c) => c.id === row.categoryId)?.name ?? null}
+      />
+
       {/* Actions */}
       <div className="flex flex-wrap items-center justify-between gap-2 md:col-span-2">
         {row.status === "error" && hasDesc && row.error ? (
@@ -962,6 +993,103 @@ function ProductPanel({
             </Button>
           </div>
         )}
+      </div>
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------------------
+   Related-products preview (same-brand siblings auto-linked on create)
+--------------------------------------------------------------------------- */
+type RelatedSibling = {
+  cloudcartId: number;
+  name: string;
+  image: string | null;
+  price: number | null;
+  category: string | null;
+};
+
+/**
+ * Reads the same getBrandSiblings() the create route uses, so the operator sees
+ * EXACTLY which products will become the "you might also like" block before
+ * confirming. Read-only; renders nothing when the row has no same-brand matches.
+ */
+function RelatedPreview({
+  row,
+  categoryName,
+}: {
+  row: ReviewRow;
+  categoryName: string | null;
+}) {
+  const [state, setState] = React.useState<
+    | { status: "loading" }
+    | { status: "done"; brand: string | null; siblings: RelatedSibling[] }
+  >({ status: "loading" });
+
+  React.useEffect(() => {
+    let alive = true;
+    const params = new URLSearchParams();
+    if (row.brand) params.set("brand", row.brand);
+    if (row.name) params.set("name", row.name);
+    if (categoryName) params.set("category", categoryName);
+    // No synchronous setState here — initial render is already "loading", and
+    // the result is applied asynchronously in the fetch callbacks below.
+    fetch(`/api/catalog/related-products?${params.toString()}`)
+      .then((r) => r.json())
+      .then((d: { brand?: string | null; siblings?: RelatedSibling[] }) => {
+        if (!alive) return;
+        setState({
+          status: "done",
+          brand: d.brand ?? null,
+          siblings: Array.isArray(d.siblings) ? d.siblings : [],
+        });
+      })
+      .catch(() => {
+        if (alive) setState({ status: "done", brand: null, siblings: [] });
+      });
+    return () => {
+      alive = false;
+    };
+  }, [row.brand, row.name, categoryName]);
+
+  if (state.status === "loading") {
+    return (
+      <div className="flex items-center gap-2 text-[11px] text-cream-faint md:col-span-2">
+        <Icons.loader className="size-3 animate-spin" /> Търся свързани продукти…
+      </div>
+    );
+  }
+  if (state.siblings.length === 0) return null;
+
+  return (
+    <div className="space-y-2 rounded-lg border border-line bg-surface/50 px-3.5 py-3 md:col-span-2">
+      <div className="flex items-center gap-2 text-[11px] uppercase tracking-[0.12em] text-brass">
+        <Icons.link className="size-3.5" /> Свързани продукти
+      </div>
+      <p className="text-[12px] text-cream-muted">
+        Ще се свържат <strong className="text-cream">{state.siblings.length}</strong>{" "}
+        {state.siblings.length === 1 ? "продукт" : "продукта"}
+        {state.brand ? (
+          <>
+            {" "}от <strong className="text-cream">{state.brand}</strong>
+          </>
+        ) : null}{" "}
+        (същата марка) като „you might also like“ в магазина.
+      </p>
+      <div className="flex flex-wrap gap-1.5">
+        {state.siblings.map((s) => (
+          <span
+            key={s.cloudcartId}
+            className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-2 py-1 text-[11px] text-cream-muted"
+            title={s.name}
+          >
+            {s.image ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={s.image} alt="" className="size-4 rounded-sm object-cover" />
+            ) : null}
+            <span className="max-w-[12rem] truncate">{s.name}</span>
+          </span>
+        ))}
       </div>
     </div>
   );
