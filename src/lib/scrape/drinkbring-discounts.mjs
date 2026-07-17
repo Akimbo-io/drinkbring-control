@@ -23,6 +23,42 @@ export const id = "drinkbring";
 export const domain = "drinkbring.com";
 const BASE = "https://drinkbring.com";
 
+// --- Storefront fetch: direct locally, via a reader proxy on blocked hosts ---
+// Cloudflare bot-management fronts our CloudCart storefront and serves DATACENTER
+// IPs (Vercel) a page WITHOUT the embedded {price,discount_price} JSON. A direct
+// fetch from the cron therefore parsed ZERO products and every prod run reported
+// ok while writing nothing (promo prices silently froze). A reader proxy
+// (r.jina.ai) fetches the page from its own un-blocked IP and returns the raw
+// HTML, which parseDiscounts reads unchanged. Local/dev keep fetching direct —
+// our residential IP is not blocked and direct is far faster.
+//
+//   STOREFRONT_FETCH = direct | reader   (override the auto-detect)
+//   STOREFRONT_READER_BASE               (default https://r.jina.ai/)
+//   JINA_API_KEY                         (optional: raises the proxy rate limit
+//                                         from ~20 to ~200 req/min → full sweep
+//                                         completes in one run instead of over
+//                                         a couple of rotated nights)
+//   STOREFRONT_READER_PACE_MS            (per-request pace through the proxy)
+const READER_BASE = process.env.STOREFRONT_READER_BASE || "https://r.jina.ai/";
+const READER_KEY = process.env.JINA_API_KEY || "";
+const READER_PACE_MS =
+  Number(process.env.STOREFRONT_READER_PACE_MS) || (READER_KEY ? 400 : 2500);
+const USE_READER =
+  process.env.STOREFRONT_FETCH === "reader" ||
+  (process.env.STOREFRONT_FETCH !== "direct" && !!process.env.VERCEL);
+
+/** Fetch one storefront HTML page, transparently proxied when USE_READER. */
+async function fetchStorefront(url) {
+  if (!USE_READER) return fetchHtml(url, { paceMs: 150 });
+  const headers = { "x-respond-with": "html" };
+  if (READER_KEY) headers.Authorization = `Bearer ${READER_KEY}`;
+  return fetchHtml(`${READER_BASE}${url}`, {
+    paceMs: READER_PACE_MS,
+    timeoutMs: 45_000,
+    headers,
+  });
+}
+
 /** All /category/<slug> URLs from the storefront sitemap index. */
 export async function listCategoryUrls() {
   const xml = await fetchHtml(`${BASE}/sitemap/category/1.xml`, { paceMs: 300 });
@@ -123,9 +159,10 @@ export async function collectDiscounts({ deadlineAt = Infinity, onCutoff } = {})
       const url = page === 1 ? base : `${base}?page=${page}`;
       let html;
       try {
-        // Our own site — pace lightly so the full paginated sweep fits one
-        // 300s cron (partial writes are idempotent, but we'd rather complete).
-        html = await fetchHtml(url, { paceMs: 150 });
+        // Direct locally (fast); via the reader proxy on Vercel (Cloudflare
+        // blocks the datacenter IP). Partial writes are idempotent, but the
+        // pace is tuned so the sweep completes inside one 300s cron.
+        html = await fetchStorefront(url);
       } catch (e) {
         if (page === 1) log(`  ${url} failed: ${e.message}`);
         break; // a failed/404 page ends this category

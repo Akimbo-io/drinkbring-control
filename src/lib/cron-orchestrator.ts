@@ -461,6 +461,14 @@ async function stageDiscounts(): Promise<CronStageResult> {
   } catch (e) {
     error = (e as Error).message;
   }
+  // A run that swept for its whole budget yet parsed ZERO products means the
+  // storefront served empty pages (Cloudflare datacenter block, or the reader
+  // proxy was unavailable/rate-limited). Surface it as a FAILURE instead of a
+  // silent green run that writes nothing — that masking is exactly what froze
+  // the promo prices for days.
+  if (!error && seen === 0) {
+    error = "storefront sweep returned 0 products (blocked / proxy unavailable?)";
+  }
   return {
     stage: "discounts",
     ok: !error,
