@@ -135,6 +135,26 @@ try {
   if (!fields.price) throw new Error("Цена field missing/empty in the drawer");
   if (!fields.seo) throw new Error("SEO описание did not derive from the description");
 
+  // SEO round-trip: typing makes it custom, clearing hands it back to the
+  // description. Clearing must NOT leave a "" that claims to be hand-written
+  // while create quietly ships the derived meta.
+  const seoInput = page.locator('label:has-text("SEO описание") input');
+  const seoNote = () => page.locator('text=/Ръчно написано|Следва описанието/').first().textContent();
+  await seoInput.fill("Ръчно написан SEO текст");
+  const custom = await seoNote();
+  await seoInput.fill("");
+  await page.waitForTimeout(200);
+  const cleared = await seoInput.inputValue();
+  const clearedNote = await seoNote();
+  const seoOk =
+    custom.includes("Ръчно") && clearedNote.includes("Следва") && cleared === fields.seo;
+  console.log(
+    seoOk
+      ? "✅ SEO field: custom → „Ръчно написано“, cleared → back to the description"
+      : `❌ SEO round-trip broken: custom="${custom}" cleared="${clearedNote}" value="${cleared.slice(0, 40)}"`,
+  );
+  if (!seoOk) process.exitCode = 1;
+
   // Esc must close it — that's the whole reason for using a native <dialog>.
   await page.keyboard.press("Escape");
   await page.waitForTimeout(400);

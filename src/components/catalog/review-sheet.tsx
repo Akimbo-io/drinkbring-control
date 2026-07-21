@@ -1079,7 +1079,10 @@ function ProductPanel({
                     placeholder="Взима се от описанието, ако го оставиш празно."
                     disabled={creating}
                     maxLength={160}
-                    onChange={(e) => onPatch({ seoDescription: e.target.value })}
+                    // Empty means "derive it", which is what create actually
+                    // does — storing "" would show „Ръчно написано“ while still
+                    // shipping the derived meta.
+                    onChange={(e) => onPatch({ seoDescription: e.target.value || undefined })}
                     className={cn(FIELD_BASE, "text-base text-cream-muted sm:text-[12.5px]")}
                   />
                 </Field>
