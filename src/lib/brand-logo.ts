@@ -516,9 +516,12 @@ function sniffMime(buf: Buffer): string {
  * especially) returns junk for obscure brands — a movie poster came back for
  * "Domaine Guillaman". Ask gpt-4o-mini whether it's actually a logo/wordmark and
  * not a poster, photo, chart, or a clearly different company. Rejecting sends the
- * slide to the typographic brand card instead. Fail-OPEN (returns true) when it
- * can't decide — no OPENAI_API_KEY, an API error, or a non-raster SVG (usually a
- * genuine vector logo) — so a real logo is never blocked. ~$0.001 / ~1-2s.
+ * slide to the typographic brand card instead. Falls open (returns true) only
+ * when there is NO gate — no OPENAI_API_KEY — or for a non-raster SVG (usually a
+ * genuine vector logo), so a real logo is never blocked. A configured gate that
+ * ERRORS falls closed: a silently-disabled check is how an unrelated bottle photo
+ * became the Марка slide, and the typographic card is always a correct fallback.
+ * ~$0.001 / ~1-2s.
  */
 async function isUsableLogo(buf: Buffer, brand: string): Promise<boolean> {
   const apiKey = process.env.OPENAI_API_KEY;
@@ -555,12 +558,15 @@ async function isUsableLogo(buf: Buffer, brand: string): Promise<boolean> {
         ],
       }),
     });
-    if (!res.ok) return true;
+    if (!res.ok) {
+      console.warn(`logo gate: OpenAI answered ${res.status} — falling back to the brand card`);
+      return false; // configured but broken → never pass an unchecked image through
+    }
     const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
     const ans = (data?.choices?.[0]?.message?.content ?? "").trim().toLowerCase();
     return !ans.startsWith("n"); // only a clear "no" rejects
   } catch {
-    return true;
+    return false; // ditto — the typographic card beats a wrong image
   }
 }
 
