@@ -400,7 +400,12 @@ export async function generateImageFromRef(
   fd.append("prompt", prompt);
   fd.append("model", "gpt-image-2");
   fd.append("size", "1024x1024");
-  fd.append("quality", "medium");
+  // "low" (~34s), not "medium" (~70s). A hard 60s socket cutoff on the operator's
+  // connection kills every medium render mid-flight (undici "SocketError: other
+  // side closed" at exactly 60.1s, reproduced twice), so the catalog scene fell
+  // through to the kie fallback and then timed out there too — an image that
+  // never arrives beats a slightly softer one that does.
+  fd.append("quality", "low");
   fd.append("n", "1");
 
   let b64: string;
