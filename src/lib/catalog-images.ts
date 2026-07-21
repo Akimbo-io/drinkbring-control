@@ -157,13 +157,20 @@ const CLEAN_PROMPT =
   "and the EXACT label and box artwork unchanged. Do not alter, translate or invent any text. " +
   "Plain pure white background, product centered, sharp studio product photo. Square 1:1.";
 
+/** Bottle only — never the gift box. The prompt used to ask for "the product (and
+ *  its box if present)", which made the model carry a box over from the reference
+ *  and even invent one for box-less bottles. Frina wants the scene to be the
+ *  bottle and its glassware, so the box is now excluded explicitly. */
 function buildScenePrompt(scene: string): string {
   return (
-    "Photorealistic premium e-commerce lifestyle scene. Take the product (and its box if present) from the " +
-    `reference image and place it standing on a surface in a ${scene}. Keep the bottle shape, liquid colour and ` +
-    "the EXACT label and box artwork identical to the reference. Do not alter, translate or invent any text. " +
-    "Remove any round sticker or watermark from the product. Subtle realistic reflection on the surface. " +
-    "Square 1:1, product centered."
+    "Photorealistic premium e-commerce lifestyle scene. Take ONLY the bottle from the " +
+    `reference image and place it standing on a surface in a ${scene}. ` +
+    "Show the bottle alone: do NOT include a gift box, carton, tube, tin or any packaging, " +
+    "and do not invent one, even if the reference image shows a box. " +
+    "Keep the bottle shape, liquid colour and the EXACT label artwork identical to the reference. " +
+    "Do not alter, translate or invent any text. " +
+    "Remove any round sticker or watermark from the bottle. Subtle realistic reflection on the surface. " +
+    "Square 1:1, bottle centered."
   );
 }
 
