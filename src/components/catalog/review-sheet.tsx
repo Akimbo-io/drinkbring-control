@@ -742,6 +742,86 @@ function parseSpecs(specs: string): Array<[label: string, value: string]> {
     .filter(([, v]) => v.trim().length > 0);
 }
 
+/* ---------------------------------------------------------------------------
+   Panel building blocks
+--------------------------------------------------------------------------- */
+/** One uppercase section heading, so every block in the panel opens the same way. */
+function SectionLabel({
+  icon: Icon,
+  children,
+  tone = "muted",
+}: {
+  icon: React.ComponentType<{ className?: string }>;
+  children: React.ReactNode;
+  tone?: "muted" | "brass";
+}) {
+  return (
+    <span
+      className={cn(
+        "flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.12em]",
+        tone === "brass" ? "text-brass" : "text-cream-muted",
+      )}
+    >
+      <Icon className="size-3.5" /> {children}
+    </span>
+  );
+}
+
+/** Editable field that reads like the storefront text it will become: a quiet
+ *  well at rest, a real input on hover/focus. 16px on mobile (iOS auto-zoom). */
+const FIELD_BASE =
+  "w-full rounded-lg border border-line/70 bg-surface-2/40 px-3 py-2 text-cream transition-colors " +
+  "placeholder:text-cream-faint hover:border-line-strong hover:bg-surface-2/70 " +
+  "focus:border-brass focus:bg-ink-2 focus:outline-none " +
+  "disabled:cursor-not-allowed disabled:opacity-60";
+
+function Field({
+  label,
+  hint,
+  children,
+}: {
+  label: string;
+  hint?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <label className="block space-y-1.5">
+      <span className="flex flex-wrap items-baseline gap-x-2">
+        <span className="text-[11px] font-medium uppercase tracking-[0.12em] text-cream-faint">
+          {label}
+        </span>
+        {hint ? <span className="text-[10.5px] text-cream-faint/80">{hint}</span> : null}
+      </span>
+      {children}
+    </label>
+  );
+}
+
+/** Sheet facts as a scannable label-over-value grid instead of a run-on strip. */
+function SpecsCard({ specs }: { specs: string }) {
+  const pairs = parseSpecs(specs);
+  if (pairs.length === 0) return null;
+  return (
+    <section className="space-y-2">
+      <SectionLabel icon={Icons.sheet}>Данни от офертата</SectionLabel>
+      <div className="flex flex-wrap gap-x-8 gap-y-3 rounded-xl border border-line bg-surface px-4 py-3">
+        {pairs.map(([label, value]) => (
+          <div key={label || value} className="min-w-0">
+            {label ? (
+              <div className="text-[10px] uppercase tracking-[0.14em] text-cream-faint">
+                {SHORT_SPEC_LABEL[label] ?? label}
+              </div>
+            ) : null}
+            <div className="mt-0.5 truncate text-[13.5px] font-medium text-cream" title={value}>
+              {value}
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function ProductPanel({
   row,
   categories,
@@ -774,162 +854,141 @@ function ProductPanel({
   const busy = describing || creating;
   const hasDesc = row.description.trim().length > 0;
   const words = hasDesc ? row.description.trim().split(/\s+/).length : 0;
-  // AI-first: until there's text the description area is a "generate" invitation,
-  // not an empty textarea. Writing by hand stays available as a secondary path;
-  // once the editor is open it latches open (clearing the text mid-edit must not
-  // collapse it back to the invitation).
-  const [handMode, setHandMode] = React.useState(false);
-  const showEditor = handMode || hasDesc;
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-5 px-4 py-4 md:grid-cols-[1fr_15rem]">
+    <div className="space-y-4 px-3 py-4 sm:px-4">
       {/* Sheet facts (region, grape, vintage, volume, ABV) — read-only, the exact
           data the description AI is handed. Shown only when the sheet had them. */}
-      {row.specs ? (
-        <div className="space-y-1.5 md:col-span-2">
-          <div className="flex items-center gap-2 text-[11px] uppercase tracking-[0.12em] text-cream-faint">
-            <Icons.sheet className="size-3.5" /> Данни от офертата
-          </div>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-line bg-surface/50 px-3 py-2 text-[12px]">
-            {parseSpecs(row.specs).map(([label, value]) => (
-              <span key={label || value} className="inline-flex items-baseline gap-1">
-                {label ? <span className="text-cream-faint">{SHORT_SPEC_LABEL[label] ?? label}</span> : null}
-                <span className="text-cream">{value}</span>
-              </span>
-            ))}
-          </div>
-        </div>
-      ) : null}
+      {row.specs ? <SpecsCard specs={row.specs} /> : null}
 
       {/* Possible duplicate — an existing product this row looks like. */}
       {row.duplicate ? (
         <DuplicateCallout dup={row.duplicate} alternatives={row.alternatives} offerPrice={row.price} />
       ) : null}
 
-      {/* Код + категория, чиито колони в таблицата са скрити на тесни екрани. */}
-      <div className="space-y-3 md:hidden">
-        <label className="block space-y-1 sm:hidden">
-          <span className="text-[11px] uppercase tracking-[0.12em] text-cream-faint">Код</span>
-          <CellInput
-            value={row.sku ?? ""}
-            placeholder="—"
-            disabled={busy}
-            onChange={(v) => onPatch({ sku: v || null })}
-          />
-        </label>
-        <div className="space-y-1">
-          <span className="block text-[11px] uppercase tracking-[0.12em] text-cream-faint">Категория</span>
-          <CategorySelect
-            categories={categories}
-            value={row.categoryId}
-            disabled={busy}
-            onChange={(id) => onPatch({ categoryId: id })}
-          />
-        </div>
-      </div>
+      <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_21rem]">
+        {/* The three fields the shop actually shows, in the order it shows them:
+            title, subheading, description. Always visible, always editable —
+            AI fills the last two, the operator can overwrite any of them. */}
+        <section className="rounded-xl border border-line bg-surface p-3.5 sm:p-4">
+          <header className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
+            <SectionLabel icon={Icons.pen}>Текст за магазина</SectionLabel>
+            {hasDesc && !busy ? (
+              <button
+                type="button"
+                onClick={onGenerate}
+                className="-mx-2 -my-2 flex items-center gap-1.5 rounded px-2 py-2 text-[11px] text-cream-faint transition-colors hover:text-brass"
+              >
+                <Icons.refresh className="size-3" /> Напиши наново с AI
+              </button>
+            ) : null}
+          </header>
 
-      {/* AI description */}
-      <div className="space-y-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-[11px] uppercase tracking-[0.12em] text-brass">
-            <Icons.sparkles className="size-3.5" /> Описание
-          </div>
-          {hasDesc && !busy ? (
-            <button
-              type="button"
-              onClick={onGenerate}
-              className="-mx-2 -my-2.5 flex items-center gap-1 px-2 py-2.5 text-[11px] text-cream-faint transition-colors hover:text-brass"
-            >
-              <Icons.refresh className="size-3" /> Напиши наново
-            </button>
-          ) : null}
-        </div>
+          <div className="space-y-3.5">
+            <Field label="Заглавие" hint="името на продукта в магазина">
+              <input
+                value={row.name}
+                disabled={busy}
+                onChange={(e) => onPatch({ name: e.target.value })}
+                placeholder="напр. Червено вино Le Petit Balthazar Merlot 750мл. 11%"
+                className={cn(
+                  FIELD_BASE,
+                  "display text-base font-semibold tracking-[-0.02em] sm:text-[15.5px]",
+                )}
+              />
+            </Field>
 
-        {describing ? (
-          <div className="space-y-2.5 rounded-md border border-line bg-surface px-3 py-3">
-            <div className="flex items-center gap-2 text-[12px] text-cream-muted">
-              <Icons.loader className="size-3.5 animate-spin text-brass" /> Пиша описание…
-            </div>
-            <div className="h-3 w-full animate-pulse rounded bg-surface-2" />
-            <div className="h-3 w-11/12 animate-pulse rounded bg-surface-2" />
-            <div className="h-3 w-4/5 animate-pulse rounded bg-surface-2" />
-            <div className="h-3 w-2/3 animate-pulse rounded bg-surface-2" />
-          </div>
-        ) : showEditor ? (
-          <>
-            {/* Subheading — the line CloudCart shows under the product title.
-                Shop convention: category word + Cyrillic name + volume + ABV. */}
-            <label className="block space-y-1">
-              <span className="text-[11px] uppercase tracking-[0.12em] text-cream-faint">
-                Подзаглавие
-              </span>
-              <CellInput
+            {/* Shop convention: category word + Cyrillic name + volume + ABV. */}
+            <Field label="Подзаглавие" hint="редът точно под заглавието">
+              <input
                 value={row.subheading ?? ""}
                 placeholder="напр. Уиски Аберлор 10 г. 700 мл 40%"
                 disabled={creating}
                 maxLength={120}
-                onChange={onSubheadingChange}
+                onChange={(e) => onSubheadingChange(e.target.value)}
+                className={cn(FIELD_BASE, "text-base text-cream-muted sm:text-[13px]")}
               />
-            </label>
-            {/* Editable draft: tweak the AI text or write over it. */}
-            <Textarea
-              value={row.description}
-              disabled={creating}
-              autoFocus={handMode && !hasDesc}
-              onChange={(e) => {
-                setHandMode(true);
-                onChange(e.target.value);
-              }}
-              placeholder="Напиши описанието тук…"
-              className="min-h-40 bg-surface text-[13px] leading-relaxed"
-            />
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              {hasDesc ? (
-                <span className="text-[11px] text-cream-faint tabular-nums">{words} думи</span>
+            </Field>
+
+            <Field label="Описание" hint="основният текст на страницата">
+              {describing ? (
+                <div className="space-y-2.5 rounded-lg border border-line bg-surface-2/40 px-3 py-3">
+                  <div className="flex items-center gap-2 text-[12px] text-cream-muted">
+                    <Icons.loader className="size-3.5 animate-spin text-brass" /> Пиша описание…
+                  </div>
+                  <div className="h-3 w-full animate-pulse rounded bg-surface-2" />
+                  <div className="h-3 w-11/12 animate-pulse rounded bg-surface-2" />
+                  <div className="h-3 w-4/5 animate-pulse rounded bg-surface-2" />
+                  <div className="h-3 w-2/3 animate-pulse rounded bg-surface-2" />
+                </div>
               ) : (
-                <span className="text-[11px] text-cream-faint">Празно е. Пиши, или остави AI да го напише.</span>
+                <Textarea
+                  value={row.description}
+                  disabled={creating}
+                  onChange={(e) => onChange(e.target.value)}
+                  placeholder="Напиши описанието тук, или го генерирай с AI от данните в офертата…"
+                  className={cn(FIELD_BASE, "min-h-40 leading-relaxed sm:text-[13.5px]")}
+                />
               )}
-              {!hasDesc ? (
-                <Button variant="secondary" size="sm" onClick={onGenerate} disabled={creating}>
-                  <Icons.wand className="size-3.5" /> Генерирай с AI
-                </Button>
-              ) : null}
-            </div>
-          </>
-        ) : (
-          <div className="flex min-h-40 flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-brass/35 bg-brass/[0.03] px-4 py-6 text-center">
-            <div className="flex size-9 items-center justify-center rounded-full bg-brass/10">
-              <Icons.wand className="size-4 text-brass" />
-            </div>
-            <p className="max-w-sm text-[12.5px] leading-relaxed text-cream-muted">
-              AI пише описанието от данните в офертата. Прегледай го, редактирай ако трябва, и одобри.
-            </p>
-            <Button variant="primary" size="sm" onClick={onGenerate} disabled={creating}>
-              <Icons.sparkles className="size-3.5" /> Генерирай описание
-            </Button>
-            <button
-              type="button"
-              onClick={() => setHandMode(true)}
-              className="-m-2 p-2 text-[11px] text-cream-faint underline-offset-2 transition-colors hover:text-brass hover:underline"
-            >
-              или напиши на ръка
-            </button>
+            </Field>
+
+            {!describing ? (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {hasDesc ? (
+                  <span className="text-[11px] tabular-nums text-cream-faint">{words} думи</span>
+                ) : (
+                  <span className="text-[11px] text-cream-faint">
+                    AI пише подзаглавието и описанието от данните в офертата.
+                  </span>
+                )}
+                {!hasDesc ? (
+                  <Button variant="primary" size="sm" onClick={onGenerate} disabled={creating}>
+                    <Icons.sparkles className="size-3.5" /> Генерирай с AI
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
+
+            {row.status === "error" && !hasDesc && row.error && !describing ? (
+              <p className="flex items-start gap-1.5 text-[12px] text-danger">
+                <Icons.alert className="mt-px size-3.5 shrink-0" /> {row.error}
+              </p>
+            ) : null}
           </div>
-        )}
-        {row.status === "error" && !hasDesc && row.error && !describing ? (
-          <p className="flex items-start gap-1.5 text-[12px] text-danger">
-            <Icons.alert className="mt-px size-3.5 shrink-0" /> {row.error}
-          </p>
-        ) : null}
+
+          {/* Код + категория, чиито колони в таблицата са скрити на тесни екрани. */}
+          <div className="mt-4 space-y-3 border-t border-line pt-4 md:hidden">
+            {/* Код has its own column from sm up; категория only from md up. */}
+            <div className="sm:hidden">
+              <Field label="Код">
+                <CellInput
+                  value={row.sku ?? ""}
+                  placeholder="—"
+                  disabled={busy}
+                  onChange={(v) => onPatch({ sku: v || null })}
+                  className="sm:border-line/70 sm:bg-surface-2/40"
+                />
+              </Field>
+            </div>
+            <Field label="Категория">
+              <CategorySelect
+                categories={categories}
+                value={row.categoryId}
+                disabled={busy}
+                onChange={(id) => onPatch({ categoryId: id })}
+              />
+            </Field>
+          </div>
+        </section>
+
+        {/* Images — 3-slide pipeline (clean white + AI scene + label close-up).
+            Source ref photo is found via image search, then Valentin's prompts
+            run on top. Takes ~1–3 minutes; the row keeps working. */}
+        <ImagePanel row={row} onGenerate={onGenerateImages} />
       </div>
 
-      {/* Images — 3-slide kie.ai pipeline (clean white + lifestyle + close-up).
-          Source ref photo is found via DDG image search, then Valentin's
-          prompts run on top. Takes ~1–3 minutes; the row keeps working. */}
-      <ImagePanel row={row} onGenerate={onGenerateImages} />
-
       {/* Actions */}
-      <div className="flex flex-wrap items-center justify-between gap-2 md:col-span-2">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3.5">
         {row.status === "error" && hasDesc && row.error ? (
           <p className="flex items-start gap-1.5 text-[12px] text-danger">
             <Icons.alert className="mt-px size-3.5 shrink-0" /> {row.error}
@@ -938,6 +997,10 @@ function ProductPanel({
           <p className="text-[12px] text-warning">
             Изглежда, че вече съществува: „{row.duplicate.name}“. Създай нов въпреки това?
           </p>
+        ) : !hasDesc ? (
+          <span className="text-[11.5px] text-cream-faint">
+            Описанието е задължително, преди да създадеш продукта.
+          </span>
         ) : (
           <span />
         )}
@@ -991,8 +1054,8 @@ function DuplicateCallout({
   return (
     <div
       className={cn(
-        "flex items-start gap-3 rounded-lg border px-3.5 py-3 md:col-span-2",
-        likely ? "border-warning/40 bg-warning/5" : "border-line bg-surface/50",
+        "flex items-start gap-3 rounded-xl border px-3.5 py-3",
+        likely ? "border-warning/40 bg-warning/5" : "border-line bg-surface",
       )}
     >
       <div
@@ -1083,11 +1146,13 @@ function DuplicateCallout({
 const IMAGE_SLOTS: {
   key: "clean" | "scene" | "brand";
   label: string;
+  /** One-word "what you'll get", so the tiles need no paragraph beside them. */
+  hint: string;
   icon: React.ComponentType<{ className?: string }>;
 }[] = [
-  { key: "clean", label: "Студио", icon: Icons.wine },
-  { key: "scene", label: "Сцена", icon: Icons.image },
-  { key: "brand", label: "Марка", icon: Icons.stamp },
+  { key: "clean", label: "Студио", hint: "бял фон", icon: Icons.wine },
+  { key: "scene", label: "Сцена", hint: "AI обстановка", icon: Icons.image },
+  { key: "brand", label: "Марка", hint: "етикет", icon: Icons.stamp },
 ];
 
 function ImagePanel({
@@ -1114,77 +1179,88 @@ function ImagePanel({
   const started = generating || status === "ready" || Object.keys(slots).length > 0;
 
   return (
-    <div className="space-y-2.5">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-[11px] uppercase tracking-[0.12em] text-brass">
-          <Icons.image className="size-3.5" /> AI снимки
-        </div>
+    <section className="rounded-xl border border-line bg-surface p-3.5 sm:p-4 md:self-start">
+      <header className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
+        <SectionLabel icon={Icons.image}>Снимки</SectionLabel>
         {status === "ready" ? (
           <button
             type="button"
             onClick={go}
-            className="-mx-2 -my-2.5 flex items-center gap-1 px-2 py-2.5 text-[11px] text-cream-faint transition-colors hover:text-brass"
+            className="-mx-2 -my-2 flex items-center gap-1.5 rounded px-2 py-2 text-[11px] text-cream-faint transition-colors hover:text-brass"
           >
             <Icons.refresh className="size-3" /> Регенерирай
           </button>
         ) : null}
-      </div>
+      </header>
 
-      {/* The three slides are always visible — empty tiles read as "this is what
-          you'll get", replacing a paragraph of explanation. */}
-      <div className="grid grid-cols-3 gap-1.5">
-        {IMAGE_SLOTS.map((s) => {
+      {/* The three slides are always visible — a numbered empty slot reads as
+          "this is what you'll get", replacing a paragraph of explanation. */}
+      <div className="grid grid-cols-3 gap-2">
+        {IMAGE_SLOTS.map((s, i) => {
           const u = slots[s.key];
           return (
-            <div key={s.key} className="space-y-1">
+            <div key={s.key} className="min-w-0 space-y-1.5">
               {u ? (
                 <a
                   href={u}
                   target="_blank"
                   rel="noreferrer"
-                  className="block aspect-square overflow-hidden rounded-md border border-line bg-surface hover:border-brass"
-                  title="Виж в нов прозорец"
+                  title={`${s.label} — виж в нов прозорец`}
+                  className="group relative block aspect-square overflow-hidden rounded-lg border border-line bg-surface-2/40 transition-colors hover:border-brass"
                 >
                   {/* Remote Storage URLs — plain <img> avoids Next/Image domain config. */}
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={u} alt={s.label} className="size-full object-cover" />
+                  <span className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-1 bg-ink/75 py-1 text-[10px] text-cream opacity-0 transition-opacity group-hover:opacity-100">
+                    <Icons.external className="size-3" /> Виж
+                  </span>
                 </a>
               ) : (
                 <div
                   className={cn(
-                    "flex aspect-square w-full items-center justify-center rounded-md border bg-surface/60",
-                    generating ? "border-line" : "border-dashed border-line",
+                    "flex aspect-square w-full flex-col items-center justify-center gap-1.5 rounded-lg border bg-surface-2/30",
+                    generating ? "border-line" : "border-dashed border-line-strong",
                   )}
                 >
                   {generating ? (
-                    <Icons.loader className="size-4 animate-spin text-brass" />
+                    <Icons.loader className="size-5 animate-spin text-brass" />
                   ) : (
-                    <s.icon className="size-4 text-cream-faint/70" />
+                    <>
+                      <s.icon className="size-5 text-cream-faint/70" />
+                      <span className="text-[9.5px] uppercase tracking-[0.1em] text-cream-faint/70">
+                        празно
+                      </span>
+                    </>
                   )}
                 </div>
               )}
-              <span className="block text-center text-[10px] uppercase tracking-wide text-cream-faint">
-                {s.label}
-              </span>
+              <div className="text-center leading-tight">
+                <div className="truncate text-[10.5px] font-medium uppercase tracking-[0.08em] text-cream-muted">
+                  <span className="mono-num text-brass">{i + 1}</span> {s.label}
+                </div>
+                <div className="truncate text-[9.5px] text-cream-faint" title={s.hint}>
+                  {s.hint}
+                </div>
+              </div>
             </div>
           );
         })}
       </div>
 
       {!started ? (
-        <div className="space-y-2">
-          <label className="block space-y-1">
-            <span className="text-[11px] text-cream-faint">Връзка към снимка на бутилката (по избор)</span>
+        <div className="mt-3.5 space-y-2.5 border-t border-line pt-3.5">
+          <Field label="Връзка към снимка" hint="по избор">
             <input
               type="url"
+              inputMode="url"
               value={manual}
               onChange={(e) => setManual(e.target.value)}
               placeholder="https://…"
-              className="w-full rounded-md border border-line bg-surface px-2.5 py-2 text-[11.5px] text-cream placeholder:text-cream-faint focus:border-brass focus:outline-none sm:py-1.5"
+              className={cn(FIELD_BASE, "text-base sm:text-[12px]")}
             />
-          </label>
+          </Field>
           <Button variant="secondary" size="sm" className="w-full" onClick={go}>
-            <Icons.sparkles className="size-3.5" /> Генерирай снимки
+            <Icons.sparkles className="size-3.5" /> Генерирай снимките
           </Button>
           {status === "error" && row.imageError ? (
             <p className="flex items-start gap-1.5 text-[11.5px] text-danger">
@@ -1195,20 +1271,28 @@ function ImagePanel({
             Студио и Марка излизат веднага, Сцена (AI) отнема ~1 мин. Без връзка снимката се търси по име (работи локално).
           </p>
         </div>
-      ) : null}
-
-      {status === "ready" && row.imageError ? (
-        <p className="flex items-start gap-1.5 text-[10.5px] text-warning">
-          <Icons.alert className="mt-px size-3 shrink-0" /> {row.imageError}
-        </p>
-      ) : null}
-      {started ? (
-        <p className="text-[10.5px] leading-snug text-cream-faint">
-          {generating
-            ? "Студио + марка са готови. Сцената (AI) се генерира, обикновено 1 до 3 минути (понякога повече)."
-            : "Готово. Снимките се виждат тук за преглед."}
-        </p>
-      ) : null}
-    </div>
+      ) : (
+        <div className="mt-3 space-y-1.5">
+          {status === "ready" && row.imageError ? (
+            <p className="flex items-start gap-1.5 text-[10.5px] text-warning">
+              <Icons.alert className="mt-px size-3 shrink-0" /> {row.imageError}
+            </p>
+          ) : null}
+          <p className="flex items-start gap-1.5 text-[10.5px] leading-snug text-cream-faint">
+            {generating ? (
+              <>
+                <Icons.loader className="mt-px size-3 shrink-0 animate-spin text-brass" />
+                Студио и Марка са готови. Сцената (AI) се генерира, обикновено 1 до 3 минути.
+              </>
+            ) : (
+              <>
+                <Icons.check className="mt-px size-3 shrink-0 text-success" />
+                Готово. Кликни върху снимка, за да я видиш голяма.
+              </>
+            )}
+          </p>
+        </div>
+      )}
+    </section>
   );
 }
