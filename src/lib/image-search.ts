@@ -419,17 +419,22 @@ export async function findProductSourceImage(
       // verdict === null → gate unavailable; keep looking, may fall open below.
     }
   }
-  // Loud enough for ops to see WHY a product got no auto-source: the gate saw
-  // candidates but rejected them all as off-topic (typical on datacenter IPs
-  // where free image search returns junk and there is no SerpAPI key).
-  if (gateRejected) {
-    console.warn(`source search: all candidates rejected as off-topic for "${name}" — needs a pasted URL or a SerpAPI key`);
-  }
-
-  // Nothing was positively verified. Fall open to the first real image only when
-  // the gate never got to run; if it actively rejected everything, refuse rather
-  // than hand back a wrong photo.
-  return gateRejected ? null : firstFetchable;
+  // Nothing was positively verified. Fall open to the first real image ONLY when
+  // there is no gate at all (no OPENAI_API_KEY). A CONFIGURED gate that verified
+  // nothing must never fall open — whether it rejected every candidate, or
+  // errored on every call (a revoked key answers 401, so every verdict is null).
+  // Falling open there silently degrades the search to "first thing the web
+  // returned", which is how an aerial photo of a château shipped as the bottle.
+  if (!process.env.OPENAI_API_KEY) return firstFetchable;
+  // Loud enough for ops to see WHY a product got no auto-source, and to tell the
+  // two cases apart: junk results vs. a gate that isn't answering at all.
+  console.warn(
+    `source search: nothing passed the relevance gate for "${name}" — ` +
+      (gateRejected
+        ? "all candidates rejected as off-topic; needs a pasted URL or a SerpAPI key"
+        : "the gate returned NO verdict — check OPENAI_API_KEY"),
+  );
+  return null;
 }
 
 // Words that appear in logo-search captions but carry no brand meaning, so they
