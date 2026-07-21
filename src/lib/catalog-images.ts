@@ -57,7 +57,8 @@ const SCENE_MODE: "glossy" | "ai" =
   process.env.CATALOG_SCENE_MODE === "glossy" ? "glossy" : "ai";
 
 /**
- * Reflection strength for the glossy scene. Deliberately SUBTLE by default —
+ * Reflection strength for BOTH code-composited mirrors — the clean studio slide
+ * (always on) and the opt-in glossy scene. Deliberately SUBTLE by default —
  * Frina's note was that a sleek, faint reflection reads better than a full
  * mirror (a heavy reflection fights busy gift-box artwork and any reflection
  * already baked into the source photo). Tunable without a code change:
@@ -176,11 +177,18 @@ function buildScenePrompt(scene: string): string {
 
 /**
  * Build the clean studio slide from the found product photo WITHOUT kie.ai.
- * White-keys the (white) background to pure white, tight-centres the bottle on a
- * square white canvas, and stamps the DrinkBring badge. Free and instant, but it
- * only works when the source really is a bottle on a light background — returns
- * null when it isn't (corners not white, or nothing got removed), so the caller
- * falls back to the kie.ai studio.
+ * White-keys the background away, stands the product on a floor line with a
+ * faded MIRROR of itself underneath, and stamps the DrinkBring badge. Whatever
+ * is inside the source silhouette reflects together, so a bottle and its gift
+ * box mirror as one — the reflection Frina asked for on the studio slide.
+ *
+ * Free and instant, but it only works when the source really is a product on a
+ * light background — returns null when it isn't (corners not white, or nothing
+ * got removed), so the caller falls back to the kie.ai studio.
+ *
+ * The white-key leak that made the glossy SCENE punch black holes in clear-glass
+ * labels is harmless here: this plate is white, so a leak reads as white exactly
+ * as it did before the reflection existed.
  */
 async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null> {
   const SIZE = 1254;
@@ -206,7 +214,9 @@ async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null> {
       .filter(Boolean).length;
   if (whiteCorners < 3) return null;
 
-  // Flood near-white inward from the borders → pure white.
+  // Flood near-white inward from the borders → TRANSPARENT (it used to become
+  // pure white). Transparency is what lets the mirrored copy fade out below;
+  // over the white plate the result is identical for the upright product.
   const thr = 230;
   const near = (p: number) => {
     const i = p * 4;
@@ -222,8 +232,7 @@ async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null> {
   for (let y = 0; y < h; y++) { seed(0, y); seed(w - 1, y); }
   while (st.length) {
     const p = st.pop() as number;
-    const i = p * 4;
-    d[i] = 255; d[i + 1] = 255; d[i + 2] = 255; d[i + 3] = 255;
+    d[p * 4 + 3] = 0;
     const x = p % w;
     const y = (p / w) | 0;
     if (x + 1 < w) { const q = p + 1; if (!vis[q] && near(q)) { vis[q] = 1; st.push(q); } }
@@ -233,12 +242,11 @@ async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null> {
   }
   wctx.putImageData(id, 0, 0);
 
-  // Bounding box of the remaining (non-white) bottle.
+  // Bounding box of the remaining (opaque) product.
   let minX = w, minY = h, maxX = -1, maxY = -1;
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
-      const i = (y * w + x) * 4;
-      if (!(d[i] >= 250 && d[i + 1] >= 250 && d[i + 2] >= 250)) {
+      if (d[(y * w + x) * 4 + 3] > 12) {
         if (x < minX) minX = x;
         if (x > maxX) maxX = x;
         if (y < minY) minY = y;
@@ -257,10 +265,42 @@ async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null> {
   ctx.fillRect(0, 0, SIZE, SIZE);
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
-  const sc = Math.min((SIZE * 0.84) / bw, (SIZE * 0.84) / bh);
-  const dw = bw * sc;
-  const dh = bh * sc;
-  ctx.drawImage(work, minX, minY, bw, bh, (SIZE - dw) / 2, (SIZE - dh) / 2, dw, dh);
+
+  // Product stands on a floor line high enough to leave room for its mirror.
+  const floorY = Math.round(SIZE * 0.74);
+  const targetH0 = Math.round(SIZE * 0.62);
+  const sc = targetH0 / bh;
+  let targetW = Math.round(bw * sc);
+  let th = targetH0;
+  const maxW = Math.round(SIZE * 0.78);
+  if (targetW > maxW) { const k = maxW / targetW; targetW = maxW; th = Math.round(targetH0 * k); }
+  const px = Math.round((SIZE - targetW) / 2);
+  const py = floorY - th;
+
+  // Mirror: flip the product below the floor line and fade it out. Drawn first
+  // so the upright product overlaps the seam cleanly. Same construction as the
+  // glossy scene, so a bottle and its box reflect as one silhouette.
+  const reflH = Math.min(th, SIZE - floorY);
+  const rc = createCanvas(targetW, reflH);
+  const rctx = rc.getContext("2d");
+  rctx.save();
+  rctx.translate(0, reflH);
+  rctx.scale(1, -1);
+  rctx.imageSmoothingEnabled = true;
+  rctx.imageSmoothingQuality = "high";
+  rctx.drawImage(work, minX, minY, bw, bh, 0, reflH - th, targetW, th);
+  rctx.restore();
+  rctx.globalCompositeOperation = "destination-in";
+  const fade = rctx.createLinearGradient(0, 0, 0, reflH);
+  fade.addColorStop(0, `rgba(0,0,0,${SCENE_REFL_OP})`);
+  fade.addColorStop(SCENE_REFL_LEN, "rgba(0,0,0,0)");
+  fade.addColorStop(1, "rgba(0,0,0,0)");
+  rctx.fillStyle = fade;
+  rctx.fillRect(0, 0, targetW, reflH);
+  ctx.drawImage(rc, px, floorY);
+
+  // Product upright.
+  ctx.drawImage(work, minX, minY, bw, bh, px, py, targetW, th);
 
   // DrinkBring badge bottom-right, same circular clip as the AI slides.
   if (fs.existsSync(LOGO_PATH)) {
