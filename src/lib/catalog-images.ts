@@ -190,7 +190,7 @@ function buildScenePrompt(scene: string): string {
  * labels is harmless here: this plate is white, so a leak reads as white exactly
  * as it did before the reflection existed.
  */
-async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null> {
+export async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null> {
   const SIZE = 1254;
   const src = await loadImage(sanitizePngForCanvas(srcBuf));
   const w = src.width;
@@ -242,19 +242,28 @@ async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null> {
   }
   wctx.putImageData(id, 0, 0);
 
-  // Bounding box of the remaining (opaque) product.
-  let minX = w, minY = h, maxX = -1, maxY = -1;
+  // Bounding box of the remaining (opaque) product. `solidMaxY` additionally
+  // tracks the last row with VISIBLE ink in it. The bottle's anti-aliased base
+  // keeps full alpha but blends to near-white, and at the reflection's ~18%
+  // contact opacity those rows render as nothing — so mirroring about the
+  // bounding box left a white sliver under the product (measured 5px on a
+  // bottle, 11px on a bottle+tube pair). Alpha alone can't see this; ink can.
+  let minX = w, minY = h, maxX = -1, maxY = -1, solidMaxY = -1;
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
-      if (d[(y * w + x) * 4 + 3] > 12) {
+      const i = (y * w + x) * 4;
+      const a = d[i + 3];
+      if (a > 12) {
         if (x < minX) minX = x;
         if (x > maxX) maxX = x;
         if (y < minY) minY = y;
         if (y > maxY) maxY = y;
+        if (a >= 200 && Math.min(d[i], d[i + 1], d[i + 2]) < 200 && y > solidMaxY) solidMaxY = y;
       }
     }
   }
   if (maxX < 0) return null;
+  if (solidMaxY < 0) solidMaxY = maxY;
   const bw = maxX - minX + 1;
   const bh = maxY - minY + 1;
   if (bw >= w * 0.985 && bh >= h * 0.985) return null; // nothing removed → bg wasn't white
@@ -274,7 +283,14 @@ async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null> {
   const targetW = Math.round(bw * sc);
   const px = Math.round((SIZE - targetW) / 2);
   const py = Math.round((SIZE - th) / 2);
-  const floorY = py + th;
+
+  // Mirror about the product's SOLID base (not the bounding box), so the
+  // reflection butts straight up against the bottle with no white sliver.
+  const solidH = Math.round((solidMaxY - minY + 1) * sc);
+  // Tuck it a few pixels UNDER the base. The product is drawn on top afterwards
+  // so the overlap is hidden, and it absorbs the last rows that the ~18% contact
+  // opacity renders as nothing — which is what left a 3px sliver.
+  const floorY = Math.max(0, py + solidH - Math.round(SIZE * 0.004));
 
   // Mirror: flip the product below the floor line and fade it out. Drawn first
   // so the upright product overlaps the seam cleanly. Same construction as the
@@ -291,7 +307,8 @@ async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null> {
   rctx.scale(1, -1);
   rctx.imageSmoothingEnabled = true;
   rctx.imageSmoothingQuality = "high";
-  rctx.drawImage(work, minX, minY, bw, bh, 0, reflH - th, targetW, th);
+  // Offset by solidH (not th) so the SOLID base lands on the strip's top edge.
+  rctx.drawImage(work, minX, minY, bw, bh, 0, reflH - solidH, targetW, th);
   rctx.restore();
   rctx.globalCompositeOperation = "destination-in";
   const fade = rctx.createLinearGradient(0, 0, 0, reflH);
