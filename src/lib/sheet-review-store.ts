@@ -58,6 +58,10 @@ export type ReviewRow = {
    *  convention „Уиски Аберлор 10 г. 700 мл 40%“. Generated with the
    *  description, editable before push; absent on older persisted states. */
   subheading?: string;
+  /** SEO meta description (CloudCart `seo_description`, ≤160 chars). Absent =
+   *  "derive it from the description on create", which is what the server does
+   *  anyway; only set once the operator types their own. */
+  seoDescription?: string;
   error?: string;
   /** Non-fatal note, e.g. created but price/variant failed. */
   warn?: string;

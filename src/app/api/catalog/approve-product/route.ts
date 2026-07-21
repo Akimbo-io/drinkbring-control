@@ -56,6 +56,9 @@ type ProductPayload = {
    *  convention „Уиски Аберлор 10 г. 700 мл 40%“. Generated with the
    *  description; editable in the review sheet before create. */
   subheading?: string | null;
+  /** SEO meta description (≤160). Omit to let createProduct derive one from the
+   *  body copy — only sent when the operator wrote their own in the panel. */
+  seoDescription?: string | null;
   /** Sheet attributes (region, grape, vintage, volume, ABV) as a fact line —
    *  fed to the AI as its fact source so wine copy stays accurate. */
   specs?: string | null;
@@ -126,6 +129,8 @@ export async function POST(req: Request) {
           // Normalized here too — the operator can hand-edit the field, and
           // short_description must stay a single plain-text line.
           shortDescription: normalizeSubheading(p.subheading) ?? undefined,
+          // Absent → createProduct derives the ≤160 meta from the body copy.
+          seoDescription: p.seoDescription?.trim() || undefined,
           categoryId,
           active: "yes",
           // Publish straight to the storefront (not a hidden draft) — reviewed

@@ -453,21 +453,11 @@ function isHandleTaken(body: unknown): boolean {
  * ships a valid, short `<meta name="description">` instead of CloudCart
  * auto-generating an over-long one from the full 150–250-word description.
  */
-export function toMetaDescription(source: string, max = 160): string {
-  const text = source
-    .replace(/<[^>]*>/g, " ") // drop any HTML tags
-    .replace(/\s+/g, " ") // collapse newlines/whitespace to single spaces
-    .trim();
-  if (text.length <= max) return text;
-  // Leave room for the ellipsis, then back up to the last word boundary.
-  const slice = text.slice(0, max - 1);
-  const lastSpace = slice.lastIndexOf(" ");
-  const cut = (lastSpace > max * 0.5 ? slice.slice(0, lastSpace) : slice).replace(
-    /[\s.,;:!?–—-]+$/,
-    "",
-  );
-  return `${cut}…`;
-}
+// Re-exported so existing `@/lib/cloudcart` callers keep working; the body now
+// lives in a tiny module the review panel can import without pulling this file
+// (and its API credentials) into the browser bundle.
+import { toMetaDescription } from "@/lib/seo-text";
+export { toMetaDescription };
 
 export type CcProductCreateInput = {
   name: string;
