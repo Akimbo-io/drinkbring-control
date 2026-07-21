@@ -26,14 +26,14 @@ function syntheticBottle(): Buffer {
   return c.toBuffer("image/png");
 }
 
-/** Vertical runs of visibly-inked rows down the centre column of the output. */
-async function inkRuns(png: Buffer): Promise<Array<[number, number]>> {
+/** Vertical runs of visibly-inked rows down one column of the output. */
+async function inkRuns(png: Buffer, atX?: number): Promise<Array<[number, number]>> {
   const img = await loadImage(png);
   const c = createCanvas(img.width, img.height);
   const ctx = c.getContext("2d");
   ctx.drawImage(img, 0, 0);
   const { data } = ctx.getImageData(0, 0, img.width, img.height);
-  const x = Math.floor(img.width / 2);
+  const x = atX ?? Math.floor(img.width / 2);
   const runs: Array<[number, number]> = [];
   let start = -1;
   for (let y = 0; y < img.height; y++) {
@@ -81,6 +81,31 @@ test("the mirror actually exists and sits below the product", async () => {
     inkBottom > productBottom + 10,
     `expected reflection ink below the base (${productBottom}), ink ends at ${inkBottom}`,
   );
+});
+
+test("two objects with different base heights each reflect off their OWN base", async () => {
+  // A "bottle" and a shorter, higher-sitting "gift tube" beside it. A single
+  // global mirror line hung the tube's reflection 57–81px below the tube.
+  const c = createCanvas(500, 600);
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, 500, 600);
+  ctx.fillStyle = "#20402a";
+  ctx.fillRect(100, 100, 80, 400); // bottle: base at y=500
+  ctx.fillStyle = "#b8531f";
+  ctx.fillRect(260, 60, 140, 400); // tube:   base at y=460 — 40px higher
+  const out = await composeCleanStudio(c.toBuffer("image/png"));
+  assert.ok(out, "should compose");
+
+  const img = await loadImage(out);
+  // Sample a column through the middle of each object in output space.
+  for (const [label, srcX] of [["bottle", 140], ["tube", 330]] as const) {
+    const outX = Math.round((srcX / 500) * img.width);
+    const runs = await inkRuns(out, outX);
+    assert.ok(runs.length > 0, `${label}: expected ink`);
+    const gap = runs.length > 1 ? runs[1][0] - runs[0][1] - 1 : 0;
+    assert.ok(gap <= 1, `${label}: reflection detached from its base by ${gap}px`);
+  }
 });
 
 test("a source that is not on a light background is refused", async () => {
