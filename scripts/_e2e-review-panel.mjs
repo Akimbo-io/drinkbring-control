@@ -85,8 +85,20 @@ const page = await ctx.newPage();
 
 try {
   await page.goto(`${BASE}/login`, { waitUntil: "domcontentloaded" });
-  await page.fill("#email", EMAIL);
-  await page.fill("#password", PASS);
+  // The inputs are controlled, so a fill that lands before hydration gets wiped.
+  // Fill, verify, refill — cheaper than guessing a hydration delay.
+  for (let i = 0; i < 10; i++) {
+    await page.fill("#email", EMAIL);
+    await page.fill("#password", PASS);
+    const ok = await page.evaluate(
+      ([e, p]) =>
+        document.querySelector("#email")?.value === e &&
+        document.querySelector("#password")?.value === p,
+      [EMAIL, PASS],
+    );
+    if (ok) break;
+    await page.waitForTimeout(400);
+  }
   await page.click('button[type="submit"]');
   await page.waitForURL((u) => !u.pathname.startsWith("/login"), { timeout: 30000 });
   console.log("logged in");
@@ -102,17 +114,79 @@ try {
       [rows],
     );
     await page.reload({ waitUntil: "domcontentloaded" });
-    await page.waitForSelector("text=Текст за магазина", { timeout: 30000 });
+    // The panel is a native <dialog> opened on mount for the first pending row.
+    await page.waitForSelector("dialog[open] >> text=Текст за магазина", { timeout: 30000 });
     await page.waitForTimeout(1500);
-    await page.screenshot({ path: `${OUT}/panel-${name}.png`, fullPage: true });
+    await page.screenshot({ path: `${OUT}/panel-${name}.png` });
     console.log(`✅ ${OUT}/panel-${name}.png`);
   }
 
-  // mobile pass on the richest state
+  // Fields the drawer is now the ONLY place to edit (the table row is behind the
+  // scrim), plus the SEO meta that mirrors the description until overridden.
+  const fields = await page.evaluate(() => {
+    const d = document.querySelector("dialog[open]");
+    const val = (label) => {
+      const l = [...d.querySelectorAll("label")].find((x) => x.textContent.trim().startsWith(label));
+      return l?.querySelector("input,select,textarea")?.value ?? null;
+    };
+    return { sku: val("Код"), price: val("Цена"), seo: val("SEO описание"), title: val("Заглавие") };
+  });
+  console.table([fields]);
+  if (!fields.price) throw new Error("Цена field missing/empty in the drawer");
+  if (!fields.seo) throw new Error("SEO описание did not derive from the description");
+
+  // SEO round-trip: typing makes it custom, clearing hands it back to the
+  // description. Clearing must NOT leave a "" that claims to be hand-written
+  // while create quietly ships the derived meta.
+  const seoInput = page.locator('label:has-text("SEO описание") input');
+  const seoNote = () => page.locator('text=/Ръчно написано|Следва описанието/').first().textContent();
+  await seoInput.fill("Ръчно написан SEO текст");
+  const custom = await seoNote();
+  await seoInput.fill("");
+  await page.waitForTimeout(200);
+  const cleared = await seoInput.inputValue();
+  const clearedNote = await seoNote();
+  const seoOk =
+    custom.includes("Ръчно") && clearedNote.includes("Следва") && cleared === fields.seo;
+  console.log(
+    seoOk
+      ? "✅ SEO field: custom → „Ръчно написано“, cleared → back to the description"
+      : `❌ SEO round-trip broken: custom="${custom}" cleared="${clearedNote}" value="${cleared.slice(0, 40)}"`,
+  );
+  if (!seoOk) process.exitCode = 1;
+
+  // Esc must close it — that's the whole reason for using a native <dialog>.
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(400);
+  const stillOpen = await page.evaluate(() => !!document.querySelector("dialog[open]"));
+  console.log(stillOpen ? "❌ Esc did not close the drawer" : "✅ Esc closes the drawer");
+  if (stillOpen) process.exitCode = 1;
+
+  // Reopen for the mobile pass. Must be the row's action BUTTON — the status
+  // badge carries the same word „Прегледай" and a bare text= selector hits it.
   await page.setViewportSize({ width: 390, height: 900 });
-  await page.waitForTimeout(600);
-  await page.screenshot({ path: `${OUT}/panel-mobile.png`, fullPage: true });
+  await page.click('button:has-text("Прегледай")');
+  await page.waitForSelector("dialog[open]", { timeout: 10000 });
+  await page.waitForTimeout(700);
+  await page.screenshot({ path: `${OUT}/panel-mobile.png` });
   console.log(`✅ ${OUT}/panel-mobile.png`);
+
+  // Nothing inside the drawer may be wider than the drawer. A grid track left
+  // as implicit `auto` can't shrink below its content and blows this instantly.
+  const overflow = await page.evaluate(() => {
+    const d = document.querySelector("dialog[open]");
+    const w = d.getBoundingClientRect().width;
+    return [...d.querySelectorAll("*")]
+      .filter((el) => el.getBoundingClientRect().width > w + 1)
+      .slice(0, 4)
+      .map((el) => `${el.tagName}.${String(el.className).slice(0, 50)}`);
+  });
+  if (overflow.length) {
+    console.log("❌ overflows the drawer at 390px:", overflow);
+    process.exitCode = 1;
+  } else {
+    console.log("✅ no horizontal overflow at 390px");
+  }
 } catch (e) {
   console.error("ERROR:", e.message);
   await page.screenshot({ path: `${OUT}/panel-error.png` }).catch(() => {});

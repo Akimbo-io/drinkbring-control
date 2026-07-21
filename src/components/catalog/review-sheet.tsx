@@ -9,6 +9,7 @@ import { Textarea } from "@/components/ui/input";
 import { Icons } from "@/components/ui/icons";
 import { Table, THead, TBody, Tr, Th, Td } from "@/components/ui/table";
 import { eur } from "@/lib/format";
+import { toMetaDescription } from "@/lib/seo-text";
 import { resolveCategoryId, applyCategoryNamePrefix } from "@/lib/category-map";
 import type { CcCategory } from "@/lib/cloudcart";
 import type { DuplicateMatch } from "@/lib/catalog-dedup";
@@ -105,8 +106,9 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
   // undefined = not loaded yet, null = nothing to review, object = loaded.
   const [state, setState] = React.useState<ReviewState | null | undefined>(undefined);
   const [pendingDelete, setPendingDelete] = React.useState<string | null>(null);
-  // Which rows have their description+images panel open (independent of status).
-  const [expanded, setExpanded] = React.useState<Set<string>>(() => new Set());
+  // The one row whose review drawer is open. One at a time by design: the panel
+  // is a focus mode over the ledger, not an inline accordion.
+  const [openId, setOpenId] = React.useState<string | null>(null);
   // Row awaiting a "create anyway?" confirm because it looks like a duplicate.
   const [dupConfirmId, setDupConfirmId] = React.useState<string | null>(null);
 
@@ -148,10 +150,10 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
     }
     // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time browser-store load, see comment above
     setState(next);
-    // Auto-open the first product so the description + images panel is
-    // immediately visible (otherwise it isn't obvious rows expand).
+    // Open the first unreviewed product straight away — you land on this page to
+    // work through the sheet, so the drawer is the destination, not a detour.
     const firstPending = next?.rows.find((r) => r.status !== "created");
-    if (firstPending) setExpanded(new Set([firstPending.id]));
+    if (firstPending) setOpenId(firstPending.id);
     // `categories` is intentionally NOT a dependency: it's a mount-stable server
     // prop, and re-running this one-time init would wipe the operator's edits.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -188,24 +190,7 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
   const removeRow = React.useCallback((id: string) => {
     setState((prev) => (prev ? { ...prev, rows: prev.rows.filter((r) => r.id !== id) } : prev));
     setPendingDelete(null);
-  }, []);
-
-  const toggleExpand = React.useCallback((id: string) => {
-    setExpanded((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }, []);
-
-  const collapse = React.useCallback((id: string) => {
-    setExpanded((prev) => {
-      if (!prev.has(id)) return prev;
-      const next = new Set(prev);
-      next.delete(id);
-      return next;
-    });
+    setOpenId((cur) => (cur === id ? null : cur));
   }, []);
 
   const getRow = React.useCallback(
@@ -353,6 +338,10 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
     async (id: string) => {
       const row = getRow(id);
       if (!row) return;
+      // Where to go once this one lands: the next row still awaiting review.
+      // Captured before the patch, while this row is still in the queue.
+      const queue = state?.rows.filter((r) => r.status !== "created") ?? [];
+      const nextId = queue[queue.findIndex((r) => r.id === id) + 1]?.id ?? null;
       patchRow(id, { status: "creating", error: undefined });
       // Generated slides to attach as product photos: clean (→ main), scene,
       // brand. Fall back to the legacy flat urls array for older rows.
@@ -377,6 +366,9 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
               price: row.price,
               description: row.description,
               subheading: row.subheading || null,
+              // Omitted when the operator never overrode it — the server then
+              // derives the ≤160 meta from the description, same as before.
+              seoDescription: row.seoDescription || null,
               images,
             },
           }),
@@ -389,12 +381,13 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
         if (!res.ok || !data.productId) throw new Error(data.error || `HTTP ${res.status}`);
         patchRow(id, { status: "created", productId: data.productId, warn: data.warn, error: undefined });
         setDupConfirmId((cur) => (cur === id ? null : cur));
-        collapse(id); // done — fold the panel away, row goes green
+        // Straight on to the next unreviewed row; drawer closes when none left.
+        setOpenId(nextId);
       } catch (e) {
         patchRow(id, { status: "error", error: (e as Error).message });
       }
     },
-    [getRow, patchRow, collapse],
+    [getRow, patchRow, state],
   );
 
   /* --- create, with a gentle guard on likely-duplicate rows --- */
@@ -447,6 +440,12 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
   const errored = state.rows.filter((r) => r.status === "error").length;
   const remaining = total - created;
   const possibleDup = state.rows.filter((r) => r.duplicate && r.status !== "created").length;
+
+  // The drawer walks the still-unreviewed rows, so „3 от 12“ counts work left
+  // rather than sheet position, and ‹ › skip everything already created.
+  const queue = state.rows.filter((r) => r.status !== "created");
+  const openRow = state.rows.find((r) => r.id === openId) ?? null;
+  const qIndex = openRow ? queue.findIndex((r) => r.id === openRow.id) : -1;
 
   return (
     <div className="space-y-5">
@@ -578,39 +577,15 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
                     <Td className="text-right">
                       <RowAction
                         row={row}
-                        expanded={expanded.has(row.id)}
+                        open={openId === row.id}
                         pendingDelete={pendingDelete === row.id}
-                        onToggle={() => toggleExpand(row.id)}
+                        onOpen={() => setOpenId(row.id)}
                         onAskDelete={() => setPendingDelete(row.id)}
                         onConfirmDelete={() => removeRow(row.id)}
                         onCancelDelete={() => setPendingDelete(null)}
                       />
                     </Td>
                   </Tr>
-
-                  {/* Per-product panel: AI description + images. Shown whenever
-                      the row is expanded (auto-open for the first product). */}
-                  {expanded.has(row.id) && !done ? (
-                    <Tr className="hover:bg-transparent">
-                      <Td colSpan={7} className="bg-surface-2/40 p-0">
-                        <div className="sticky left-0 max-w-[calc(100vw-2rem-2px)] sm:max-w-[calc(100vw-3rem-2px)] md:static md:max-w-none">
-                          <ProductPanel
-                            row={row}
-                            categories={categories}
-                            onPatch={(patch) => patchRow(row.id, patch)}
-                            onGenerate={() => startApprove(row.id)}
-                            onGenerateImages={(src?: string) => startImages(row.id, src)}
-                            onChange={(v) => editDescription(row.id, v)}
-                            onSubheadingChange={(v) => editSubheading(row.id, v)}
-                            onConfirm={() => requestCreate(row.id)}
-                            awaitingDupConfirm={dupConfirmId === row.id}
-                            onCancelDupConfirm={() => setDupConfirmId(null)}
-                            onClose={() => collapse(row.id)}
-                          />
-                        </div>
-                      </Td>
-                    </Tr>
-                  ) : null}
 
                   {done && row.warn ? (
                     <Tr className="hover:bg-transparent">
@@ -633,6 +608,35 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
         добавя снимки и публикува от CloudCart. Редактирай тук, преди да одобриш. Нищо не се изпраща, докато не натиснеш
         „Потвърди и създай“.
       </p>
+
+      {/* Focus mode: the panel sits over the ledger instead of inside a table
+          row, so nothing is squeezed by the column widths. */}
+      <ReviewDialog open={!!openRow} onClose={() => setOpenId(null)}>
+        {openRow ? (
+          <ProductPanel
+            key={openRow.id}
+            row={openRow}
+            categories={categories}
+            position={qIndex + 1}
+            queueTotal={queue.length}
+            onPrev={qIndex > 0 ? () => setOpenId(queue[qIndex - 1].id) : undefined}
+            onNext={
+              qIndex >= 0 && qIndex < queue.length - 1
+                ? () => setOpenId(queue[qIndex + 1].id)
+                : undefined
+            }
+            onPatch={(patch) => patchRow(openRow.id, patch)}
+            onGenerate={() => startApprove(openRow.id)}
+            onGenerateImages={(src?: string) => startImages(openRow.id, src)}
+            onChange={(v) => editDescription(openRow.id, v)}
+            onSubheadingChange={(v) => editSubheading(openRow.id, v)}
+            onConfirm={() => requestCreate(openRow.id)}
+            awaitingDupConfirm={dupConfirmId === openRow.id}
+            onCancelDupConfirm={() => setDupConfirmId(null)}
+            onClose={() => setOpenId(null)}
+          />
+        ) : null}
+      </ReviewDialog>
     </div>
   );
 }
@@ -659,19 +663,74 @@ function Stat({
   );
 }
 
+/**
+ * The review panel as a modal sheet. Native `<dialog>` on purpose: Esc-to-close,
+ * focus trapping, the inert background and the top-layer scrim all come for
+ * free. Body scroll-lock is the one thing it doesn't do, so that's here.
+ */
+function ReviewDialog({
+  open,
+  onClose,
+  children,
+}: {
+  open: boolean;
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
+  const ref = React.useRef<HTMLDialogElement>(null);
+
+  React.useEffect(() => {
+    const d = ref.current;
+    if (!d) return;
+    if (open && !d.open) d.showModal();
+    else if (!open && d.open) d.close();
+  }, [open]);
+
+  React.useEffect(() => {
+    if (!open) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [open]);
+
+  return (
+    <dialog
+      ref={ref}
+      onClose={onClose}
+      // A click that lands on the dialog element itself is a click on the
+      // backdrop — anything inside targets a child.
+      onClick={(e) => {
+        if (e.target === ref.current) onClose();
+      }}
+      aria-label="Преглед на продукта"
+      /* `ink` is the warm paper token, `cream` the near-black ink — the names
+         are inherited from the old dark theme, so the scrim is cream/… here. */
+      className={cn(
+        "m-auto w-[min(72rem,94vw)] max-w-none rounded-2xl border border-line bg-surface p-0",
+        "text-cream shadow-[0_30px_60px_-22px_rgba(43,33,18,0.35)]",
+        "backdrop:bg-cream/40 backdrop:backdrop-blur-[2px]",
+      )}
+    >
+      {children}
+    </dialog>
+  );
+}
+
 function RowAction({
   row,
-  expanded,
+  open,
   pendingDelete,
-  onToggle,
+  onOpen,
   onAskDelete,
   onConfirmDelete,
   onCancelDelete,
 }: {
   row: ReviewRow;
-  expanded: boolean;
+  open: boolean;
   pendingDelete: boolean;
-  onToggle: () => void;
+  onOpen: () => void;
   onAskDelete: () => void;
   onConfirmDelete: () => void;
   onCancelDelete: () => void;
@@ -699,16 +758,16 @@ function RowAction({
   return (
     <div className="flex items-center justify-end gap-2 lg:gap-1">
       <Button
-        variant={expanded ? "secondary" : row.status === "error" ? "outline" : "primary"}
+        variant={open ? "secondary" : row.status === "error" ? "outline" : "primary"}
         size="sm"
-        onClick={onToggle}
+        onClick={onOpen}
       >
         {busy ? (
           <Icons.loader className="size-3.5 animate-spin" />
         ) : (
-          <Icons.chevronDown className={cn("size-3.5 transition-transform", expanded && "rotate-180")} />
+          <Icons.edit className="size-3.5" />
         )}
-        {expanded ? "Скрий" : row.status === "error" ? "Поправи" : "Прегледай"}
+        {row.status === "error" ? "Поправи" : "Прегледай"}
       </Button>
       {!busy ? (
         <button
@@ -825,6 +884,10 @@ function SpecsCard({ specs }: { specs: string }) {
 function ProductPanel({
   row,
   categories,
+  position,
+  queueTotal,
+  onPrev,
+  onNext,
   onPatch,
   onGenerate,
   onGenerateImages,
@@ -837,6 +900,12 @@ function ProductPanel({
 }: {
   row: ReviewRow;
   categories: CcCategory[];
+  /** 1-based place in the queue of rows still awaiting review. */
+  position: number;
+  queueTotal: number;
+  /** Absent at the ends of the queue — the arrow renders disabled. */
+  onPrev?: () => void;
+  onNext?: () => void;
   onPatch: (patch: Partial<ReviewRow>) => void;
   onGenerate: () => void;
   onGenerateImages: (manualSource?: string) => void;
@@ -855,140 +924,245 @@ function ProductPanel({
   const hasDesc = row.description.trim().length > 0;
   const words = hasDesc ? row.description.trim().split(/\s+/).length : 0;
 
+  // The meta CloudCart will ship. Left alone it tracks the description (which is
+  // exactly what the server does on create), so the field shows the real value
+  // instead of an empty box that silently fills itself later.
+  const seoAuto = toMetaDescription(row.description || "");
+  const seoValue = row.seoDescription ?? seoAuto;
+  const seoIsCustom = row.seoDescription != null;
+
   return (
-    <div className="space-y-4 px-3 py-4 sm:px-4">
-      {/* Sheet facts (region, grape, vintage, volume, ABV) — read-only, the exact
-          data the description AI is handed. Shown only when the sheet had them. */}
-      {row.specs ? <SpecsCard specs={row.specs} /> : null}
+    <div className="flex max-h-[92vh] flex-col">
+      {/* Header — which product you're on, and how to move through the queue. */}
+      <header className="flex shrink-0 flex-wrap items-center gap-3 border-b border-line px-4 py-3 sm:px-5">
+        <div className="min-w-0 flex-1">
+          <h2 className="display truncate text-[15px] font-semibold tracking-[-0.02em]" title={row.name}>
+            {row.name || "Без име"}
+          </h2>
+          <p className="mt-0.5 text-[11px] text-cream-faint">
+            <span className="mono-num">
+              {position} от {queueTotal}
+            </span>{" "}
+            за преглед
+          </p>
+        </div>
+        {/* The ledger behind already carries the status; on a phone the title
+            needs the room more. */}
+        <span className="hidden sm:inline-flex">
+          <StatusBadge status={row.status} />
+        </span>
+        <div className="flex items-center gap-1">
+          <IconBtn label="Предишен продукт" onClick={onPrev} disabled={!onPrev || busy}>
+            <Icons.chevronLeft className="size-4" />
+          </IconBtn>
+          <IconBtn label="Следващ продукт" onClick={onNext} disabled={!onNext || busy}>
+            <Icons.chevronRight className="size-4" />
+          </IconBtn>
+          <IconBtn label="Затвори" onClick={onClose} disabled={busy}>
+            <Icons.x className="size-4" />
+          </IconBtn>
+        </div>
+      </header>
 
-      {/* Possible duplicate — an existing product this row looks like. */}
-      {row.duplicate ? (
-        <DuplicateCallout dup={row.duplicate} alternatives={row.alternatives} offerPrice={row.price} />
-      ) : null}
+      {/* Body — text left, photos right, scrolling as one. */}
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {/* The single-column case needs minmax(0,1fr) too: an implicit `auto`
+            track can't shrink below its content, so the panel overflowed the
+            drawer on a phone. */}
+        <div className="grid grid-cols-[minmax(0,1fr)] md:grid-cols-[minmax(0,1fr)_21rem]">
+          <div className="min-w-0 space-y-4 p-4 sm:p-5">
+            {/* Read-only sheet facts — the exact data the description AI is handed. */}
+            {row.specs ? <SpecsCard specs={row.specs} /> : null}
 
-      <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_21rem]">
-        {/* The three fields the shop actually shows, in the order it shows them:
-            title, subheading, description. Always visible, always editable —
-            AI fills the last two, the operator can overwrite any of them. */}
-        <section className="rounded-xl border border-line bg-surface p-3.5 sm:p-4">
-          <header className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
-            <SectionLabel icon={Icons.pen}>Текст за магазина</SectionLabel>
-            {hasDesc && !busy ? (
-              <button
-                type="button"
-                onClick={onGenerate}
-                className="-mx-2 -my-2 flex items-center gap-1.5 rounded px-2 py-2 text-[11px] text-cream-faint transition-colors hover:text-brass"
-              >
-                <Icons.refresh className="size-3" /> Напиши наново с AI
-              </button>
+            {/* Possible duplicate — an existing product this row looks like. */}
+            {row.duplicate ? (
+              <DuplicateCallout dup={row.duplicate} alternatives={row.alternatives} offerPrice={row.price} />
             ) : null}
-          </header>
 
-          <div className="space-y-3.5">
-            <Field label="Заглавие" hint="името на продукта в магазина">
-              <input
-                value={row.name}
-                disabled={busy}
-                onChange={(e) => onPatch({ name: e.target.value })}
-                placeholder="напр. Червено вино Le Petit Balthazar Merlot 750мл. 11%"
-                className={cn(
-                  FIELD_BASE,
-                  "display text-base font-semibold tracking-[-0.02em] sm:text-[15.5px]",
-                )}
-              />
-            </Field>
-
-            {/* Shop convention: category word + Cyrillic name + volume + ABV. */}
-            <Field label="Подзаглавие" hint="редът точно под заглавието">
-              <input
-                value={row.subheading ?? ""}
-                placeholder="напр. Уиски Аберлор 10 г. 700 мл 40%"
-                disabled={creating}
-                maxLength={120}
-                onChange={(e) => onSubheadingChange(e.target.value)}
-                className={cn(FIELD_BASE, "text-base text-cream-muted sm:text-[13px]")}
-              />
-            </Field>
-
-            <Field label="Описание" hint="основният текст на страницата">
-              {describing ? (
-                <div className="space-y-2.5 rounded-lg border border-line bg-surface-2/40 px-3 py-3">
-                  <div className="flex items-center gap-2 text-[12px] text-cream-muted">
-                    <Icons.loader className="size-3.5 animate-spin text-brass" /> Пиша описание…
+            {/* What actually gets uploaded, kept separate from the offer facts
+                above: that block is what the sheet said, this is what goes to
+                CloudCart — and in a drawer it's the only place to correct it. */}
+            <section className="space-y-2.5">
+              <SectionLabel icon={Icons.tag}>Данни за продукта</SectionLabel>
+              <div className="grid gap-3 sm:grid-cols-[1fr_1fr_1.4fr]">
+                <Field label="Код">
+                  <input
+                    value={row.sku ?? ""}
+                    placeholder="—"
+                    disabled={busy}
+                    onChange={(e) => onPatch({ sku: e.target.value || null })}
+                    className={cn(FIELD_BASE, "mono-num text-base sm:text-[13px]")}
+                  />
+                </Field>
+                <Field label="Цена" hint="EUR">
+                  <div className="relative">
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      step="0.01"
+                      min="0"
+                      value={row.price == null ? "" : String(row.price)}
+                      placeholder="—"
+                      disabled={busy}
+                      onChange={(e) =>
+                        onPatch({ price: e.target.value === "" ? null : Number(e.target.value) })
+                      }
+                      className={cn(
+                        FIELD_BASE,
+                        "mono-num pr-7 text-base font-medium sm:text-[13px]",
+                        // Native spinners would sit on top of the € suffix.
+                        "[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none",
+                      )}
+                    />
+                    <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[12px] text-cream-faint">
+                      €
+                    </span>
                   </div>
-                  <div className="h-3 w-full animate-pulse rounded bg-surface-2" />
-                  <div className="h-3 w-11/12 animate-pulse rounded bg-surface-2" />
-                  <div className="h-3 w-4/5 animate-pulse rounded bg-surface-2" />
-                  <div className="h-3 w-2/3 animate-pulse rounded bg-surface-2" />
-                </div>
-              ) : (
-                <Textarea
-                  value={row.description}
-                  disabled={creating}
-                  onChange={(e) => onChange(e.target.value)}
-                  placeholder="Напиши описанието тук, или го генерирай с AI от данните в офертата…"
-                  className={cn(FIELD_BASE, "min-h-40 leading-relaxed sm:text-[13.5px]")}
-                />
-              )}
-            </Field>
+                </Field>
+                <Field label="Категория">
+                  <CategorySelect
+                    categories={categories}
+                    value={row.categoryId}
+                    disabled={busy}
+                    onChange={(id) => onPatch({ categoryId: id })}
+                    className={cn(FIELD_BASE, "text-base sm:text-[13px]")}
+                  />
+                </Field>
+              </div>
+            </section>
 
-            {!describing ? (
+            {/* The fields the shop renders, in the order it renders them, plus
+                the SEO meta that rides along with them. */}
+            <section className="space-y-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                {hasDesc ? (
-                  <span className="text-[11px] tabular-nums text-cream-faint">{words} думи</span>
-                ) : (
-                  <span className="text-[11px] text-cream-faint">
-                    AI пише подзаглавието и описанието от данните в офертата.
-                  </span>
-                )}
-                {!hasDesc ? (
-                  <Button variant="primary" size="sm" onClick={onGenerate} disabled={creating}>
-                    <Icons.sparkles className="size-3.5" /> Генерирай с AI
-                  </Button>
+                <SectionLabel icon={Icons.pen}>Текст за магазина</SectionLabel>
+                {hasDesc && !busy ? (
+                  <button
+                    type="button"
+                    onClick={onGenerate}
+                    className="-mx-2 -my-2 flex items-center gap-1.5 rounded px-2 py-2 text-[11px] text-cream-faint transition-colors hover:text-brass"
+                  >
+                    <Icons.refresh className="size-3" /> Напиши наново с AI
+                  </button>
                 ) : null}
               </div>
-            ) : null}
 
-            {row.status === "error" && !hasDesc && row.error && !describing ? (
-              <p className="flex items-start gap-1.5 text-[12px] text-danger">
-                <Icons.alert className="mt-px size-3.5 shrink-0" /> {row.error}
-              </p>
-            ) : null}
-          </div>
-
-          {/* Код + категория, чиито колони в таблицата са скрити на тесни екрани. */}
-          <div className="mt-4 space-y-3 border-t border-line pt-4 md:hidden">
-            {/* Код has its own column from sm up; категория only from md up. */}
-            <div className="sm:hidden">
-              <Field label="Код">
-                <CellInput
-                  value={row.sku ?? ""}
-                  placeholder="—"
+              <Field label="Заглавие" hint="името на продукта в магазина">
+                <input
+                  value={row.name}
                   disabled={busy}
-                  onChange={(v) => onPatch({ sku: v || null })}
-                  className="sm:border-line/70 sm:bg-surface-2/40"
+                  onChange={(e) => onPatch({ name: e.target.value })}
+                  placeholder="напр. Червено вино Le Petit Balthazar Merlot 750мл. 11%"
+                  className={cn(
+                    FIELD_BASE,
+                    "display text-base font-semibold tracking-[-0.02em] sm:text-[15.5px]",
+                  )}
                 />
               </Field>
-            </div>
-            <Field label="Категория">
-              <CategorySelect
-                categories={categories}
-                value={row.categoryId}
-                disabled={busy}
-                onChange={(id) => onPatch({ categoryId: id })}
-              />
-            </Field>
-          </div>
-        </section>
 
-        {/* Images — 3-slide pipeline (clean white + AI scene + label close-up).
-            Source ref photo is found via image search, then Valentin's prompts
-            run on top. Takes ~1–3 minutes; the row keeps working. */}
-        <ImagePanel row={row} onGenerate={onGenerateImages} />
+              {/* Shop convention: category word + Cyrillic name + volume + ABV. */}
+              <Field label="Подзаглавие" hint="редът точно под заглавието">
+                <input
+                  value={row.subheading ?? ""}
+                  placeholder="напр. Уиски Аберлор 10 г. 700 мл 40%"
+                  disabled={creating}
+                  maxLength={120}
+                  onChange={(e) => onSubheadingChange(e.target.value)}
+                  className={cn(FIELD_BASE, "text-base text-cream-muted sm:text-[13px]")}
+                />
+              </Field>
+
+              <div className="space-y-1.5">
+                <Field label="SEO описание" hint="текстът в Google, до 160 знака">
+                  <input
+                    value={seoValue}
+                    placeholder="Взима се от описанието, ако го оставиш празно."
+                    disabled={creating}
+                    maxLength={160}
+                    // Empty means "derive it", which is what create actually
+                    // does — storing "" would show „Ръчно написано“ while still
+                    // shipping the derived meta.
+                    onChange={(e) => onPatch({ seoDescription: e.target.value || undefined })}
+                    className={cn(FIELD_BASE, "text-base text-cream-muted sm:text-[12.5px]")}
+                  />
+                </Field>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[10.5px] text-cream-faint">
+                    {seoIsCustom ? "Ръчно написано." : "Следва описанието автоматично."}
+                  </span>
+                  <span className="flex items-center gap-3">
+                    {seoIsCustom ? (
+                      <button
+                        type="button"
+                        onClick={() => onPatch({ seoDescription: undefined })}
+                        className="-my-2 py-2 text-[10.5px] text-cream-faint underline-offset-2 transition-colors hover:text-brass hover:underline"
+                      >
+                        Върни автоматичното
+                      </button>
+                    ) : null}
+                    <span className="mono-num text-[10.5px] text-cream-faint">{seoValue.length}/160</span>
+                  </span>
+                </div>
+              </div>
+
+              <Field label="Описание" hint="основният текст на страницата">
+                {describing ? (
+                  <div className="space-y-2.5 rounded-lg border border-line bg-surface-2/40 px-3 py-3">
+                    <div className="flex items-center gap-2 text-[12px] text-cream-muted">
+                      <Icons.loader className="size-3.5 animate-spin text-brass" /> Пиша описание…
+                    </div>
+                    <div className="h-3 w-full animate-pulse rounded bg-surface-2" />
+                    <div className="h-3 w-11/12 animate-pulse rounded bg-surface-2" />
+                    <div className="h-3 w-4/5 animate-pulse rounded bg-surface-2" />
+                    <div className="h-3 w-2/3 animate-pulse rounded bg-surface-2" />
+                  </div>
+                ) : (
+                  <Textarea
+                    value={row.description}
+                    disabled={creating}
+                    onChange={(e) => onChange(e.target.value)}
+                    placeholder="Напиши описанието тук, или го генерирай с AI от данните в офертата…"
+                    className={cn(FIELD_BASE, "min-h-44 leading-relaxed sm:text-[13.5px]")}
+                  />
+                )}
+              </Field>
+
+              {!describing ? (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  {hasDesc ? (
+                    <span className="text-[11px] tabular-nums text-cream-faint">{words} думи</span>
+                  ) : (
+                    <span className="text-[11px] text-cream-faint">
+                      AI пише подзаглавието и описанието от данните в офертата.
+                    </span>
+                  )}
+                  {!hasDesc ? (
+                    <Button variant="primary" size="sm" onClick={onGenerate} disabled={creating}>
+                      <Icons.sparkles className="size-3.5" /> Генерирай с AI
+                    </Button>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {row.status === "error" && !hasDesc && row.error && !describing ? (
+                <p className="flex items-start gap-1.5 text-[12px] text-danger">
+                  <Icons.alert className="mt-px size-3.5 shrink-0" /> {row.error}
+                </p>
+              ) : null}
+            </section>
+          </div>
+
+          {/* Images — 3-slide pipeline (clean white + AI scene + label close-up).
+              Source ref photo is found via image search, then Valentin's prompts
+              run on top. Takes ~1–3 minutes; the row keeps working. */}
+          <div className="min-w-0 border-t border-line bg-surface-2/25 p-4 sm:p-5 md:border-l md:border-t-0">
+            <ImagePanel row={row} onGenerate={onGenerateImages} />
+          </div>
+        </div>
       </div>
 
-      {/* Actions */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3.5">
+      {/* Footer — pinned, so „Потвърди и създай“ never scrolls out of reach. */}
+      <div className="flex shrink-0 flex-wrap items-center gap-3 border-t border-line bg-surface px-4 py-3 sm:px-5">
         {row.status === "error" && hasDesc && row.error ? (
           <p className="flex items-start gap-1.5 text-[12px] text-danger">
             <Icons.alert className="mt-px size-3.5 shrink-0" /> {row.error}
@@ -1002,10 +1176,12 @@ function ProductPanel({
             Описанието е задължително, преди да създадеш продукта.
           </span>
         ) : (
-          <span />
+          <span className="text-[11.5px] text-cream-faint">
+            След създаване се отваря следващият продукт.
+          </span>
         )}
         {awaitingDupConfirm ? (
-          <div className="flex items-center gap-2">
+          <div className="ml-auto flex items-center gap-2">
             <Button variant="ghost" size="sm" onClick={onCancelDupConfirm} disabled={busy}>
               Отказ
             </Button>
@@ -1015,7 +1191,7 @@ function ProductPanel({
             </Button>
           </div>
         ) : (
-          <div className="flex items-center gap-2">
+          <div className="ml-auto flex items-center gap-2">
             <Button variant="ghost" size="sm" onClick={onClose} disabled={busy}>
               Затвори
             </Button>
@@ -1027,6 +1203,36 @@ function ProductPanel({
         )}
       </div>
     </div>
+  );
+}
+
+/** Square icon button for the drawer header — 40px hit area on touch, 32px on desktop. */
+function IconBtn({
+  label,
+  onClick,
+  disabled,
+  children,
+}: {
+  label: string;
+  onClick?: () => void;
+  disabled?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+      disabled={disabled}
+      className={cn(
+        "grid size-10 place-items-center rounded-lg border border-line bg-surface text-cream-muted sm:size-8",
+        "transition-colors hover:border-line-strong hover:bg-surface-2 hover:text-cream",
+        "disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-line disabled:hover:bg-surface",
+      )}
+    >
+      {children}
+    </button>
   );
 }
 
@@ -1146,13 +1352,11 @@ function DuplicateCallout({
 const IMAGE_SLOTS: {
   key: "clean" | "scene" | "brand";
   label: string;
-  /** One-word "what you'll get", so the tiles need no paragraph beside them. */
-  hint: string;
   icon: React.ComponentType<{ className?: string }>;
 }[] = [
-  { key: "clean", label: "Студио", hint: "бял фон", icon: Icons.wine },
-  { key: "scene", label: "Сцена", hint: "AI обстановка", icon: Icons.image },
-  { key: "brand", label: "Марка", hint: "етикет", icon: Icons.stamp },
+  { key: "clean", label: "Студио", icon: Icons.wine },
+  { key: "scene", label: "Сцена", icon: Icons.image },
+  { key: "brand", label: "Марка", icon: Icons.stamp },
 ];
 
 function ImagePanel({
@@ -1179,7 +1383,7 @@ function ImagePanel({
   const started = generating || status === "ready" || Object.keys(slots).length > 0;
 
   return (
-    <section className="rounded-xl border border-line bg-surface p-3.5 sm:p-4 md:self-start">
+    <section className="md:sticky md:top-0">
       <header className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
         <SectionLabel icon={Icons.image}>Снимки</SectionLabel>
         {status === "ready" ? (
@@ -1193,32 +1397,38 @@ function ImagePanel({
         ) : null}
       </header>
 
-      {/* The three slides are always visible — a numbered empty slot reads as
-          "this is what you'll get", replacing a paragraph of explanation. */}
-      <div className="grid grid-cols-3 gap-2">
+      {/* Storefront order: the first slide is the product's main photo, so it
+          gets the hero and the other two sit under it as thumbs. Empty slots
+          stay visible — the slot IS the explanation of what you'll get. */}
+      <div className="grid grid-cols-2 gap-2">
         {IMAGE_SLOTS.map((s, i) => {
           const u = slots[s.key];
+          const hero = i === 0;
           return (
-            <div key={s.key} className="min-w-0 space-y-1.5">
+            <div key={s.key} className={cn("min-w-0 space-y-1.5", hero && "col-span-2")}>
               {u ? (
                 <a
                   href={u}
                   target="_blank"
                   rel="noreferrer"
                   title={`${s.label} — виж в нов прозорец`}
-                  className="group relative block aspect-square overflow-hidden rounded-lg border border-line bg-surface-2/40 transition-colors hover:border-brass"
+                  className={cn(
+                    "group relative block overflow-hidden rounded-lg border border-line bg-surface-2/40 transition-colors hover:border-brass",
+                    hero ? "aspect-[4/5]" : "aspect-square",
+                  )}
                 >
                   {/* Remote Storage URLs — plain <img> avoids Next/Image domain config. */}
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={u} alt={s.label} className="size-full object-cover" />
-                  <span className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-1 bg-ink/75 py-1 text-[10px] text-cream opacity-0 transition-opacity group-hover:opacity-100">
+                  <span className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-1 bg-cream/70 py-1 text-[10px] text-ink opacity-0 transition-opacity group-hover:opacity-100">
                     <Icons.external className="size-3" /> Виж
                   </span>
                 </a>
               ) : (
                 <div
                   className={cn(
-                    "flex aspect-square w-full flex-col items-center justify-center gap-1.5 rounded-lg border bg-surface-2/30",
+                    "flex w-full flex-col items-center justify-center gap-1.5 rounded-lg border bg-surface-2/30",
+                    hero ? "aspect-[4/5]" : "aspect-square",
                     generating ? "border-line" : "border-dashed border-line-strong",
                   )}
                 >
@@ -1226,7 +1436,7 @@ function ImagePanel({
                     <Icons.loader className="size-5 animate-spin text-brass" />
                   ) : (
                     <>
-                      <s.icon className="size-5 text-cream-faint/70" />
+                      <s.icon className={cn("text-cream-faint/70", hero ? "size-7" : "size-5")} />
                       <span className="text-[9.5px] uppercase tracking-[0.1em] text-cream-faint/70">
                         празно
                       </span>
@@ -1234,13 +1444,8 @@ function ImagePanel({
                   )}
                 </div>
               )}
-              <div className="text-center leading-tight">
-                <div className="truncate text-[10.5px] font-medium uppercase tracking-[0.08em] text-cream-muted">
-                  <span className="mono-num text-brass">{i + 1}</span> {s.label}
-                </div>
-                <div className="truncate text-[9.5px] text-cream-faint" title={s.hint}>
-                  {s.hint}
-                </div>
+              <div className="truncate text-center text-[10.5px] font-medium uppercase tracking-[0.08em] text-cream-muted">
+                <span className="mono-num text-brass">{i + 1}</span> {s.label}
               </div>
             </div>
           );

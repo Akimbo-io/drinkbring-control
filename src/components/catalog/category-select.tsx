@@ -57,11 +57,15 @@ export function CategorySelect({
   value,
   onChange,
   disabled,
+  className,
 }: {
   categories: CcCategory[];
   value: number;
   onChange: (id: number) => void;
   disabled?: boolean;
+  /** Restyle the trigger — the table wants a bare cell, the review drawer wants
+   *  the same filled well as the inputs beside it. */
+  className?: string;
 }) {
   const [open, setOpen] = React.useState(false);
   const [query, setQuery] = React.useState("");
@@ -117,6 +121,7 @@ export function CategorySelect({
           "hover:bg-surface-2 hover:border-line",
           "focus:outline-none focus:border-brass focus:bg-surface",
           "disabled:cursor-not-allowed disabled:opacity-50",
+          className,
           open && "border-brass bg-surface",
         )}
       >
