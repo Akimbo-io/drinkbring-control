@@ -266,21 +266,27 @@ async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null> {
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
 
-  // Product stands on a floor line high enough to leave room for its mirror.
-  const floorY = Math.round(SIZE * 0.74);
-  const targetH0 = Math.round(SIZE * 0.62);
-  const sc = targetH0 / bh;
-  let targetW = Math.round(bw * sc);
-  let th = targetH0;
-  const maxW = Math.round(SIZE * 0.78);
-  if (targetW > maxW) { const k = maxW / targetW; targetW = maxW; th = Math.round(targetH0 * k); }
+  // Size the product first — it must stay as big as it was before the mirror
+  // existed (the old slide filled 84% of the frame), so the reflection gets the
+  // leftovers rather than the product paying for it.
+  const MARGIN = Math.round(SIZE * 0.04);
+  const sc = Math.min((SIZE * 0.8) / bh, (SIZE * 0.86) / bw);
+  const th = Math.round(bh * sc);
+  const targetW = Math.round(bw * sc);
   const px = Math.round((SIZE - targetW) / 2);
-  const py = floorY - th;
+
+  // A tall bottle wants more reflection than the frame has left, so it hugs the
+  // top margin and the mirror's (already invisible) tail is clipped by the
+  // canvas edge. A wide bottle+box pair leaves slack, so centre the whole block.
+  const reflWant = Math.round(th * SCENE_REFL_LEN);
+  const py =
+    th + reflWant <= SIZE - 2 * MARGIN ? Math.round((SIZE - th - reflWant) / 2) : MARGIN;
+  const floorY = py + th;
 
   // Mirror: flip the product below the floor line and fade it out. Drawn first
   // so the upright product overlaps the seam cleanly. Same construction as the
   // glossy scene, so a bottle and its box reflect as one silhouette.
-  const reflH = Math.min(th, SIZE - floorY);
+  const reflH = Math.min(reflWant, SIZE - floorY);
   const rc = createCanvas(targetW, reflH);
   const rctx = rc.getContext("2d");
   rctx.save();
@@ -291,9 +297,10 @@ async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null> {
   rctx.drawImage(work, minX, minY, bw, bh, 0, reflH - th, targetW, th);
   rctx.restore();
   rctx.globalCompositeOperation = "destination-in";
-  const fade = rctx.createLinearGradient(0, 0, 0, reflH);
+  // Fade across the FULL intended length, so a strip clipped by the canvas edge
+  // shows the top of the real gradient instead of a compressed one.
+  const fade = rctx.createLinearGradient(0, 0, 0, reflWant);
   fade.addColorStop(0, `rgba(0,0,0,${SCENE_REFL_OP})`);
-  fade.addColorStop(SCENE_REFL_LEN, "rgba(0,0,0,0)");
   fade.addColorStop(1, "rgba(0,0,0,0)");
   rctx.fillStyle = fade;
   rctx.fillRect(0, 0, targetW, reflH);
