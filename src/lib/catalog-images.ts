@@ -331,6 +331,22 @@ export async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null>
   // everything below it. On a photo without a shadow — or on an alpha cutout —
   // the bottom row already qualifies and this is a no-op (measured 0-3px on five
   // of seven real sources; only the two images with a soft tail lost anything).
+  // Trimmed COLUMN BY COLUMN, because a cast shadow spreads sideways past the
+  // object that casts it. A whole-row cut can only find the deepest row still
+  // holding ink anywhere across the frame, so under the middle of the bottle it
+  // is right, while out at the sides — where the glass stops higher but the
+  // shadow does not — it leaves a pale wedge behind. Drawn upright, that wedge
+  // reads as a white band hugging the base, and it also drags the contact line
+  // down with it. Frina: "what is this white stuff!? its messing up the whole
+  // thing". Per column the cut follows the object's own silhouette instead.
+  //
+  // The per-column pass is GATED on the whole-frame pass having found a shadow
+  // at all, and reaches only twice as deep as that shadow measured. Both guards
+  // exist for the same reason: "pale at the bottom" only means shadow when there
+  // is a shadow. Monkey Shoulder is translucent amber with no cast shadow, and
+  // an ungated per-column cut read its own glass as one — chopping every column
+  // back to whatever dark pixel it happened to contain and shredding the bottle
+  // into vertical stripes.
   {
     const CUT = 0.3; // fraction of the way from the product's darkest ink to the key
     const rowMin = new Float32Array(h).fill(255);
@@ -349,8 +365,15 @@ export async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null>
     const cut = inkFloor + CUT * (thr - inkFloor);
     let contact = lastY;
     while (contact > 0 && rowMin[contact] > cut) contact--;
-    for (let y = contact + 1; y <= lastY; y++) {
-      for (let x = 0; x < w; x++) d[(y * w + x) * 4 + 3] = 0;
+    const band = 2 * (lastY - contact);
+    for (let x = 0; x < w; x++) {
+      let colContact = contact;
+      for (let y = contact; band > 0 && y > contact - band && y >= 0; y--) {
+        const i = (y * w + x) * 4;
+        if (d[i + 3] <= 12) continue;
+        if (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2] <= cut) { colContact = y; break; }
+      }
+      for (let y = colContact + 1; y < h; y++) d[(y * w + x) * 4 + 3] = 0;
     }
   }
 
