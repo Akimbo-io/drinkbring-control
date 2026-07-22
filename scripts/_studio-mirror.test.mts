@@ -166,20 +166,26 @@ test("mirror butts against the base — no white sliver at the seam", async () =
   assert.ok(gap <= 1, `expected the mirror flush to the base, found a ${gap}px gap`);
 });
 
-test("the mirror runs from the base guide to the frame edge", async () => {
+test("the mirror's length is set by the bottle, not by the leftover canvas", async () => {
   // Two bugs this pins. First: the product was centred and the reflection took
   // whatever white space was left over, so its length rode on the bottle's aspect
-  // ratio. Second, subtler: the fade ran over the DRAWN length, so squeezing the
+  // ratio. Second, subtler: the decay ran over the DRAWN length, so squeezing the
   // space made the mirror steeper instead of shorter and it died a few pixels
-  // below the base. The shop's own images are still visibly inked where the
-  // canvas cuts them off, so ours must reach the bottom of the frame too.
-  const out = await composeCleanStudio(syntheticBottle());
-  assert.ok(out);
-  const { base, inkBottom } = await metrics(out);
-  assert.ok(
-    inkBottom >= SIZE - 6,
-    `reflection should reach the frame edge (y=${SIZE}); base at ${base}, ink stops at ${inkBottom}`,
-  );
+  // below the base.
+  //
+  // The target comes off the shop's own Le Contesse image: its reflection is
+  // still faintly inked ~10% of the bottle's height below the contact line, and
+  // gone by ~11%. Ours has to land there from any source shape.
+  for (const frameH of [600, 900, 1400]) {
+    const out = await composeCleanStudio(syntheticBottle(frameH));
+    assert.ok(out, `${frameH}px source should compose`);
+    const { height, reflection } = await metrics(out);
+    const ratio = reflection / height;
+    assert.ok(
+      ratio > 0.07 && ratio < 0.14,
+      `${frameH}px source: reflection is ${(ratio * 100).toFixed(1)}% of the bottle, want ~10%`,
+    );
+  }
 });
 
 test("a transparent-background cutout is a valid source", async () => {
@@ -240,6 +246,47 @@ test("a source that is not on a light background is refused", async () => {
   assert.equal(await composeCleanStudio(c.toBuffer("image/png")), null);
 });
 
+test("a baked-in ground shadow is trimmed, not treated as part of the bottle", async () => {
+  // Frina, on the Le Contesse Prosecco: "theres like 2 shadows some gap".
+  // Stock photos routinely stand the bottle on white with a soft cast shadow
+  // under it. Grey is not near-white, so the border flood cannot reach it and it
+  // survived as part of the product — which put the bounding box, the base guide
+  // and the mirror axis 62 source px (measured) below the bottle's real contact
+  // point. The slide then showed the original shadow, a white gap, and a
+  // detached reflection of both.
+  const W = 400;
+  const H = 900;
+  const BASE_Y = 700;
+  const c = createCanvas(W, H);
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = "#20402a";
+  ctx.fillRect(150, 100, 100, BASE_Y - 100);
+  // 60px of soft cast shadow fading grey → white, exactly what the flood leaves.
+  for (let k = 1; k <= 60; k++) {
+    const lum = Math.round(140 + (229 - 140) * (k / 60));
+    ctx.fillStyle = `rgb(${lum},${lum},${lum})`;
+    ctx.fillRect(150 - Math.round(k / 3), BASE_Y + k - 1, 100 + 2 * Math.round(k / 3), 1);
+  }
+
+  const out = await composeCleanStudio(c.toBuffer("image/png"));
+  assert.ok(out, "should compose");
+  const m = await metrics(out!);
+
+  // The bottle's own base stands on the guide — not the shadow's bottom, which
+  // would push the glass a shadow's worth higher up the frame.
+  const guide = Math.round(SIZE * BASE);
+  assert.ok(
+    Math.abs(m.base - guide) <= 6,
+    `base at ${m.base}, guide at ${guide} — the shadow is still being measured as product`,
+  );
+  // And one reflection butting against it, not a gap plus a second shadow.
+  const runs = await inkRuns(out!);
+  const gap = runs.length > 1 ? runs[1][0] - runs[0][1] - 1 : 0;
+  assert.ok(gap <= 1, `reflection detached from the base by ${gap}px`);
+});
+
 test("the reflection is a true flip, not sheared column by column", async () => {
   // The defect this pins, in Frina's words: ours was "just some curved shape"
   // where the shop's is a clean mirror. The cause was mirroring each COLUMN about
@@ -253,19 +300,20 @@ test("the reflection is a true flip, not sheared column by column", async () => 
   // mirroring reflects the stripe to two different heights; a per-object flip
   // keeps it one straight line.
   //
-  // The stripe has to sit within the reflected band, which is only the bottom
-  // ~50 source px here — the mirror is short by design.
+  // The stripe has to sit inside the part of the reflection that is still
+  // legible, which the shop-matched decay puts within ~5% of the object's height
+  // above its base — hence the tall frame: 48px above a 1100px object.
   const W = 400;
-  const H = 600;
+  const H = 1400;
   const c = createCanvas(W, H);
   const ctx = c.getContext("2d");
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, W, H);
   ctx.fillStyle = "#21402b";
-  ctx.fillRect(150, 100, 50, 400); // left half, base y=500
-  ctx.fillRect(200, 100, 50, 380); // right half, base y=480
+  ctx.fillRect(50, 100, 150, 1100); // left half, base y=1200
+  ctx.fillRect(200, 100, 150, 1080); // right half, base y=1180
   ctx.fillStyle = "#d62b1f"; // straight marker stripe, on both halves
-  ctx.fillRect(150, 452, 100, 14);
+  ctx.fillRect(50, 1152, 300, 14);
 
   const out = await composeCleanStudio(c.toBuffer("image/png"));
   assert.ok(out, "should compose");
