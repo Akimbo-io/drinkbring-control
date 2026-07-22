@@ -122,13 +122,17 @@ database, 2026-07-22:
 `strict_word_similarity` (db/051). So cyrillic is fine for mapped brands, but
 **a typo finds nothing.**
 
-**Decision: ship ILIKE + alias expansion as-is.** It already exists and is
-correct for the realistic case — Frina types a real bottle name off an invoice.
-Typo tolerance is one `db/052` away (pg_trgm is already enabled by db/051, so
-it is a GIN index on `products.name` plus an RPC mirroring
-`competitor_offers_search`), but it is not built speculatively. If typo misses
-show up in real use that is the upgrade, and it should carry a `ponytail:`
-comment naming the ceiling.
+**Decision (Nikola, 2026-07-22): close the gap on day one.** The panels sit one
+above the other, so a typo that finds 150 competitor offers and 0 of our own
+products reads as a broken feature, not as a subtlety.
+
+`db/052` mirrors `db/051` for `public.products`: pg_trgm is already enabled, so
+it is one GIN index on `products.name` plus a `products_search` RPC gating on
+`strict_word_similarity` at the same calibrated 0.4 threshold. The RPC returns
+`setof public.products` rather than a hand-declared column list, so its shape
+can never drift from the table. The route keeps the old ILIKE path as a fallback
+for any environment where the migration has not been applied — a stricter search
+beats a 500.
 
 Fuzzy matching would **not** fix `тюлламор` — cyrillic↔latin is an alias
 problem, not a similarity one. That gap is shared with the competitor panel and
@@ -255,14 +259,15 @@ training mode exactly like the text push.
 
 | Area | New | Modified | Reused untouched |
 |---|---|---|---|
-| Product search | `components/catalog/product-lookup.tsx` | `api/products/search/route.ts` (+`cloudcart_id`), `catalog/page.tsx` (mount) | entire search backend + alias map |
+| Product search | `components/catalog/product-lookup.tsx`, `lib/product-search-query.ts`, `db/052_products_trgm_search.sql` | `api/products/search/route.ts` (+`cloudcart_id`, fuzzy), `catalog/page.tsx` (mount) | alias map, `getProducts` |
 | Un-enriched products | — | `api/cloudcart/push/preview/route.ts` (drop the 409) | — |
 | Photo picker | `api/catalog/image-candidates/route.ts` | `lib/image-search.ts` (+1 export) | all three search engines |
 | Generate | — | `push-modal.tsx` | **the whole image pipeline** |
 | Push images | — | `api/cloudcart/push/commit/route.ts`, `lib/cloudcart.ts` (+2 fns) | `attachProductImages` |
 
-Three new files. Everything else wires existing, working code to a flow that
-could not reach it.
+Five new files, three of them small (a migration, a pure query helper, one
+route). Everything else wires existing, working code to a flow that could not
+reach it.
 
 **„Провери цени при конкуренти" is not touched.** Verified working against the
 live RPC on 2026-07-22 (`macallan` → 150 offers, `makalan` → 150 offers,
