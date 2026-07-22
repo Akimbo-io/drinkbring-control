@@ -214,22 +214,31 @@ type LogoAnalysis = {
   sy: number;
   sw: number;
   sh: number;
-  /** Plate colour to fill behind the logo. */
-  bg: string;
-  /** True when the plate is dark (badge then gets a light coaster). */
-  darkBg: boolean;
+  /** False when this logo cannot sit on a white plate (see analyzeLogo). */
+  onWhite: boolean;
 };
 
 /**
- * Decide how to present a logo so the slide never looks boxy or blank:
- *  1. Trim a uniform border (a white margin around a dark plate, or transparent
- *     padding) so a framed logo doesn't float in a card.
- *  2. Pick the plate colour from the trimmed logo's DOMINANT colour — dark plate
- *     logos (Jack Daniel's white-on-charcoal) get a charcoal slide they melt
- *     into, light logos get a white slide. Mostly-transparent logos pick white or
- *     charcoal by ink luminance so light marks don't vanish.
- * Single corner samples were unreliable (a thin white margin reads as "white
- * background"), so we use the bounding box + a colour histogram instead.
+ * Decide whether a fetched logo can be used at all, and where to crop it.
+ *
+ * The plate is ALWAYS white. It used to be picked from the logo's own dominant
+ * colour, on the theory that a dark-plate logo should melt into a dark slide.
+ * In practice that made the Марка tile a lottery: one product came back on
+ * white, the next on charcoal, the next on whatever colour a scraped crop
+ * happened to be. Tagaro shipped as a small white label box marooned on a black
+ * square, because the file was not a logo at all but a photo of a label on a
+ * dark card, and its dominant colour was the card.
+ *
+ * So the rule is now one rule: every brand slide is on white. A logo that can't
+ * read on white (a white-on-transparent wordmark, or an opaque crop carrying its
+ * own coloured background) is REFUSED here, and generateBrandSlide falls through
+ * to the gpt-image-2 path, which redraws the real mark centred on clean white.
+ * A consistent set beats an occasionally-cheaper slide.
+ *
+ * Step 1 is unchanged: trim a uniform border (white margin or transparent
+ * padding) so a framed logo doesn't float in a card. Single corner samples were
+ * unreliable (a thin white margin reads as "white background"), so we use the
+ * bounding box + a colour histogram.
  */
 function analyzeLogo(logo: import("@napi-rs/canvas").Image): LogoAnalysis {
   const w = logo.width;
@@ -269,8 +278,8 @@ function analyzeLogo(logo: import("@napi-rs/canvas").Image): LogoAnalysis {
     }
   }
   if (maxX < 0) {
-    // Whole image is the border colour — nothing to trim, treat as white plate.
-    return { sx: 0, sy: 0, sw: w, sh: h, bg: "#ffffff", darkBg: false };
+    // Whole image is one flat colour — there is no mark in here to show.
+    return { sx: 0, sy: 0, sw: w, sh: h, onWhite: false };
   }
   const pad = Math.round(Math.min(w, h) * 0.015);
   const sx = Math.max(0, minX - pad);
@@ -294,17 +303,16 @@ function analyzeLogo(logo: import("@napi-rs/canvas").Image): LogoAnalysis {
   }
 
   if (transparentBorder) {
-    // Transparent logo: the "background" is empty, so the ink IS the content —
-    // contrast it (never match it, or the mark vanishes). White plate for dark
-    // ink (Absolut blue), charcoal plate for light ink.
+    // Transparent logo: the "background" is empty, so the ink IS the content.
+    // Dark ink (Absolut blue, Jack Daniel's black) reads on white. Light ink is
+    // a wordmark drawn to sit on a dark plate, and would vanish — refuse it.
     const inkLum = opaque ? inkLumSum / opaque : 0;
-    return inkLum > 140
-      ? { sx, sy, sw, sh, bg: "#15171c", darkBg: true }
-      : { sx, sy, sw, sh, bg: "#ffffff", darkBg: false };
+    return { sx, sy, sw, sh, onWhite: inkLum <= 140 };
   }
 
-  // Opaque logo: match the baked-in plate (its dominant colour) so the logo melts
-  // into the slide instead of sitting in a card. Charcoal plate → dark slide.
+  // Opaque logo: it carries its own baked-in background, and only a near-white
+  // one blends into the plate. Anything else (Tagaro's black card, a coloured
+  // banner, a photo crop) would show as a box floating on the slide.
   let bestK = -1;
   let bestC = 0;
   for (const [k, c] of hist) {
@@ -316,7 +324,8 @@ function analyzeLogo(logo: import("@napi-rs/canvas").Image): LogoAnalysis {
   const R = ((bestK >> 10) & 31) << 3;
   const G = ((bestK >> 5) & 31) << 3;
   const B = (bestK & 31) << 3;
-  return { sx, sy, sw, sh, bg: `rgb(${R},${G},${B})`, darkBg: lumRGB(R, G, B) < 110 };
+  const nearWhite = R >= 232 && G >= 232 && B >= 232;
+  return { sx, sy, sw, sh, onWhite: nearWhite && bestC / Math.max(1, opaque) >= 0.25 };
 }
 
 /**
