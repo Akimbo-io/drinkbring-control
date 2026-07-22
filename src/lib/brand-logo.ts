@@ -365,13 +365,65 @@ function looksLikeCheckerboard(logo: import("@napi-rs/canvas").Image): boolean {
   return white / total > 0.12 && grey / total > 0.04;
 }
 
+/**
+ * Key a baked-in transparency checkerboard back out to real alpha.
+ *
+ * A flattened preview is not a bad logo, it is a good logo with the wrong
+ * background — Bombay Sapphire's is the official navy-and-gem wordmark, saved
+ * as flat RGB with the checker squares as actual pixels. Throwing it away sent
+ * the product to the PAID gpt-image-2 tier for no reason.
+ *
+ * The checker is exactly two neutral tones, so key those two and nothing else.
+ * Keying every light neutral would eat a white counter inside a letter, or a
+ * white-on-dark mark entirely; a tolerance around the two measured tones will
+ * not. Anything left is the mark, and the transparent branch of analyzeLogo
+ * then plates it correctly (white behind dark ink, charcoal behind light).
+ *
+ * Applied globally rather than flooded from the border on purpose: the checker
+ * also fills the enclosed counters of B, O, A, P, R, which a border flood can
+ * never reach.
+ */
+function stripCheckerboard(logo: import("@napi-rs/canvas").Image): Buffer {
+  const w = logo.width;
+  const h = logo.height;
+  const c = createCanvas(w, h);
+  const cctx = c.getContext("2d");
+  cctx.drawImage(logo, 0, 0);
+  const img = cctx.getImageData(0, 0, w, h);
+  const d = img.data;
+
+  // The two dominant neutral-light tones ARE the checker.
+  const hist = new Map<number, number>();
+  for (let i = 0; i + 3 < d.length; i += 4) {
+    if (d[i + 3] < 250) continue;
+    const mx = Math.max(d[i], d[i + 1], d[i + 2]);
+    const mn = Math.min(d[i], d[i + 1], d[i + 2]);
+    if (mx - mn > 14 || mn < 180) continue;
+    const k = (d[i] >> 2) << 2;
+    hist.set(k, (hist.get(k) ?? 0) + 1);
+  }
+  const tones = [...hist.entries()].sort((a, b) => b[1] - a[1]).slice(0, 2).map(([k]) => k);
+  if (!tones.length) return c.toBuffer("image/png");
+
+  const TOL = 10;
+  for (let i = 0; i + 3 < d.length; i += 4) {
+    if (d[i + 3] < 250) continue;
+    const mx = Math.max(d[i], d[i + 1], d[i + 2]);
+    const mn = Math.min(d[i], d[i + 1], d[i + 2]);
+    if (mx - mn > 14) continue;
+    if (tones.some((t) => Math.abs(d[i] - t) <= TOL)) d[i + 3] = 0;
+  }
+  cctx.putImageData(img, 0, 0);
+  return c.toBuffer("image/png");
+}
+
 export async function composeBrandSlide(logoBuf: Buffer): Promise<Buffer> {
   const SIZE = 1024;
   const canvas = createCanvas(SIZE, SIZE);
   const ctx = canvas.getContext("2d");
 
-  const logo = await loadImage(sanitizePngForCanvas(logoBuf));
-  if (looksLikeCheckerboard(logo)) throw new Error("CHECKERBOARD");
+  let logo = await loadImage(sanitizePngForCanvas(logoBuf));
+  if (looksLikeCheckerboard(logo)) logo = await loadImage(stripCheckerboard(logo));
 
   // Trim + plate colour so light/dark/opaque/transparent logos all look
   // intentional instead of boxy or invisible.
@@ -381,10 +433,15 @@ export async function composeBrandSlide(logoBuf: Buffer): Promise<Buffer> {
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, SIZE, SIZE);
 
-  // Fit the TRIMMED logo inside ~62% × 48% of the canvas, preserving aspect
-  // ratio. Wide wordmarks hit the width cap; tall marks hit the height cap.
-  // Either way the badge corner stays clear.
-  const maxW = SIZE * 0.62;
+  // Fit the TRIMMED logo inside the canvas, preserving aspect ratio. Wide
+  // wordmarks hit the width cap; tall marks hit the height cap.
+  //
+  // The width cap is generous because a wordmark has no other way to fill a
+  // square. Bombay Sapphire's is 5.6:1, so at the old 62% it rendered 635px
+  // wide and 113px tall — a thin strip marooned in the middle of 1024px of
+  // white. The height cap is what keeps a tall mark from crowding the frame,
+  // and it is unchanged.
+  const maxW = SIZE * 0.78;
   const maxH = SIZE * 0.48;
   const scale = Math.min(maxW / sw, maxH / sh);
   const w = sw * scale;
