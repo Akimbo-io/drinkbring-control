@@ -139,18 +139,18 @@ try {
   // description. Clearing must NOT leave a "" that claims to be hand-written
   // while create quietly ships the derived meta.
   const seoInput = page.locator('label:has-text("SEO описание") input');
-  const seoNote = () => page.locator('text=/Ръчно написано|Следва описанието/').first().textContent();
-  await seoInput.fill("Ръчно написан SEO текст");
+  const seoNote = () => page.locator('text=/Собствен текст|Автоматично от описанието/').first().textContent();
+  await seoInput.fill("Собствен SEO текст за теста");
   const custom = await seoNote();
   await seoInput.fill("");
   await page.waitForTimeout(200);
   const cleared = await seoInput.inputValue();
   const clearedNote = await seoNote();
   const seoOk =
-    custom.includes("Ръчно") && clearedNote.includes("Следва") && cleared === fields.seo;
+    custom.includes("Собствен") && clearedNote.includes("Автоматично") && cleared === fields.seo;
   console.log(
     seoOk
-      ? "✅ SEO field: custom → „Ръчно написано“, cleared → back to the description"
+      ? "✅ SEO field: custom → „Собствен текст“, cleared → back to the description"
       : `❌ SEO round-trip broken: custom="${custom}" cleared="${clearedNote}" value="${cleared.slice(0, 40)}"`,
   );
   if (!seoOk) process.exitCode = 1;

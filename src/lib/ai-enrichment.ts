@@ -48,7 +48,9 @@ const SYSTEM_PROMPT = `Ти си експерт-дегустатор и опит
 ФОРМАТ НА ОТГОВОРА:
 Първият ред е ВИНАГИ подзаглавие във вида:
 ПОДЗАГЛАВИЕ: <категорийна дума> <име на продукта на кирилица> <обем> <алкохолен процент>
-След него остави празен ред и напиши описанието.
+Вторият ред е ВИНАГИ SEO описание във вида:
+SEO: <мета описанието за Google>
+След тях остави празен ред и напиши описанието.
 
 ПРАВИЛА ЗА ПОДЗАГЛАВИЕТО (то се показва под заглавието на продуктовата страница):
 - Транслитерирай латинското име на кирилица по звучене, така че да се чете като дума (Aberlour → Аберлор, Glenfiddich → Гленфидих, Passion → Пешън). Самостоятелни числа за възраст/година и обозначения като VSOP, XO остават както са (Glenfiddich 12 → Гленфидих 12 г.). Но когато цифра е част от името и се чете като дума, я предай по звучене (2nite → Тунайт, а не 2найт).
@@ -56,6 +58,16 @@ const SYSTEM_PROMPT = `Ти си експерт-дегустатор и опит
 - Обемът във вида „700 мл“ или „1 л“ и процентът във вида „40%“ — САМО ако присъстват в подадените данни (име, спецификации, описание). Никога не ги измисляй; липсват ли, просто ги пропусни.
 - Един ред, до 100 знака, без HTML, без точка накрая, без удивителни.
 - Примери: „Уиски Гленфарклас Пешън Шери Каск 700 мл 46%“, „Водка Пепеша Томи Гън 1 л 40%“.
+
+ПРАВИЛА ЗА SEO ОПИСАНИЕТО (то е мета описанието, което Google показва под линка в резултатите):
+- 130–155 знака. НИКОГА над 155, защото Google го отрязва по средата.
+- Едно или две ЦЕЛИ изречения. Никога не завършва с многоточие или отрязана дума.
+- Първите 60 знака носят това, което човекът е търсил: името на продукта и категорийната фраза („сухо бяло вино“, „шотландско уиски“). Тях ги вижда и на телефон.
+- Следва КОНКРЕТИКА, която отличава продукта от съседния в резултатите: сорт, регион, обем, процент, вкусов маркер. Само стойности от подадените данни.
+- Завършва с осезаема причина за клик: с какво се пие, за какъв повод, или към какво ястие върви. Без „Купи сега“, без цена, без името на магазина.
+- Без поетични отклонения (география, история, метафори) — в 155 знака те изяждат мястото на търсената информация.
+- Ако липсват данни за обем или процент, просто ги пропусни. Не измисляй.
+- Примери за добър тон: „Сухо бяло вино Пино Гриджо от Пулия, 750 мл. Свежо, с нос на бяло цвете и цитрус. Върви с риба, морски дарове и лека паста.“
 
 СТРУКТУРА НА ОПИСАНИЕТО (3–4 къси абзаца, разделени с празен ред; 150–250 думи общо):
 1. Водещ абзац: какво е продуктът и за кого е. Първото изречение съдържа името на продукта (без обема/процента) и категорията с естествени думи (напр. „руска водка“, „шотландско уиски“). Без рекламен патос.
@@ -76,7 +88,7 @@ SEO ПРАВИЛА:
 - Без дълго тире (—). Свързвай изреченията със запетая или скоби.
 - Без клишета: „синоним на изисканост“, „истински ценители“, „неподражаем“, „идеалният избор“, „в днешния забързан свят“.
 
-Връщай само реда ПОДЗАГЛАВИЕ, празен ред и текста на описанието — без обяснения, без други префикси, без markdown.`;
+Връщай само реда ПОДЗАГЛАВИЕ, реда SEO, празен ред и текста на описанието — без обяснения, без други префикси, без markdown.`;
 
 function buildUserPrompt(p: EnrichInput): string {
   const lines = [
@@ -149,6 +161,10 @@ export type AiProductCopy = {
   /** Shop-convention subheading (CloudCart short_description), or null when
    *  the model skipped the marker line — callers treat it as optional. */
   subheading: string | null;
+  /** Purpose-written meta description (CloudCart seo_description), or null when
+   *  the model skipped the marker line. Null makes the caller fall back to
+   *  truncating the body copy, which is what the field did before it existed. */
+  seoDescription: string | null;
 };
 
 /**
@@ -168,19 +184,58 @@ export function normalizeSubheading(s: string | null | undefined): string | null
   return line.length > 120 ? line.slice(0, 120).trimEnd() : line;
 }
 
+/**
+ * Squeeze a generated meta description into something Google will show whole.
+ * Same shape as normalizeSubheading, different ceiling: 160 is the hard limit,
+ * and a value that overshoots is cut back to a SENTENCE rather than ellipsised,
+ * because a meta that trails off mid-thought is what we're fixing here.
+ */
+export function normalizeSeoDescription(s: string | null | undefined): string | null {
+  const line = s
+    ?.replace(/<[^>]*>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!line) return null;
+  if (line.length <= 160) return line;
+  // Prefer the last sentence that fits; fall back to a word boundary.
+  const head = line.slice(0, 160);
+  const lastStop = Math.max(head.lastIndexOf(". "), head.lastIndexOf("! "), head.lastIndexOf("? "));
+  if (lastStop > 80) return head.slice(0, lastStop + 1).trim();
+  const lastSpace = head.lastIndexOf(" ");
+  return (lastSpace > 80 ? head.slice(0, lastSpace) : head).replace(/[\s.,;:!?-]+$/, "").trim();
+}
+
 const SUBHEADING_MARKER = /^ПОДЗАГЛАВИЕ:\s*(.*)$/iu;
+const SEO_MARKER = /^SEO:\s*(.*)$/iu;
 
 export async function generateAiDescription(p: EnrichInput): Promise<AiProductCopy> {
   const text = stripEmDashes(
     await callClaude({ system: SYSTEM_PROMPT, user: buildUserPrompt(p), model: MODEL }),
   ).trim();
+
+  // Peel the marker lines off the top, in order, each one optional. A missing
+  // marker must never eat the description, so only a LINE THAT MATCHES is
+  // consumed; anything else ends the header and starts the body.
   const lines = text.split("\n");
-  const m = SUBHEADING_MARKER.exec(lines[0]?.trim() ?? "");
-  if (!m) return { description: text, subheading: null };
-  return {
-    description: lines.slice(1).join("\n").trim(),
-    subheading: normalizeSubheading(m[1]),
-  };
+  let i = 0;
+  let subheading: string | null = null;
+  let seoDescription: string | null = null;
+  for (; i < lines.length && i < 2; i++) {
+    const line = lines[i]?.trim() ?? "";
+    const sub = SUBHEADING_MARKER.exec(line);
+    if (sub) {
+      subheading = normalizeSubheading(sub[1]);
+      continue;
+    }
+    const seo = SEO_MARKER.exec(line);
+    if (seo) {
+      seoDescription = normalizeSeoDescription(seo[1]);
+      continue;
+    }
+    break;
+  }
+
+  return { description: lines.slice(i).join("\n").trim(), subheading, seoDescription };
 }
 
 /* ---------------------------------------------------------------------------

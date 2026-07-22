@@ -63,7 +63,7 @@ type ProductPayload = {
    *  fed to the AI as its fact source so wine copy stays accurate. */
   specs?: string | null;
   /** Generated slide URLs to attach as product photos, in display order
-   *  ([clean, scene, brand]). The first becomes the product's main image. */
+   *  ([clean, brand, scene]). The first becomes the product's main image. */
   images?: string[] | null;
 };
 
@@ -89,7 +89,7 @@ export async function POST(req: Request) {
     if (!gate.ok) return insufficientCredits(gate);
     try {
       const keywords = await mineProductKeywords(p.name, null, p.category ?? null);
-      const { description, subheading } = await generateAiDescription({
+      const { description, subheading, seoDescription } = await generateAiDescription({
         name: p.name,
         category: p.category ?? null,
         brand_name: null,
@@ -112,7 +112,7 @@ export async function POST(req: Request) {
         entityType: "product",
         entityLabel: p.name,
       });
-      return json({ description, subheading });
+      return json({ description, subheading, seoDescription });
     } catch (e) {
       return json({ error: (e as Error).message }, 502);
     }

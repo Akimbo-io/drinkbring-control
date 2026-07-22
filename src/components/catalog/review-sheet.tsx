@@ -240,6 +240,7 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
         const data = (await res.json().catch(() => ({}))) as {
           description?: string;
           subheading?: string | null;
+          seoDescription?: string | null;
           error?: string;
         };
         if (!res.ok || !data.description) throw new Error(data.error || `HTTP ${res.status}`);
@@ -249,6 +250,9 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
           // Regenerating overwrites a hand-typed subheading too — the pair is
           // written together, and the field stays editable afterwards.
           subheading: data.subheading ?? "",
+          // undefined keeps the old behaviour (truncate the body copy) for the
+          // rare answer with no SEO marker line.
+          seoDescription: data.seoDescription ?? undefined,
         });
       } catch (e) {
         patchRow(id, { status: "error", error: (e as Error).message });
@@ -343,10 +347,11 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
       const queue = state?.rows.filter((r) => r.status !== "created") ?? [];
       const nextId = queue[queue.findIndex((r) => r.id === id) + 1]?.id ?? null;
       patchRow(id, { status: "creating", error: undefined });
-      // Generated slides to attach as product photos: clean (→ main), scene,
-      // brand. Fall back to the legacy flat urls array for older rows.
+      // Generated slides to attach as product photos: clean (→ main), brand,
+      // scene — same order as IMAGE_SLOTS, which is what the operator sees.
+      // Fall back to the legacy flat urls array for older rows.
       const slots = row.imageSlots ?? {};
-      let images = [slots.clean, slots.scene, slots.brand].filter(
+      let images = [slots.clean, slots.brand, slots.scene].filter(
         (u): u is string => typeof u === "string" && u.length > 0,
       );
       if (images.length === 0 && Array.isArray(row.imageUrls)) {
@@ -1088,7 +1093,7 @@ function ProductPanel({
                 </Field>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[10.5px] text-cream-faint">
-                    {seoIsCustom ? "Ръчно написано." : "Следва описанието автоматично."}
+                    {seoIsCustom ? "Собствен текст." : "Автоматично от описанието."}
                   </span>
                   <span className="flex items-center gap-3">
                     {seoIsCustom ? (
@@ -1355,8 +1360,8 @@ const IMAGE_SLOTS: {
   icon: React.ComponentType<{ className?: string }>;
 }[] = [
   { key: "clean", label: "Студио", icon: Icons.wine },
-  { key: "scene", label: "Сцена", icon: Icons.image },
   { key: "brand", label: "Марка", icon: Icons.stamp },
+  { key: "scene", label: "Сцена", icon: Icons.image },
 ];
 
 function ImagePanel({
