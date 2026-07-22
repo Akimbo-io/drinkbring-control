@@ -114,6 +114,11 @@ const STUDIO_REFL_OP = Math.min(1, num(process.env.CATALOG_STUDIO_REFL_OP, 0.88)
  *  loses ~63% of its strength over this distance. Both fitted to the shop's own
  *  image — see the sampled curve at the alpha line below. */
 const STUDIO_REFL_LEN = Math.min(0.99, num(process.env.CATALOG_STUDIO_REFL_LEN, 0.03));
+/** Skip this much of the bottle's height at the base before reflecting, so a lit
+ *  base rim or a glass punt does not mirror into a bright blob under the
+ *  product. The skipped rows land behind the bottle, so the frame loses nothing.
+ *  0 reflects from the contact line up. */
+const STUDIO_REFL_SKIP = Math.min(0.5, Math.max(0, Number(process.env.CATALOG_STUDIO_REFL_SKIP) || 0.04));
 
 const LOGO_PATH = path.join(process.cwd(), "public/brand/drinkbring-logo.png");
 
@@ -523,6 +528,8 @@ export async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null>
   // Tuck the reflection a couple of pixels under the base; the product is drawn
   // on top afterwards, so the overlap is hidden and no pale sliver survives.
   const tuck = Math.max(1, Math.round(SIZE * 0.004 / sc));
+  // How far up the bottle the reflection starts, in source rows.
+  const skip = Math.round(bh * STUDIO_REFL_SKIP);
 
   const rc = createCanvas(bw, bh + reflSrcH);
   const rctx = rc.getContext("2d");
@@ -543,10 +550,15 @@ export async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null>
       if (blobBase[blob] < solidMaxY - Math.round(bh * 0.25)) continue;
       const axis = colBottom[x];
       const k = axis - y; // height above this column's own contact point
-      if (k < 0 || k >= reflSrcH) continue;
+      if (k < skip || k - skip >= reflSrcH) continue;
       const si = p * 4;
       if (d[si + 3] === 0) continue;
-      const dySrc = axis + k - tuck; // where it lands, still in source rows
+      // SKIP starts the reflection further up the bottle. The bottom of a base
+      // often carries a lit rim or the glass punt catching studio light, and
+      // mirroring that puts a bright blob right under the product. Skipped rows
+      // land above the contact line, which is behind the product, so nothing is
+      // lost from the frame — it just begins with cleaner glass.
+      const dySrc = axis + (k - skip) - tuck; // where it lands, still in source rows
       const dy = dySrc - minY + 1;
       if (dy < 0 || dy >= bh + reflSrcH) continue;
       const di = (dy * bw + (x - minX)) * 4;
@@ -569,8 +581,20 @@ export async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null>
       // exponential though — 0.88·e^(-u/0.03) sits within a few percent of every
       // sample above — and one decay constant replaces the old peak-plus-clamp
       // pair, so the frame edge no longer has any say in how the mirror looks.
+      //
+      // The window is what stops the frame edge SLICING the reflection. An
+      // exponential never actually reaches zero, so at a longer REFL_LEN the
+      // last drawn row still carried visible ink and the mirror ended on a hard
+      // horizontal line across the bottom of the slide. In the shop's editor the
+      // flipped layer simply runs off the canvas, which no one sees because it
+      // is already faint there; here the canvas IS the output, so the tail has
+      // to be taken to zero on purpose. It only bites when the decay has not
+      // finished on its own — at the default REFL_LEN this changes nothing.
       const depth = dySrc - axis; // how far below this column's contact it landed
-      rd[di + 3] = Math.round(d[si + 3] * STUDIO_REFL_OP * Math.exp(-depth / fadeH));
+      const window = Math.max(0, 1 - depth / reflSrcH);
+      rd[di + 3] = Math.round(
+        d[si + 3] * STUDIO_REFL_OP * Math.exp(-depth / fadeH) * window,
+      );
     }
   }
   rctx.putImageData(rimg, 0, 0);

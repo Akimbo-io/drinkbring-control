@@ -5,18 +5,30 @@ import { sanitizePngForCanvas } from "../src/lib/png-sanitize";
 
 const SRC: Record<string, string> = {
   monkeyBefore: ".out/lv-0.png",
-  monkeyAfter: ".out/final-f1.png",
+  monkeyAfter: ".out/N-f1.png",
   proseccoBefore: ".out/images/proseko-le-contesse-prosecco-doc-extra-dry-1500ml-11/1-studio.png",
-  proseccoAfter: ".out/final-f3.png",
-  balthazar: ".out/final-f2.png",
-  kamenitza: ".out/final-f4.png",
+  proseccoAfter: ".out/N-f3.png",
+  balthazar: ".out/N-f2.png",
+  kamenitza: ".out/N-f4.png",
   brandClean: ".out/images/bio-balthazar-grenache-noir/2-brand.png",
   houseRef: ".out/src/house-prosecco.png",
-  mirA: ".out/nm-0.40.png",
-  mirB: ".out/nm-0.55.png",
-  mirC: ".out/nm-0.70.png",
+  srcRaw: ".out/src/f3.img",
+  mirOld: ".out/nm-0.55.png",
   vidFrame: ".out/vid/mir06.png",
-  mirOld: ".out/op-0.60.png",
+  // Contact zone, all three at the same scale on the bottle.
+  zoomOld: ".out/Z-old.png",
+  zoomNew: ".out/Z-new.png",
+  zoomHouse: ".out/Z-house.png",
+  houseZoom: '.out/W-house.png',
+  vAf1: '.out/WA-f1.png',
+  vAf3: '.out/WA-f3.png',
+  vAf4: '.out/WA-f4.png',
+  vBf1: '.out/WB-f1.png',
+  vBf3: '.out/WB-f3.png',
+  vBf4: '.out/WB-f4.png',
+  vCf1: '.out/WC-f1.png',
+  vCf3: '.out/WC-f3.png',
+  vCf4: '.out/WC-f4.png',
 };
 
 const W = 1000;
