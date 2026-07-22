@@ -87,16 +87,29 @@ const SCENE_REFL_LEN = Math.min(0.99, num(process.env.CATALOG_SCENE_REFL_LEN, 0.
  * the glossy SCENE wants on its dark floor — hence separate constants from the
  * SCENE_* pair above.
  *
- * FIT is the share of the frame taken by the bottle AND its reflection together.
- * REFL_LEN is the GEOMETRIC length; the linear fade dies into white before its
- * last row, so 0.08 renders as ~3.5% of visible mirror. Measured the same way as
- * the shop images above, 0.89/0.08 reproduces them: bottle 84.9% (theirs 84.9%),
- * mirror 3.5% (theirs 4.7%).
- * Tunable without a deploy: CATALOG_STUDIO_FIT / _REFL_OP / _REFL_LEN.
+ * TOP/BASE are the two guide lines the designer rules on the canvas before
+ * placing anything (visible in the shop's own screen recording). Re-measured on
+ * two live images with different aspect ratios, they agree to within 1%:
+ *
+ *              bottle top   bottle base
+ *   Monkey        7.9%         95.1%
+ *   Contesse      8.4%         94.1%
+ *
+ * REFL_LEN is the GEOMETRIC length of the flip; the linear fade dies into white
+ * well before its last row, so the VISIBLE mirror is roughly a quarter of it.
+ * 0.18 renders as 4.9% of bottle height against the house's 6.6%, with a decay
+ * curve that matches almost exactly (contact 54 vs 53, midpoint 20 vs 19).
+ *
+ * Tunable without a deploy: CATALOG_STUDIO_TOP / _BASE / _MAXW / _REFL_OP /
+ * _REFL_LEN.
  */
-const STUDIO_FIT = Math.min(0.99, num(process.env.CATALOG_STUDIO_FIT, 0.89));
-const STUDIO_REFL_OP = Math.min(1, num(process.env.CATALOG_STUDIO_REFL_OP, 0.65));
-const STUDIO_REFL_LEN = Math.min(0.99, num(process.env.CATALOG_STUDIO_REFL_LEN, 0.08));
+const STUDIO_TOP = Math.max(0, num(process.env.CATALOG_STUDIO_TOP, 0.08));
+const STUDIO_BASE = Math.min(0.999, num(process.env.CATALOG_STUDIO_BASE, 0.89));
+/** Widest the product may go, as a fraction of the frame. Only bites on squat
+ *  products; a normal bottle is height-limited by the guides above. */
+const STUDIO_MAXW = Math.min(0.99, num(process.env.CATALOG_STUDIO_MAXW, 0.86));
+const STUDIO_REFL_OP = Math.min(1, num(process.env.CATALOG_STUDIO_REFL_OP, 0.75));
+const STUDIO_REFL_LEN = Math.min(0.99, num(process.env.CATALOG_STUDIO_REFL_LEN, 0.16));
 
 const LOGO_PATH = path.join(process.cwd(), "public/brand/drinkbring-logo.png");
 
@@ -258,6 +271,38 @@ export async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null>
     if (y + 1 < h) { const q = p + w; if (!vis[q] && near(q)) { vis[q] = 1; st.push(q); } }
     if (y - 1 >= 0) { const q = p - w; if (!vis[q] && near(q)) { vis[q] = 1; st.push(q); } }
   }
+  // Anti-alias the cut. The flood above is all-or-nothing: a pixel at luminance
+  // 229 stays fully opaque while its neighbour at 230 disappears, so the
+  // silhouette comes out stair-stepped. The source photo's own edge WAS smooth —
+  // the key throws that away, and the jagged outline is what reads as "pixelated"
+  // once the bottle is composited onto the white plate. Give every surviving
+  // pixel that touches a keyed one a partial alpha, proportional to how far below
+  // the threshold it sits, which rebuilds the one-pixel soft edge the photo had.
+  // Collected first and applied after, so a freshly-softened pixel cannot seed
+  // further softening and eat inwards.
+  {
+    const SOFT = 196; // at or below this luminance the pixel stays fully opaque
+    const feather: Array<[number, number]> = [];
+    for (let p = 0; p < w * h; p++) {
+      if (d[p * 4 + 3] === 0) continue;
+      const x = p % w;
+      const y = (p / w) | 0;
+      const touchesCut =
+        (x + 1 < w && d[(p + 1) * 4 + 3] === 0) ||
+        (x - 1 >= 0 && d[(p - 1) * 4 + 3] === 0) ||
+        (y + 1 < h && d[(p + w) * 4 + 3] === 0) ||
+        (y - 1 >= 0 && d[(p - w) * 4 + 3] === 0);
+      if (!touchesCut) continue;
+      const i = p * 4;
+      const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+      if (lum <= SOFT) continue; // solidly part of the product, leave it alone
+      feather.push([p, Math.round((255 * (thr - lum)) / (thr - SOFT))]);
+    }
+    for (const [p, a] of feather) {
+      d[p * 4 + 3] = Math.min(d[p * 4 + 3], Math.max(0, a));
+    }
+  }
+
   // Drop FLOATING leftovers before measuring. Source photos scraped off other
   // shops routinely carry a promo overlay ("MIX & MATCH 3 BOTTLES -10%"), a
   // marketplace watermark or a stray award seal. Those survive the white-key,
@@ -357,20 +402,31 @@ export async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null>
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
 
-  // The product and its reflection are ONE composition: fit the whole stack into
-  // STUDIO_FIT of the frame and centre THAT.
+  // Stand the bottle on FIXED GUIDES, the way the shop's designer does it in the
+  // recording: two horizontal rules on the canvas, and every product is scaled so
+  // its cap touches the top line and its base sits on the bottom one. Measured off
+  // two live shop images with different aspect ratios (Monkey Shoulder 475x720,
+  // Le Contesse 900x900) — the bottle lands within 1% of the same lines on both:
   //
-  // This replaces "centre the product alone, the mirror is purely additive". The
-  // additive rule sounded safe but starved the mirror: a centred 84%-tall bottle
-  // leaves (SIZE - th)/2 ≈ 100px of floor, and the mirror got whatever was left
-  // rather than a reserved amount — so its length depended on the bottle's aspect
-  // ratio instead of on the house style. The stack sizes the layout now.
-  const stack = 1 + STUDIO_REFL_LEN;
-  const sc = Math.min((SIZE * STUDIO_FIT) / bw, (SIZE * STUDIO_FIT) / (bh * stack));
+  //            top of bottle   base of bottle
+  //   Monkey        7.9%           95.1%
+  //   Contesse      8.4%           94.1%
+  //
+  // That is what makes their catalogue read as a set. Centring the bottle+mirror
+  // stack (what this did before) cannot reproduce it: the bottle's position then
+  // depends on its own aspect ratio and on how long the mirror happens to be, so
+  // no two products line up.
+  //
+  // Width is still a hard clamp — a squat bottle or a gift box would burst the
+  // frame sideways at full guide height. When width wins, the product ends up
+  // SHORTER than the guides and we bottom-align it, so the contact line stays put
+  // even though the cap falls short of the top rule. A consistent floor matters
+  // more than a consistent ceiling: the floor is where the mirror attaches.
+  const sc = Math.min((SIZE * STUDIO_MAXW) / bw, (SIZE * (STUDIO_BASE - STUDIO_TOP)) / bh);
   const th = Math.round(bh * sc);
   const targetW = Math.round(bw * sc);
   const px = Math.round((SIZE - targetW) / 2);
-  const py = Math.round((SIZE - Math.round(th * stack)) / 2);
+  const py = Math.round(SIZE * STUDIO_BASE) - th;
 
   // Mirror EACH COLUMN about its own contact point, not one global floor line.
   // A bottle standing beside its gift tube has two different base heights, so a
@@ -381,8 +437,23 @@ export async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null>
   // The stack layout above already reserves the full length below the base, so
   // the clamp is only a rounding guard now — it can no longer be what decides
   // how long the reflection is.
-  const reflOut = Math.min(SIZE - (py + th), Math.round(th * STUDIO_REFL_LEN));
+  // Two different lengths, and conflating them is what kept the mirror invisible:
+  //
+  //   reflOut — how far the flip is DRAWN. With the bottle standing on the base
+  //             guide, that is simply the gap left under it, so the reflection
+  //             runs to the frame edge exactly as the shop's own images do.
+  //   fadeH   — how fast it FADES, over REFL_LEN of the bottle's height.
+  //
+  // Previously the fade ran over the DRAWN length, so it always hit zero just
+  // before the last row no matter how much room there was: shrink the space and
+  // the mirror did not get shorter, it got steeper, and it died within a few
+  // pixels. Driving the ramp off REFL_LEN instead lets the frame clip the tail
+  // while the visible part stays strong. The house image is still at ~20% opacity
+  // where the canvas cuts it off (contact 53 -> 19 at the midpoint), which a
+  // fade-to-zero-inside-the-frame can never reproduce.
+  const reflOut = Math.max(0, SIZE - (py + th));
   const reflSrcH = Math.max(1, Math.round(reflOut / sc));
+  const fadeH = Math.max(1, (th * STUDIO_REFL_LEN) / sc);
   // Tuck the reflection a couple of pixels under the base; the product is drawn
   // on top afterwards, so the overlap is hidden and no pale sliver survives.
   const tuck = Math.max(1, Math.round(SIZE * 0.004 / sc));
@@ -413,7 +484,7 @@ export async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null>
       rd[di] = d[si];
       rd[di + 1] = d[si + 1];
       rd[di + 2] = d[si + 2];
-      rd[di + 3] = Math.round(d[si + 3] * STUDIO_REFL_OP * (1 - k / reflSrcH));
+      rd[di + 3] = Math.round(d[si + 3] * STUDIO_REFL_OP * Math.max(0, 1 - k / fadeH));
     }
   }
   rctx.putImageData(rimg, 0, 0);
