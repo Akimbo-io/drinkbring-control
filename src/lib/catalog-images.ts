@@ -19,6 +19,7 @@
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import path from "node:path";
 import fs from "node:fs";
+import { createHash } from "node:crypto";
 import {
   generateImage,
   generateImageFromRef,
@@ -856,12 +857,22 @@ function keyFragment(name: string): string {
     .toLowerCase()
     .normalize("NFKD")
     .replace(/[̀-ͯ]/g, "");
-  return (
+  const slug =
     lower
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-+|-+$/g, "")
-      .slice(0, 80) || "product"
-  );
+      .slice(0, 80) || "product";
+  // A wholly Cyrillic name leaves nothing but its digits behind — "Бира
+  // Каменица 500 ml" slugs to "500-ml", and so does every other 500ml Bulgarian
+  // beer, which would silently overwrite each other's images in storage.
+  // (Seen live: the Kamenitza run wrote catalog/500-ml-clean.png.) A short hash
+  // of the full name separates them. Only added when the slug kept no letters
+  // at all, so every latin-named product keeps the key it already has.
+  if (!/[a-z]/.test(slug)) {
+    const h = createHash("sha1").update(name.trim()).digest("hex").slice(0, 6);
+    return `${slug}-${h}`;
+  }
+  return slug;
 }
 
 /**
