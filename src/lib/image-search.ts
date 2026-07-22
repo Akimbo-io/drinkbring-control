@@ -89,6 +89,12 @@ async function ddgProductCandidates(query: string): Promise<string[]> {
     for (const r of json.results ?? []) {
       // Skip tiny thumbnails (icons, favicons) — they make mushy output.
       if ((r.width ?? 0) < 300 || (r.height ?? 0) < 300) continue;
+      // Judge the hit by its ORIGINAL host and drop both entries together. The
+      // proxy URL is always bing.net, so a per-URL host filter downstream sees
+      // nothing wrong with it and happily serves the watermarked Alamy frame it
+      // is caching — which is exactly what Bombay Sapphire ended up with, black
+      // "alamy" bar composited onto the slide as a second object on the floor.
+      if (r.image && isUnusableSource(r.image)) continue;
       // ORIGINAL first, proxy second — the same order bingCandidates uses, and
       // for the same reason: biggerBingThumbnail ASKS the proxy for a 1254px
       // render, but the proxy only ever upscales its own small cached thumbnail.
@@ -400,6 +406,39 @@ const EXPRESSION_TOKENS = new Set([
   "sherry", "peated",
 ]);
 
+/**
+ * Hosts whose images are never usable, whatever they show.
+ *
+ * Stock agencies serve WATERMARKED comps at these URLs — that is the business
+ * model, the full picture is behind a licence. They rank well because they
+ * photograph bottles on clean white and title them accurately, so the vision
+ * gate approves them: it is asked "is this the right product?", and it is.
+ * Bombay Sapphire chose an Alamy comp whose bottom fifth is a black watermark
+ * bar, which the studio compositor then refused (two of four corners not light)
+ * and fell through to a PAID ai render. Rejecting the host is cheaper than
+ * detecting the watermark, and it is the licensing answer as well as the visual
+ * one: we have no right to these.
+ *
+ * The 3D-model marketplaces are here for a different reason — their "images"
+ * are render previews of a model listing, often not even a photograph.
+ */
+const UNUSABLE_HOSTS = [
+  "alamy.com", "alamy.de", "shutterstock.com", "dreamstime.com",
+  "istockphoto.com", "gettyimages.com", "123rf.com", "depositphotos.com",
+  "stock.adobe.com", "vectorstock.com", "canstockphoto.com",
+  "cgtrader.com", "turbosquid.com", "sketchfab.com",
+];
+
+export function isUnusableSource(url: string): boolean {
+  let host: string;
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  return UNUSABLE_HOSTS.some((h) => host === h || host.endsWith(`.${h}`));
+}
+
 /** Split a URL (or name) into lowercase alphanumeric tokens. Hyphens, dots and
  *  underscores are word separators in a filename — and so is a camelCase hump:
  *  CDNs serve "MonkeyShoulder-SmokeyMonkey-700ml.jpg", where the expression is
@@ -587,6 +626,11 @@ export async function findProductSourceImage(
       // Free, and it removes exactly the candidates that ranking would otherwise
       // promote — brands photograph their special editions beautifully.
       if (namesDifferentExpression(name, url)) continue;
+      // Watermarked-by-design hosts, dropped before they can be ranked, gated,
+      // or become `firstFetchable` — which is the no-gate fallback, so letting
+      // one through here would put a stock comp on a slide on any box without an
+      // OPENAI_API_KEY.
+      if (isUnusableSource(url)) continue;
       const img = await fetchImageBytes(url);
       if (!img) continue;
       if (!firstFetchable) firstFetchable = url;
