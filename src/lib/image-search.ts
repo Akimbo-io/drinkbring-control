@@ -368,6 +368,65 @@ export function sourceSearchQuery(productName: string, category?: string | null)
 }
 
 /**
+ * True when a candidate's URL names a product EXPRESSION that the product being
+ * searched for does not have — "smokey-monkey-bottle.png" for plain Monkey
+ * Shoulder, "…-vsop.jpg" for a VS cognac.
+ *
+ * A near-miss variant is the worst possible result: it looks right at a glance,
+ * passes the vision gate (whose prompt accepts "the actual product, OR a close
+ * bottle/can/box"), and ships the wrong bottle to a customer. Ranking made this
+ * MORE likely rather than less, because brands shoot their special editions just
+ * as well as their core range — Smokey Monkey scored 0.75 in the real pool and
+ * lost to the correct bottle only by luck.
+ *
+ * Why filenames: retailers and brand CDNs name the file after the product, so
+ * the expression is usually right there in the path. It costs nothing to read,
+ * it is deterministic, and it can be unit-tested — unlike another round of
+ * prompt-tweaking on the vision gate, where two attempts today each fixed one
+ * product and silently broke another.
+ *
+ * DELIBERATELY CONSERVATIVE. The list holds only words that are hard to say by
+ * accident about a drink. Colour words are excluded even though "Black Label" is
+ * a real expression, because "red"/"white"/"rose" are how wine is described and
+ * the false rejections would be constant. A missed variant is no worse than
+ * today (the vision gate remains the guard); a false rejection costs the product
+ * its only photo. When in doubt, leave the word out.
+ */
+const EXPRESSION_TOKENS = new Set([
+  "smokey", "smoky", "smoked",
+  "reserve", "reserva",
+  "vsop", "xo",
+  "zero", "alcoholfree", "nonalcoholic", "dealcoholised",
+  "sherry", "peated",
+]);
+
+/** Split a URL (or name) into lowercase alphanumeric tokens. Hyphens, dots and
+ *  underscores are word separators in a filename — and so is a camelCase hump:
+ *  CDNs serve "MonkeyShoulder-SmokeyMonkey-700ml.jpg", where the expression is
+ *  welded to the range name and a plain punctuation split hides it inside
+ *  "smokeymonkey". */
+function urlTokens(s: string): string[] {
+  return s
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+}
+
+export function namesDifferentExpression(productName: string, candidateUrl: string): boolean {
+  const wanted = new Set(urlTokens(productName));
+  // Only the path and filename — a token in the HOST ("sherry-trifle.com") says
+  // nothing about which bottle the picture shows.
+  let path = candidateUrl;
+  try {
+    path = new URL(candidateUrl).pathname;
+  } catch {
+    /* not a URL — scan the whole string */
+  }
+  return urlTokens(path).some((t) => EXPRESSION_TOKENS.has(t) && !wanted.has(t));
+}
+
+/**
  * How much usable photograph a candidate actually carries, 0..1.
  *
  * The relevance gate only ever asks "is this the right product?", never "is this
@@ -524,6 +583,10 @@ export async function findProductSourceImage(
     // it IS the right product. Ordering is the whole fix; the gate is unchanged.
     const ranked: Array<{ url: string; buf: Buffer; contentType: string; score: number }> = [];
     for (const url of candidates.slice(0, FETCH_PER_ENGINE)) {
+      // Drop obvious wrong-expression hits before they can be ranked or gated.
+      // Free, and it removes exactly the candidates that ranking would otherwise
+      // promote — brands photograph their special editions beautifully.
+      if (namesDifferentExpression(name, url)) continue;
       const img = await fetchImageBytes(url);
       if (!img) continue;
       if (!firstFetchable) firstFetchable = url;
