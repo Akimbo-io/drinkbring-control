@@ -66,34 +66,73 @@ attribute (`docs/cloudcart.md:65`).
 
 ## Design
 
-### A. One search box, extended — not a second panel
+### A. A twin panel to „Провери цени при конкуренти"
 
-`/catalog` already carries two search inputs (the competitor lookup panel and the
-table toolbar filter). A third would be sprawl. Instead the **existing table
-toolbar input** additionally queries the whole catalog, debounced, and renders
-matches outside the current stage in a separate labelled group:
+**Decided with Nikola:** the competitor lookup panel is the model. `/catalog`
+gets a **second panel of the same shape**, directly beneath it — same debounced
+search, same flat result rows — but searching **our own products**, where
+clicking a row opens it for editing instead of linking out.
 
 ```
-Търси: макалан
-  ┌ В този етап (2) ─────────────────────────┐
-  │ Macallan 12 Double Cask     [Прегледай]  │
-  └──────────────────────────────────────────┘
-  ┌ Други от каталога (5) ───────────────────┐   ← new
-  │ Macallan Sherry Oak 18  · качен          │
-  │                             [Прегледай]  │
-  └──────────────────────────────────────────┘
+┌ Провери цени при конкуренти ────────────────────┐   ← exists, unchanged
+│ 🔍 [makalan                                 ]   │
+│  0,7 л  Macallan 15 Double Cask   134,29 €  …   │
+└─────────────────────────────────────────────────┘
+┌ Търси наш продукт ──────────────────────────────┐   ← new
+│ 🔍 [макалан                                 ]   │
+│  🍾 Уиски Macallan 12 Double Cask 700мл 40%     │
+│     #5103 · Уиски · 89,90 €       [Прегледай]   │
+└─────────────────────────────────────────────────┘
 ```
 
-Results in the second group always show, rather than appearing only when the
-local filter comes up empty — a fallthrough that reveals itself on zero results
-reads as "search is broken" to the operator.
+An earlier draft folded this into the table's toolbar filter to avoid adding a
+third search box. Rejected: that filter is scoped to the active stage, so mixing
+whole-catalog results into it needs conditional grouping inside
+`catalog-table.tsx`, and the operator gets no signal that the box changed
+behaviour. Two clearly-labelled panels are less code and read better.
+
+Clicking Прегледай opens the existing `PushModal` with a single-item queue — the
+same modal the table rows already open, so editing is identical however the
+product was reached.
 
 The backend already exists: `GET /api/products/search?q=` (built for the Video
-Studio picker) matches name / SKU / brand and bridges cyrillic→latin through the
+Studio picker) matches name / SKU / brand and expands cyrillic→latin through the
 curated brand-alias map, capped at 12. It needs **one** new field in its
 projection: `cloudcart_id`, which `PushModal` requires to open a product.
 
-Clicking Прегледай opens the existing `PushModal` with a single-item queue.
+The new component mirrors `competitor-price-lookup.tsx` (350ms debounce, flat
+rows, keyboard-navigable) and mounts next to it in
+`src/app/(dashboard)/catalog/page.tsx`.
+
+#### Known ceiling: our search is dumber than the competitor one
+
+The two panels do **not** match on matching quality, and that is worth stating
+here rather than discovering it in front of Frina. Measured against the live
+database, 2026-07-22:
+
+| Typed | Competitor panel (pg_trgm) | Our products (ILIKE) |
+|---|---|---|
+| `macallan` | 150 offers | ✅ 3 hits |
+| `makalan` (typo) | 150 offers | ❌ **0 hits** |
+| `макалан` | ✅ via alias map | ✅ via alias map (`макалан → macallan`) |
+| `тюлламор` (unmapped brand) | ❌ 0 | ❌ 0 |
+
+`getProducts()` runs a plain `name/sku/brand_name ILIKE %q%`
+(`src/lib/products.ts:115`), while the competitor route goes through
+`strict_word_similarity` (db/051). So cyrillic is fine for mapped brands, but
+**a typo finds nothing.**
+
+**Decision: ship ILIKE + alias expansion as-is.** It already exists and is
+correct for the realistic case — Frina types a real bottle name off an invoice.
+Typo tolerance is one `db/052` away (pg_trgm is already enabled by db/051, so
+it is a GIN index on `products.name` plus an RPC mirroring
+`competitor_offers_search`), but it is not built speculatively. If typo misses
+show up in real use that is the upgrade, and it should carry a `ponytail:`
+comment naming the ceiling.
+
+Fuzzy matching would **not** fix `тюлламор` — cyrillic↔latin is an alias
+problem, not a similarity one. That gap is shared with the competitor panel and
+is closed by adding entries to `brand-aliases.mjs`.
 
 ### B. push/preview must stop refusing un-enriched products
 
@@ -216,14 +255,20 @@ training mode exactly like the text push.
 
 | Area | New | Modified | Reused untouched |
 |---|---|---|---|
-| Product search | — | `api/products/search/route.ts` (+`cloudcart_id`), `catalog-table.tsx` | entire search backend + alias map |
+| Product search | `components/catalog/product-lookup.tsx` | `api/products/search/route.ts` (+`cloudcart_id`), `catalog/page.tsx` (mount) | entire search backend + alias map |
 | Un-enriched products | — | `api/cloudcart/push/preview/route.ts` (drop the 409) | — |
 | Photo picker | `api/catalog/image-candidates/route.ts` | `lib/image-search.ts` (+1 export) | all three search engines |
 | Generate | — | `push-modal.tsx` | **the whole image pipeline** |
 | Push images | — | `api/cloudcart/push/commit/route.ts`, `lib/cloudcart.ts` (+2 fns) | `attachProductImages` |
 
-Two new files. Everything else wires existing, working code to a flow that could
-not reach it.
+Three new files. Everything else wires existing, working code to a flow that
+could not reach it.
+
+**„Провери цени при конкуренти" is not touched.** Verified working against the
+live RPC on 2026-07-22 (`macallan` → 150 offers, `makalan` → 150 offers,
+`gordons` → 90; `competitor_products_raw` scraped that morning at 03:03, 17,048
+rows fresh inside the 30-day window). It stays exactly as it is; the new panel
+sits beneath it.
 
 **Delete `src/components/catalog/push-panel.tsx`** — dead since `catalog-table.tsx`
 took over the Прегледай entry point; nothing imports it. Left in place it would
