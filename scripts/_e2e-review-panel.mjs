@@ -155,6 +155,41 @@ try {
   );
   if (!seoOk) process.exitCode = 1;
 
+  // --- „Свързани продукти": the same-brand cross-links written on create -----
+  // These are real siblings fetched from the mirror, so this also proves the
+  // brand lookup resolves „Le Petit Balthazar" (filed under a house vendor).
+  const related = page.locator('section:has-text("СВЪРЗАНИ ПРОДУКТИ")').last();
+  await related.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(1200);
+  const cards = related.locator('label:has(input[type="checkbox"])');
+  const nCards = await cards.count();
+  const nTicked = await related.locator('input[type="checkbox"]:checked').count();
+  await page.screenshot({ path: `${OUT}/panel-related.png` });
+  console.log(`✅ ${OUT}/panel-related.png  (${nCards} candidates, ${nTicked} ticked)`);
+  if (nCards === 0) {
+    console.log("❌ no sibling candidates rendered");
+    process.exitCode = 1;
+  }
+  // Six is CloudCart's ceiling and the number Frina links by hand. Over-ticking
+  // would silently drop links, so the cap has to hold in the UI.
+  if (nTicked > 6) {
+    console.log(`❌ ${nTicked} ticked — the 6-link cap is not holding`);
+    process.exitCode = 1;
+  }
+  // Unticking must be possible: the whole point is overriding a bad brand guess.
+  if (nCards > 0) {
+    await cards.first().locator("input").uncheck();
+    await page.waitForTimeout(150);
+    const after = await related.locator('input[type="checkbox"]:checked').count();
+    if (after !== nTicked - 1) {
+      console.log(`❌ untick did not register (${nTicked} → ${after})`);
+      process.exitCode = 1;
+    } else {
+      console.log(`✅ untick works (${nTicked} → ${after} selected)`);
+      await cards.first().locator("input").check();
+    }
+  }
+
   // Esc must close it — that's the whole reason for using a native <dialog>.
   await page.keyboard.press("Escape");
   await page.waitForTimeout(400);

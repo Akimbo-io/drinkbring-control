@@ -40,6 +40,10 @@ export type ReviewRow = {
   sku: string | null;
   /** Original sheet group string, kept for reference / re-resolving. */
   category: string | null;
+  /** Brand from the sheet's „Марка" column when it had one. Usually null:
+   *  Frina's Microinvest exports carry no brand column, so the sibling lookup
+   *  derives the brand from the product name instead. */
+  brand?: string | null;
   /** Chosen CloudCart category id (prefilled by the auto-resolver). */
   categoryId: number;
   price: number | null;
@@ -67,6 +71,16 @@ export type ReviewRow = {
   warn?: string;
   /** CloudCart product id once created. */
   productId?: number;
+  /** Same-brand products the operator ticked to cross-link on create (max 6).
+   *  Undefined = the panel hasn't resolved candidates for this row yet, which is
+   *  different from `[]` ("looked, and she unticked them all"). */
+  linkedIds?: number[];
+  /** Brand the sibling lookup settled on, for the panel's header chip. */
+  linkedBrand?: string | null;
+  /** CloudCart vendor id shared by those siblings, sent along on create. */
+  vendorId?: string | null;
+  /** How many links the create actually wrote — the post-create confirmation. */
+  linked?: number;
   /** Per-row image pipeline state (independent of `status`). */
   imageStatus?: ImageStatus;
   imageUrls?: string[];
