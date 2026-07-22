@@ -19,9 +19,7 @@ import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { findLogoImage } from "@/lib/image-search";
 import { generateImageFromRef } from "@/lib/social-image";
 import { sanitizePngForCanvas } from "@/lib/png-sanitize";
-import { drawBadge } from "@/lib/badge";
 
-const LOGO_PATH = path.join(process.cwd(), "public/brand/drinkbring-logo.png");
 const BRANDFETCH_CDN = "https://cdn.brandfetch.io";
 const MEDIA_BUCKET = "media";
 const HAIKU = "claude-haiku-4-5-20251001";
@@ -454,14 +452,7 @@ async function composeBrandNameSlide(label: string): Promise<Buffer> {
   const startY = cy - blockH / 2 + lineH / 2;
   lines.forEach((l, i) => ctx.fillText(l, SIZE / 2, startY + i * lineH));
 
-  // DrinkBring badge bottom-right, same circular clip as the other slides.
-  if (fs.existsSync(LOGO_PATH)) {
-    try {
-      drawBadge(ctx, await loadImage(LOGO_PATH), SIZE, SIZE);
-    } catch {
-      // badge optional
-    }
-  }
+  // NO DrinkBring badge here, on purpose — see generateBrandSlide.
   return canvas.toBuffer("image/png");
 }
 
@@ -538,23 +529,6 @@ async function isUsableLogo(buf: Buffer, brand: string): Promise<boolean> {
  *  extraction), so the route meters it like the clean/scene slides. */
 export type BrandSlideResult = { url: string; paid?: boolean } | { error: string };
 
-/** Stamp the DrinkBring badge bottom-right (same circular clip as the other
- *  slides). Fail-soft: returns the untouched image if the badge file is missing
- *  or decoding fails, so a cosmetic badge never loses a generated brand mark. */
-async function stampBadge(baseImage: Buffer): Promise<Buffer> {
-  try {
-    if (!fs.existsSync(LOGO_PATH)) return baseImage;
-    const base = await loadImage(sanitizePngForCanvas(baseImage));
-    const canvas = createCanvas(base.width, base.height);
-    const ctx = canvas.getContext("2d");
-    ctx.drawImage(base, 0, 0);
-    drawBadge(ctx, await loadImage(LOGO_PATH), base.width, base.height);
-    return canvas.toBuffer("image/png");
-  } catch {
-    return baseImage;
-  }
-}
-
 /** Prompt to lift the real brand mark off the product's own label — the wordmark
  *  and any emblem/crest — onto a clean white card. Passing the known brand name
  *  keeps the lettering faithful; the exclusion list stops the vintage/volume/ABV
@@ -613,6 +587,12 @@ async function uploadBrandPng(buf: Buffer, storageKeyBase: string): Promise<Bran
  *      logo. Marked `paid` (one AI render) so the route meters it.
  *   3. Else a typographic brand card so the Марка tile still fills.
  * Only errors when there's no brand/product name at all.
+ *
+ * NO DrinkBring badge on any of the three paths. This slide's whole subject is
+ * the PRODUCER's mark, so stamping ours in the corner reads as two competing
+ * logos on one plate. The studio and scene slides carry the shop badge, so the
+ * set is branded without it. (Re-added by accident in #59's badge refactor,
+ * which consolidated all three call sites including this one.)
  */
 export async function generateBrandSlide(
   productName: string,
@@ -639,9 +619,7 @@ export async function generateBrandSlide(
 
   // 2. Lift the real brand mark off the product's own label.
   if (refImageUrl && label) {
-    const g = await generateImageFromRef(brandMarkPrompt(label), storageKeyBase, refImageUrl, {
-      transform: stampBadge,
-    });
+    const g = await generateImageFromRef(brandMarkPrompt(label), storageKeyBase, refImageUrl);
     if ("url" in g) return { url: g.url, paid: true };
   }
 

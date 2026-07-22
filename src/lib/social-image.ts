@@ -395,36 +395,54 @@ export async function generateImageFromRef(
     return { error: `scene ref fetch error: ${(e as Error).message}` };
   }
 
-  const fd = new FormData();
-  fd.append("image[]", refFile);
-  fd.append("prompt", prompt);
-  fd.append("model", "gpt-image-2");
-  fd.append("size", "1024x1024");
-  // "low" (~34s), not "medium" (~70s). A hard 60s socket cutoff on the operator's
-  // connection kills every medium render mid-flight (undici "SocketError: other
-  // side closed" at exactly 60.1s, reproduced twice), so the catalog scene fell
-  // through to the kie fallback and then timed out there too — an image that
-  // never arrives beats a slightly softer one that does.
-  fd.append("quality", "low");
-  fd.append("n", "1");
+  // Quality is TIERED, not pinned. "low" used to be hardcoded because a hard 60s
+  // socket cutoff on the operator's home connection killed every "medium" render
+  // mid-flight (undici "SocketError: other side closed" at exactly 60.1s). But
+  // that is one machine's network, and pinning low shipped soft slides to
+  // PRODUCTION too — worse, low is where gpt-image-2 starts rewriting the small
+  // print on a label ("SYRAH - GRENACHE NOIR" came back as "VIRAVI-GRIAVORI-VIRI").
+  //
+  // So: ask for the better tier first and fall back to low if the connection
+  // can't hold it. Vercel keeps the good render; the operator's box degrades by
+  // itself after one wasted minute instead of degrading everyone forever.
+  // Override with CATALOG_IMAGE_QUALITY=low to skip the doomed first attempt.
+  const preferred = (process.env.CATALOG_IMAGE_QUALITY ?? "medium").toLowerCase();
+  const tiers = preferred === "low" ? ["low"] : [preferred, "low"];
 
-  let b64: string;
-  try {
-    const res = await fetch("https://api.openai.com/v1/images/edits", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}` },
-      body: fd,
-    });
-    if (!res.ok) {
-      const err = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
-      return { error: `gpt-image-2 ${res.status}: ${err?.error?.message ?? "unknown error"}` };
+  let b64 = "";
+  let lastError = "";
+  for (const quality of tiers) {
+    // Rebuild per attempt: a consumed FormData body cannot be re-sent.
+    const fd = new FormData();
+    fd.append("image[]", refFile);
+    fd.append("prompt", prompt);
+    fd.append("model", "gpt-image-2");
+    fd.append("size", "1024x1024");
+    fd.append("quality", quality);
+    fd.append("n", "1");
+    try {
+      const res = await fetch("https://api.openai.com/v1/images/edits", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${apiKey}` },
+        body: fd,
+      });
+      if (!res.ok) {
+        const err = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
+        lastError = `gpt-image-2 ${res.status}: ${err?.error?.message ?? "unknown error"}`;
+        // A 4xx is about the request, not the link — retrying cheaper won't help.
+        if (res.status >= 400 && res.status < 500) return { error: lastError };
+        continue;
+      }
+      const data = (await res.json()) as { data?: Array<{ b64_json?: string }> };
+      b64 = data?.data?.[0]?.b64_json ?? "";
+      if (b64) break;
+      lastError = "gpt-image-2 returned no image data";
+    } catch (e) {
+      lastError = `gpt-image-2 request failed: ${(e as Error).message}`;
+      console.warn(`gpt-image-2 ${quality} render failed (${lastError}); trying a cheaper tier`);
     }
-    const data = (await res.json()) as { data?: Array<{ b64_json?: string }> };
-    b64 = data?.data?.[0]?.b64_json ?? "";
-    if (!b64) return { error: "gpt-image-2 returned no image data" };
-  } catch (e) {
-    return { error: `gpt-image-2 request failed: ${(e as Error).message}` };
   }
+  if (!b64) return { error: lastError || "gpt-image-2 returned no image data" };
 
   let buf = Buffer.from(b64, "base64");
   if (opts.transform) buf = Buffer.from(await opts.transform(buf).catch(() => buf));

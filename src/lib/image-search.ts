@@ -36,11 +36,14 @@ type DdgImage = {
 };
 
 /**
- * The Bing/DDG image proxy returns a small render by default, but it will serve
- * a much larger, genuinely sharper render of the SAME cached image for free —
- * and it never hotlink-blocks. Rebuild the proxy URL asking for a ~1254px render
- * at the source's native aspect, so downstream gets a crisp source instead of a
- * ~474px thumbnail. Non-Bing URLs (or any parse error) are returned untouched.
+ * Rebuild a Bing/DDG image-proxy URL asking for a ~1254px render at the source's
+ * native aspect. Non-Bing URLs (or any parse error) are returned untouched.
+ *
+ * This is a FALLBACK, never the first choice. The proxy is bigger than the
+ * default ~474px thumbnail and never hotlink-blocks, but it does not hold the
+ * original — it upscales its own small cached copy, so the extra pixels are
+ * interpolated, not real. Always try the original URL first; reach for this only
+ * when the original refuses to serve.
  */
 function biggerBingThumbnail(url: string, ow?: number, oh?: number): string {
   try {
@@ -66,8 +69,8 @@ function biggerBingThumbnail(url: string, ow?: number, oh?: number): string {
 
 /** The DuckDuckGo half of the source search (free, but blocked from datacenter
  *  IPs so it returns [] on Vercel). Returns an ORDERED list of candidate photo
- *  URLs (proxied thumbnails preferred — source sites frequently hotlink-block the
- *  original `image` with a 403, while the Bing proxy is always fetchable) so the
+ *  URLs — each hit's original first, then its proxied thumbnail as the fallback
+ *  for when the source site hotlink-blocks the original with a 403 — so the
  *  caller can relevance-check each and keep the first that is a real product. */
 async function ddgProductCandidates(query: string): Promise<string[]> {
   try {
@@ -83,9 +86,16 @@ async function ddgProductCandidates(query: string): Promise<string[]> {
     for (const r of json.results ?? []) {
       // Skip tiny thumbnails (icons, favicons) — they make mushy output.
       if ((r.width ?? 0) < 300 || (r.height ?? 0) < 300) continue;
-      // Upsize the proxy to a crisp ~1254px render (free, still always fetchable).
-      const u = r.thumbnail ? biggerBingThumbnail(r.thumbnail, r.width, r.height) : r.image;
-      if (u && !out.includes(u)) out.push(u);
+      // ORIGINAL first, proxy second — the same order bingCandidates uses, and
+      // for the same reason: biggerBingThumbnail ASKS the proxy for a 1254px
+      // render, but the proxy only ever upscales its own small cached thumbnail.
+      // It answers 200 with a nominally-1254px file carrying ~300px of real
+      // detail (47kB for 1.5Mpx), so thumb-first quietly built every studio
+      // slide out of mush. fetchImageBytes validates each candidate in turn, so
+      // a hotlink-blocked original just falls through to the proxy as before.
+      if (r.image && !out.includes(r.image)) out.push(r.image);
+      const proxy = r.thumbnail ? biggerBingThumbnail(r.thumbnail, r.width, r.height) : "";
+      if (proxy && !out.includes(proxy)) out.push(proxy);
       if (out.length >= 8) break;
     }
     return out;
@@ -250,11 +260,18 @@ async function bingSearch(query: string): Promise<BingHit[]> {
 async function bingCandidates(query: string): Promise<string[]> {
   const out: string[] = [];
   for (const h of (await bingSearch(query)).slice(0, 15)) {
+    // ORIGINAL first, proxy second. `biggerBingTh` asks the proxy for a 1254px
+    // render, but the proxy only ever upscales its own cached thumbnail — so
+    // thumb-first meant every studio slide was built from a soft, re-compressed
+    // copy even when a crisp original was one URL away. The original can
+    // hotlink-block or 404, which is exactly what the proxy is a fallback FOR:
+    // fetchImageBytes validates each candidate, so a dead original just falls
+    // through to the proxy instead of costing us the picture.
+    if (h.murl && !out.includes(h.murl)) out.push(h.murl);
     if (h.turl) {
       const big = biggerBingTh(h.turl);
       if (!out.includes(big)) out.push(big);
     }
-    if (h.murl && !out.includes(h.murl)) out.push(h.murl);
   }
   return out;
 }
