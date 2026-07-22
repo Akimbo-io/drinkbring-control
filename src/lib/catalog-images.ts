@@ -72,10 +72,30 @@ const num = (v: string | undefined, dflt: number) => {
 };
 const SCENE_REFL_OP = Math.min(1, num(process.env.CATALOG_SCENE_REFL_OP, 0.18));
 const SCENE_REFL_LEN = Math.min(0.99, num(process.env.CATALOG_SCENE_REFL_LEN, 0.32));
-/** Share of the studio frame taken by the product AND its reflection together.
- *  Raising it makes the bottle bigger and the margins tighter; the mirror keeps
- *  its full length either way. CATALOG_STUDIO_FIT (0..1, default 0.84). */
-const STUDIO_FIT = Math.min(0.99, num(process.env.CATALOG_STUDIO_FIT, 0.84));
+
+/**
+ * The studio slide copies DrinkBring's OWN product photography rather than
+ * inventing a look. Measured off three live shop images (Prosecco / Bombay
+ * Sapphire / Johnnie Walker Red):
+ *
+ *   bottle    84.9% · 62.0% · 84.8% of frame height  → tall bottles fill ~85%
+ *   mirror     4.7% ·  4.5% ·  4.3% of bottle height → a SHORT contact reflection
+ *   opacity    0.69 ·  0.65 ·  0.65 at the contact line → strong, not a faint wash
+ *
+ * So the house mirror is short and strong, the opposite of the long faint fade
+ * the glossy SCENE wants on its dark floor — hence separate constants from the
+ * SCENE_* pair above.
+ *
+ * FIT is the share of the frame taken by the bottle AND its reflection together.
+ * REFL_LEN is the GEOMETRIC length; the linear fade dies into white before its
+ * last row, so 0.08 renders as ~3.5% of visible mirror. Measured the same way as
+ * the shop images above, 0.89/0.08 reproduces them: bottle 84.9% (theirs 84.9%),
+ * mirror 3.5% (theirs 4.7%).
+ * Tunable without a deploy: CATALOG_STUDIO_FIT / _REFL_OP / _REFL_LEN.
+ */
+const STUDIO_FIT = Math.min(0.99, num(process.env.CATALOG_STUDIO_FIT, 0.89));
+const STUDIO_REFL_OP = Math.min(1, num(process.env.CATALOG_STUDIO_REFL_OP, 0.65));
+const STUDIO_REFL_LEN = Math.min(0.99, num(process.env.CATALOG_STUDIO_REFL_LEN, 0.08));
 
 const LOGO_PATH = path.join(process.cwd(), "public/brand/drinkbring-logo.png");
 
@@ -287,14 +307,14 @@ export async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null>
   ctx.imageSmoothingQuality = "high";
 
   // The product and its reflection are ONE composition: fit the whole stack into
-  // 84% of the frame and centre THAT.
+  // STUDIO_FIT of the frame and centre THAT.
   //
   // This replaces "centre the product alone, the mirror is purely additive". The
   // additive rule sounded safe but starved the mirror: a centred 84%-tall bottle
-  // leaves (SIZE - th)/2 ≈ 100px of floor, while the fade wants th * 0.32 ≈ 337px,
-  // so the reflection was clipped to ~30% of its length and read as absent. The
-  // mirror now sizes the layout instead of living off the leftovers.
-  const stack = 1 + SCENE_REFL_LEN;
+  // leaves (SIZE - th)/2 ≈ 100px of floor, and the mirror got whatever was left
+  // rather than a reserved amount — so its length depended on the bottle's aspect
+  // ratio instead of on the house style. The stack sizes the layout now.
+  const stack = 1 + STUDIO_REFL_LEN;
   const sc = Math.min((SIZE * STUDIO_FIT) / bw, (SIZE * STUDIO_FIT) / (bh * stack));
   const th = Math.round(bh * sc);
   const targetW = Math.round(bw * sc);
@@ -310,7 +330,7 @@ export async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null>
   // The stack layout above already reserves the full length below the base, so
   // the clamp is only a rounding guard now — it can no longer be what decides
   // how long the reflection is.
-  const reflOut = Math.min(SIZE - (py + th), Math.round(th * SCENE_REFL_LEN));
+  const reflOut = Math.min(SIZE - (py + th), Math.round(th * STUDIO_REFL_LEN));
   const reflSrcH = Math.max(1, Math.round(reflOut / sc));
   // Tuck the reflection a couple of pixels under the base; the product is drawn
   // on top afterwards, so the overlap is hidden and no pale sliver survives.
@@ -342,7 +362,7 @@ export async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null>
       rd[di] = d[si];
       rd[di + 1] = d[si + 1];
       rd[di + 2] = d[si + 2];
-      rd[di + 3] = Math.round(d[si + 3] * SCENE_REFL_OP * (1 - k / reflSrcH));
+      rd[di + 3] = Math.round(d[si + 3] * STUDIO_REFL_OP * (1 - k / reflSrcH));
     }
   }
   rctx.putImageData(rimg, 0, 0);

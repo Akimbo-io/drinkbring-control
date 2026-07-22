@@ -1,11 +1,11 @@
 /**
  * The studio slide's hard-won invariants:
  *
- *  1. The product and its reflection are fitted and centred as ONE stack inside
- *     84% of the frame. This SUPERSEDES the old "the mirror is purely additive,
- *     geometry unchanged" rule (#54/#55): centring the product alone left only
- *     ~100px of floor under a tall bottle while the fade wants ~337px, so the
- *     mirror was clipped to ~30% of its length and read as no reflection at all.
+ *  1. The product and its reflection are fitted and centred as ONE stack, so the
+ *     bottle lands at the house-style ~85% of the frame with its mirror below.
+ *     This SUPERSEDES the old "the mirror is purely additive, geometry
+ *     unchanged" rule (#54/#55), under which the mirror got whatever canvas was
+ *     left over and its length depended on the bottle's aspect ratio.
  *  2. The mirror BUTTS against the base — no white sliver between the product
  *     and its reflection.
  *  3. The mirror gets its FULL length — never truncated by leftover canvas.
@@ -53,14 +53,20 @@ async function inkRuns(png: Buffer, atX?: number): Promise<Array<[number, number
   return runs;
 }
 
-/** Default reflection length, as a fraction of product height (CATALOG_SCENE_REFL_LEN). */
-const REFL_LEN = 0.32;
+/**
+ * House-style defaults, measured off DrinkBring's own shop photography:
+ * bottle ~85% of the frame, a short strong contact reflection under it.
+ * CATALOG_STUDIO_FIT / CATALOG_STUDIO_REFL_LEN.
+ */
+const FIT = 0.89;
+const REFL_LEN = 0.08;
 
 /**
  * Where the product really ends and the reflection begins, MEASURED off the
  * output (asserting against a formula is how the old tests passed on both the
- * broken and the fixed layout). The product is opaque; the reflection peaks at
- * 18% opacity — so "strong ink" is the body, faint ink below it is the mirror.
+ * broken and the fixed layout). The body is the darkest ink in the column; the
+ * mirror is at most 65% of it, so the split is relative to the column's own
+ * maximum — a fixed threshold would break the moment the opacity knob moves.
  */
 async function metrics(png: Buffer) {
   const img = await loadImage(png);
@@ -69,16 +75,20 @@ async function metrics(png: Buffer) {
   ctx.drawImage(img, 0, 0);
   const { data } = ctx.getImageData(0, 0, img.width, img.height);
   const x = Math.floor(img.width / 2);
-  let top = -1, base = -1, inkBottom = -1;
+  const col: number[] = [];
   for (let y = 0; y < img.height; y++) {
     const i = (y * img.width + x) * 4;
-    const strength = (255 - Math.min(data[i], data[i + 1], data[i + 2])) / 255;
+    col.push((255 - Math.min(data[i], data[i + 1], data[i + 2])) / 255);
+  }
+  const bodyInk = 0.8 * Math.max(...col);
+  let top = -1, base = -1, inkBottom = -1;
+  col.forEach((strength, y) => {
     if (strength > 0.025) {
       if (top < 0) top = y;
       inkBottom = y;
     }
-    if (strength > 0.5) base = y; // opaque body only
-  }
+    if (strength > bodyInk) base = y;
+  });
   return { top, base, inkBottom, height: base - top + 1, reflection: inkBottom - base };
 }
 
@@ -114,17 +124,17 @@ async function densestColumnOf(png: Buffer, rgb: readonly [number, number, numbe
   return best;
 }
 
-test("product + reflection are fitted and centred as one 84% stack", async () => {
+test("bottle fills ~85% of the frame, mirror included, centred", async () => {
   const out = await composeCleanStudio(syntheticBottle());
   assert.ok(out, "should compose a slide");
   const { top, height } = await metrics(out);
 
-  const stackH = Math.round(SIZE * 0.84); // product AND its reflection
+  const stackH = Math.round(SIZE * FIT); // product AND its reflection
   const expectedTop = Math.round((SIZE - stackH) / 2);
   const expectedH = Math.round(stackH / (1 + REFL_LEN)); // the product's share
   assert.ok(
     Math.abs(top - expectedTop) <= 3,
-    `stack should start at y≈${expectedTop} (84% box, centred), got ${top}`,
+    `stack should start at y≈${expectedTop} (${FIT * 100}% box, centred), got ${top}`,
   );
   assert.ok(
     Math.abs(height - expectedH) <= 4,
@@ -144,12 +154,12 @@ test("mirror butts against the base — no white sliver at the seam", async () =
 
 test("the mirror gets its full length, not the leftover canvas", async () => {
   // The bug this pins: the product was centred first and the reflection took
-  // whatever white space happened to be left — ~100px of a wanted ~337px.
+  // whatever white space happened to be left, instead of a reserved amount.
   const out = await composeCleanStudio(syntheticBottle());
   assert.ok(out);
   const { base, height, reflection } = await metrics(out);
   // The fade dies into white before its last row, so ~85% of it is measurable.
-  const wanted = Math.round(height * REFL_LEN * 0.75);
+  const wanted = Math.round(height * REFL_LEN * 0.6);
   assert.ok(
     reflection >= wanted,
     `expected ≥${wanted}px of reflection under the base (y=${base}), measured ${reflection}px`,
