@@ -43,6 +43,21 @@ export type EnrichInput = {
   keywords?: string[];
 };
 
+/**
+ * The meta-description contract, shared by the full copy call (where it is one
+ * marker line of a bigger answer) and by the SEO-only call the push route makes
+ * against already-approved text. One copy so the two can't drift apart.
+ */
+const SEO_RULES = `ПРАВИЛА ЗА SEO ОПИСАНИЕТО (то е мета описанието, което Google показва под линка в резултатите):
+- 125–150 знака. НИКОГА над 150. Google отрязва по-дългите по средата, а и е по-лесно да сбъркаш нагоре — по-добре 140, отколкото 158.
+- Едно или две ЦЕЛИ изречения. Никога не завършва с многоточие или отрязана дума.
+- Първите 60 знака носят това, което човекът е търсил: името на продукта и категорийната фраза („сухо бяло вино“, „шотландско уиски“). Тях ги вижда и на телефон.
+- Следва КОНКРЕТИКА, която отличава продукта от съседния в резултатите: сорт, регион, обем, процент, вкусов маркер. Само стойности от подадените данни.
+- Завършва с осезаема причина за клик: с какво се пие, за какъв повод, или към какво ястие върви. Без „Купи сега“, без цена, без името на магазина.
+- Без поетични отклонения (география, история, метафори) — в 155 знака те изяждат мястото на търсената информация.
+- Ако липсват данни за обем или процент, просто ги пропусни. Не измисляй.
+- Примери за добър тон: „Сухо бяло вино Пино Гриджо от Пулия, 750 мл. Свежо, с нос на бяло цвете и цитрус. Върви с риба, морски дарове и лека паста.“`;
+
 const SYSTEM_PROMPT = `Ти си експерт-дегустатор и опитен e-commerce редактор. Пишеш описания на спиртни напитки, вина и шоколад за български онлайн магазин — едновременно красиви за ценители и оптимизирани за търсачки.
 
 ФОРМАТ НА ОТГОВОРА:
@@ -59,15 +74,7 @@ SEO: <мета описанието за Google>
 - Един ред, до 100 знака, без HTML, без точка накрая, без удивителни.
 - Примери: „Уиски Гленфарклас Пешън Шери Каск 700 мл 46%“, „Водка Пепеша Томи Гън 1 л 40%“.
 
-ПРАВИЛА ЗА SEO ОПИСАНИЕТО (то е мета описанието, което Google показва под линка в резултатите):
-- 130–155 знака. НИКОГА над 155, защото Google го отрязва по средата.
-- Едно или две ЦЕЛИ изречения. Никога не завършва с многоточие или отрязана дума.
-- Първите 60 знака носят това, което човекът е търсил: името на продукта и категорийната фраза („сухо бяло вино“, „шотландско уиски“). Тях ги вижда и на телефон.
-- Следва КОНКРЕТИКА, която отличава продукта от съседния в резултатите: сорт, регион, обем, процент, вкусов маркер. Само стойности от подадените данни.
-- Завършва с осезаема причина за клик: с какво се пие, за какъв повод, или към какво ястие върви. Без „Купи сега“, без цена, без името на магазина.
-- Без поетични отклонения (география, история, метафори) — в 155 знака те изяждат мястото на търсената информация.
-- Ако липсват данни за обем или процент, просто ги пропусни. Не измисляй.
-- Примери за добър тон: „Сухо бяло вино Пино Гриджо от Пулия, 750 мл. Свежо, с нос на бяло цвете и цитрус. Върви с риба, морски дарове и лека паста.“
+${SEO_RULES}
 
 СТРУКТУРА НА ОПИСАНИЕТО (3–4 къси абзаца, разделени с празен ред; 150–250 думи общо):
 1. Водещ абзац: какво е продуктът и за кого е. Първото изречение съдържа името на продукта (без обема/процента) и категорията с естествени думи (напр. „руска водка“, „шотландско уиски“). Без рекламен патос.
@@ -197,12 +204,23 @@ export function normalizeSeoDescription(s: string | null | undefined): string | 
     .trim();
   if (!line) return null;
   if (line.length <= 160) return line;
-  // Prefer the last sentence that fits; fall back to a word boundary.
+
+  // Models routinely overshoot the character budget, so this runs often and has
+  // to leave something that READS finished. Cut at the strongest break that
+  // still keeps a useful length, in order: sentence, then clause, then word.
+  // A bare word cut is last because it strands prepositions („…или директно
+  // от"), which is the exact failure this whole field is fixing.
   const head = line.slice(0, 160);
-  const lastStop = Math.max(head.lastIndexOf(". "), head.lastIndexOf("! "), head.lastIndexOf("? "));
-  if (lastStop > 80) return head.slice(0, lastStop + 1).trim();
-  const lastSpace = head.lastIndexOf(" ");
-  return (lastSpace > 80 ? head.slice(0, lastSpace) : head).replace(/[\s.,;:!?-]+$/, "").trim();
+  const MIN = 60;
+
+  const sentence = Math.max(head.lastIndexOf(". "), head.lastIndexOf("! "), head.lastIndexOf("? "));
+  if (sentence >= MIN) return head.slice(0, sentence + 1).trim();
+
+  const clause = Math.max(head.lastIndexOf(", "), head.lastIndexOf("; "), head.lastIndexOf(" — "));
+  if (clause >= MIN) return `${head.slice(0, clause).replace(/[\s,;—-]+$/, "").trim()}.`;
+
+  const word = head.lastIndexOf(" ");
+  return (word >= MIN ? head.slice(0, word) : head).replace(/[\s.,;:!?—-]+$/, "").trim();
 }
 
 const SUBHEADING_MARKER = /^ПОДЗАГЛАВИЕ:\s*(.*)$/iu;
@@ -236,6 +254,57 @@ export async function generateAiDescription(p: EnrichInput): Promise<AiProductCo
   }
 
   return { description: lines.slice(i).join("\n").trim(), subheading, seoDescription };
+}
+
+/* ---------------------------------------------------------------------------
+   SEO meta for text that already exists.
+
+   The full copy call returns a meta alongside the description, but the push
+   path works the other way round: the operator has already reviewed and
+   approved a description, and only the meta is missing. This writes one from
+   that final text, so the meta always matches what is actually being pushed
+   (a meta stored at generation time would go stale the moment they edit).
+--------------------------------------------------------------------------- */
+const SEO_ONLY_SYSTEM = `Ти си опитен e-commerce SEO редактор за български магазин за алкохол, вино и шоколад. Пишеш САМО мета описанието за Google, по вече готов текст на продукта.
+
+${SEO_RULES}
+
+Фактите идват САМО от подадения текст. Не измисляй сорт, регион, обем, процент или награди.
+Върни само текста на мета описанието — един ред, без префикс „SEO:“, без кавички, без обяснения.`;
+
+/**
+ * Meta description for an already-written product text. Returns null on any
+ * failure so callers can fall back to truncation: a push must never fail
+ * because the meta call did.
+ */
+export async function generateSeoDescription(p: {
+  name: string;
+  category?: string | null;
+  /** The description being pushed. HTML is fine, it gets flattened. */
+  text: string;
+}): Promise<string | null> {
+  const source = p.text
+    .replace(/<[^>]*>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!source) return null;
+  try {
+    const user = [
+      `Продукт: ${p.name}`,
+      p.category ? `Категория: ${p.category}` : null,
+      "",
+      "Текст на продукта (източник на факти):",
+      source.slice(0, 4000),
+      "",
+      "Напиши мета описанието.",
+    ]
+      .filter((l) => l !== null)
+      .join("\n");
+    const out = await callClaude({ system: SEO_ONLY_SYSTEM, user, model: MODEL });
+    return normalizeSeoDescription(stripEmDashes(out));
+  } catch {
+    return null;
+  }
 }
 
 /* ---------------------------------------------------------------------------
