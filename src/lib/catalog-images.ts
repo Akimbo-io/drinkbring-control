@@ -109,11 +109,16 @@ const STUDIO_BASE = Math.min(0.999, num(process.env.CATALOG_STUDIO_BASE, 0.89));
  *  products; a normal bottle is height-limited by the guides above. */
 const STUDIO_MAXW = Math.min(0.99, num(process.env.CATALOG_STUDIO_MAXW, 0.86));
 /** Opacity where the reflection meets the bottle. */
-const STUDIO_REFL_OP = Math.min(1, num(process.env.CATALOG_STUDIO_REFL_OP, 0.88));
+const STUDIO_REFL_OP = Math.min(1, num(process.env.CATALOG_STUDIO_REFL_OP, 0.55));
 /** How fast it dies away, as a fraction of the bottle's height: the reflection
- *  loses ~63% of its strength over this distance. Both fitted to the shop's own
- *  image — see the sampled curve at the alpha line below. */
-const STUDIO_REFL_LEN = Math.min(0.99, num(process.env.CATALOG_STUDIO_REFL_LEN, 0.03));
+ *  loses ~63% of its strength over this distance.
+ *
+ *  Fitting the shop's own image gives 0.88 / 0.03 — bright on contact, gone
+ *  quickly. Frina picked softer and longer than that off three side-by-side
+ *  renders ("меко и дълго"), so this is her call, not the measurement's. The
+ *  measured curve is still what the shape is built on; only where it starts and
+ *  how far it runs moved. */
+const STUDIO_REFL_LEN = Math.min(0.99, num(process.env.CATALOG_STUDIO_REFL_LEN, 0.08));
 /** Skip this much of the bottle's height at the base before reflecting, so a lit
  *  base rim or a glass punt does not mirror into a bright blob under the
  *  product. The skipped rows land behind the bottle, so the frame loses nothing.
