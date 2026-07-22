@@ -25,6 +25,18 @@ assert.ok(cut.length <= 160, `too long: ${cut.length}`);
 assert.ok(!cut.endsWith("…"), "must not trail off");
 assert.ok(cut.endsWith("."), `should end on a sentence, got: ${cut}`);
 
+// Regression: a model overshoot whose only sentence break is very early used to
+// fall through to a bare word cut and strand a preposition („…или директно от"),
+// which is the exact defect this field exists to fix. It must land on a clause.
+const dangling =
+  "Belvedere Ginger Zest е полска водка с джинджифил и цитрус. Балансирана топлина " +
+  "и свеж финал, чудесна за Moscow Mule, джинджирова бира с лайм или директно от фризера.";
+const clean = normalizeSeoDescription(dangling)!;
+assert.ok(clean.length <= 160, `too long: ${clean.length}`);
+assert.ok(!/\s(от|за|с|и|или|на|в)$/.test(clean), `strands a preposition: ${clean}`);
+assert.ok(clean.endsWith("."), `should read finished: ${clean}`);
+assert.ok(clean.length >= 60, `cut too aggressively: ${clean.length}`);
+
 // Empty-ish input is null, not "".
 assert.equal(normalizeSeoDescription(""), null);
 assert.equal(normalizeSeoDescription("   "), null);

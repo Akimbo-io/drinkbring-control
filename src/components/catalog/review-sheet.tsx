@@ -677,10 +677,16 @@ function ReviewDialog({
   open,
   onClose,
   children,
+  label = "Преглед на продукта",
+  className,
 }: {
   open: boolean;
   onClose: () => void;
   children: React.ReactNode;
+  /** Accessible name — the image lightbox reuses this dialog. */
+  label?: string;
+  /** Override the panel chrome (the lightbox is transparent and narrower). */
+  className?: string;
 }) {
   const ref = React.useRef<HTMLDialogElement>(null);
 
@@ -709,13 +715,14 @@ function ReviewDialog({
       onClick={(e) => {
         if (e.target === ref.current) onClose();
       }}
-      aria-label="Преглед на продукта"
+      aria-label={label}
       /* `ink` is the warm paper token, `cream` the near-black ink — the names
          are inherited from the old dark theme, so the scrim is cream/… here. */
       className={cn(
         "m-auto w-[min(72rem,94vw)] max-w-none rounded-2xl border border-line bg-surface p-0",
         "text-cream shadow-[0_30px_60px_-22px_rgba(43,33,18,0.35)]",
         "backdrop:bg-cream/40 backdrop:backdrop-blur-[2px]",
+        className,
       )}
     >
       {children}
@@ -1375,6 +1382,8 @@ function ImagePanel({
   // Optional pasted source. Empty = auto-search (works locally; blocked in the
   // cloud, where pasting a link is the way to generate).
   const [manual, setManual] = React.useState("");
+  // Clicked slide, shown full-size in the lightbox below (was a new browser tab).
+  const [preview, setPreview] = React.useState<{ url: string; label: string } | null>(null);
   const go = () => onGenerate(manual.trim() || undefined);
   // Prefer the progressive slots; fall back to the old flat urls array (rows
   // generated before per-slot tracking) by its [clean, scene, brand] order.
@@ -1412,13 +1421,12 @@ function ImagePanel({
           return (
             <div key={s.key} className={cn("min-w-0 space-y-1.5", hero && "col-span-2")}>
               {u ? (
-                <a
-                  href={u}
-                  target="_blank"
-                  rel="noreferrer"
-                  title={`${s.label} — виж в нов прозорец`}
+                <button
+                  type="button"
+                  onClick={() => setPreview({ url: u, label: s.label })}
+                  title={`${s.label} — виж голяма`}
                   className={cn(
-                    "group relative block overflow-hidden rounded-lg border border-line bg-surface-2/40 transition-colors hover:border-brass",
+                    "group relative block w-full overflow-hidden rounded-lg border border-line bg-surface-2/40 transition-colors hover:border-brass",
                     hero ? "aspect-[4/5]" : "aspect-square",
                   )}
                 >
@@ -1426,9 +1434,9 @@ function ImagePanel({
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={u} alt={s.label} className="size-full object-cover" />
                   <span className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-1 bg-cream/70 py-1 text-[10px] text-ink opacity-0 transition-opacity group-hover:opacity-100">
-                    <Icons.external className="size-3" /> Виж
+                    <Icons.eye className="size-3" /> Виж
                   </span>
-                </a>
+                </button>
               ) : (
                 <div
                   className={cn(
@@ -1456,6 +1464,39 @@ function ImagePanel({
           );
         })}
       </div>
+
+      {/* Full-size preview, in-app. Same native <dialog> as the review panel, so
+          Esc/backdrop-close and focus trapping come for free; it stacks in the
+          top layer above the panel it opens from. */}
+      <ReviewDialog
+        open={preview !== null}
+        onClose={() => setPreview(null)}
+        label={preview ? `${preview.label} — преглед` : "Преглед на снимка"}
+        className="w-[min(44rem,92vw)] border-0 bg-transparent shadow-none"
+      >
+        {preview ? (
+          <figure className="m-0">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={preview.url}
+              alt={preview.label}
+              className="block max-h-[78vh] w-full rounded-xl bg-white object-contain"
+            />
+            <figcaption className="mt-2.5 flex items-center justify-between gap-3">
+              <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-cream-muted">
+                {preview.label}
+              </span>
+              <button
+                type="button"
+                onClick={() => setPreview(null)}
+                className="flex items-center gap-1 rounded px-2 py-1.5 text-[11px] text-cream-muted transition-colors hover:text-brass"
+              >
+                <Icons.x className="size-3.5" /> Затвори
+              </button>
+            </figcaption>
+          </figure>
+        ) : null}
+      </ReviewDialog>
 
       {!started ? (
         <div className="mt-3.5 space-y-2.5 border-t border-line pt-3.5">

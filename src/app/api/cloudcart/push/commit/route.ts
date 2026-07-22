@@ -21,7 +21,9 @@
  */
 import { NextResponse } from "next/server";
 import { getProduct, patchProductDescription, toMetaDescription } from "@/lib/cloudcart";
-import { normalizeSubheading } from "@/lib/ai-enrichment";
+import { generateSeoDescription, normalizeSubheading } from "@/lib/ai-enrichment";
+import { recordUsage } from "@/lib/credits";
+import { costOf } from "@/lib/credits/pricing";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { sanitizeHtml, MAX_DESCRIPTION_LENGTH } from "@/lib/sanitize";
@@ -229,12 +231,31 @@ export async function POST(req: Request) {
   let httpStatus = 0;
   let errorMessage: string | null = null;
   try {
+    // Meta for the text we're actually pushing, so it stays in sync and heals
+    // legacy ones product by product. Written by the model rather than sliced
+    // off the first 160 chars, which produced metas that stopped mid-sentence;
+    // falls back to that truncation if the call fails, so a push never can.
+    const aiMeta = await generateSeoDescription({
+      name: nameToPush ?? previousName ?? "",
+      text,
+    });
+    if (aiMeta) {
+      const charge = costOf("product.seo");
+      // Recorded, not gated: the meta is a side-effect of a push the operator
+      // already committed to, and it degrades to truncation on its own.
+      await recordUsage({
+        action: "product.seo",
+        credits: charge.credits,
+        rawUsd: charge.rawUsd,
+        rawEur: charge.rawEur,
+        entityType: "product",
+        entityLabel: nameToPush ?? previousName ?? String(ccId),
+      });
+    }
     const res = await patchProductDescription(ccId, text, {
       name: nameToPush,
       shortDescription: subheading ?? undefined,
-      // Re-derive the ≤160-char meta from the text we're pushing — keeps the
-      // meta in sync and heals legacy over-long ones product by product.
-      seoDescription: toMetaDescription(text),
+      seoDescription: aiMeta ?? toMetaDescription(text),
     });
     httpStatus = res.status;
     if (res.status < 200 || res.status >= 300) {
