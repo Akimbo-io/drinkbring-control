@@ -314,8 +314,12 @@ export async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null>
   // opaque blobs, take the biggest as the product, and keep only blobs whose
   // BASE sits near the product's base. That keeps a bottle standing beside its
   // gift tube (same floor, both kept) and drops anything hovering in mid-air.
+  // `blobOf` / `blobBase` outlive this block: the mirror below reflects each
+  // OBJECT about its own base line, and that is the same labelling.
+  const blobOf = new Int32Array(w * h).fill(-1);
+  const blobBase: number[] = [];
   {
-    const lbl = new Int32Array(w * h).fill(-1);
+    const lbl = blobOf;
     const boxes: Array<{ area: number; maxY: number }> = [];
     const stack: number[] = [];
     const opaque = (p: number) => d[p * 4 + 3] > 12;
@@ -351,9 +355,10 @@ export async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null>
       const keep = boxes.map((b, i) => i === main || b.maxY >= floor - band);
       for (let p = 0; p < w * h; p++) {
         const l = lbl[p];
-        if (l >= 0 && !keep[l]) d[p * 4 + 3] = 0;
+        if (l >= 0 && !keep[l]) { d[p * 4 + 3] = 0; lbl[p] = -1; }
       }
     }
+    for (const b of boxes) blobBase.push(b.maxY);
   }
 
   wctx.putImageData(id, 0, 0);
@@ -458,29 +463,46 @@ export async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null>
   // on top afterwards, so the overlap is hidden and no pale sliver survives.
   const tuck = Math.max(1, Math.round(SIZE * 0.004 / sc));
 
-  const solid = (i: number) => d[i + 3] >= 200 && Math.min(d[i], d[i + 1], d[i + 2]) < 200;
   const rc = createCanvas(bw, bh + reflSrcH);
   const rctx = rc.getContext("2d");
   const rimg = rctx.createImageData(bw, bh + reflSrcH);
   const rd = rimg.data;
-  // A column whose lowest ink floats well above the floor is an overhang (a neck
-  // over empty space); reflecting it would hang a mirror image in mid-air.
-  const floorBand = Math.round(bh * 0.25);
-  for (let x = minX; x <= maxX; x++) {
-    let base = -1;
-    for (let y = maxY; y >= minY; y--) {
-      if (solid((y * w + x) * 4)) { base = y; break; }
-    }
-    if (base < 0 || base < solidMaxY - floorBand) continue;
-    for (let k = 0; k < reflSrcH; k++) {
-      const sy = base - k;
-      if (sy < minY) break;
-      const si = (sy * w + x) * 4;
+
+  // Reflect each OBJECT about ONE axis, its own base line.
+  //
+  // This used to mirror each COLUMN about that column's own lowest pixel. It
+  // guaranteed a flush contact everywhere, but it destroyed the picture: a
+  // bottle's bottom is an ellipse in the photograph, so every column flipped
+  // about a different height and the reflection came out sheared into a smear.
+  // Frina's word for it was that ours is "just some curved shape", against a
+  // clean mirror on the shop's own images — and in the screen recording the
+  // designer simply selects part of the bottle and flips the selection, which is
+  // one axis for the whole object.
+  //
+  // Per-object rather than one global floor keeps what the per-column version was
+  // introduced to fix: a bottle standing beside its gift tube has two different
+  // base heights, and a single shared axis hung the tube's reflection 57-81px
+  // below it. Each blob now flips about its own base, so both stay flush AND both
+  // stay geometrically intact. The blobs are the same ones the sticker filter
+  // already labelled, so this costs nothing extra.
+  for (let y = minY; y <= maxY; y++) {
+    for (let x = minX; x <= maxX; x++) {
+      const p = y * w + x;
+      const blob = blobOf[p];
+      if (blob < 0) continue;
+      const base = blobBase[blob];
+      // Only blobs sharing the product's floor reflect; anything hovering would
+      // otherwise cast a mirror image into mid-air.
+      if (base < solidMaxY - Math.round(bh * 0.25)) continue;
+      const k = base - y; // height above this object's own contact line
+      if (k < 0 || k >= reflSrcH) continue;
+      const si = p * 4;
       if (d[si + 3] === 0) continue;
       const dy = base - minY + 1 + k - tuck;
-      if (dy < 0) continue;
-      if (dy >= bh + reflSrcH) break;
+      if (dy < 0 || dy >= bh + reflSrcH) continue;
       const di = (dy * bw + (x - minX)) * 4;
+      // Nearer-the-floor rows are drawn last and win, which is what a reflection
+      // does: the contact line is the strongest part of it.
       rd[di] = d[si];
       rd[di + 1] = d[si + 1];
       rd[di + 2] = d[si + 2];

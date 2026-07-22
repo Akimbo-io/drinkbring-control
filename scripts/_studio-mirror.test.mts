@@ -239,3 +239,56 @@ test("a source that is not on a light background is refused", async () => {
   ctx.fillRect(0, 0, 400, 600);
   assert.equal(await composeCleanStudio(c.toBuffer("image/png")), null);
 });
+
+test("the reflection is a true flip, not sheared column by column", async () => {
+  // The defect this pins, in Frina's words: ours was "just some curved shape"
+  // where the shop's is a clean mirror. The cause was mirroring each COLUMN about
+  // that column's own lowest pixel. A bottle's bottom is an ellipse in the
+  // photograph, so every column flipped about a different height and the whole
+  // reflection sheared. The designer in the shop's screen recording simply
+  // selects part of the bottle and flips the SELECTION: one axis per object.
+  //
+  // The probe is a single object whose right half stops 20px higher than its
+  // left, carrying one straight marker stripe near the base. Per-column
+  // mirroring reflects the stripe to two different heights; a per-object flip
+  // keeps it one straight line.
+  //
+  // The stripe has to sit within the reflected band, which is only the bottom
+  // ~50 source px here — the mirror is short by design.
+  const W = 400;
+  const H = 600;
+  const c = createCanvas(W, H);
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = "#21402b";
+  ctx.fillRect(150, 100, 50, 400); // left half, base y=500
+  ctx.fillRect(200, 100, 50, 380); // right half, base y=480
+  ctx.fillStyle = "#d62b1f"; // straight marker stripe, on both halves
+  ctx.fillRect(150, 452, 100, 14);
+
+  const out = await composeCleanStudio(c.toBuffer("image/png"));
+  assert.ok(out, "should compose");
+  const img = await loadImage(out!);
+  const cv = createCanvas(img.width, img.height);
+  const cx = cv.getContext("2d");
+  cx.drawImage(img, 0, 0);
+  const { data } = cx.getImageData(0, 0, img.width, img.height);
+
+  // Topmost reddish row strictly BELOW the base guide, per half.
+  const stripeTop = (x: number) => {
+    for (let y = Math.round(img.height * 0.9); y < img.height; y++) {
+      const i = (y * img.width + x) * 4;
+      if (data[i] > data[i + 1] + 10 && data[i] > data[i + 2] + 10) return y;
+    }
+    return -1;
+  };
+  const mid = Math.floor(img.width / 2);
+  const left = stripeTop(mid - Math.round(img.width * 0.05));
+  const right = stripeTop(mid + Math.round(img.width * 0.05));
+  assert.ok(left > 0 && right > 0, `stripe should reflect on both halves (${left}, ${right})`);
+  assert.ok(
+    Math.abs(left - right) <= 4,
+    `reflected stripe is sheared: left half y=${left}, right half y=${right}`,
+  );
+});
