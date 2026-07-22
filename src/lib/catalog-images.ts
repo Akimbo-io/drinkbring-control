@@ -72,6 +72,10 @@ const num = (v: string | undefined, dflt: number) => {
 };
 const SCENE_REFL_OP = Math.min(1, num(process.env.CATALOG_SCENE_REFL_OP, 0.18));
 const SCENE_REFL_LEN = Math.min(0.99, num(process.env.CATALOG_SCENE_REFL_LEN, 0.32));
+/** Share of the studio frame taken by the product AND its reflection together.
+ *  Raising it makes the bottle bigger and the margins tighter; the mirror keeps
+ *  its full length either way. CATALOG_STUDIO_FIT (0..1, default 0.84). */
+const STUDIO_FIT = Math.min(0.99, num(process.env.CATALOG_STUDIO_FIT, 0.84));
 
 const LOGO_PATH = path.join(process.cwd(), "public/brand/drinkbring-logo.png");
 
@@ -291,7 +295,7 @@ export async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null>
   // so the reflection was clipped to ~30% of its length and read as absent. The
   // mirror now sizes the layout instead of living off the leftovers.
   const stack = 1 + SCENE_REFL_LEN;
-  const sc = Math.min((SIZE * 0.84) / bw, (SIZE * 0.84) / (bh * stack));
+  const sc = Math.min((SIZE * STUDIO_FIT) / bw, (SIZE * STUDIO_FIT) / (bh * stack));
   const th = Math.round(bh * sc);
   const targetW = Math.round(bw * sc);
   const px = Math.round((SIZE - targetW) / 2);
