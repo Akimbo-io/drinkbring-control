@@ -30,6 +30,7 @@ import {
 import { findProductSourceImage } from "@/lib/image-search";
 import { generateBrandSlide } from "@/lib/brand-logo";
 import { sanitizePngForCanvas } from "@/lib/png-sanitize";
+import { drawBadge } from "@/lib/badge";
 
 /**
  * How the clean studio slide is produced:
@@ -122,21 +123,7 @@ async function stampDrinkBringBadge(baseImage: Buffer): Promise<Buffer> {
   const ctx = canvas.getContext("2d");
   ctx.drawImage(base, 0, 0);
 
-  const logo = await loadImage(LOGO_PATH);
-  const short = Math.min(base.width, base.height);
-  const logoSize = Math.round(short * 0.13);
-  const padding = Math.round(short * 0.04);
-  const lx = base.width - logoSize - padding;
-  const ly = base.height - logoSize - padding;
-  const r = logoSize / 2;
-
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(lx + r, ly + r, r, 0, Math.PI * 2);
-  ctx.closePath();
-  ctx.clip();
-  ctx.drawImage(logo, lx, ly, logoSize, logoSize);
-  ctx.restore();
+  drawBadge(ctx, await loadImage(LOGO_PATH), base.width, base.height);
 
   return canvas.toBuffer("image/png");
 }
@@ -253,6 +240,7 @@ export async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null>
   };
   const vis = new Uint8Array(w * h);
   const st: number[] = [];
+  let keyedOut = 0; // background pixels actually removed — the real "did it work"
   const seed = (x: number, y: number) => {
     const p = y * w + x;
     if (!vis[p] && near(p)) { vis[p] = 1; st.push(p); }
@@ -262,6 +250,7 @@ export async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null>
   while (st.length) {
     const p = st.pop() as number;
     d[p * 4 + 3] = 0;
+    keyedOut++;
     const x = p % w;
     const y = (p / w) | 0;
     if (x + 1 < w) { const q = p + 1; if (!vis[q] && near(q)) { vis[q] = 1; st.push(q); } }
@@ -269,6 +258,59 @@ export async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null>
     if (y + 1 < h) { const q = p + w; if (!vis[q] && near(q)) { vis[q] = 1; st.push(q); } }
     if (y - 1 >= 0) { const q = p - w; if (!vis[q] && near(q)) { vis[q] = 1; st.push(q); } }
   }
+  // Drop FLOATING leftovers before measuring. Source photos scraped off other
+  // shops routinely carry a promo overlay ("MIX & MATCH 3 BOTTLES -10%"), a
+  // marketplace watermark or a stray award seal. Those survive the white-key,
+  // and because the bounding box below is the union of everything opaque, one
+  // sticker in the top-left inflates the box — the fit then shrinks the bottle
+  // and shoves it to the far side of a mostly-empty frame.
+  //
+  // Real products in a studio shot share a floor; overlays float. So: label the
+  // opaque blobs, take the biggest as the product, and keep only blobs whose
+  // BASE sits near the product's base. That keeps a bottle standing beside its
+  // gift tube (same floor, both kept) and drops anything hovering in mid-air.
+  {
+    const lbl = new Int32Array(w * h).fill(-1);
+    const boxes: Array<{ area: number; maxY: number }> = [];
+    const stack: number[] = [];
+    const opaque = (p: number) => d[p * 4 + 3] > 12;
+    for (let p0 = 0; p0 < w * h; p0++) {
+      if (lbl[p0] !== -1 || !opaque(p0)) continue;
+      const id_ = boxes.length;
+      boxes.push({ area: 0, maxY: -1 });
+      lbl[p0] = id_;
+      stack.push(p0);
+      while (stack.length) {
+        const p = stack.pop() as number;
+        const b = boxes[id_];
+        b.area++;
+        const y = (p / w) | 0;
+        if (y > b.maxY) b.maxY = y;
+        const x = p % w;
+        const push = (q: number) => {
+          if (lbl[q] === -1 && opaque(q)) { lbl[q] = id_; stack.push(q); }
+        };
+        if (x + 1 < w) push(p + 1);
+        if (x - 1 >= 0) push(p - 1);
+        if (y + 1 < h) push(p + w);
+        if (y - 1 >= 0) push(p - w);
+      }
+    }
+    if (boxes.length > 1) {
+      let main = 0;
+      for (let i = 1; i < boxes.length; i++) if (boxes[i].area > boxes[main].area) main = i;
+      // Same floor, within 12% of the frame height. Generous enough for a short
+      // gift box next to a tall bottle, tight enough to reject a corner sticker.
+      const floor = boxes[main].maxY;
+      const band = Math.round(h * 0.12);
+      const keep = boxes.map((b, i) => i === main || b.maxY >= floor - band);
+      for (let p = 0; p < w * h; p++) {
+        const l = lbl[p];
+        if (l >= 0 && !keep[l]) d[p * 4 + 3] = 0;
+      }
+    }
+  }
+
   wctx.putImageData(id, 0, 0);
 
   // Bounding box of the remaining (opaque) product. `solidMaxY` additionally
@@ -297,7 +339,16 @@ export async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null>
   const bh = maxY - minY + 1;
   // Nothing removed → the background wasn't white after all. A cutout is exempt:
   // it legitimately fills its own frame edge to edge.
-  if (!cutout && bw >= w * 0.985 && bh >= h * 0.985) return null;
+  //
+  // Measure the keying DIRECTLY instead of inferring it from the bounding box.
+  // The old test ("the box still fills the frame, so nothing came off") is only
+  // true for a padded source: a tight crop — which is what the ORIGINAL image
+  // usually is, versus the letterboxed search-engine thumbnail — has the product
+  // touching all four edges, so its box spans the frame even when the white-key
+  // just removed a third of the pixels. That false bail dropped the slide to a
+  // paid AI render with no mirror (Le Contesse Prosecco: 394x1254 source, 31.9%
+  // keyed out, box 394x1254 → refused).
+  if (!cutout && keyedOut < w * h * 0.02) return null;
 
   const canvas = createCanvas(SIZE, SIZE);
   const ctx = canvas.getContext("2d");
@@ -371,21 +422,9 @@ export async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null>
   // Product upright, over the tucked seam.
   ctx.drawImage(work, minX, minY, bw, bh, px, py, targetW, th);
 
-  // DrinkBring badge bottom-right, same circular clip as the AI slides.
+  // DrinkBring badge bottom-right, same size and gap as the AI slides.
   if (fs.existsSync(LOGO_PATH)) {
-    const logo = await loadImage(LOGO_PATH);
-    const s = Math.round(SIZE * 0.13);
-    const pad = Math.round(SIZE * 0.04);
-    const bx = SIZE - s - pad;
-    const by = SIZE - s - pad;
-    const r = s / 2;
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(bx + r, by + r, r, 0, Math.PI * 2);
-    ctx.closePath();
-    ctx.clip();
-    ctx.drawImage(logo, bx, by, s, s);
-    ctx.restore();
+    drawBadge(ctx, await loadImage(LOGO_PATH), SIZE, SIZE);
   }
   return canvas.toBuffer("image/png");
 }
@@ -568,21 +607,9 @@ async function composeGlossyScene(srcBuf: Buffer): Promise<Buffer | null> {
   ctx.fillStyle = occ;
   ctx.fillRect(px - 12, floorY - 18, targetW + 24, 36);
 
-  // DrinkBring badge bottom-right (same circular clip as the other slides).
+  // DrinkBring badge bottom-right (same size and gap as the other slides).
   if (fs.existsSync(LOGO_PATH)) {
-    const logo = await loadImage(LOGO_PATH);
-    const s = Math.round(SIZE * 0.13);
-    const pad = Math.round(SIZE * 0.04);
-    const bx = SIZE - s - pad;
-    const by = SIZE - s - pad;
-    const r = s / 2;
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(bx + r, by + r, r, 0, Math.PI * 2);
-    ctx.closePath();
-    ctx.clip();
-    ctx.drawImage(logo, bx, by, s, s);
-    ctx.restore();
+    drawBadge(ctx, await loadImage(LOGO_PATH), SIZE, SIZE);
   }
 
   return canvas.toBuffer("image/png");
