@@ -9,6 +9,8 @@
  * scraped from the HTML search page on each call. No auth. Fragile by nature;
  * fail-soft (returns null) so the caller can skip image gen for that row.
  */
+import { loadImage } from "@napi-rs/canvas";
+
 const UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36";
 
@@ -36,11 +38,14 @@ type DdgImage = {
 };
 
 /**
- * The Bing/DDG image proxy returns a small render by default, but it will serve
- * a much larger, genuinely sharper render of the SAME cached image for free —
- * and it never hotlink-blocks. Rebuild the proxy URL asking for a ~1254px render
- * at the source's native aspect, so downstream gets a crisp source instead of a
- * ~474px thumbnail. Non-Bing URLs (or any parse error) are returned untouched.
+ * Rebuild a Bing/DDG image-proxy URL asking for a ~1254px render at the source's
+ * native aspect. Non-Bing URLs (or any parse error) are returned untouched.
+ *
+ * This is a FALLBACK, never the first choice. The proxy is bigger than the
+ * default ~474px thumbnail and never hotlink-blocks, but it does not hold the
+ * original — it upscales its own small cached copy, so the extra pixels are
+ * interpolated, not real. Always try the original URL first; reach for this only
+ * when the original refuses to serve.
  */
 function biggerBingThumbnail(url: string, ow?: number, oh?: number): string {
   try {
@@ -66,8 +71,8 @@ function biggerBingThumbnail(url: string, ow?: number, oh?: number): string {
 
 /** The DuckDuckGo half of the source search (free, but blocked from datacenter
  *  IPs so it returns [] on Vercel). Returns an ORDERED list of candidate photo
- *  URLs (proxied thumbnails preferred — source sites frequently hotlink-block the
- *  original `image` with a 403, while the Bing proxy is always fetchable) so the
+ *  URLs — each hit's original first, then its proxied thumbnail as the fallback
+ *  for when the source site hotlink-blocks the original with a 403 — so the
  *  caller can relevance-check each and keep the first that is a real product. */
 async function ddgProductCandidates(query: string): Promise<string[]> {
   try {
@@ -80,13 +85,32 @@ async function ddgProductCandidates(query: string): Promise<string[]> {
     if (!res.ok) return [];
     const json = (await res.json()) as { results?: DdgImage[] };
     const out: string[] = [];
+    let hits = 0;
     for (const r of json.results ?? []) {
       // Skip tiny thumbnails (icons, favicons) — they make mushy output.
       if ((r.width ?? 0) < 300 || (r.height ?? 0) < 300) continue;
-      // Upsize the proxy to a crisp ~1254px render (free, still always fetchable).
-      const u = r.thumbnail ? biggerBingThumbnail(r.thumbnail, r.width, r.height) : r.image;
-      if (u && !out.includes(u)) out.push(u);
-      if (out.length >= 8) break;
+      // Judge the hit by its ORIGINAL host and drop both entries together. The
+      // proxy URL is always bing.net, so a per-URL host filter downstream sees
+      // nothing wrong with it and happily serves the watermarked Alamy frame it
+      // is caching — which is exactly what Bombay Sapphire ended up with, black
+      // "alamy" bar composited onto the slide as a second object on the floor.
+      if (r.image && isUnusableSource(r.image)) continue;
+      // ORIGINAL first, proxy second — the same order bingCandidates uses, and
+      // for the same reason: biggerBingThumbnail ASKS the proxy for a 1254px
+      // render, but the proxy only ever upscales its own small cached thumbnail.
+      // It answers 200 with a nominally-1254px file carrying ~300px of real
+      // detail (47kB for 1.5Mpx), so thumb-first quietly built every studio
+      // slide out of mush. fetchImageBytes validates each candidate in turn, so
+      // a hotlink-blocked original just falls through to the proxy as before.
+      if (r.image && !out.includes(r.image)) out.push(r.image);
+      const proxy = r.thumbnail ? biggerBingThumbnail(r.thumbnail, r.width, r.height) : "";
+      if (proxy && !out.includes(proxy)) out.push(proxy);
+      // Count SEARCH HITS, not URLs. Each hit contributes two entries (its
+      // original plus the proxy fallback), so the old `out.length >= 8` cap
+      // quietly halved the pool to four results the moment originals were added
+      // alongside proxies — and the best photo for Monkey Shoulder sits seventh.
+      hits += 1;
+      if (hits >= 10) break;
     }
     return out;
   } catch {
@@ -250,11 +274,18 @@ async function bingSearch(query: string): Promise<BingHit[]> {
 async function bingCandidates(query: string): Promise<string[]> {
   const out: string[] = [];
   for (const h of (await bingSearch(query)).slice(0, 15)) {
+    // ORIGINAL first, proxy second. `biggerBingTh` asks the proxy for a 1254px
+    // render, but the proxy only ever upscales its own cached thumbnail — so
+    // thumb-first meant every studio slide was built from a soft, re-compressed
+    // copy even when a crisp original was one URL away. The original can
+    // hotlink-block or 404, which is exactly what the proxy is a fallback FOR:
+    // fetchImageBytes validates each candidate, so a dead original just falls
+    // through to the proxy instead of costing us the picture.
+    if (h.murl && !out.includes(h.murl)) out.push(h.murl);
     if (h.turl) {
       const big = biggerBingTh(h.turl);
       if (!out.includes(big)) out.push(big);
     }
-    if (h.murl && !out.includes(h.murl)) out.push(h.murl);
   }
   return out;
 }
@@ -291,6 +322,189 @@ async function fetchImageBytes(
   } catch {
     return null;
   }
+}
+
+/**
+ * Turn a shop product name into an image-search query.
+ *
+ * This matters more than anything downstream, because ranking can only choose
+ * among what the query returns. Measured on Monkey Shoulder: searching the raw
+ * shop name returned a pool whose BEST candidate scored 0.205, while a cleaned
+ * query returned one topping 0.78 — the same ranking code, four times the
+ * photograph, purely from asking a better question.
+ *
+ * Two things poison the raw name:
+ *
+ *   the Cyrillic category prefix ("Уиски Monkey Shoulder") steers the engine to
+ *     Balkan retailer listings — small, heavily compressed catalogue thumbnails —
+ *     instead of the brand's own product photography.
+ *
+ *   volume and ABV ("700 ml 40%", "1.5л. 11%") match price-list and menu pages
+ *     for the same reason, and identify nothing a photo search needs.
+ *
+ * Cyrillic is only dropped when Latin text survives it, so a genuinely Bulgarian
+ * product (Каменица, Пещерска) keeps its name and stays findable.
+ */
+export function sourceSearchQuery(productName: string, category?: string | null): string {
+  const cat = category?.toLowerCase() ?? "";
+  const noun =
+    cat.includes("вино") || cat.includes("wine")
+      ? "wine bottle"
+      : cat.includes("бира") || cat.includes("beer")
+        ? "beer bottle"
+        : "bottle";
+
+  const cleaned = productName
+    .replace(/\d+(?:[.,]\d+)?\s*%/g, " ") // ABV
+    // Volume. NOT `\b` after the unit: JS word boundaries are ASCII-only, so
+    // `\b` silently never matches after "мл" and every Cyrillic volume survived.
+    // A Unicode-aware "not followed by a letter" lookahead is the fix.
+    .replace(/\d+(?:[.,]\d+)?\s*(?:ml|мл|cl|сл|l|л)\.?(?!\p{L})/giu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  const words = cleaned.split(" ").filter(Boolean);
+  const latin = words.filter((w) => /[A-Za-z]/.test(w));
+  // Keep the Latin brand name when there is one; a lone stray Latin token (an
+  // "DOC" or a "BIO") is not a name, so require it to carry real weight.
+  const base = latin.join(" ").replace(/[-–]/g, " ").trim();
+  const useLatin = base.length >= 4 && latin.length >= Math.min(2, words.length);
+
+  return `${(useLatin ? base : cleaned).replace(/\s+/g, " ").trim()} ${noun} white background`;
+}
+
+/**
+ * True when a candidate's URL names a product EXPRESSION that the product being
+ * searched for does not have — "smokey-monkey-bottle.png" for plain Monkey
+ * Shoulder, "…-vsop.jpg" for a VS cognac.
+ *
+ * A near-miss variant is the worst possible result: it looks right at a glance,
+ * passes the vision gate (whose prompt accepts "the actual product, OR a close
+ * bottle/can/box"), and ships the wrong bottle to a customer. Ranking made this
+ * MORE likely rather than less, because brands shoot their special editions just
+ * as well as their core range — Smokey Monkey scored 0.75 in the real pool and
+ * lost to the correct bottle only by luck.
+ *
+ * Why filenames: retailers and brand CDNs name the file after the product, so
+ * the expression is usually right there in the path. It costs nothing to read,
+ * it is deterministic, and it can be unit-tested — unlike another round of
+ * prompt-tweaking on the vision gate, where two attempts today each fixed one
+ * product and silently broke another.
+ *
+ * DELIBERATELY CONSERVATIVE. The list holds only words that are hard to say by
+ * accident about a drink. Colour words are excluded even though "Black Label" is
+ * a real expression, because "red"/"white"/"rose" are how wine is described and
+ * the false rejections would be constant. A missed variant is no worse than
+ * today (the vision gate remains the guard); a false rejection costs the product
+ * its only photo. When in doubt, leave the word out.
+ */
+const EXPRESSION_TOKENS = new Set([
+  "smokey", "smoky", "smoked",
+  "reserve", "reserva",
+  "vsop", "xo",
+  "zero", "alcoholfree", "nonalcoholic", "dealcoholised",
+  "sherry", "peated",
+]);
+
+/**
+ * Hosts whose images are never usable, whatever they show.
+ *
+ * Stock agencies serve WATERMARKED comps at these URLs — that is the business
+ * model, the full picture is behind a licence. They rank well because they
+ * photograph bottles on clean white and title them accurately, so the vision
+ * gate approves them: it is asked "is this the right product?", and it is.
+ * Bombay Sapphire chose an Alamy comp whose bottom fifth is a black watermark
+ * bar, which the studio compositor then refused (two of four corners not light)
+ * and fell through to a PAID ai render. Rejecting the host is cheaper than
+ * detecting the watermark, and it is the licensing answer as well as the visual
+ * one: we have no right to these.
+ *
+ * The 3D-model marketplaces are here for a different reason — their "images"
+ * are render previews of a model listing, often not even a photograph.
+ */
+const UNUSABLE_HOSTS = [
+  "alamy.com", "alamy.de", "shutterstock.com", "dreamstime.com",
+  "istockphoto.com", "gettyimages.com", "123rf.com", "depositphotos.com",
+  "stock.adobe.com", "vectorstock.com", "canstockphoto.com",
+  "cgtrader.com", "turbosquid.com", "sketchfab.com",
+];
+
+export function isUnusableSource(url: string): boolean {
+  let host: string;
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  return UNUSABLE_HOSTS.some((h) => host === h || host.endsWith(`.${h}`));
+}
+
+/** Split a URL (or name) into lowercase alphanumeric tokens. Hyphens, dots and
+ *  underscores are word separators in a filename — and so is a camelCase hump:
+ *  CDNs serve "MonkeyShoulder-SmokeyMonkey-700ml.jpg", where the expression is
+ *  welded to the range name and a plain punctuation split hides it inside
+ *  "smokeymonkey". */
+function urlTokens(s: string): string[] {
+  return s
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+}
+
+export function namesDifferentExpression(productName: string, candidateUrl: string): boolean {
+  const wanted = new Set(urlTokens(productName));
+  // Only the path and filename — a token in the HOST ("sherry-trifle.com") says
+  // nothing about which bottle the picture shows.
+  let path = candidateUrl;
+  try {
+    path = new URL(candidateUrl).pathname;
+  } catch {
+    /* not a URL — scan the whole string */
+  }
+  return urlTokens(path).some((t) => EXPRESSION_TOKENS.has(t) && !wanted.has(t));
+}
+
+/**
+ * How much usable photograph a candidate actually carries, 0..1.
+ *
+ * The relevance gate only ever asks "is this the right product?", never "is this
+ * any good?", so the search returned whichever approved candidate came back
+ * first. For Monkey Shoulder that was a soft, hazy listing snap — while a clean
+ * studio shot with four times the detail sat two results below it.
+ *
+ * Two measurable things separate them, and both have bitten us:
+ *
+ *   resolution — the studio slide renders the bottle about 1000px tall. Below
+ *     that we UPSCALE, which softens every edge and reads as haze over the glass.
+ *     Above it we downscale, which is always sharp, and there is nothing further
+ *     to win — hence a clamp rather than a preference for ever-bigger files.
+ *
+ *   bytes per pixel — a file can claim a large size and carry almost no detail.
+ *     The Bing proxy does exactly this: asked for 1254px it upscales its own
+ *     small cached copy and answers 200 with 0.057 B/px, against 0.61 for a real
+ *     original. Two of the fixture's 1500x1500 candidates carry under 0.05 B/px;
+ *     ranking on nominal dimensions alone would put that mush on top.
+ *
+ * Caveat worth knowing: bytes-per-pixel mildly favours PNG over JPEG, since PNG
+ * is lossless. That is tolerable here because the score only ever ranks
+ * candidates for ONE product against each other, never across products — and a
+ * PNG cutout is genuinely a good source for us, since it arrives pre-isolated.
+ *
+ * Deliberately NOT scoring "prettiness" (contrast, saturation, sharpness). Those
+ * compare meaningfully only between shots of the same product, and measured on
+ * the real case they pointed the wrong way: the shop's own photo is both less
+ * saturated and brighter than the one we were calling murky.
+ *
+ * Pinned by scripts/_photo-score.test.mts against real measured candidates.
+ */
+export function photoScore(bytes: number, w: number, h: number): number {
+  if (!(w > 0) || !(h > 0) || !(bytes > 0)) return 0;
+  const RENDER_PX = 1000; // the bottle's rendered height on the studio slide
+  const DETAIL_FULL = 0.6; // B/px of a genuine, untouched original
+  const resolution = Math.min(1, Math.min(w, h) / RENDER_PX);
+  const detail = Math.min(1, bytes / (w * h) / DETAIL_FULL);
+  return resolution * detail;
 }
 
 /**
@@ -383,16 +597,12 @@ export async function findProductSourceImage(
 ): Promise<string | null> {
   const name = productName.trim();
   if (!name) return null;
-  const cat = category?.toLowerCase() ?? "";
-  const noun =
-    cat.includes("вино") || cat.includes("wine")
-      ? "wine bottle"
-      : cat.includes("бира") || cat.includes("beer")
-        ? "beer bottle"
-        : "bottle";
-  const query = `${name} ${noun} white background`;
+  const query = sourceSearchQuery(name, category);
 
   const PER_ENGINE = 6; // vision checks per engine — bounds cost (~$0.001 each)
+  // Downloads are free, so cast wider than the gate budget and let the ranking
+  // decide which of them is worth a paid check.
+  const FETCH_PER_ENGINE = 20;
   let firstFetchable: string | null = null;
   let gateRejected = false;
 
@@ -403,15 +613,56 @@ export async function findProductSourceImage(
     } catch {
       candidates = [];
     }
-    let checks = 0;
-    for (const url of candidates) {
-      if (checks >= PER_ENGINE) break;
+    // Fetch first, gate second. Downloading a candidate is free and takes
+    // milliseconds; a gate call costs money and a second or two. So pull the
+    // shortlist, rank it on measurable detail (photoScore), and spend the gate
+    // budget best-first. Taking whichever candidate merely came back FIRST is how
+    // a soft, hazy listing snap beat a clean studio shot with four times the
+    // detail sitting two results below it — the gate approved the snap, because
+    // it IS the right product. Ordering is the whole fix; the gate is unchanged.
+    const ranked: Array<{ url: string; buf: Buffer; contentType: string; score: number }> = [];
+    for (const url of candidates.slice(0, FETCH_PER_ENGINE)) {
+      // Drop obvious wrong-expression hits before they can be ranked or gated.
+      // Free, and it removes exactly the candidates that ranking would otherwise
+      // promote — brands photograph their special editions beautifully.
+      if (namesDifferentExpression(name, url)) continue;
+      // Watermarked-by-design hosts, dropped before they can be ranked, gated,
+      // or become `firstFetchable` — which is the no-gate fallback, so letting
+      // one through here would put a stock comp on a slide on any box without an
+      // OPENAI_API_KEY.
+      if (isUnusableSource(url)) continue;
       const img = await fetchImageBytes(url);
       if (!img) continue;
       if (!firstFetchable) firstFetchable = url;
+      let score = 0;
+      try {
+        const decoded = await loadImage(img.buf);
+        score = photoScore(img.buf.length, decoded.width, decoded.height);
+      } catch {
+        // Undecodable by canvas but possibly fine downstream — keep it, last.
+      }
+      ranked.push({ url, ...img, score });
+    }
+    ranked.sort((a, b) => b.score - a.score);
+
+    // "Why did this product get a bad photo?" is otherwise unanswerable after the
+    // fact — the losing candidates are gone. CATALOG_SOURCE_DEBUG=1 prints the
+    // shortlist with its scores so a poor pick can be traced to a poor pool
+    // (nothing good was offered) rather than a poor ranking (something good was
+    // offered and lost).
+    if (process.env.CATALOG_SOURCE_DEBUG) {
+      console.log(`source candidates for "${name}" (${engine.name}):`);
+      for (const c of ranked) {
+        console.log(`  ${c.score.toFixed(3)}  ${(c.buf.length / 1024).toFixed(0)}kB  ${c.url.slice(0, 110)}`);
+      }
+    }
+
+    let checks = 0;
+    for (const cand of ranked) {
+      if (checks >= PER_ENGINE) break;
       checks += 1;
-      const verdict = await isProductPhoto(img.buf, img.contentType, name, category);
-      if (verdict === true) return url; // confirmed real product photo
+      const verdict = await isProductPhoto(cand.buf, cand.contentType, name, category);
+      if (verdict === true) return cand.url; // confirmed real product photo
       if (verdict === false) {
         gateRejected = true;
         continue;

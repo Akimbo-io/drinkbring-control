@@ -22,14 +22,18 @@ import { composeCleanStudio } from "../src/lib/catalog-images";
 
 const SIZE = 1254;
 
-/** A hard-edged "bottle" on white: 100x420 dark block in a 400x600 frame. */
-function syntheticBottle(): Buffer {
-  const c = createCanvas(400, 600);
+/** A hard-edged "bottle" on white: a dark block, 70% as tall as its frame.
+ *  `frameH` varies the source's aspect ratio, which is exactly what the guides
+ *  have to absorb. */
+function syntheticBottle(frameH = 600): Buffer {
+  const W = 400;
+  const c = createCanvas(W, frameH);
   const ctx = c.getContext("2d");
   ctx.fillStyle = "#ffffff";
-  ctx.fillRect(0, 0, 400, 600);
+  ctx.fillRect(0, 0, W, frameH);
   ctx.fillStyle = "#20402a";
-  ctx.fillRect(150, 80, 100, 420);
+  const bh = Math.round(frameH * 0.7);
+  ctx.fillRect(150, Math.round(frameH * 0.133), 100, bh);
   return c.toBuffer("image/png");
 }
 
@@ -54,12 +58,16 @@ async function inkRuns(png: Buffer, atX?: number): Promise<Array<[number, number
 }
 
 /**
- * House-style defaults, measured off DrinkBring's own shop photography:
- * bottle ~85% of the frame, a short strong contact reflection under it.
- * CATALOG_STUDIO_FIT / CATALOG_STUDIO_REFL_LEN.
+ * House-style guides, measured off DrinkBring's own shop photography. The
+ * designer rules two horizontal lines on the canvas and stands every product on
+ * them (visible in the shop's screen recording), which is what makes the
+ * catalogue read as a set. Confirmed on two live images of different aspect
+ * ratios — Monkey Shoulder 475x720 and Le Contesse 900x900 — where the bottle
+ * lands within 1% of the same lines on both.
+ * CATALOG_STUDIO_TOP / CATALOG_STUDIO_BASE.
  */
-const FIT = 0.89;
-const REFL_LEN = 0.08;
+const TOP = 0.08;
+const BASE = 0.89;
 
 /**
  * Where the product really ends and the reflection begins, MEASURED off the
@@ -124,22 +132,28 @@ async function densestColumnOf(png: Buffer, rgb: readonly [number, number, numbe
   return best;
 }
 
-test("bottle fills ~85% of the frame, mirror included, centred", async () => {
-  const out = await composeCleanStudio(syntheticBottle());
-  assert.ok(out, "should compose a slide");
-  const { top, height } = await metrics(out);
+test("the bottle stands on the guides, whatever its aspect ratio", async () => {
+  // A normal bottle and a stubby one. Both must put their BASE on the same line;
+  // that is the whole point of the guides, and it is what a centred-stack layout
+  // could never do — there the position moved with the product's proportions.
+  for (const [label, srcH] of [["tall", 1600], ["short", 900]] as const) {
+    const out = await composeCleanStudio(syntheticBottle(srcH));
+    assert.ok(out, `${label}: should compose a slide`);
+    const { top, base } = await metrics(out);
 
-  const stackH = Math.round(SIZE * FIT); // product AND its reflection
-  const expectedTop = Math.round((SIZE - stackH) / 2);
-  const expectedH = Math.round(stackH / (1 + REFL_LEN)); // the product's share
-  assert.ok(
-    Math.abs(top - expectedTop) <= 3,
-    `stack should start at y≈${expectedTop} (${FIT * 100}% box, centred), got ${top}`,
-  );
-  assert.ok(
-    Math.abs(height - expectedH) <= 4,
-    `product should be ≈${expectedH}px so its mirror fits inside the stack, got ${height}`,
-  );
+    const expectedBase = Math.round(SIZE * BASE);
+    assert.ok(
+      Math.abs(base - expectedBase) <= 4,
+      `${label}: base should sit on the guide at y≈${expectedBase}, got ${base}`,
+    );
+    // The top guide only binds when height is the limiting dimension. A product
+    // wide enough to be width-clamped legitimately falls short of it, so assert
+    // it never OVERSHOOTS — the frame must not be burst.
+    assert.ok(
+      top >= Math.round(SIZE * TOP) - 4,
+      `${label}: top should not rise above the guide at y≈${Math.round(SIZE * TOP)}, got ${top}`,
+    );
+  }
 });
 
 test("mirror butts against the base — no white sliver at the seam", async () => {
@@ -152,18 +166,26 @@ test("mirror butts against the base — no white sliver at the seam", async () =
   assert.ok(gap <= 1, `expected the mirror flush to the base, found a ${gap}px gap`);
 });
 
-test("the mirror gets its full length, not the leftover canvas", async () => {
-  // The bug this pins: the product was centred first and the reflection took
-  // whatever white space happened to be left, instead of a reserved amount.
-  const out = await composeCleanStudio(syntheticBottle());
-  assert.ok(out);
-  const { base, height, reflection } = await metrics(out);
-  // The fade dies into white before its last row, so ~85% of it is measurable.
-  const wanted = Math.round(height * REFL_LEN * 0.6);
-  assert.ok(
-    reflection >= wanted,
-    `expected ≥${wanted}px of reflection under the base (y=${base}), measured ${reflection}px`,
-  );
+test("the mirror's length is set by the bottle, not by the leftover canvas", async () => {
+  // Two bugs this pins. First: the product was centred and the reflection took
+  // whatever white space was left over, so its length rode on the bottle's aspect
+  // ratio. Second, subtler: the decay ran over the DRAWN length, so squeezing the
+  // space made the mirror steeper instead of shorter and it died a few pixels
+  // below the base.
+  //
+  // The target comes off the shop's own Le Contesse image: its reflection is
+  // still faintly inked ~10% of the bottle's height below the contact line, and
+  // gone by ~11%. Ours has to land there from any source shape.
+  for (const frameH of [600, 900, 1400]) {
+    const out = await composeCleanStudio(syntheticBottle(frameH));
+    assert.ok(out, `${frameH}px source should compose`);
+    const { height, reflection } = await metrics(out);
+    const ratio = reflection / height;
+    assert.ok(
+      ratio > 0.07 && ratio < 0.14,
+      `${frameH}px source: reflection is ${(ratio * 100).toFixed(1)}% of the bottle, want ~10%`,
+    );
+  }
 });
 
 test("a transparent-background cutout is a valid source", async () => {
@@ -222,4 +244,105 @@ test("a source that is not on a light background is refused", async () => {
   ctx.fillStyle = "#334455"; // busy/coloured background — corners not white
   ctx.fillRect(0, 0, 400, 600);
   assert.equal(await composeCleanStudio(c.toBuffer("image/png")), null);
+});
+
+test("a baked-in ground shadow is trimmed, not treated as part of the bottle", async () => {
+  // Frina, on the Le Contesse Prosecco: "theres like 2 shadows some gap".
+  // Stock photos routinely stand the bottle on white with a soft cast shadow
+  // under it. Grey is not near-white, so the border flood cannot reach it and it
+  // survived as part of the product — which put the bounding box, the base guide
+  // and the mirror axis 62 source px (measured) below the bottle's real contact
+  // point. The slide then showed the original shadow, a white gap, and a
+  // detached reflection of both.
+  const W = 400;
+  const H = 900;
+  const BASE_Y = 700;
+  const c = createCanvas(W, H);
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = "#20402a";
+  ctx.fillRect(150, 100, 100, BASE_Y - 100);
+  // 60px of soft cast shadow fading grey → white, exactly what the flood leaves.
+  for (let k = 1; k <= 60; k++) {
+    const lum = Math.round(140 + (229 - 140) * (k / 60));
+    ctx.fillStyle = `rgb(${lum},${lum},${lum})`;
+    ctx.fillRect(150 - Math.round(k / 3), BASE_Y + k - 1, 100 + 2 * Math.round(k / 3), 1);
+  }
+
+  const out = await composeCleanStudio(c.toBuffer("image/png"));
+  assert.ok(out, "should compose");
+  const m = await metrics(out!);
+
+  // The bottle's own base stands on the guide — not the shadow's bottom, which
+  // would push the glass a shadow's worth higher up the frame.
+  const guide = Math.round(SIZE * BASE);
+  assert.ok(
+    Math.abs(m.base - guide) <= 6,
+    `base at ${m.base}, guide at ${guide} — the shadow is still being measured as product`,
+  );
+  // And one reflection butting against it, not a gap plus a second shadow.
+  const runs = await inkRuns(out!);
+  const gap = runs.length > 1 ? runs[1][0] - runs[0][1] - 1 : 0;
+  assert.ok(gap <= 1, `reflection detached from the base by ${gap}px`);
+});
+
+test("a CURVED base stays flush in every column, not just the lowest one", async () => {
+  // Frina, twice: "no gap". A bottle is shot slightly from above, so its base is
+  // an ellipse — the front sits lower in the frame than the sides. Flip an object
+  // like that about one shared line and every column ending higher than that line
+  // has its reflection pushed down by TWICE the difference, opening a white
+  // crescent under the sides of the base.
+  //
+  // The probe is a block with a 40px-deep elliptical base, checked right across
+  // its width rather than down the middle: the middle column is flush under any
+  // scheme, which is exactly how a single-axis flip passed review before.
+  const W = 400;
+  const H = 1200;
+  const BASE = 1000;
+  const DEPTH = 40;
+  const c = createCanvas(W, H);
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = "#21402b";
+  for (let x = 60; x < 340; x++) {
+    const t = (x - 200) / 140; // -1 at the edges, 0 in the middle
+    const bottom = BASE - Math.round(DEPTH * t * t);
+    ctx.fillRect(x, 120, 1, bottom - 120);
+  }
+
+  const out = await composeCleanStudio(c.toBuffer("image/png"));
+  assert.ok(out, "should compose");
+  const img = await loadImage(out!);
+
+  // The object's own x-span, read off a row halfway up it — probing by frame
+  // fraction instead walks into the DrinkBring badge, which is two ink runs with
+  // a real gap between them and has nothing to do with the mirror.
+  const cv = createCanvas(img.width, img.height);
+  const cvx = cv.getContext("2d");
+  cvx.drawImage(img, 0, 0);
+  const mid = cvx.getImageData(0, Math.round(img.height * 0.5), img.width, 1).data;
+  let x0 = -1, x1 = -1;
+  for (let x = 0; x < img.width; x++) {
+    if (255 - Math.min(mid[x * 4], mid[x * 4 + 1], mid[x * 4 + 2]) > 6) {
+      if (x0 < 0) x0 = x;
+      x1 = x;
+    }
+  }
+  assert.ok(x1 - x0 > 100, `could not find the object (${x0}..${x1})`);
+
+  // Every eighth column across the object: the reflection has to start within a
+  // pixel of where that column's own ink stops.
+  let worst = { x: -1, gap: 0 };
+  for (let x = x0 + 3; x <= x1 - 3; x += 8) {
+    const runs = await inkRuns(out!, x);
+    if (runs.length < 2) continue;
+    const gap = runs[1][0] - runs[0][1] - 1;
+    if (gap > worst.gap) worst = { x, gap };
+  }
+  assert.ok(
+    worst.gap <= 2,
+    `white crescent under the base: ${worst.gap}px at x=${worst.x}`,
+  );
 });

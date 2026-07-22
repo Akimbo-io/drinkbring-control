@@ -73,3 +73,7 @@ next-env.d.ts
 
 # Local dev-server output
 .devserver.log
+.out/
+
+# generated showcase PDFs
+DrinkBring-*.pdf

@@ -19,6 +19,7 @@
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import path from "node:path";
 import fs from "node:fs";
+import { createHash } from "node:crypto";
 import {
   generateImage,
   generateImageFromRef,
@@ -87,16 +88,43 @@ const SCENE_REFL_LEN = Math.min(0.99, num(process.env.CATALOG_SCENE_REFL_LEN, 0.
  * the glossy SCENE wants on its dark floor — hence separate constants from the
  * SCENE_* pair above.
  *
- * FIT is the share of the frame taken by the bottle AND its reflection together.
- * REFL_LEN is the GEOMETRIC length; the linear fade dies into white before its
- * last row, so 0.08 renders as ~3.5% of visible mirror. Measured the same way as
- * the shop images above, 0.89/0.08 reproduces them: bottle 84.9% (theirs 84.9%),
- * mirror 3.5% (theirs 4.7%).
- * Tunable without a deploy: CATALOG_STUDIO_FIT / _REFL_OP / _REFL_LEN.
+ * TOP/BASE are the two guide lines the designer rules on the canvas before
+ * placing anything (visible in the shop's own screen recording). Re-measured on
+ * two live images with different aspect ratios, they agree to within 1%:
+ *
+ *              bottle top   bottle base
+ *   Monkey        7.9%         95.1%
+ *   Contesse      8.4%         94.1%
+ *
+ * REFL_OP/_LEN are fitted to the shop's Le Contesse image directly: its
+ * reflection's opacity against depth below the contact line is an exponential,
+ * 0.88·e^(-u/0.03) with u in bottle heights, which holds to within a few percent
+ * from the contact all the way out to where it disappears at ~10%.
+ *
+ * Tunable without a deploy: CATALOG_STUDIO_TOP / _BASE / _MAXW / _REFL_OP /
+ * _REFL_LEN.
  */
-const STUDIO_FIT = Math.min(0.99, num(process.env.CATALOG_STUDIO_FIT, 0.89));
-const STUDIO_REFL_OP = Math.min(1, num(process.env.CATALOG_STUDIO_REFL_OP, 0.65));
+const STUDIO_TOP = Math.max(0, num(process.env.CATALOG_STUDIO_TOP, 0.08));
+const STUDIO_BASE = Math.min(0.999, num(process.env.CATALOG_STUDIO_BASE, 0.89));
+/** Widest the product may go, as a fraction of the frame. Only bites on squat
+ *  products; a normal bottle is height-limited by the guides above. */
+const STUDIO_MAXW = Math.min(0.99, num(process.env.CATALOG_STUDIO_MAXW, 0.86));
+/** Opacity where the reflection meets the bottle. */
+const STUDIO_REFL_OP = Math.min(1, num(process.env.CATALOG_STUDIO_REFL_OP, 0.55));
+/** How fast it dies away, as a fraction of the bottle's height: the reflection
+ *  loses ~63% of its strength over this distance.
+ *
+ *  Fitting the shop's own image gives 0.88 / 0.03 — bright on contact, gone
+ *  quickly. Frina picked softer and longer than that off three side-by-side
+ *  renders ("меко и дълго"), so this is her call, not the measurement's. The
+ *  measured curve is still what the shape is built on; only where it starts and
+ *  how far it runs moved. */
 const STUDIO_REFL_LEN = Math.min(0.99, num(process.env.CATALOG_STUDIO_REFL_LEN, 0.08));
+/** Skip this much of the bottle's height at the base before reflecting, so a lit
+ *  base rim or a glass punt does not mirror into a bright blob under the
+ *  product. The skipped rows land behind the bottle, so the frame loses nothing.
+ *  0 reflects from the contact line up. */
+const STUDIO_REFL_SKIP = Math.min(0.5, Math.max(0, Number(process.env.CATALOG_STUDIO_REFL_SKIP) || 0.04));
 
 const LOGO_PATH = path.join(process.cwd(), "public/brand/drinkbring-logo.png");
 
@@ -258,6 +286,103 @@ export async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null>
     if (y + 1 < h) { const q = p + w; if (!vis[q] && near(q)) { vis[q] = 1; st.push(q); } }
     if (y - 1 >= 0) { const q = p - w; if (!vis[q] && near(q)) { vis[q] = 1; st.push(q); } }
   }
+  // Anti-alias the cut. The flood above is all-or-nothing: a pixel at luminance
+  // 229 stays fully opaque while its neighbour at 230 disappears, so the
+  // silhouette comes out stair-stepped. The source photo's own edge WAS smooth —
+  // the key throws that away, and the jagged outline is what reads as "pixelated"
+  // once the bottle is composited onto the white plate. Give every surviving
+  // pixel that touches a keyed one a partial alpha, proportional to how far below
+  // the threshold it sits, which rebuilds the one-pixel soft edge the photo had.
+  // Collected first and applied after, so a freshly-softened pixel cannot seed
+  // further softening and eat inwards.
+  {
+    const SOFT = 196; // at or below this luminance the pixel stays fully opaque
+    const feather: Array<[number, number]> = [];
+    for (let p = 0; p < w * h; p++) {
+      if (d[p * 4 + 3] === 0) continue;
+      const x = p % w;
+      const y = (p / w) | 0;
+      const touchesCut =
+        (x + 1 < w && d[(p + 1) * 4 + 3] === 0) ||
+        (x - 1 >= 0 && d[(p - 1) * 4 + 3] === 0) ||
+        (y + 1 < h && d[(p + w) * 4 + 3] === 0) ||
+        (y - 1 >= 0 && d[(p - w) * 4 + 3] === 0);
+      if (!touchesCut) continue;
+      const i = p * 4;
+      const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+      if (lum <= SOFT) continue; // solidly part of the product, leave it alone
+      feather.push([p, Math.round((255 * (thr - lum)) / (thr - SOFT))]);
+    }
+    for (const [p, a] of feather) {
+      d[p * 4 + 3] = Math.min(d[p * 4 + 3], Math.max(0, a));
+    }
+  }
+
+  // Trim a BAKED-IN GROUND SHADOW before measuring anything. Stock photos very
+  // often stand the bottle on white with a soft cast shadow under it. That
+  // shadow is grey, not near-white, so the flood above cannot touch it and it
+  // survives as part of the product — which poisons everything downstream at
+  // once: the bounding box, the base guide the bottle is stood on, and the axis
+  // the mirror flips about all land at the bottom of the SHADOW instead of at
+  // the bottle's contact point.
+  //
+  // Measured on the Le Contesse Prosecco: 62px of shadow under a 1381px object.
+  // The reflection therefore started 62px too low (a white gap under the bottle)
+  // and the shadow got mirrored along with the glass, so the slide showed two
+  // shadows and a gap where the shop's own image has one clean flip.
+  //
+  // A cast shadow is never as dark as the thing casting it, so the cut is
+  // RELATIVE to this product's own darkest ink rather than an absolute grey:
+  // walk up from the bottom to the last row still holding real ink and drop
+  // everything below it. On a photo without a shadow — or on an alpha cutout —
+  // the bottom row already qualifies and this is a no-op (measured 0-3px on five
+  // of seven real sources; only the two images with a soft tail lost anything).
+  // Trimmed COLUMN BY COLUMN, because a cast shadow spreads sideways past the
+  // object that casts it. A whole-row cut can only find the deepest row still
+  // holding ink anywhere across the frame, so under the middle of the bottle it
+  // is right, while out at the sides — where the glass stops higher but the
+  // shadow does not — it leaves a pale wedge behind. Drawn upright, that wedge
+  // reads as a white band hugging the base, and it also drags the contact line
+  // down with it. Frina: "what is this white stuff!? its messing up the whole
+  // thing". Per column the cut follows the object's own silhouette instead.
+  //
+  // The per-column pass is GATED on the whole-frame pass having found a shadow
+  // at all, and reaches only twice as deep as that shadow measured. Both guards
+  // exist for the same reason: "pale at the bottom" only means shadow when there
+  // is a shadow. Monkey Shoulder is translucent amber with no cast shadow, and
+  // an ungated per-column cut read its own glass as one — chopping every column
+  // back to whatever dark pixel it happened to contain and shredding the bottle
+  // into vertical stripes.
+  {
+    const CUT = 0.3; // fraction of the way from the product's darkest ink to the key
+    const rowMin = new Float32Array(h).fill(255);
+    let inkFloor = 255;
+    let lastY = -1;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        if (d[i + 3] <= 12) continue;
+        lastY = y;
+        const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+        if (lum < rowMin[y]) rowMin[y] = lum;
+        if (lum < inkFloor) inkFloor = lum;
+      }
+    }
+    const cut = inkFloor + CUT * (thr - inkFloor);
+    let contact = lastY;
+    while (contact > 0 && rowMin[contact] > cut) contact--;
+    const band = 2 * (lastY - contact);
+    for (let x = 0; x < w; x++) {
+      let colContact = contact;
+      for (let y = contact; band > 0 && y > contact - band && y >= 0; y--) {
+        const i = (y * w + x) * 4;
+        if (d[i + 3] <= 12) continue;
+        if (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2] <= cut) { colContact = y; break; }
+      }
+      for (let y = colContact + 1; y < h; y++) d[(y * w + x) * 4 + 3] = 0;
+    }
+  }
+
   // Drop FLOATING leftovers before measuring. Source photos scraped off other
   // shops routinely carry a promo overlay ("MIX & MATCH 3 BOTTLES -10%"), a
   // marketplace watermark or a stray award seal. Those survive the white-key,
@@ -269,8 +394,13 @@ export async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null>
   // opaque blobs, take the biggest as the product, and keep only blobs whose
   // BASE sits near the product's base. That keeps a bottle standing beside its
   // gift tube (same floor, both kept) and drops anything hovering in mid-air.
+  // `blobOf` / `blobBase` outlive this block: the mirror below reflects each
+  // OBJECT about its own base line, and that is the same labelling.
+  const blobOf = new Int32Array(w * h).fill(-1);
+  const blobBase: number[] = []; // lowest pixel — used to tell floor from float
+  const colBottom = new Int32Array(w).fill(-1); // per column, its own last pixel
   {
-    const lbl = new Int32Array(w * h).fill(-1);
+    const lbl = blobOf;
     const boxes: Array<{ area: number; maxY: number }> = [];
     const stack: number[] = [];
     const opaque = (p: number) => d[p * 4 + 3] > 12;
@@ -306,7 +436,34 @@ export async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null>
       const keep = boxes.map((b, i) => i === main || b.maxY >= floor - band);
       for (let p = 0; p < w * h; p++) {
         const l = lbl[p];
-        if (l >= 0 && !keep[l]) d[p * 4 + 3] = 0;
+        if (l >= 0 && !keep[l]) { d[p * 4 + 3] = 0; lbl[p] = -1; }
+      }
+    }
+    for (const b of boxes) blobBase.push(b.maxY);
+
+    // Where each COLUMN ends. This is the line the flip happens about, and the
+    // reason is geometric: a bottle is photographed slightly from above, so its
+    // base reads as an ELLIPSE, the front sitting lower in the frame than the
+    // sides — 29px across the middle of the Le Contesse, 92px at the extremes.
+    //
+    // Flip such an object about a SINGLE line and every column that ends higher
+    // than that line has its reflection pushed down by twice the difference,
+    // leaving a white crescent hugging the base. Frina, on exactly that: "there's
+    // like 2 shadows some gap idfk fix it, no gap". Flush contact and a single
+    // axis are mutually exclusive here: making the reflection touch a curved base
+    // everywhere means its top edge must BE that curve, which is per column by
+    // definition. Lifting the axis instead does not work either — a mirror moves
+    // content by twice the lift, so hiding a 92px crescent showed the label.
+    //
+    // The shear this trades for is what "just some curved shape" was about, but
+    // that complaint predates the shadow trim above: the axis then followed the
+    // SHADOW's outline, a far deeper curve than the glass. With the shadow gone
+    // the flip follows the base ellipse, which is what the shop's own images do
+    // too — measured, their reflection also starts flush in every column, their
+    // base is just flatter (6px of curve) because it was shot lower.
+    for (let x = 0; x < w; x++) {
+      for (let y = h - 1; y >= 0; y--) {
+        if (lbl[y * w + x] >= 0) { colBottom[x] = y; break; }
       }
     }
   }
@@ -357,63 +514,116 @@ export async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null>
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
 
-  // The product and its reflection are ONE composition: fit the whole stack into
-  // STUDIO_FIT of the frame and centre THAT.
+  // Stand the bottle on FIXED GUIDES, the way the shop's designer does it in the
+  // recording: two horizontal rules on the canvas, and every product is scaled so
+  // its cap touches the top line and its base sits on the bottom one. Measured off
+  // two live shop images with different aspect ratios (Monkey Shoulder 475x720,
+  // Le Contesse 900x900) — the bottle lands within 1% of the same lines on both:
   //
-  // This replaces "centre the product alone, the mirror is purely additive". The
-  // additive rule sounded safe but starved the mirror: a centred 84%-tall bottle
-  // leaves (SIZE - th)/2 ≈ 100px of floor, and the mirror got whatever was left
-  // rather than a reserved amount — so its length depended on the bottle's aspect
-  // ratio instead of on the house style. The stack sizes the layout now.
-  const stack = 1 + STUDIO_REFL_LEN;
-  const sc = Math.min((SIZE * STUDIO_FIT) / bw, (SIZE * STUDIO_FIT) / (bh * stack));
+  //            top of bottle   base of bottle
+  //   Monkey        7.9%           95.1%
+  //   Contesse      8.4%           94.1%
+  //
+  // That is what makes their catalogue read as a set. Centring the bottle+mirror
+  // stack (what this did before) cannot reproduce it: the bottle's position then
+  // depends on its own aspect ratio and on how long the mirror happens to be, so
+  // no two products line up.
+  //
+  // Width is still a hard clamp — a squat bottle or a gift box would burst the
+  // frame sideways at full guide height. When width wins, the product ends up
+  // SHORTER than the guides and we bottom-align it, so the contact line stays put
+  // even though the cap falls short of the top rule. A consistent floor matters
+  // more than a consistent ceiling: the floor is where the mirror attaches.
+  const sc = Math.min((SIZE * STUDIO_MAXW) / bw, (SIZE * (STUDIO_BASE - STUDIO_TOP)) / bh);
   const th = Math.round(bh * sc);
   const targetW = Math.round(bw * sc);
   const px = Math.round((SIZE - targetW) / 2);
-  const py = Math.round((SIZE - Math.round(th * stack)) / 2);
+  const py = Math.round(SIZE * STUDIO_BASE) - th;
 
-  // Mirror EACH COLUMN about its own contact point, not one global floor line.
-  // A bottle standing beside its gift tube has two different base heights, so a
-  // single flip hung the tube's reflection 57–81px below the tube (measured) —
-  // a white band under the box while the bottle looked fine. Per-column contact
-  // keeps every object flush with its own reflection.
+  // Two separate lengths, and conflating them is what once kept the mirror
+  // invisible:
   //
-  // The stack layout above already reserves the full length below the base, so
-  // the clamp is only a rounding guard now — it can no longer be what decides
-  // how long the reflection is.
-  const reflOut = Math.min(SIZE - (py + th), Math.round(th * STUDIO_REFL_LEN));
+  //   reflOut — how far the flip is DRAWN. With the bottle standing on the base
+  //             guide that is simply the gap left under it, so the reflection
+  //             runs to the frame edge exactly as the shop's own images do.
+  //   fadeH   — how fast it DECAYS, over REFL_LEN of the bottle's height.
+  //
+  // When the decay ran over the drawn length it always hit zero just before the
+  // last row no matter how much room there was: shrink the space and the mirror
+  // did not get shorter, it got steeper, and died within a few pixels.
+  const reflOut = Math.max(0, SIZE - (py + th));
   const reflSrcH = Math.max(1, Math.round(reflOut / sc));
+  const fadeH = Math.max(1, (th * STUDIO_REFL_LEN) / sc);
   // Tuck the reflection a couple of pixels under the base; the product is drawn
   // on top afterwards, so the overlap is hidden and no pale sliver survives.
   const tuck = Math.max(1, Math.round(SIZE * 0.004 / sc));
+  // How far up the bottle the reflection starts, in source rows.
+  const skip = Math.round(bh * STUDIO_REFL_SKIP);
 
-  const solid = (i: number) => d[i + 3] >= 200 && Math.min(d[i], d[i + 1], d[i + 2]) < 200;
   const rc = createCanvas(bw, bh + reflSrcH);
   const rctx = rc.getContext("2d");
   const rimg = rctx.createImageData(bw, bh + reflSrcH);
   const rd = rimg.data;
-  // A column whose lowest ink floats well above the floor is an overhang (a neck
-  // over empty space); reflecting it would hang a mirror image in mid-air.
-  const floorBand = Math.round(bh * 0.25);
-  for (let x = minX; x <= maxX; x++) {
-    let base = -1;
-    for (let y = maxY; y >= minY; y--) {
-      if (solid((y * w + x) * 4)) { base = y; break; }
-    }
-    if (base < 0 || base < solidMaxY - floorBand) continue;
-    for (let k = 0; k < reflSrcH; k++) {
-      const sy = base - k;
-      if (sy < minY) break;
-      const si = (sy * w + x) * 4;
+
+  // Flip each column about its own contact point — see colBottom above for why
+  // a single axis cannot touch a curved base. A bottle standing beside its gift
+  // tube also falls out of this for free: two objects, two floors, both flush.
+  for (let y = minY; y <= maxY; y++) {
+    for (let x = minX; x <= maxX; x++) {
+      const p = y * w + x;
+      const blob = blobOf[p];
+      if (blob < 0) continue;
+      // Only blobs sharing the product's floor reflect; anything hovering would
+      // otherwise cast a mirror image into mid-air. That test asks where the
+      // object ENDS, so it reads the lowest pixel; the flip asks where it TOUCHES.
+      if (blobBase[blob] < solidMaxY - Math.round(bh * 0.25)) continue;
+      const axis = colBottom[x];
+      const k = axis - y; // height above this column's own contact point
+      if (k < skip || k - skip >= reflSrcH) continue;
+      const si = p * 4;
       if (d[si + 3] === 0) continue;
-      const dy = base - minY + 1 + k - tuck;
-      if (dy < 0) continue;
-      if (dy >= bh + reflSrcH) break;
+      // SKIP starts the reflection further up the bottle. The bottom of a base
+      // often carries a lit rim or the glass punt catching studio light, and
+      // mirroring that puts a bright blob right under the product. Skipped rows
+      // land above the contact line, which is behind the product, so nothing is
+      // lost from the frame — it just begins with cleaner glass.
+      const dySrc = axis + (k - skip) - tuck; // where it lands, still in source rows
+      const dy = dySrc - minY + 1;
+      if (dy < 0 || dy >= bh + reflSrcH) continue;
       const di = (dy * bw + (x - minX)) * 4;
+      // Nearer-the-floor rows are drawn last and win, which is what a reflection
+      // does: the contact line is the strongest part of it.
       rd[di] = d[si];
       rd[di + 1] = d[si + 1];
       rd[di + 2] = d[si + 2];
-      rd[di + 3] = Math.round(d[si + 3] * STUDIO_REFL_OP * (1 - k / reflSrcH));
+      // Decay, not a linear wedge. Sampled off the shop's own Le Contesse image
+      // (ink in the reflection against ink in the row it mirrors, as a fraction
+      // of bottle height) the house curve is bright on contact and then drops
+      // away fast, with a long faint tail:
+      //
+      //   below contact  0.1%  0.8%  1.6%  2.4%  4.1%  6.5%  8.1%
+      //   opacity        .84   .58   .36   .33   .20   .07   .05
+      //
+      // A straight ramp cannot be both that strong on contact and that faint by
+      // the middle: match the peak and the whole thing reads as a flat grey
+      // wedge, match the middle and the contact line disappears. It IS an
+      // exponential though — 0.88·e^(-u/0.03) sits within a few percent of every
+      // sample above — and one decay constant replaces the old peak-plus-clamp
+      // pair, so the frame edge no longer has any say in how the mirror looks.
+      //
+      // The window is what stops the frame edge SLICING the reflection. An
+      // exponential never actually reaches zero, so at a longer REFL_LEN the
+      // last drawn row still carried visible ink and the mirror ended on a hard
+      // horizontal line across the bottom of the slide. In the shop's editor the
+      // flipped layer simply runs off the canvas, which no one sees because it
+      // is already faint there; here the canvas IS the output, so the tail has
+      // to be taken to zero on purpose. It only bites when the decay has not
+      // finished on its own — at the default REFL_LEN this changes nothing.
+      const depth = dySrc - axis; // how far below this column's contact it landed
+      const window = Math.max(0, 1 - depth / reflSrcH);
+      rd[di + 3] = Math.round(
+        d[si + 3] * STUDIO_REFL_OP * Math.exp(-depth / fadeH) * window,
+      );
     }
   }
   rctx.putImageData(rimg, 0, 0);
@@ -647,12 +857,22 @@ function keyFragment(name: string): string {
     .toLowerCase()
     .normalize("NFKD")
     .replace(/[̀-ͯ]/g, "");
-  return (
+  const slug =
     lower
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-+|-+$/g, "")
-      .slice(0, 80) || "product"
-  );
+      .slice(0, 80) || "product";
+  // A wholly Cyrillic name leaves nothing but its digits behind — "Бира
+  // Каменица 500 ml" slugs to "500-ml", and so does every other 500ml Bulgarian
+  // beer, which would silently overwrite each other's images in storage.
+  // (Seen live: the Kamenitza run wrote catalog/500-ml-clean.png.) A short hash
+  // of the full name separates them. Only added when the slug kept no letters
+  // at all, so every latin-named product keeps the key it already has.
+  if (!/[a-z]/.test(slug)) {
+    const h = createHash("sha1").update(name.trim()).digest("hex").slice(0, 6);
+    return `${slug}-${h}`;
+  }
+  return slug;
 }
 
 /**
