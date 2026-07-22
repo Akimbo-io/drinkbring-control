@@ -287,56 +287,62 @@ test("a baked-in ground shadow is trimmed, not treated as part of the bottle", a
   assert.ok(gap <= 1, `reflection detached from the base by ${gap}px`);
 });
 
-test("the reflection is a true flip, not sheared column by column", async () => {
-  // The defect this pins, in Frina's words: ours was "just some curved shape"
-  // where the shop's is a clean mirror. The cause was mirroring each COLUMN about
-  // that column's own lowest pixel. A bottle's bottom is an ellipse in the
-  // photograph, so every column flipped about a different height and the whole
-  // reflection sheared. The designer in the shop's screen recording simply
-  // selects part of the bottle and flips the SELECTION: one axis per object.
+test("a CURVED base stays flush in every column, not just the lowest one", async () => {
+  // Frina, twice: "no gap". A bottle is shot slightly from above, so its base is
+  // an ellipse — the front sits lower in the frame than the sides. Flip an object
+  // like that about one shared line and every column ending higher than that line
+  // has its reflection pushed down by TWICE the difference, opening a white
+  // crescent under the sides of the base.
   //
-  // The probe is a single object whose right half stops 20px higher than its
-  // left, carrying one straight marker stripe near the base. Per-column
-  // mirroring reflects the stripe to two different heights; a per-object flip
-  // keeps it one straight line.
-  //
-  // The stripe has to sit inside the part of the reflection that is still
-  // legible, which the shop-matched decay puts within ~5% of the object's height
-  // above its base — hence the tall frame: 48px above a 1100px object.
+  // The probe is a block with a 40px-deep elliptical base, checked right across
+  // its width rather than down the middle: the middle column is flush under any
+  // scheme, which is exactly how a single-axis flip passed review before.
   const W = 400;
-  const H = 1400;
+  const H = 1200;
+  const BASE = 1000;
+  const DEPTH = 40;
   const c = createCanvas(W, H);
   const ctx = c.getContext("2d");
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, W, H);
   ctx.fillStyle = "#21402b";
-  ctx.fillRect(50, 100, 150, 1100); // left half, base y=1200
-  ctx.fillRect(200, 100, 150, 1080); // right half, base y=1180
-  ctx.fillStyle = "#d62b1f"; // straight marker stripe, on both halves
-  ctx.fillRect(50, 1152, 300, 14);
+  for (let x = 60; x < 340; x++) {
+    const t = (x - 200) / 140; // -1 at the edges, 0 in the middle
+    const bottom = BASE - Math.round(DEPTH * t * t);
+    ctx.fillRect(x, 120, 1, bottom - 120);
+  }
 
   const out = await composeCleanStudio(c.toBuffer("image/png"));
   assert.ok(out, "should compose");
   const img = await loadImage(out!);
-  const cv = createCanvas(img.width, img.height);
-  const cx = cv.getContext("2d");
-  cx.drawImage(img, 0, 0);
-  const { data } = cx.getImageData(0, 0, img.width, img.height);
 
-  // Topmost reddish row strictly BELOW the base guide, per half.
-  const stripeTop = (x: number) => {
-    for (let y = Math.round(img.height * 0.9); y < img.height; y++) {
-      const i = (y * img.width + x) * 4;
-      if (data[i] > data[i + 1] + 10 && data[i] > data[i + 2] + 10) return y;
+  // The object's own x-span, read off a row halfway up it — probing by frame
+  // fraction instead walks into the DrinkBring badge, which is two ink runs with
+  // a real gap between them and has nothing to do with the mirror.
+  const cv = createCanvas(img.width, img.height);
+  const cvx = cv.getContext("2d");
+  cvx.drawImage(img, 0, 0);
+  const mid = cvx.getImageData(0, Math.round(img.height * 0.5), img.width, 1).data;
+  let x0 = -1, x1 = -1;
+  for (let x = 0; x < img.width; x++) {
+    if (255 - Math.min(mid[x * 4], mid[x * 4 + 1], mid[x * 4 + 2]) > 6) {
+      if (x0 < 0) x0 = x;
+      x1 = x;
     }
-    return -1;
-  };
-  const mid = Math.floor(img.width / 2);
-  const left = stripeTop(mid - Math.round(img.width * 0.05));
-  const right = stripeTop(mid + Math.round(img.width * 0.05));
-  assert.ok(left > 0 && right > 0, `stripe should reflect on both halves (${left}, ${right})`);
+  }
+  assert.ok(x1 - x0 > 100, `could not find the object (${x0}..${x1})`);
+
+  // Every eighth column across the object: the reflection has to start within a
+  // pixel of where that column's own ink stops.
+  let worst = { x: -1, gap: 0 };
+  for (let x = x0 + 3; x <= x1 - 3; x += 8) {
+    const runs = await inkRuns(out!, x);
+    if (runs.length < 2) continue;
+    const gap = runs[1][0] - runs[0][1] - 1;
+    if (gap > worst.gap) worst = { x, gap };
+  }
   assert.ok(
-    Math.abs(left - right) <= 4,
-    `reflected stripe is sheared: left half y=${left}, right half y=${right}`,
+    worst.gap <= 2,
+    `white crescent under the base: ${worst.gap}px at x=${worst.x}`,
   );
 });

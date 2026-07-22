@@ -363,7 +363,8 @@ export async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null>
   // `blobOf` / `blobBase` outlive this block: the mirror below reflects each
   // OBJECT about its own base line, and that is the same labelling.
   const blobOf = new Int32Array(w * h).fill(-1);
-  const blobBase: number[] = [];
+  const blobBase: number[] = []; // lowest pixel — used to tell floor from float
+  const colBottom = new Int32Array(w).fill(-1); // per column, its own last pixel
   {
     const lbl = blobOf;
     const boxes: Array<{ area: number; maxY: number }> = [];
@@ -405,6 +406,32 @@ export async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null>
       }
     }
     for (const b of boxes) blobBase.push(b.maxY);
+
+    // Where each COLUMN ends. This is the line the flip happens about, and the
+    // reason is geometric: a bottle is photographed slightly from above, so its
+    // base reads as an ELLIPSE, the front sitting lower in the frame than the
+    // sides — 29px across the middle of the Le Contesse, 92px at the extremes.
+    //
+    // Flip such an object about a SINGLE line and every column that ends higher
+    // than that line has its reflection pushed down by twice the difference,
+    // leaving a white crescent hugging the base. Frina, on exactly that: "there's
+    // like 2 shadows some gap idfk fix it, no gap". Flush contact and a single
+    // axis are mutually exclusive here: making the reflection touch a curved base
+    // everywhere means its top edge must BE that curve, which is per column by
+    // definition. Lifting the axis instead does not work either — a mirror moves
+    // content by twice the lift, so hiding a 92px crescent showed the label.
+    //
+    // The shear this trades for is what "just some curved shape" was about, but
+    // that complaint predates the shadow trim above: the axis then followed the
+    // SHADOW's outline, a far deeper curve than the glass. With the shadow gone
+    // the flip follows the base ellipse, which is what the shop's own images do
+    // too — measured, their reflection also starts flush in every column, their
+    // base is just flatter (6px of curve) because it was shot lower.
+    for (let x = 0; x < w; x++) {
+      for (let y = h - 1; y >= 0; y--) {
+        if (lbl[y * w + x] >= 0) { colBottom[x] = y; break; }
+      }
+    }
   }
 
   wctx.putImageData(id, 0, 0);
@@ -502,37 +529,25 @@ export async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null>
   const rimg = rctx.createImageData(bw, bh + reflSrcH);
   const rd = rimg.data;
 
-  // Reflect each OBJECT about ONE axis, its own base line.
-  //
-  // This used to mirror each COLUMN about that column's own lowest pixel. It
-  // guaranteed a flush contact everywhere, but it destroyed the picture: a
-  // bottle's bottom is an ellipse in the photograph, so every column flipped
-  // about a different height and the reflection came out sheared into a smear.
-  // Frina's word for it was that ours is "just some curved shape", against a
-  // clean mirror on the shop's own images — and in the screen recording the
-  // designer simply selects part of the bottle and flips the selection, which is
-  // one axis for the whole object.
-  //
-  // Per-object rather than one global floor keeps what the per-column version was
-  // introduced to fix: a bottle standing beside its gift tube has two different
-  // base heights, and a single shared axis hung the tube's reflection 57-81px
-  // below it. Each blob now flips about its own base, so both stay flush AND both
-  // stay geometrically intact. The blobs are the same ones the sticker filter
-  // already labelled, so this costs nothing extra.
+  // Flip each column about its own contact point — see colBottom above for why
+  // a single axis cannot touch a curved base. A bottle standing beside its gift
+  // tube also falls out of this for free: two objects, two floors, both flush.
   for (let y = minY; y <= maxY; y++) {
     for (let x = minX; x <= maxX; x++) {
       const p = y * w + x;
       const blob = blobOf[p];
       if (blob < 0) continue;
-      const base = blobBase[blob];
       // Only blobs sharing the product's floor reflect; anything hovering would
-      // otherwise cast a mirror image into mid-air.
-      if (base < solidMaxY - Math.round(bh * 0.25)) continue;
-      const k = base - y; // height above this object's own contact line
+      // otherwise cast a mirror image into mid-air. That test asks where the
+      // object ENDS, so it reads the lowest pixel; the flip asks where it TOUCHES.
+      if (blobBase[blob] < solidMaxY - Math.round(bh * 0.25)) continue;
+      const axis = colBottom[x];
+      const k = axis - y; // height above this column's own contact point
       if (k < 0 || k >= reflSrcH) continue;
       const si = p * 4;
       if (d[si + 3] === 0) continue;
-      const dy = base - minY + 1 + k - tuck;
+      const dySrc = axis + k - tuck; // where it lands, still in source rows
+      const dy = dySrc - minY + 1;
       if (dy < 0 || dy >= bh + reflSrcH) continue;
       const di = (dy * bw + (x - minX)) * 4;
       // Nearer-the-floor rows are drawn last and win, which is what a reflection
@@ -554,7 +569,8 @@ export async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null>
       // exponential though — 0.88·e^(-u/0.03) sits within a few percent of every
       // sample above — and one decay constant replaces the old peak-plus-clamp
       // pair, so the frame edge no longer has any say in how the mirror looks.
-      rd[di + 3] = Math.round(d[si + 3] * STUDIO_REFL_OP * Math.exp(-k / fadeH));
+      const depth = dySrc - axis; // how far below this column's contact it landed
+      rd[di + 3] = Math.round(d[si + 3] * STUDIO_REFL_OP * Math.exp(-depth / fadeH));
     }
   }
   rctx.putImageData(rimg, 0, 0);
