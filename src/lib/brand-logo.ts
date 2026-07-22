@@ -19,6 +19,7 @@ import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { findLogoImage } from "@/lib/image-search";
 import { generateImageFromRef } from "@/lib/social-image";
 import { sanitizePngForCanvas } from "@/lib/png-sanitize";
+import { drawBadge } from "@/lib/badge";
 
 const LOGO_PATH = path.join(process.cwd(), "public/brand/drinkbring-logo.png");
 const BRANDFETCH_CDN = "https://cdn.brandfetch.io";
@@ -376,7 +377,9 @@ export async function composeBrandSlide(logoBuf: Buffer): Promise<Buffer> {
 
   // Trim + plate colour so light/dark/opaque/transparent logos all look
   // intentional instead of boxy or invisible.
-  const { sx, sy, sw, sh, bg, darkBg } = analyzeLogo(logo);
+  // `darkBg` is still part of the analyzer's contract (it decides `bg`), but the
+  // plate no longer needs it now that the badge — and its light coaster — are gone.
+  const { sx, sy, sw, sh, bg } = analyzeLogo(logo);
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, SIZE, SIZE);
 
@@ -390,37 +393,10 @@ export async function composeBrandSlide(logoBuf: Buffer): Promise<Buffer> {
   const h = sh * scale;
   ctx.drawImage(logo, sx, sy, sw, sh, (SIZE - w) / 2, (SIZE - h) / 2, w, h);
 
-  // DrinkBring badge bottom-right, same circular clip as slide 1 so the black
-  // square corners drop out. Optional — never fail over a missing badge file.
-  if (fs.existsSync(LOGO_PATH)) {
-    try {
-      const badge = await loadImage(LOGO_PATH);
-      const badgeSize = Math.round(SIZE * 0.13);
-      const pad = Math.round(SIZE * 0.04);
-      const bx = SIZE - badgeSize - pad;
-      const by = SIZE - badgeSize - pad;
-      const r = badgeSize / 2;
-      // On a dark plate, lay a white coaster under the badge so it stays legible.
-      if (darkBg) {
-        ctx.save();
-        ctx.fillStyle = "#ffffff";
-        ctx.beginPath();
-        ctx.arc(bx + r, by + r, r * 1.12, 0, Math.PI * 2);
-        ctx.closePath();
-        ctx.fill();
-        ctx.restore();
-      }
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(bx + r, by + r, r, 0, Math.PI * 2);
-      ctx.closePath();
-      ctx.clip();
-      ctx.drawImage(badge, bx, by, badgeSize, badgeSize);
-      ctx.restore();
-    } catch {
-      // badge optional
-    }
-  }
+  // NO DrinkBring badge here on purpose. This slide's whole subject is the
+  // PRODUCER's mark, and stamping ours in the corner reads as two competing
+  // logos on one plate — the studio and scene slides already carry the shop
+  // badge, so the set is branded without it.
   return canvas.toBuffer("image/png");
 }
 
@@ -481,19 +457,7 @@ async function composeBrandNameSlide(label: string): Promise<Buffer> {
   // DrinkBring badge bottom-right, same circular clip as the other slides.
   if (fs.existsSync(LOGO_PATH)) {
     try {
-      const badge = await loadImage(LOGO_PATH);
-      const badgeSize = Math.round(SIZE * 0.13);
-      const pad = Math.round(SIZE * 0.04);
-      const bx = SIZE - badgeSize - pad;
-      const by = SIZE - badgeSize - pad;
-      const r = badgeSize / 2;
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(bx + r, by + r, r, 0, Math.PI * 2);
-      ctx.closePath();
-      ctx.clip();
-      ctx.drawImage(badge, bx, by, badgeSize, badgeSize);
-      ctx.restore();
+      drawBadge(ctx, await loadImage(LOGO_PATH), SIZE, SIZE);
     } catch {
       // badge optional
     }
@@ -584,20 +548,7 @@ async function stampBadge(baseImage: Buffer): Promise<Buffer> {
     const canvas = createCanvas(base.width, base.height);
     const ctx = canvas.getContext("2d");
     ctx.drawImage(base, 0, 0);
-    const logo = await loadImage(LOGO_PATH);
-    const short = Math.min(base.width, base.height);
-    const s = Math.round(short * 0.13);
-    const pad = Math.round(short * 0.04);
-    const bx = base.width - s - pad;
-    const by = base.height - s - pad;
-    const r = s / 2;
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(bx + r, by + r, r, 0, Math.PI * 2);
-    ctx.closePath();
-    ctx.clip();
-    ctx.drawImage(logo, bx, by, s, s);
-    ctx.restore();
+    drawBadge(ctx, await loadImage(LOGO_PATH), base.width, base.height);
     return canvas.toBuffer("image/png");
   } catch {
     return baseImage;
