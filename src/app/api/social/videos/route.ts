@@ -1,24 +1,40 @@
 /**
- * /api/social/videos — the video library behind the social composer.
+ * /api/social/videos — the media library behind the social composer.
  *
- *   GET  → list all postable videos (ready studio jobs with a video URL):
- *          both AI-generated clips and manually uploaded ones.
- *   POST → register a just-uploaded video (the binary was already PUT to the
+ *   GET  → { videos, images }
+ *          videos: all postable clips (ready studio jobs with a video URL),
+ *                  both AI-generated and manually uploaded.
+ *          images: the distinct stills already used by a post — i.e. every
+ *                  „Публикация" Студио has rendered, plus anything uploaded
+ *                  here before. Stills need no studio job of their own, so
+ *                  social_posts.asset_url IS the still library; reading it back
+ *                  keeps the picker honest with zero extra schema.
+ *   POST → register a just-uploaded VIDEO (the binary was already PUT to the
  *          public `studio` bucket via a signed upload URL from
  *          /api/social/videos/upload-url) as a ready studio job so it appears
- *          in the library.
+ *          in the library. Images skip this: their public URL is used directly.
  *
- * Nothing here touches the live shop or Buffer — it only catalogs videos that
- * live in OUR storage. Posting happens separately via /api/social/posts +
+ * Nothing here touches the live shop or Buffer — it only catalogs media that
+ * lives in OUR storage. Posting happens separately via /api/social/posts +
  * /api/social/publish.
  */
 import { NextResponse } from "next/server";
 import { getAuthUser, unauthorized } from "@/lib/auth";
 import { getReadyStudioJobs, insertUploadedVideo } from "@/lib/studio";
+import { getSocialPostsResult } from "@/lib/social";
 import { logActivity } from "@/lib/activity-log";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+/** Same rule the publish route uses to tell a video asset from a still. */
+const VIDEO_EXT = /\.(mp4|mov|m4v|webm)(\?|$)/i;
+
+/** First line of a caption, as a short label for a still. */
+function labelOf(caption: string | null): string {
+  const first = (caption ?? "").split("\n")[0]?.trim() ?? "";
+  return first.length > 60 ? `${first.slice(0, 59).trim()}…` : first || "Снимка";
+}
 
 export async function GET() {
   if (!(await getAuthUser())) return unauthorized();
@@ -45,7 +61,21 @@ export async function GET() {
         }
       : null,
   }));
-  return NextResponse.json({ videos });
+
+  // Stills: newest first, one entry per distinct asset (the same render is
+  // reused across channels, so the raw rows repeat). A load error here must not
+  // take the clip library down with it — the picker degrades to videos only.
+  const { posts } = await getSocialPostsResult(150);
+  const seen = new Set<string>();
+  const images: { url: string; name: string; created_at: string }[] = [];
+  for (const p of posts) {
+    const url = p.asset_url;
+    if (!url || VIDEO_EXT.test(url) || seen.has(url)) continue;
+    seen.add(url);
+    images.push({ url, name: labelOf(p.caption), created_at: p.created_at });
+  }
+
+  return NextResponse.json({ videos, images });
 }
 
 type RegisterBody = {

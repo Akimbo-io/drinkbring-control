@@ -1005,7 +1005,11 @@ export async function generateProductImages(
   const brandSlide = async (): Promise<SlideResult> => {
     // Pass the resolved bottle photo so the brand slide can lift the REAL brand
     // mark off the label when no standalone logo exists (the norm for wineries).
-    const b = await generateBrandSlide(name, `${keyBase}-brand`, refImageUrl);
+    // A hand-picked source photo means the operator is steering, so re-render
+    // the brand instead of returning whatever this brand rendered to last time.
+    const b = await generateBrandSlide(name, `${keyBase}-brand`, refImageUrl, {
+      fresh: Boolean(opts.sourceRef),
+    });
     if ("url" in b) {
       if (b.paid) paid.add("brand"); // gpt-image-2 brand-mark extraction billed one render
       return { label: "brand", url: b.url };

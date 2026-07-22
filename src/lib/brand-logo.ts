@@ -214,22 +214,31 @@ type LogoAnalysis = {
   sy: number;
   sw: number;
   sh: number;
-  /** Plate colour to fill behind the logo. */
-  bg: string;
-  /** True when the plate is dark (badge then gets a light coaster). */
-  darkBg: boolean;
+  /** False when this logo cannot sit on a white plate (see analyzeLogo). */
+  onWhite: boolean;
 };
 
 /**
- * Decide how to present a logo so the slide never looks boxy or blank:
- *  1. Trim a uniform border (a white margin around a dark plate, or transparent
- *     padding) so a framed logo doesn't float in a card.
- *  2. Pick the plate colour from the trimmed logo's DOMINANT colour — dark plate
- *     logos (Jack Daniel's white-on-charcoal) get a charcoal slide they melt
- *     into, light logos get a white slide. Mostly-transparent logos pick white or
- *     charcoal by ink luminance so light marks don't vanish.
- * Single corner samples were unreliable (a thin white margin reads as "white
- * background"), so we use the bounding box + a colour histogram instead.
+ * Decide whether a fetched logo can be used at all, and where to crop it.
+ *
+ * The plate is ALWAYS white. It used to be picked from the logo's own dominant
+ * colour, on the theory that a dark-plate logo should melt into a dark slide.
+ * In practice that made the Марка tile a lottery: one product came back on
+ * white, the next on charcoal, the next on whatever colour a scraped crop
+ * happened to be. Tagaro shipped as a small white label box marooned on a black
+ * square, because the file was not a logo at all but a photo of a label on a
+ * dark card, and its dominant colour was the card.
+ *
+ * So the rule is now one rule: every brand slide is on white. A logo that can't
+ * read on white (a white-on-transparent wordmark, or an opaque crop carrying its
+ * own coloured background) is REFUSED here, and generateBrandSlide falls through
+ * to the gpt-image-2 path, which redraws the real mark centred on clean white.
+ * A consistent set beats an occasionally-cheaper slide.
+ *
+ * Step 1 is unchanged: trim a uniform border (white margin or transparent
+ * padding) so a framed logo doesn't float in a card. Single corner samples were
+ * unreliable (a thin white margin reads as "white background"), so we use the
+ * bounding box + a colour histogram.
  */
 function analyzeLogo(logo: import("@napi-rs/canvas").Image): LogoAnalysis {
   const w = logo.width;
@@ -269,8 +278,8 @@ function analyzeLogo(logo: import("@napi-rs/canvas").Image): LogoAnalysis {
     }
   }
   if (maxX < 0) {
-    // Whole image is the border colour — nothing to trim, treat as white plate.
-    return { sx: 0, sy: 0, sw: w, sh: h, bg: "#ffffff", darkBg: false };
+    // Whole image is one flat colour — there is no mark in here to show.
+    return { sx: 0, sy: 0, sw: w, sh: h, onWhite: false };
   }
   const pad = Math.round(Math.min(w, h) * 0.015);
   const sx = Math.max(0, minX - pad);
@@ -278,45 +287,37 @@ function analyzeLogo(logo: import("@napi-rs/canvas").Image): LogoAnalysis {
   const sw = Math.min(w - sx, maxX - minX + 1 + 2 * pad);
   const sh = Math.min(h - sy, maxY - minY + 1 + 2 * pad);
 
-  // Over the trimmed region: dominant opaque colour + mean ink luminance.
-  const hist = new Map<number, number>();
-  let opaque = 0;
-  let inkLumSum = 0;
-  for (let y = sy; y < sy + sh; y++) {
-    for (let x = sx; x < sx + sw; x++) {
-      const i = at(x, y);
-      if (data[i + 3] < 32) continue;
-      opaque += 1;
-      inkLumSum += lumRGB(data[i], data[i + 1], data[i + 2]);
-      const k = ((data[i] >> 3) << 10) | ((data[i + 1] >> 3) << 5) | (data[i + 2] >> 3);
-      hist.set(k, (hist.get(k) ?? 0) + 1);
-    }
-  }
-
   if (transparentBorder) {
-    // Transparent logo: the "background" is empty, so the ink IS the content —
-    // contrast it (never match it, or the mark vanishes). White plate for dark
-    // ink (Absolut blue), charcoal plate for light ink.
-    const inkLum = opaque ? inkLumSum / opaque : 0;
-    return inkLum > 140
-      ? { sx, sy, sw, sh, bg: "#15171c", darkBg: true }
-      : { sx, sy, sw, sh, bg: "#ffffff", darkBg: false };
+    // Transparent logo: the "background" is empty, so the ink IS the content.
+    // Dark ink (Absolut blue, Jack Daniel's black) reads on white. Light ink is
+    // a wordmark drawn to sit on a dark plate, and would vanish — refuse it.
+    let opaque = 0;
+    let inkLumSum = 0;
+    for (let y = sy; y < sy + sh; y++) {
+      for (let x = sx; x < sx + sw; x++) {
+        const i = at(x, y);
+        if (data[i + 3] < 32) continue;
+        opaque += 1;
+        inkLumSum += lumRGB(data[i], data[i + 1], data[i + 2]);
+      }
+    }
+    return { sx, sy, sw, sh, onWhite: opaque > 0 && inkLumSum / opaque <= 140 };
   }
 
-  // Opaque logo: match the baked-in plate (its dominant colour) so the logo melts
-  // into the slide instead of sitting in a card. Charcoal plate → dark slide.
-  let bestK = -1;
-  let bestC = 0;
-  for (const [k, c] of hist) {
-    if (c > bestC) {
-      bestC = c;
-      bestK = k;
-    }
-  }
-  const R = ((bestK >> 10) & 31) << 3;
-  const G = ((bestK >> 5) & 31) << 3;
-  const B = (bestK & 31) << 3;
-  return { sx, sy, sw, sh, bg: `rgb(${R},${G},${B})`, darkBg: lumRGB(R, G, B) < 110 };
+  // Opaque file: REFUSED, whatever colour it is.
+  //
+  // A logo a producer actually publishes has an alpha channel — that is what
+  // makes it droppable onto any background, which is the entire point of the
+  // file. An opaque rectangle is therefore not a logo, it is a PICTURE of one:
+  // a crop off a website, a photo of a label, a flattened export. Those carry a
+  // background we did not choose, and every attempt to guess what to do with it
+  // fails on some file. Tagaro was a white margin around a black card holding a
+  // white label, and it shipped as a small box marooned on a black square.
+  //
+  // Guessing was the mistake, not the guess. gpt-image-2 redraws the real mark
+  // centred on clean white every time, and the brand cache means each brand
+  // pays for that exactly once, so consistency is the cheaper option too.
+  return { sx, sy, sw, sh, onWhite: false };
 }
 
 /**
@@ -425,12 +426,11 @@ export async function composeBrandSlide(logoBuf: Buffer): Promise<Buffer> {
   let logo = await loadImage(sanitizePngForCanvas(logoBuf));
   if (looksLikeCheckerboard(logo)) logo = await loadImage(stripCheckerboard(logo));
 
-  // Trim + plate colour so light/dark/opaque/transparent logos all look
-  // intentional instead of boxy or invisible.
-  // `darkBg` is still part of the analyzer's contract (it decides `bg`), but the
-  // plate no longer needs it now that the badge — and its light coaster — are gone.
-  const { sx, sy, sw, sh, bg } = analyzeLogo(logo);
-  ctx.fillStyle = bg;
+  // Trim the border, and refuse anything that can't sit on white. Throwing is
+  // the signal: generateBrandSlide catches it and falls through to the AI path.
+  const { sx, sy, sw, sh, onWhite } = analyzeLogo(logo);
+  if (!onWhite) throw new Error("logo does not read on a white plate");
+  ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, SIZE, SIZE);
 
   // Fit the TRIMMED logo inside the canvas, preserving aspect ratio. Wide
@@ -634,16 +634,46 @@ async function uploadBrandPng(buf: Buffer, storageKeyBase: string): Promise<Bran
   return { url: `${publicUrl}?v=${Date.now()}` };
 }
 
+/** Object-key base shared by every product of one brand. */
+function brandSlideKey(brand: string): string {
+  const slug = brand
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return slug ? `catalog/brands/${slug}` : "";
+}
+
+/** The brand's already-rendered slide, or null. Exact filename match — Storage
+ *  `search` is a substring filter, so "chivas" alone would hit "chivas-regal". */
+async function existingBrandSlide(keyBase: string): Promise<string | null> {
+  const sb = getSupabaseAdminClient();
+  if (!sb) return null;
+  const slash = keyBase.lastIndexOf("/");
+  const dir = keyBase.slice(0, slash);
+  const file = `${keyBase.slice(slash + 1)}.png`;
+  const { data, error } = await sb.storage.from(MEDIA_BUCKET).list(dir, { search: file });
+  if (error || !data?.some((f) => f.name === file)) return null;
+  return sb.storage.from(MEDIA_BUCKET).getPublicUrl(`${keyBase}.png`).data.publicUrl;
+}
+
 /**
  * Brand slide, best-to-safest:
- *   1. A real standalone logo (Brandfetch/image search), vision-gated — best for
- *      well-known brands that actually publish a transparent logo.
+ *   1. A real standalone logo (Brandfetch/image search), vision-gated, and only
+ *      if it reads on white — best for brands that publish a clean wordmark.
  *   2. Else, if we have the product's own photo, lift the REAL brand mark off its
  *      label with gpt-image-2 (the "Le Petit Balthazar" wordmark + crowned emblem
  *      on white) — the faithful choice for small wineries with no standalone
  *      logo. Marked `paid` (one AI render) so the route meters it.
  *   3. Else a typographic brand card so the Марка tile still fills.
  * Only errors when there's no brand/product name at all.
+ *
+ * ONE BRAND, ONE SLIDE. Tiers 1 and 2 write to a brand-scoped key, so the first
+ * Johnnie Walker product pays for the render and the other 27 read it back for
+ * free. Tier 3 stays per-product on purpose: it fires when this product had no
+ * photo to lift a mark from, and caching that would lock the whole brand out of
+ * a real mark that the next product could still produce. `fresh` skips the read
+ * (not the write) so an operator who supplies their own reference photo can
+ * replace a brand's slide instead of being handed the cached one forever.
  *
  * NO DrinkBring badge on any of the three paths. This slide's whole subject is
  * the PRODUCER's mark, so stamping ours in the corner reads as two competing
@@ -655,11 +685,22 @@ export async function generateBrandSlide(
   productName: string,
   storageKeyBase: string,
   refImageUrl?: string,
+  opts: { fresh?: boolean } = {},
 ): Promise<BrandSlideResult> {
   const brand = await extractBrandName(productName);
   // Label: LLM brand, else code-derived producer ("Le Petit Balthazar", not the
   // whole "… - Viognier & Sauvignon blanc" listing).
   const label = brand || deriveBrandLabel(productName);
+
+  // Only the LLM-resolved brand is a safe shared key. The code-derived label
+  // keeps the edition ("Johnnie Walker Black Label"), so it would split one
+  // brand across many keys — harmless, but it saves nothing.
+  const shared = brand ? brandSlideKey(brand) : "";
+  if (shared && !opts.fresh) {
+    const hit = await existingBrandSlide(shared);
+    if (hit) return { url: `${hit}?v=${Date.now()}` };
+  }
+  const goodKey = shared || storageKeyBase;
 
   // 1. Real standalone logo — only if the vision gate agrees it's this brand's
   //    logo (not a movie poster / photo / different company).
@@ -667,20 +708,20 @@ export async function generateBrandSlide(
     const logo = await fetchBrandLogo(brand);
     if (logo && (await isUsableLogo(logo, brand))) {
       try {
-        return await uploadBrandPng(await composeBrandSlide(logo), storageKeyBase);
+        return await uploadBrandPng(await composeBrandSlide(logo), goodKey);
       } catch {
-        // checkerboard / compose failure → fall through
+        // checkerboard / not-on-white / compose failure → fall through
       }
     }
   }
 
   // 2. Lift the real brand mark off the product's own label.
   if (refImageUrl && label) {
-    const g = await generateImageFromRef(brandMarkPrompt(label), storageKeyBase, refImageUrl);
+    const g = await generateImageFromRef(brandMarkPrompt(label), goodKey, refImageUrl);
     if ("url" in g) return { url: g.url, paid: true };
   }
 
-  // 3. Typographic brand card fallback.
+  // 3. Typographic brand card fallback — per-product, never cached per brand.
   if (!label) return { error: "не разпознах марката" };
   try {
     return await uploadBrandPng(await composeBrandNameSlide(label), storageKeyBase);
