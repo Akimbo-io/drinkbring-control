@@ -2,16 +2,19 @@
 
 /**
  * One generated article. The collapsed card (row / featured / grid) opens a
- * master-detail EDIT MODAL: a left config rail (Бриф + SEO, as two cards) and a
- * right live preview, with a persistent action bar across the bottom.
+ * master-detail EDIT MODAL: a left config rail (Бриф + SEO side by side, a
+ * container-query 2-up grid so both stay visible without scrolling) and a right
+ * live preview, with a persistent action bar across the bottom.
  *
  *  - „Регенерирай" (primary) re-writes the article AND the cover image from the
  *    edited brief. Locked until the brief is actually changed, so a typo fix
  *    never burns a full re-generation.
- *  - „Запази" (secondary) persists SEO/HTML edits instantly — no regeneration.
- *  - The bottom action bar keeps the image step, the review flip, the publish
- *    gate (confirmed + master env switch), delete and copy-HTML — always reachable
- *    without scrolling the preview.
+ *  - „Запази" (secondary) persists the SEO fields instantly — no regeneration.
+ *  - „Пренапиши с AI" (under the preview) takes free-text instructions and
+ *    rewrites the article IN PLACE (keeping the cover + product cards) — the
+ *    plain-language replacement for the old raw-HTML editor.
+ *  - The bottom action bar keeps the image step, the publish gate (confirmed +
+ *    master env switch), delete and copy-HTML — always reachable.
  *
  * The publish mode (live vs test) is read server-side in the blog page and
  * passed down as `publishLive` — visible BEFORE the click, never as an env name.
@@ -80,6 +83,17 @@ const LABEL_CLS = "text-[11px] uppercase tracking-wider text-cream-faint block m
 // The generator leaves "[ДАННИ: <hint>]" where it refused to invent a number;
 // the worker fills each one from a dedicated mini-form (no HTML digging).
 const DANNI_RE = /\[ДАННИ:([^\]]*)\]/g;
+
+// One-tap starters for the „Пренапиши с AI" box — append to whatever the
+// operator has already typed, so they compose instructions instead of retyping.
+const REWRITE_HINTS = [
+  "По-кратко",
+  "По-подробно",
+  "По-топъл тон",
+  "По-просто и разговорно",
+  "Повече за сервирането",
+  "Добави сравнителна таблица",
+] as const;
 
 /**
  * Collapsed-header presentation:
@@ -179,6 +193,10 @@ export function ArticleCard({
   const [tagsText, setTagsText] = React.useState((post.tags ?? []).join(", "));
   const [bodyDraft, setBodyDraft] = React.useState(post.body_html);
 
+  // Free-text „Пренапиши с AI" instructions — how the operator wants the post
+  // rewritten. Cleared once a revision lands.
+  const [rewrite, setRewrite] = React.useState("");
+
   // Brief drafts — the regeneration inputs. `topic` and `typesFilter` live only
   // in the stored brief; everything else also has a top-level column fallback.
   const baseTopic = post.brief?.topic ?? post.title;
@@ -214,7 +232,6 @@ export function ArticleCard({
   const metaDescId = React.useId();
   const categoryId = React.useId();
   const tagsId = React.useId();
-  const bodyId = React.useId();
   const topicId = React.useId();
   const keywordId = React.useId();
   const clusterId = React.useId();
@@ -394,6 +411,49 @@ export function ArticleCard({
     }
   };
 
+  /** „Пренапиши с AI" — hand the current article + the operator's plain-language
+   *  instructions to the model and rewrite it in place. One request; the cover is
+   *  kept (a wording tweak shouldn't burn a fresh image). Progress rides a
+   *  non-blocking sonner toast so the modal stays usable. */
+  const revise = async () => {
+    const instructions = rewrite.trim();
+    if (busy || !instructions) return;
+    setBusy("revise");
+    setError(null);
+    setNotice(null);
+    const tid = toast.loading("Пренаписвам статията по указанията… (1–3 мин)");
+    try {
+      const res = await fetch(`/api/blog/${post.id}/revise`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ instructions }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error ?? "Пренаписването не мина. Опитай пак след малко.");
+      }
+      setRewrite("");
+      router.refresh();
+      toast.success("Готово — статията е пренаписана по указанията.", { id: tid });
+    } catch (e) {
+      toast.error(
+        humanizeError((e as Error).message, "Пренаписването не мина. Опитай пак след малко."),
+        { id: tid },
+      );
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  /** Append a one-tap starter to the rewrite box (comma-joined), then focus it. */
+  const addRewriteHint = (hint: string) =>
+    setRewrite((cur) => {
+      const t = cur.trim();
+      if (!t) return hint;
+      if (t.toLowerCase().includes(hint.toLowerCase())) return cur;
+      return `${t.replace(/[.,\s]+$/, "")}, ${hint.toLowerCase()}`;
+    });
+
   const openPublishDialog = () => {
     setWarningsReviewed(false);
     setConfirmOpen(true);
@@ -569,7 +629,7 @@ export function ArticleCard({
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-ink/80 backdrop-blur-sm" />
           <Dialog.Content
-            className="fixed left-1/2 top-1/2 z-50 flex h-[90dvh] w-[calc(100%-1.5rem)] max-w-5xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border border-line-strong bg-ink-2 shadow-2xl"
+            className="fixed left-1/2 top-1/2 z-50 flex h-[90dvh] w-[calc(100%-1.5rem)] max-w-6xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border border-line-strong bg-ink-2 shadow-2xl"
             onInteractOutside={(e) => busy && e.preventDefault()}
             onEscapeKeyDown={(e) => busy && e.preventDefault()}
           >
@@ -595,12 +655,14 @@ export function ArticleCard({
 
             {/* ── Body: config rail (left) + live preview (right) ─────── */}
             <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
-              {/* LEFT — config rail (two cards) */}
-              <div className="w-full shrink-0 space-y-4 border-b border-line bg-ink p-4 lg:w-[360px] lg:overflow-y-auto lg:border-b-0 lg:border-r">
+              {/* LEFT — config rail: Бриф + SEO side by side (a container query,
+                  so they sit as two columns whenever the rail is wide enough and
+                  both stay visible without scrolling; they stack on narrow/mobile). */}
+              <div className="@container w-full shrink-0 border-b border-line bg-ink p-4 lg:w-[56%] lg:max-w-[680px] lg:overflow-y-auto lg:border-b-0 lg:border-r">
                 {editable ? (
-                  <>
+                  <div className="grid grid-cols-1 gap-4 @xl:grid-cols-2">
                     {/* Бриф card — the regeneration inputs */}
-                    <section className="space-y-3 rounded-xl border border-line bg-surface p-4 shadow-[0_1px_2px_rgba(40,30,20,0.04)]">
+                    <section className="space-y-3 self-start rounded-xl border border-line bg-surface p-4 shadow-[0_1px_2px_rgba(40,30,20,0.04)]">
                       <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-brass">
                         Бриф
                       </p>
@@ -709,7 +771,7 @@ export function ArticleCard({
                     </section>
 
                     {/* SEO card — instant save, no regeneration */}
-                    <section className="space-y-3 rounded-xl border border-line bg-surface p-4 shadow-[0_1px_2px_rgba(40,30,20,0.04)]">
+                    <section className="space-y-3 self-start rounded-xl border border-line bg-surface p-4 shadow-[0_1px_2px_rgba(40,30,20,0.04)]">
                       <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-brass">
                         SEO
                       </p>
@@ -784,7 +846,7 @@ export function ArticleCard({
                         Запази промените
                       </Button>
                     </section>
-                  </>
+                  </div>
                 ) : (
                   <section className="space-y-2 rounded-xl border border-line bg-surface p-4 text-[11px]">
                     <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-brass">
@@ -843,31 +905,70 @@ export function ArticleCard({
                   srcDoc={previewDoc(post.body_html)}
                   sandbox=""
                   title={`Преглед: ${post.title}`}
-                  className="min-h-[420px] w-full flex-1 rounded-lg border border-line bg-white"
+                  className="min-h-[260px] w-full flex-1 rounded-lg border border-line bg-white"
                 />
 
+                {/* „Пренапиши с AI" — the modal's signature control. Tell it in
+                    plain words how to change the post; it rewrites the article in
+                    place (keeping the cover + product cards). Replaces the old raw
+                    HTML editor — the operator never touches markup. */}
                 {editable ? (
-                  <details className="rounded-lg border border-line bg-surface/30">
-                    <summary className="cursor-pointer select-none px-3 py-2 text-[11px] text-cream-muted">
-                      Разширено: HTML на статията
-                    </summary>
-                    <div className="border-t border-line p-3">
-                      <label htmlFor={bodyId} className="sr-only">
-                        HTML на статията
-                      </label>
-                      <textarea
-                        id={bodyId}
-                        value={bodyDraft}
-                        onChange={(e) => setBodyDraft(e.target.value)}
-                        rows={12}
-                        spellCheck={false}
-                        className="w-full resize-y rounded-md border border-line bg-surface/40 px-3 py-2 font-mono text-[11px] leading-relaxed text-cream focus:border-brass focus:outline-none focus-visible:ring-2 focus-visible:ring-brass/60"
-                      />
-                      <p className="mt-1 text-[10px] text-cream-faint">
-                        Прегледът горе се обновява след „Запази“.
+                  <section className="rounded-xl border border-brass/35 bg-brass/[0.06] p-4">
+                    <div className="mb-1.5 flex items-center gap-2">
+                      <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-brass/15 text-brass">
+                        <Icons.sparkles className="size-3.5" />
+                      </span>
+                      <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-brass">
+                        Пренапиши с AI
                       </p>
                     </div>
-                  </details>
+                    <p className="mb-2 text-[11px] leading-relaxed text-cream-faint">
+                      Кажи с думи какво да променя в статията, останалото е автоматично.
+                    </p>
+                    <textarea
+                      value={rewrite}
+                      onChange={(e) => setRewrite(e.target.value)}
+                      onKeyDown={(e) => {
+                        if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && rewrite.trim() && !busy) {
+                          revise();
+                        }
+                      }}
+                      rows={2}
+                      disabled={!!busy}
+                      placeholder="напр. Скъси увода, добави абзац за температура на сервиране и направи тона по-топъл."
+                      className={`${INPUT_CLS} resize-y`}
+                    />
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {REWRITE_HINTS.map((h) => (
+                        <button
+                          key={h}
+                          type="button"
+                          onClick={() => addRewriteHint(h)}
+                          disabled={!!busy}
+                          className="rounded-full border border-line-strong bg-surface px-2.5 py-1 text-[11px] text-cream-muted transition-colors hover:border-brass hover:text-brass-strong disabled:opacity-50"
+                        >
+                          {h}
+                        </button>
+                      ))}
+                    </div>
+                    <Button
+                      size="sm"
+                      onClick={revise}
+                      disabled={!rewrite.trim() || !!busy}
+                      className="mt-3 w-full"
+                    >
+                      {busy === "revise" ? (
+                        <Icons.loader className="animate-spin" />
+                      ) : (
+                        <Icons.sparkles />
+                      )}
+                      Пренапиши статията
+                    </Button>
+                    <p className="mt-1.5 text-[10px] leading-relaxed text-cream-faint">
+                      Запазва заглавното изображение и продуктите, освен ако не поискаш друго
+                      (1–3 мин, нов разход).
+                    </p>
+                  </section>
                 ) : null}
 
                 {notice ? (
