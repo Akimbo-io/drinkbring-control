@@ -203,16 +203,21 @@ export async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null>
   const id = wctx.getImageData(0, 0, w, h);
   const d = id.data;
 
-  // Bail unless the source is on a light background (white-key can't isolate a
-  // bottle from a busy/coloured scene). Require ≥3 of 4 corners near-white.
-  const cornerWhite = (x: number, y: number) => {
+  // Bail unless the source has a background we can drop — near-white (a studio
+  // photo) OR already transparent (a PNG cutout, which is what the image search
+  // returns most of the time). Cutouts used to be refused here: their corners
+  // decode as 0,0,0, read as "busy/coloured scene", and the slide fell through
+  // to a PAID AI render that has no mirror at all. Require ≥3 of 4 corners.
+  const cornerAlpha0 = (x: number, y: number) => d[(y * w + x) * 4 + 3] < 16;
+  const cornerBg = (x: number, y: number) => {
     const i = (y * w + x) * 4;
-    return d[i] >= 224 && d[i + 1] >= 224 && d[i + 2] >= 224;
+    return cornerAlpha0(x, y) || (d[i] >= 224 && d[i + 1] >= 224 && d[i + 2] >= 224);
   };
-  const whiteCorners =
-    [cornerWhite(0, 0), cornerWhite(w - 1, 0), cornerWhite(0, h - 1), cornerWhite(w - 1, h - 1)]
-      .filter(Boolean).length;
-  if (whiteCorners < 3) return null;
+  const corners: Array<[number, number]> = [[0, 0], [w - 1, 0], [0, h - 1], [w - 1, h - 1]];
+  if (corners.filter(([x, y]) => cornerBg(x, y)).length < 3) return null;
+  // A cutout arrives pre-isolated, so the white-key below is a no-op on it and
+  // the "nothing got removed" guard must not fire.
+  const cutout = corners.filter(([x, y]) => cornerAlpha0(x, y)).length >= 3;
 
   // Flood near-white inward from the borders → TRANSPARENT (it used to become
   // pure white). Transparency is what lets the mirrored copy fade out below;
@@ -266,7 +271,9 @@ export async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null>
   if (solidMaxY < 0) solidMaxY = maxY;
   const bw = maxX - minX + 1;
   const bh = maxY - minY + 1;
-  if (bw >= w * 0.985 && bh >= h * 0.985) return null; // nothing removed → bg wasn't white
+  // Nothing removed → the background wasn't white after all. A cutout is exempt:
+  // it legitimately fills its own frame edge to edge.
+  if (!cutout && bw >= w * 0.985 && bh >= h * 0.985) return null;
 
   const canvas = createCanvas(SIZE, SIZE);
   const ctx = canvas.getContext("2d");
@@ -275,14 +282,20 @@ export async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null>
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
 
-  // Geometry is EXACTLY the pre-mirror slide: fit inside 84% of the frame and
-  // centre it. The reflection is purely additive — it never moves or shrinks the
-  // product, it only fills white space that was already sitting under the base.
-  const sc = Math.min((SIZE * 0.84) / bw, (SIZE * 0.84) / bh);
+  // The product and its reflection are ONE composition: fit the whole stack into
+  // 84% of the frame and centre THAT.
+  //
+  // This replaces "centre the product alone, the mirror is purely additive". The
+  // additive rule sounded safe but starved the mirror: a centred 84%-tall bottle
+  // leaves (SIZE - th)/2 ≈ 100px of floor, while the fade wants th * 0.32 ≈ 337px,
+  // so the reflection was clipped to ~30% of its length and read as absent. The
+  // mirror now sizes the layout instead of living off the leftovers.
+  const stack = 1 + SCENE_REFL_LEN;
+  const sc = Math.min((SIZE * 0.84) / bw, (SIZE * 0.84) / (bh * stack));
   const th = Math.round(bh * sc);
   const targetW = Math.round(bw * sc);
   const px = Math.round((SIZE - targetW) / 2);
-  const py = Math.round((SIZE - th) / 2);
+  const py = Math.round((SIZE - Math.round(th * stack)) / 2);
 
   // Mirror EACH COLUMN about its own contact point, not one global floor line.
   // A bottle standing beside its gift tube has two different base heights, so a
@@ -290,8 +303,9 @@ export async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null>
   // a white band under the box while the bottle looked fine. Per-column contact
   // keeps every object flush with its own reflection.
   //
-  // Length is capped by the white space actually under the product so the fade
-  // always completes on-canvas and can never cut off hard at the bottom edge.
+  // The stack layout above already reserves the full length below the base, so
+  // the clamp is only a rounding guard now — it can no longer be what decides
+  // how long the reflection is.
   const reflOut = Math.min(SIZE - (py + th), Math.round(th * SCENE_REFL_LEN));
   const reflSrcH = Math.max(1, Math.round(reflOut / sc));
   // Tuck the reflection a couple of pixels under the base; the product is drawn
