@@ -38,6 +38,10 @@ type PushBody = {
   /** Storefront subheading (plain text, one line). Optional — absent means
    *  "leave the shop's short_description untouched". */
   subheading?: string;
+  /** Product TITLE (plain text). Optional — absent, blank, or unchanged means
+   *  "leave the shop's name untouched". Used to lead the title with its
+   *  category word. Changing it does not move the URL handle. */
+  title?: string;
   confirmed?: boolean;
   dry_run?: boolean;
   previous_seen?: string; // the shop text the operator reviewed (preview-proof)
@@ -89,16 +93,28 @@ export async function POST(req: Request) {
   // shop's subheading.
   const subheading = normalizeSubheading(body.subheading);
 
+  // Product title: plain text, tags stripped, capped. null → leave the shop's
+  // name alone. Compared against the current live name below so an unchanged
+  // title never triggers a needless rename.
+  const rawTitle = (body.title ?? "")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const title = rawTitle.length > 0 ? rawTitle.slice(0, 200) : null;
+
   const dryRun = body.dry_run === true;
   const sb = await getSupabaseServerClient();
 
   // Fetch the CURRENT shop description first so we can record it. Even in
   // dry-run we want this for the diff display.
   let previousText: string | null = null;
+  let previousName: string | null = null;
   try {
     const fresh = await getProduct(ccId);
     previousText =
       (fresh.data.attributes.description as string | null | undefined) ?? "";
+    previousName =
+      (fresh.data.attributes.name as string | null | undefined) ?? null;
   } catch (e) {
     return NextResponse.json(
       { error: `couldn't fetch current state: ${(e as Error).message}` },
@@ -144,7 +160,7 @@ export async function POST(req: Request) {
       after: text,
       mode,
       status,
-      metadata: { cloudcart_id: ccId, subheading },
+      metadata: { cloudcart_id: ccId, subheading, title },
     });
 
   if (dryRun || !liveEnabled) {
@@ -203,10 +219,18 @@ export async function POST(req: Request) {
   // Live PATCH path. The preview-proof passed, so this is a real approval —
   // record it whatever the PATCH outcome (the audit log captures the outcome).
   await stampApproval();
+  // Push the title only when it actually changed — never rename needlessly, and
+  // never send `name` when the operator left it as the shop's current title.
+  const nameToPush =
+    title != null &&
+    normalizeForCompare(title) !== normalizeForCompare(previousName ?? "")
+      ? title
+      : undefined;
   let httpStatus = 0;
   let errorMessage: string | null = null;
   try {
     const res = await patchProductDescription(ccId, text, {
+      name: nameToPush,
       shortDescription: subheading ?? undefined,
       // Re-derive the ≤160-char meta from the text we're pushing — keeps the
       // meta in sync and heals legacy over-long ones product by product.
@@ -272,6 +296,7 @@ export async function POST(req: Request) {
       previous_text: previousText,
       pushed_text: text,
       pushed_subheading: subheading,
+      pushed_title: nameToPush ?? null,
       error: errorMessage,
       warning: markWarn,
       log_id: logId,

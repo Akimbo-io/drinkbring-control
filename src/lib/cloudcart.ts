@@ -367,6 +367,9 @@ function toShortDescriptionHtml(subheading: string): string {
  * selection bar commit path. Returns the CloudCart response on 200, or throws.
  *
  * Always sends `description`; optionally (opts) also:
+ *   - name — the product TITLE. Changing it does NOT touch `url_handle`, so
+ *     storefront links and SEO handles stay stable; only the displayed title
+ *     changes. Used to lead the title with its category word („Водка 2nite …“).
  *   - short_description — the storefront subheading, plain text in, wrapped
  *     as the shop-convention `<p>…</p>` here
  *   - seo_description — the ≤160-char meta (callers derive via
@@ -378,10 +381,11 @@ function toShortDescriptionHtml(subheading: string): string {
 export async function patchProductDescription(
   id: string | number,
   newDescription: string,
-  opts?: { shortDescription?: string; seoDescription?: string },
+  opts?: { name?: string; shortDescription?: string; seoDescription?: string },
 ): Promise<{ status: number; body: unknown }> {
   const e = env();
   const attributes: Record<string, string> = { description: newDescription };
+  if (opts?.name) attributes.name = opts.name;
   if (opts?.shortDescription) {
     attributes.short_description = toShortDescriptionHtml(opts.shortDescription);
   }

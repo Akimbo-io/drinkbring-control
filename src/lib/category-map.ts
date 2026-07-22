@@ -263,3 +263,29 @@ export function applyCategoryNamePrefix(
   const prefix = categoryNamePrefix(categoryName, trimmed);
   return prefix ? `${prefix} ${trimmed}` : name;
 }
+
+/**
+ * Ensure a SUBHEADING (CloudCart short_description) leads with its category type
+ * word. Unlike applyCategoryNamePrefix — which no-ops on Cyrillic-leading text,
+ * the right call for the mostly-Latin title — the subheading is Cyrillic by
+ * construction („Тунайт Блъд Ориндж 1 л 40%“), so here we ALWAYS prepend the
+ * word unless the line already leads with it:
+ *   „Тунайт Блъд Ориндж 1 л 40%“ + Водка → „Водка Тунайт Блъд Ориндж 1 л 40%“
+ *   „Водка Белуга 1 Л 40 %“        + Водка → unchanged (already leads with it)
+ * No-ops when the category gives no clear type word or the subheading is blank.
+ * The productName only steers the mixed Коняк/Бренди + Текила/Мескал split.
+ */
+export function applySubheadingCategoryPrefix(
+  subheading: string,
+  categoryName: string | null | undefined,
+  productName: string,
+): string {
+  const trimmed = subheading.trim();
+  if (!trimmed) return subheading;
+  const prefix = categoryNamePrefix(categoryName, productName);
+  if (!prefix) return subheading;
+  const low = trimmed.toLowerCase();
+  const pl = prefix.toLowerCase();
+  if (low === pl || low.startsWith(`${pl} `)) return trimmed; // already leads with it
+  return `${prefix} ${trimmed}`;
+}

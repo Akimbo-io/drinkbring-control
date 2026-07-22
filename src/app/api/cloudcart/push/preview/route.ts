@@ -15,6 +15,12 @@ import { NextResponse } from "next/server";
 import { getProduct } from "@/lib/cloudcart";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { sanitizeHtml } from "@/lib/sanitize";
+import { normalizeSubheading } from "@/lib/ai-enrichment";
+import {
+  applyCategoryNamePrefix,
+  applySubheadingCategoryPrefix,
+  categoryNamePrefix,
+} from "@/lib/category-map";
 import { getAuthUser, unauthorized } from "@/lib/auth";
 
 export const runtime = "nodejs";
@@ -38,7 +44,7 @@ export async function POST(req: Request) {
   const { data: row, error } = await sb
     .from("products")
     .select(
-      "name, ai_description, ai_subheading, ai_enriched_at, cloudcart_pushed_at, url, image, price",
+      "name, category, ai_description, ai_subheading, ai_enriched_at, cloudcart_pushed_at, url, image, price",
     )
     .eq("cloudcart_id", ccId)
     .maybeSingle();
@@ -61,9 +67,12 @@ export async function POST(req: Request) {
   // via dangerouslySetInnerHTML.
   let liveCurrent: string | null = null;
   let liveSubheading: string | null = null;
+  let liveName: string | null = null;
   let liveError: string | null = null;
   try {
     const fresh = await getProduct(ccId);
+    liveName =
+      (fresh.data.attributes.name as string | null | undefined) ?? null;
     const raw =
       (fresh.data.attributes.description as string | null | undefined) ?? "";
     liveCurrent = sanitizeHtml(raw);
@@ -74,17 +83,44 @@ export async function POST(req: Request) {
     liveError = (e as Error).message;
   }
 
+  // Recommendations the modal prefills the editable fields with — both lead
+  // with the category type word (Frina's convention, applied consistently).
+  //   title      — the LIVE product name led with its category word
+  //                („2nite Blood Orange“ → „Водка 2nite Blood Orange“). Based on
+  //                the live name so an admin rename is reflected.
+  //   subheading — the shop's EXISTING house-style line, guaranteed to lead
+  //                with the category word („Тунайт Блъд Ориндж 1 л 40%“ →
+  //                „Водка Тунайт Блъд Ориндж 1 л 40%“). Reusing the human line
+  //                keeps the good transliteration + volume/ABV; only when the
+  //                shop has none do we fall back to the stored AI subheading.
+  const category = (row.category as string | null) ?? null;
+  const baseName = (liveName ?? row.name ?? "").trim();
+  const categoryWord = categoryNamePrefix(category, baseName);
+  const recommendedTitle = baseName
+    ? applyCategoryNamePrefix(baseName, category)
+    : null;
+  const subBase =
+    normalizeSubheading(liveSubheading) ?? normalizeSubheading(row.ai_subheading);
+  const recommendedSubheading = subBase
+    ? applySubheadingCategoryPrefix(subBase, category, baseName)
+    : null;
+
   return NextResponse.json({
     cloudcart_id: ccId,
     name: row.name,
     url: row.url,
+    category,
+    category_word: categoryWord,
     ai_description: row.ai_description,
     ai_subheading: row.ai_subheading ?? null,
     ai_enriched_at: row.ai_enriched_at,
     cloudcart_pushed_at: row.cloudcart_pushed_at,
+    shop_name_live: liveName,
     shop_description_live: liveCurrent,
     shop_subheading_live: liveSubheading,
     shop_description_live_error: liveError,
+    recommended_title: recommendedTitle,
+    recommended_subheading: recommendedSubheading,
     image_url: row.image ?? null,
     price: row.price ?? null,
   });
