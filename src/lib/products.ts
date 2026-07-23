@@ -507,7 +507,11 @@ export async function getBrandSiblings(
   } catch {
     // fall through to empty — linking is best-effort and must never block create
   }
-  return empty;
+  // Brand WAS resolved, we just found no siblings/vendor for it. Return the brand
+  // (not the bare `empty`) so callers can tell "brand X has no vendor in the shop
+  // yet" — the signal the upload panel uses to warn for a manual vendor — apart
+  // from "couldn't identify a brand at all".
+  return { siblings: [], vendorId: null, matchedBrand: effectiveBrand };
 }
 
 /**

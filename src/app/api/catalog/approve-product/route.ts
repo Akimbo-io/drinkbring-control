@@ -44,6 +44,33 @@ function json(obj: unknown, status = 200): Response {
   });
 }
 
+/** Litres/millilitres out of a product name or its spec line, in ml. */
+function parseVolumeMl(text: string): number | null {
+  // First plausible volume token: "750ml", "0,75 л", "1.5 l", "50 cl", "700мл".
+  // NB: a trailing `\b` is useless here — JS `\b` treats Cyrillic as non-word, so
+  // it never fires after "л"/"мл". Use a not-a-letter lookahead instead, which
+  // also stops a bare "l" from matching inside a word like "Solera".
+  const m = text.match(/(\d+(?:[.,]\d+)?)\s*(ml|мл|cl|сл|l|л)(?![a-zа-я])/i);
+  if (!m) return null;
+  const n = Number(m[1].replace(",", "."));
+  if (!Number.isFinite(n) || n <= 0) return null;
+  const unit = m[2].toLowerCase();
+  const ml = unit === "l" || unit === "л" ? n * 1000 : unit === "cl" || unit === "сл" ? n * 10 : n;
+  return ml > 0 && ml <= 20000 ? Math.round(ml) : null; // sanity bound
+}
+
+/** Shipping weight in grams, estimated from bottle volume. The shop lists ~1000g
+ *  for a 700ml bottle, i.e. roughly liquid + ~300g of glass/closure, so we use
+ *  volume_ml + 300 and fall back to 1200g (a standard 750ml wine) when the volume
+ *  can't be read — shipping cost is weight-tiered, so an estimate beats null. */
+function estimateWeightGrams(...sources: Array<string | null | undefined>): number {
+  for (const s of sources) {
+    const ml = s ? parseVolumeMl(s) : null;
+    if (ml) return ml + 300;
+  }
+  return 1200;
+}
+
 /** Pull a human-readable message out of a CloudCart JSON:API error body. */
 function ccErrorMessage(body: unknown, status: number): string {
   const b = body as { errors?: Array<{ detail?: string; title?: string }> } | null;
@@ -159,6 +186,9 @@ export async function POST(req: Request) {
           // Always available: no stock tracking, so the product is buyable
           // immediately and never shows out-of-stock (fulfilled manually).
           tracking: "no",
+          // Every product in the shop is shippable; without this CloudCart
+          // defaults a new product to shipping:"no" (not-shippable bottle).
+          shipping: "yes",
         },
         Date.now(),
       );
@@ -174,6 +204,10 @@ export async function POST(req: Request) {
           price: p.price != null ? Math.round(Number(p.price) * 100) : undefined,
           sku: p.sku ?? null,
           quantity: 0,
+          // Weight-tiered shipping needs a per-variant weight; estimate from the
+          // bottle volume in the name/spec line (the shop sets one on every
+          // variant, so a null here would leave the courier price uncomputable).
+          weight: estimateWeightGrams(p.name, p.specs),
         });
         if (!(variant.status >= 200 && variant.status < 300 && variant.variantId != null)) {
           warns.push(`без цена (${ccErrorMessage(variant.body, variant.status)})`);
@@ -236,6 +270,11 @@ export async function POST(req: Request) {
         }));
         if (res.status >= 200 && res.status < 300) vendorSet = true;
         else warns.push(`без марка (${ccErrorMessage(res.body, res.status)})`);
+      } else {
+        // No vendor could be resolved — a brand-new brand with nothing else in the
+        // shop. We deliberately do NOT auto-create a vendor; surface it so the
+        // operator assigns/creates the brand by hand in CloudCart.
+        warns.push("марката няма доставчик в магазина — задай я ръчно");
       }
 
       const warn = warns.length ? warns.join(" · ") : undefined;

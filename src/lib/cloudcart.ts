@@ -586,6 +586,10 @@ export type CcProductCreateInput = {
   /** Stock tracking. "no" = always available (buyable regardless of quantity);
    *  "yes" = enforce variant stock. Left unset, CloudCart defaults to "no". */
   tracking?: "yes" | "no";
+  /** Whether the product is shippable. Every product in the shop is "yes"; left
+   *  unset, CloudCart defaults to "no", which leaves a physical bottle marked as
+   *  not-shippable. The upload flow always sends "yes". */
+  shipping?: "yes" | "no";
 };
 
 /**
@@ -617,6 +621,7 @@ export async function createProduct(
     attrs.short_description = toShortDescriptionHtml(input.shortDescription);
   }
   if (input.tracking) attrs.tracking = input.tracking;
+  if (input.shipping) attrs.shipping = input.shipping;
   // Always ship a short, valid SEO meta (≤160). Derived from the body copy when
   // not given explicitly, so CloudCart never auto-generates an over-long one.
   const metaSource = input.seoDescription ?? input.description ?? input.name;
@@ -679,6 +684,10 @@ export type CcVariantCreateInput = {
   sku?: string | null;
   /** Showroom/stock quantity. Drafts default to 0 — Valentin sets real stock. */
   quantity?: number;
+  /** Shipping weight in GRAMS. The shop sets one on every variant (a 700ml
+   *  bottle is ~1000g) and shipping cost is weight-based, so a null weight leaves
+   *  the courier price uncomputable. The upload flow estimates it from volume. */
+  weight?: number | null;
 };
 
 /**
@@ -696,6 +705,7 @@ export async function createVariant(
   const attrs: Record<string, unknown> = { quantity: input.quantity ?? 0 };
   if (input.price != null) attrs.price = input.price;
   if (input.sku) attrs.sku = input.sku;
+  if (input.weight != null) attrs.weight = input.weight;
 
   const payload = {
     data: {

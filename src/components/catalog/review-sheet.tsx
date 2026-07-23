@@ -1325,6 +1325,9 @@ function RelatedProducts({
   const [query, setQuery] = React.useState("");
   const [results, setResults] = React.useState<Sibling[] | null>(null);
   const [searching, setSearching] = React.useState(false);
+  // Brand resolved but no vendor in the shop → the operator must set the brand by
+  // hand after create (we don't auto-create vendors).
+  const [vendorMissing, setVendorMissing] = React.useState(false);
 
   const selected = row.linkedIds;
   const rowId = row.id;
@@ -1350,6 +1353,8 @@ function RelatedProducts({
         const list = Array.isArray(d.siblings) ? d.siblings : [];
         setCandidates(list);
         setLoading(false);
+        // Brand identified but no vendor found for it → warn (see below).
+        setVendorMissing(Boolean(d.brand) && !d.vendorId);
         onPatch({
           linkedBrand: d.brand ?? null,
           vendorId: d.vendorId ?? null,
@@ -1430,6 +1435,19 @@ function RelatedProducts({
           </span>
         ) : null}
       </div>
+
+      {/* No vendor for this brand yet: we set the brand automatically when the
+          shop already has it, but a brand-new brand has to be created/assigned by
+          hand in CloudCart. Shown before create so the operator knows to do it. */}
+      {!loading && vendorMissing ? (
+        <p className="flex items-start gap-1.5 rounded-lg border border-warning/40 bg-warning/5 px-3 py-2 text-[12px] text-warning">
+          <Icons.alert className="mt-px size-3.5 shrink-0" />
+          <span>
+            {row.linkedBrand ? <b>{row.linkedBrand}</b> : "Марката"} няма доставчик в магазина —
+            задай я ръчно в CloudCart след създаване.
+          </span>
+        </p>
+      ) : null}
 
       {loading ? (
         <div className="grid grid-cols-[minmax(0,1fr)] gap-2 sm:grid-cols-2">
