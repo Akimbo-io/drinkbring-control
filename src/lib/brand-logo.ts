@@ -68,10 +68,22 @@ function wrapToWidth(ctx: SKRSContext2D, text: string, maxWidth: number): string
 // found nothing (also cached so we don't retry doomed lookups in a loop).
 const brandNameCache = new Map<string, string>();
 
-/** Coarse cache key — first two words of the name catches the brand for most
- *  liquor SKUs ("Bombay Sapphire Gin 700ml" → "bombay sapphire"). */
+/**
+ * Cache key: the WHOLE normalized name.
+ *
+ * This used to be the first two words, on the theory that a liquor SKU leads
+ * with its brand ("Bombay Sapphire Gin 700ml" → "bombay sapphire"). Bulgarian
+ * listings lead with the category instead, so „Червено вино Tagaro Gravita…"
+ * and „Червено вино Le Petit Balthazar…" collided on „червено вино" and the
+ * second product was served the FIRST one's brand — which then picked the wrong
+ * same-brand siblings, and the wrong cached brand slide.
+ *
+ * One LLM call per distinct product is the honest cost; the call is haiku with a
+ * 40-token cap, and the expensive things downstream (brand slide, sibling
+ * lookup) are cached by the resolved brand anyway.
+ */
 function brandKey(name: string): string {
-  return name.toLowerCase().split(/\s+/).slice(0, 2).join(" ").trim();
+  return name.toLowerCase().replace(/\s+/g, " ").trim();
 }
 
 /**

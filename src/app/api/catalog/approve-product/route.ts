@@ -19,7 +19,14 @@ import {
   mineProductKeywords,
   normalizeSubheading,
 } from "@/lib/ai-enrichment";
-import { createProduct, createVariant, attachProductImages } from "@/lib/cloudcart";
+import {
+  createProduct,
+  createVariant,
+  attachProductImages,
+  linkRelatedProducts,
+  setProductVendor,
+} from "@/lib/cloudcart";
+import { getBrandSiblings } from "@/lib/products";
 import { resolveCategoryId } from "@/lib/category-map";
 import { getAuthUser, unauthorized } from "@/lib/auth";
 import { logActivity } from "@/lib/activity-log";
@@ -65,6 +72,19 @@ type ProductPayload = {
   /** Generated slide URLs to attach as product photos, in display order
    *  ([clean, brand, scene]). The first becomes the product's main image. */
   images?: string[] | null;
+  /** CloudCart product ids to attach as "linked products" (the storefront
+   *  „може да ви хареса" block). These are the ones the operator ticked in the
+   *  panel, so they're used verbatim — re-deriving them here could link a
+   *  different set than the one she just approved. */
+  linkedIds?: number[] | null;
+  /** Brand from the sheet, when the sheet had a brand column. Only used to seed
+   *  the sibling lookup on the legacy path below. */
+  brand?: string | null;
+  /** Resolved CloudCart category NAME — same-category siblings rank first. */
+  categoryName?: string | null;
+  /** CloudCart vendor (= brand) the panel resolved alongside the picks, so the
+   *  create path doesn't repeat the lookup just to assign it. */
+  vendorId?: string | null;
 };
 
 export async function POST(req: Request) {
@@ -175,6 +195,49 @@ export async function POST(req: Request) {
         }
       }
 
+      // Same-brand cross-links (the storefront „може да ви хареса" block) plus
+      // the vendor the group belongs to. Both are FAIL-SOFT: the product already
+      // exists at this point, so a link hiccup is a warn, never a failed create.
+      //
+      // `linkedIds` is what the operator ticked in the panel and is used as-is.
+      // Only a client that didn't send the field falls back to deriving the set
+      // here, so what she saw is always what the shop gets.
+      const picked = Array.isArray(p.linkedIds)
+        ? p.linkedIds.filter((n): n is number => Number.isFinite(n))
+        : null;
+      // The panel sends both the picks and the vendor it resolved, so the normal
+      // path costs no extra lookup here. Only a client that sent neither falls
+      // back to deriving them.
+      const auto =
+        picked === null || p.vendorId == null
+          ? await getBrandSiblings(p.brand ?? null, {
+              name: p.name,
+              categoryHint: p.categoryName ?? null,
+              limit: 6,
+            }).catch(() => null)
+          : null;
+      const linkIds = picked ?? auto?.siblings.map((s) => s.cloudcartId) ?? [];
+
+      let linked = 0;
+      if (linkIds.length > 0) {
+        const res = await linkRelatedProducts(result.productId, linkIds, {
+          twoWay: true,
+        }).catch((e: Error) => ({ status: 0, body: e.message }));
+        if (res.status >= 200 && res.status < 300) linked = linkIds.length;
+        else warns.push(`без свързани продукти (${ccErrorMessage(res.body, res.status)})`);
+      }
+
+      let vendorSet = false;
+      const vendorId = p.vendorId ?? auto?.vendorId ?? null;
+      if (vendorId) {
+        const res = await setProductVendor(result.productId, vendorId).catch((e: Error) => ({
+          status: 0,
+          body: e.message,
+        }));
+        if (res.status >= 200 && res.status < 300) vendorSet = true;
+        else warns.push(`без марка (${ccErrorMessage(res.body, res.status)})`);
+      }
+
       const warn = warns.length ? warns.join(" · ") : undefined;
 
       await logActivity({
@@ -183,9 +246,9 @@ export async function POST(req: Request) {
         entityId: result.productId,
         entityLabel: p.name,
         status: "created",
-        metadata: { warn: warn ?? null, images: images.length },
+        metadata: { warn: warn ?? null, images: images.length, linked, vendorSet },
       });
-      return json({ productId: result.productId, warn });
+      return json({ productId: result.productId, warn, linked });
     } catch (e) {
       return json({ error: (e as Error).message }, 502);
     }
