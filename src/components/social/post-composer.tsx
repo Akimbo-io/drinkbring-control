@@ -361,22 +361,65 @@ export function PostComposer({ live }: { live: boolean }) {
             <span className="mb-2.5 block text-[11px] font-semibold uppercase tracking-[0.14em] text-cream-faint">
               Стил
             </span>
+            {/* Gallery tiles: each style shows a mini-preview of the picked product
+                under that style's look, so the choice is never made blind. */}
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              {STYLES.map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => setStyle(s.id)}
-                  aria-pressed={style === s.id}
-                  className={cn(
-                    "rounded-lg border p-2.5 text-left transition-colors cursor-pointer",
-                    style === s.id ? "border-brass bg-brass/10" : "border-line-strong bg-surface hover:border-brass",
-                  )}
-                >
-                  <span className="block text-xs font-semibold text-cream">{s.name}</span>
-                  <span className="mt-0.5 block text-[10px] text-cream-faint">{s.hint}</span>
-                </button>
-              ))}
+              {STYLES.map((s) => {
+                const on = style === s.id;
+                const styleDark = s.id === "scena" || s.id === "razkaz";
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => setStyle(s.id)}
+                    aria-pressed={on}
+                    className={cn(
+                      "group overflow-hidden rounded-lg border text-left transition-colors cursor-pointer",
+                      on ? "border-brass ring-1 ring-brass" : "border-line-strong hover:border-brass",
+                    )}
+                  >
+                    <span className="relative block aspect-[4/3] w-full overflow-hidden">
+                      {product?.image ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={product.image} alt="" className="absolute inset-0 size-full object-cover" />
+                      ) : (
+                        <span
+                          className={cn(
+                            "absolute inset-0 grid place-items-center",
+                            styleDark
+                              ? "bg-gradient-to-br from-ink via-surface-3 to-ink"
+                              : "bg-gradient-to-br from-surface-3 via-surface to-surface-2",
+                          )}
+                        >
+                          <Icons.wine className={cn("size-4", styleDark ? "text-white/30" : "text-cream-faint")} />
+                        </span>
+                      )}
+                      <span
+                        className={cn(
+                          "absolute inset-x-0 bottom-0 h-2/3",
+                          styleDark
+                            ? "bg-gradient-to-t from-black/70 to-transparent"
+                            : "bg-gradient-to-t from-white/75 to-transparent",
+                        )}
+                      />
+                      {s.id === "oferta" ? (
+                        <span className="display absolute right-1 top-1 rounded bg-gradient-to-br from-[#e0623a] to-[#c2410c] px-1 py-0.5 text-[8px] font-bold text-white shadow">
+                          −{offer?.pct ?? "XX"}%
+                        </span>
+                      ) : null}
+                      {on ? (
+                        <span className="absolute left-1 top-1 grid size-4 place-items-center rounded-full bg-brass text-white shadow">
+                          <Icons.check className="size-2.5" />
+                        </span>
+                      ) : null}
+                    </span>
+                    <span className="block px-2 py-1.5">
+                      <span className="block text-xs font-semibold text-cream">{s.name}</span>
+                      <span className="mt-0.5 block text-[10px] leading-tight text-cream-faint">{s.hint}</span>
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -661,7 +704,7 @@ export function PostComposer({ live }: { live: boolean }) {
         {/* Live preview */}
         <aside className="md:sticky md:top-4 md:self-start">
           <div className="mb-3 text-center text-[11px] uppercase tracking-[0.12em] text-cream-faint">Преглед</div>
-          <div className="mx-auto w-full max-w-[260px] overflow-hidden rounded-2xl border border-line-strong bg-surface shadow-xl">
+          <div className="mx-auto w-full max-w-[300px] overflow-hidden rounded-2xl border border-line-strong bg-surface shadow-xl">
             <div className="relative grid aspect-square place-items-center overflow-hidden bg-gradient-to-br from-surface-3 via-surface to-ink">
               {product?.image ? (
                 // eslint-disable-next-line @next/next/no-img-element
@@ -724,7 +767,7 @@ export function PostComposer({ live }: { live: boolean }) {
               </p>
             </div>
           </div>
-          <p className="mx-auto mt-3 max-w-[260px] text-center text-[10.5px] text-cream-faint">
+          <p className="mx-auto mt-3 max-w-[300px] text-center text-[10.5px] text-cream-faint">
             Прегледът е приблизителен. Готовата снимка се рисува с реалния етикет при генериране.
           </p>
         </aside>
