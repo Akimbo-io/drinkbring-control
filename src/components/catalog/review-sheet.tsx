@@ -19,9 +19,13 @@ import {
   readStored,
   saveState,
   clearReview,
+  rowGroup,
+  rowDrift,
+  rowHasContent,
   type ReviewRow,
   type ReviewState,
   type RowStatus,
+  type RowGroup,
 } from "@/lib/sheet-review-store";
 
 /* ---------------------------------------------------------------------------
@@ -50,6 +54,63 @@ function StatusBadge({ status }: { status: RowStatus }) {
       ) : null}
       {s.label}
     </Badge>
+  );
+}
+
+/* ---------------------------------------------------------------------------
+   Grouping (layout „Б") — rows are shown in piles by what to do with them,
+   the most actionable on top, so Frina's already-in-shop changes never drown
+   among hundreds of new products.
+--------------------------------------------------------------------------- */
+const GROUP_ORDER: RowGroup[] = ["changed", "ready", "new", "existing", "created"];
+
+const GROUP_META: Record<
+  RowGroup,
+  { title: string; hint?: string; dot: string }
+> = {
+  changed: {
+    title: "Вече в магазина, с промяна",
+    hint: "цена или наличност се различава от файла",
+    dot: "bg-warning",
+  },
+  ready: {
+    title: "Готови за одобрение",
+    hint: "описанието и снимките са готови",
+    dot: "bg-success",
+  },
+  new: { title: "Нови продукти", hint: "още ги няма в магазина", dot: "bg-brass" },
+  existing: {
+    title: "Вече в магазина, без промяна",
+    hint: "вече са качени — не ги създавай наново",
+    dot: "bg-cream-faint",
+  },
+  created: { title: "Създадени", dot: "bg-success" },
+};
+
+/** A full-width heading row that introduces a group inside the ledger. */
+function SectionHeaderRow({
+  group,
+  count,
+  colSpan,
+}: {
+  group: RowGroup;
+  count: number;
+  colSpan: number;
+}) {
+  const m = GROUP_META[group];
+  return (
+    <Tr className="hover:bg-transparent">
+      <Td colSpan={colSpan} className="bg-surface-2/60 py-2">
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 px-1">
+          <span className={cn("size-2 shrink-0 rounded-full", m.dot)} />
+          <span className="text-[13px] font-semibold text-cream">{m.title}</span>
+          <span className="tabular-nums text-[12px] text-cream-faint">· {count}</span>
+          {m.hint ? (
+            <span className="text-[11px] text-cream-faint">— {m.hint}</span>
+          ) : null}
+        </div>
+      </Td>
+    </Tr>
   );
 }
 
@@ -138,6 +199,8 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
             brand: r.brand,
             categoryId,
             price: r.price,
+            quantity: r.quantity,
+            live: r.live,
             specs: r.specs,
             duplicate: r.duplicate ?? null,
             alternatives: r.alternatives ?? [],
@@ -359,12 +422,17 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
       if (images.length === 0 && Array.isArray(row.imageUrls)) {
         images = row.imageUrls.filter((u): u is string => typeof u === "string" && u.length > 0);
       }
+      // Already in the shop (matched by Код)? Update it in place instead of
+      // creating a duplicate. The server matches the code fresh, refuses an
+      // ambiguous (reused) code, and patches price + reviewed text only —
+      // photos and links on the existing product are left alone.
+      const isUpdate = row.live != null;
       try {
         const res = await fetch("/api/catalog/approve-product", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
-            action: "create",
+            action: isUpdate ? "update" : "create",
             product: {
               name: row.name,
               sku: row.sku,
@@ -391,12 +459,21 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
           productId?: number;
           warn?: string;
           error?: string;
+          code?: string;
           linked?: number;
+          updated?: boolean;
         };
+        // The shop said the code isn't actually there — fall back to a create so
+        // the product still lands rather than erroring on a stale match.
+        if (res.status === 409 && data.code === "NOT_IN_SHOP") {
+          patchRow(id, { live: null });
+          throw new Error("Кодът вече не е в магазина — натисни пак, за да го създадеш.");
+        }
         if (!res.ok || !data.productId) throw new Error(data.error || `HTTP ${res.status}`);
         patchRow(id, {
           status: "created",
           productId: data.productId,
+          updated: data.updated ?? false,
           warn: data.warn,
           linked: data.linked ?? 0,
           error: undefined,
@@ -418,7 +495,10 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
   const requestCreate = React.useCallback(
     (id: string) => {
       const row = getRow(id);
-      if (row?.duplicate?.tier === "likely" && dupConfirmId !== id) {
+      // The „create anyway?" guard is about the NAME-based duplicate flag on a
+      // NEW product. A row already in the shop (matched by Код) is an update, not
+      // a create, so the guard doesn't apply — go straight through.
+      if (row?.live == null && row?.duplicate?.tier === "likely" && dupConfirmId !== id) {
         setDupConfirmId(id);
         return;
       }
@@ -468,6 +548,28 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
   const openRow = state.rows.find((r) => r.id === openId) ?? null;
   const qIndex = openRow ? queue.findIndex((r) => r.id === openRow.id) : -1;
 
+  // Group the rows into piles (layout „Б"). The live check only runs when a Код
+  // matched the shop, so a file with no matches lands everything in „new" — a
+  // single pile — and we skip the headers to keep that common case clean.
+  const inShop = state.rows.filter((r) => r.live != null).length;
+  const changed = state.rows.filter((r) => rowGroup(r) === "changed").length;
+  const grouped = GROUP_ORDER.map((group) => ({
+    group,
+    items: state.rows
+      .map((row, i) => ({ row, i }))
+      .filter(({ row }) => rowGroup(row) === group),
+  })).filter((g) => g.items.length > 0);
+  const showHeaders = grouped.length > 1;
+  type LedgerItem =
+    | { kind: "header"; group: RowGroup; count: number }
+    | { kind: "row"; row: ReviewRow; i: number };
+  const ledger: LedgerItem[] = showHeaders
+    ? grouped.flatMap((g) => [
+        { kind: "header" as const, group: g.group, count: g.items.length },
+        ...g.items.map(({ row, i }) => ({ kind: "row" as const, row, i })),
+      ])
+    : state.rows.map((row, i) => ({ kind: "row" as const, row, i }));
+
   return (
     <div className="space-y-5">
       {/* Summary strip */}
@@ -477,7 +579,11 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
           <Stat label="Одобрени" value={created} tone="success" />
           <Stat label="Остават" value={remaining} tone={remaining ? "brass" : "muted"} />
           {errored ? <Stat label="Грешки" value={errored} tone="danger" /> : null}
-          {possibleDup ? <Stat label="Възм. дубликати" value={possibleDup} tone="warning" /> : null}
+          {inShop ? <Stat label="Вече в магазина" value={inShop} tone="brass" /> : null}
+          {changed ? <Stat label="С промяна" value={changed} tone="warning" /> : null}
+          {!inShop && possibleDup ? (
+            <Stat label="Възм. дубликати" value={possibleDup} tone="warning" />
+          ) : null}
           <span className="hidden text-[12px] text-cream-faint sm:inline">· {state.fileName}</span>
         </div>
         <div className="flex items-center gap-2">
@@ -508,7 +614,18 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
             </Tr>
           </THead>
           <TBody>
-            {state.rows.map((row, i) => {
+            {ledger.map((item) => {
+              if (item.kind === "header") {
+                return (
+                  <SectionHeaderRow
+                    key={`h-${item.group}`}
+                    group={item.group}
+                    count={item.count}
+                    colSpan={7}
+                  />
+                );
+              }
+              const { row, i } = item;
               const done = row.status === "created";
               const busy = row.status === "describing" || row.status === "creating";
               const editable = !done && !busy;
@@ -548,6 +665,35 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
                               </span>
                             </div>
                           ) : null}
+                          {(() => {
+                            // Drift vs the live shop, for a row already online.
+                            const d = rowDrift(row);
+                            if (!d) return null;
+                            return (
+                              <div className="ml-2 flex flex-wrap items-center gap-1">
+                                {d.price ? (
+                                  <span
+                                    className="inline-flex items-center gap-1 rounded bg-warning/15 px-1.5 py-0.5 text-[10px] font-medium text-warning"
+                                    title={`Във файла ${eur(d.price.from)}, онлайн ${eur(d.price.to)}`}
+                                  >
+                                    {d.price.delta > 0 ? (
+                                      <Icons.arrowUp className="size-3 shrink-0" />
+                                    ) : (
+                                      <Icons.arrowDown className="size-3 shrink-0" />
+                                    )}
+                                    Цена: файл {eur(d.price.from)} → онлайн {eur(d.price.to)}
+                                  </span>
+                                ) : null}
+                                {d.oos ? (
+                                  <span className="inline-flex items-center gap-1 rounded bg-danger/15 px-1.5 py-0.5 text-[10px] font-medium text-danger">
+                                    <Icons.alert className="size-3 shrink-0" />
+                                    Изчерпан онлайн
+                                    {row.quantity ? ` · ${row.quantity} в шоурум` : ""}
+                                  </span>
+                                ) : null}
+                              </div>
+                            );
+                          })()}
                         </div>
                       )}
                     </Td>
@@ -787,27 +933,48 @@ function RowAction({
 
   if (row.status === "created") {
     return (
-      <span className="inline-flex items-center gap-1.5 px-2 text-[12px] text-success mono-num">
-        <Icons.check className="size-3.5" /> #{row.productId}
+      <span className="inline-flex items-center gap-1.5 px-2 text-[12px] text-success">
+        <Icons.check className="size-3.5" />
+        <span className="mono-num">
+          {row.updated ? "обновен" : ""} #{row.productId}
+        </span>
       </span>
     );
   }
 
   const busy = row.status === "describing" || row.status === "creating";
+  // „Създай" only for a genuinely new, untouched product. A row already in the
+  // shop (matched by Код) must never say „Създай" — creating it would duplicate
+  // an existing product — and one that already has a description or slides is
+  // past creating, so both read „Прегледай". A glance down the list then shows
+  // what's left to make vs what's already there.
+  const started = row.live != null || rowHasContent(row);
+  const label =
+    row.status === "error" ? "Поправи" : started ? "Прегледай" : "Създай";
 
   return (
     <div className="flex items-center justify-end gap-2 lg:gap-1">
       <Button
-        variant={open ? "secondary" : row.status === "error" ? "outline" : "primary"}
+        variant={
+          open
+            ? "secondary"
+            : row.status === "error"
+              ? "outline"
+              : started
+                ? "secondary"
+                : "primary"
+        }
         size="sm"
         onClick={onOpen}
       >
         {busy ? (
           <Icons.loader className="size-3.5 animate-spin" />
-        ) : (
+        ) : started ? (
           <Icons.edit className="size-3.5" />
+        ) : (
+          <Icons.sparkles className="size-3.5" />
         )}
-        {row.status === "error" ? "Поправи" : "Прегледай"}
+        {label}
       </Button>
       {!busy ? (
         <button
@@ -921,6 +1088,65 @@ function SpecsCard({ specs }: { specs: string }) {
   );
 }
 
+/**
+ * „What changed" banner at the top of the drawer, for a row already in the shop.
+ * When the price or stock drifted from the file it's a loud amber callout naming
+ * the difference (the price field below is highlighted to match); when nothing
+ * changed it's a quiet line so the product isn't recreated by mistake. Everything
+ * else in the drawer works as usual — edit, regenerate, or just push.
+ */
+function ShopMatchCallout({ row }: { row: ReviewRow }) {
+  const live = row.live;
+  if (!live) return null; // not checked, or a genuinely new product
+  const drift = rowDrift(row);
+
+  if (!drift) {
+    return (
+      <div className="flex items-start gap-2 rounded-lg border border-line bg-surface-2/60 px-3 py-2 text-[12px] text-cream-muted">
+        <Icons.check className="mt-0.5 size-3.5 shrink-0 text-cream-faint" />
+        <span>
+          Вече е в магазина{row.sku ? ` (код ${row.sku})` : ""}, без промяна в цена или наличност.
+        </span>
+      </div>
+    );
+  }
+
+  return (
+    <div className="rounded-lg border border-warning/40 bg-warning/10 px-3.5 py-3">
+      <div className="flex items-center gap-2 text-[13px] font-semibold text-warning">
+        <Icons.alert className="size-4 shrink-0" />
+        Вече е в магазина, но нещо се е променило
+      </div>
+      <div className="mt-2 space-y-1.5 text-[12.5px] text-cream">
+        {drift.price ? (
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+            <span className="text-cream-muted">Цена:</span>
+            <span className="mono-num">онлайн {eur(drift.price.to)}</span>
+            <Icons.arrowRight className="size-3 shrink-0 text-cream-faint" aria-hidden />
+            <span className="mono-num font-semibold">във файла {eur(drift.price.from)}</span>
+            <span className="text-[11px] text-cream-faint">
+              (онлайн е {drift.price.delta > 0 ? "по-скъпо" : "по-евтино"} с{" "}
+              {eur(Math.abs(drift.price.delta))})
+            </span>
+          </div>
+        ) : null}
+        {drift.oos ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-medium text-danger">Изчерпан онлайн</span>
+            {row.quantity ? (
+              <span className="text-cream-muted">· имаш {row.quantity} в шоурума</span>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+      <p className="mt-2 text-[11px] text-cream-faint">
+        Полето „Цена“ отдолу вече е със стойността от файла. Провери го (или регенерирай текст и снимки),
+        после качи както обикновено.
+      </p>
+    </div>
+  );
+}
+
 function ProductPanel({
   row,
   categories,
@@ -971,6 +1197,12 @@ function ProductPanel({
   const seoValue = row.seoDescription ?? seoAuto;
   const seoIsCustom = row.seoDescription != null;
 
+  // Drift vs the live shop, if this row is already online — drives the „what
+  // changed" callout and the highlight on the price field.
+  const drift = rowDrift(row);
+  // Matched in the shop by Код → the push updates it in place, not creates.
+  const inShop = row.live != null;
+
   return (
     <div className="flex max-h-[92vh] flex-col">
       {/* Header — which product you're on, and how to move through the queue. */}
@@ -1011,6 +1243,9 @@ function ProductPanel({
             drawer on a phone. */}
         <div className="grid grid-cols-[minmax(0,1fr)] md:grid-cols-[minmax(0,1fr)_21rem]">
           <div className="min-w-0 space-y-4 p-4 sm:p-5">
+            {/* Already in the shop? Show what drifted, up top, before anything else. */}
+            <ShopMatchCallout row={row} />
+
             {/* Read-only sheet facts — the exact data the description AI is handed. */}
             {row.specs ? <SpecsCard specs={row.specs} /> : null}
 
@@ -1034,7 +1269,7 @@ function ProductPanel({
                     className={cn(FIELD_BASE, "mono-num text-base sm:text-[13px]")}
                   />
                 </Field>
-                <Field label="Цена" hint="EUR">
+                <Field label="Цена" hint={drift?.price ? `онлайн ${eur(drift.price.to)}` : "EUR"}>
                   <div className="relative">
                     <input
                       type="number"
@@ -1052,6 +1287,8 @@ function ProductPanel({
                         "mono-num pr-7 text-base font-medium sm:text-[13px]",
                         // Native spinners would sit on top of the € suffix.
                         "[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none",
+                        // Price drifted from the live shop — call the field out.
+                        drift?.price && "border-warning/60 ring-1 ring-warning/40",
                       )}
                     />
                     <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[12px] text-cream-faint">
@@ -1221,6 +1458,10 @@ function ProductPanel({
           <p className="text-[12px] text-warning">
             Изглежда, че вече съществува: „{row.duplicate.name}“. Създай нов въпреки това?
           </p>
+        ) : inShop ? (
+          <span className="text-[11.5px] text-cream-faint">
+            Обновяваме съществуващия продукт (код {row.sku}). Снимките и връзките остават.
+          </span>
         ) : !hasDesc ? (
           <span className="text-[11.5px] text-cream-faint">
             Описанието е задължително, преди да създадеш продукта.
@@ -1245,9 +1486,22 @@ function ProductPanel({
             <Button variant="ghost" size="sm" onClick={onClose} disabled={busy}>
               Затвори
             </Button>
-            <Button variant="primary" size="sm" onClick={onConfirm} disabled={busy || !hasDesc}>
-              {creating ? <Icons.loader className="size-3.5 animate-spin" /> : <Icons.packagePlus className="size-3.5" />}
-              Потвърди и създай
+            {/* Update needs no fresh description (she may only be fixing a price);
+                create still requires one. */}
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={onConfirm}
+              disabled={busy || (!inShop && !hasDesc)}
+            >
+              {creating ? (
+                <Icons.loader className="size-3.5 animate-spin" />
+              ) : inShop ? (
+                <Icons.refresh className="size-3.5" />
+              ) : (
+                <Icons.packagePlus className="size-3.5" />
+              )}
+              {inShop ? "Потвърди и обнови" : "Потвърди и създай"}
             </Button>
           </div>
         )}
@@ -1325,6 +1579,9 @@ function RelatedProducts({
   const [query, setQuery] = React.useState("");
   const [results, setResults] = React.useState<Sibling[] | null>(null);
   const [searching, setSearching] = React.useState(false);
+  // Brand resolved but no vendor in the shop → the operator must set the brand by
+  // hand after create (we don't auto-create vendors).
+  const [vendorMissing, setVendorMissing] = React.useState(false);
 
   const selected = row.linkedIds;
   const rowId = row.id;
@@ -1350,6 +1607,8 @@ function RelatedProducts({
         const list = Array.isArray(d.siblings) ? d.siblings : [];
         setCandidates(list);
         setLoading(false);
+        // Brand identified but no vendor found for it → warn (see below).
+        setVendorMissing(Boolean(d.brand) && !d.vendorId);
         onPatch({
           linkedBrand: d.brand ?? null,
           vendorId: d.vendorId ?? null,
@@ -1430,6 +1689,19 @@ function RelatedProducts({
           </span>
         ) : null}
       </div>
+
+      {/* No vendor for this brand yet: we set the brand automatically when the
+          shop already has it, but a brand-new brand has to be created/assigned by
+          hand in CloudCart. Shown before create so the operator knows to do it. */}
+      {!loading && vendorMissing ? (
+        <p className="flex items-start gap-1.5 rounded-lg border border-warning/40 bg-warning/5 px-3 py-2 text-[12px] text-warning">
+          <Icons.alert className="mt-px size-3.5 shrink-0" />
+          <span>
+            {row.linkedBrand ? <b>{row.linkedBrand}</b> : "Марката"} няма доставчик в магазина —
+            задай я ръчно в CloudCart след създаване.
+          </span>
+        </p>
+      ) : null}
 
       {loading ? (
         <div className="grid grid-cols-[minmax(0,1fr)] gap-2 sm:grid-cols-2">

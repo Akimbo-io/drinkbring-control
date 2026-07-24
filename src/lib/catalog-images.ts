@@ -139,7 +139,10 @@ const LOGO_PATH = path.join(process.cwd(), "public/brand/drinkbring-logo.png");
  * untouched plate — that's what was hiding the missing-badge bug. If the badge
  * file is missing the operator should see it loudly, not get unbranded shots.
  */
-async function stampDrinkBringBadge(baseImage: Buffer): Promise<Buffer> {
+async function stampDrinkBringBadge(
+  baseImage: Buffer,
+  opts: { avoidBusyCorner?: boolean } = {},
+): Promise<Buffer> {
   if (!fs.existsSync(LOGO_PATH)) {
     throw new Error(`DrinkBring badge missing at ${LOGO_PATH}`);
   }
@@ -151,7 +154,7 @@ async function stampDrinkBringBadge(baseImage: Buffer): Promise<Buffer> {
   const ctx = canvas.getContext("2d");
   ctx.drawImage(base, 0, 0);
 
-  drawBadge(ctx, await loadImage(LOGO_PATH), base.width, base.height);
+  drawBadge(ctx, await loadImage(LOGO_PATH), base.width, base.height, opts);
 
   return canvas.toBuffer("image/png");
 }
@@ -210,7 +213,13 @@ function buildScenePrompt(scene: string): string {
     "Keep the bottle shape, liquid colour and the EXACT label artwork identical to the reference. " +
     "Do not alter, translate or invent any text. " +
     "Remove any round sticker or watermark from the bottle. Subtle realistic reflection on the surface. " +
-    "Square 1:1, bottle centered."
+    // A DrinkBring logo is stamped bottom-right afterwards, so compose the subject
+    // toward the left and keep that corner empty — otherwise the model drops the
+    // glass into the bottom-right and it ends up hidden behind the badge.
+    "COMPOSITION: group the bottle and any glass together in the LEFT and CENTER of the frame, " +
+    "with the glass to the LEFT of the bottle. Keep the BOTTOM-RIGHT corner completely clear: " +
+    "only empty surface or soft out-of-focus background there, no bottle, no glass, no props. " +
+    "Square 1:1."
   );
 }
 
@@ -914,6 +923,12 @@ async function resolveKieRef(
       : await rehostImage(sourceRef, `${keyBase}-ref`);
     return { externalRef: sourceRef, refImageUrl };
   }
+  // NB: we deliberately do NOT translate the name to the English brand before
+  // searching. Measured on „4 РОЗИ 1Л/40": the local Cyrillic name surfaces the
+  // exact EU bottle Frina sells (Bulgarian/EU shops photograph it), whereas
+  // "Four Roses" pulls US-market variants and ranking lands on Single Barrel.
+  // The spirit-aware noun in sourceSearchQuery is what removes the wrong-category
+  // pool (the „4 роси" flower shops), and it keeps the right product.
   const found = await findProductSourceImage(product.name.trim(), product.category);
   if (!found) return { error: "Не намерих източникова снимка. Опитай с по-точно име." };
   return { externalRef: found, refImageUrl: await rehostImage(found, `${keyBase}-ref`) };
@@ -944,6 +959,14 @@ export async function generateProductImages(
   // Slides that actually spent kie.ai money (a successful generateImage call).
   const paid = new Set<SlideLabel>();
 
+  // The lifestyle scene is the one slide where the model (not our code) places
+  // the glass, so its badge is allowed to dodge the busier bottom corner. The
+  // studio / brand slides keep the fixed bottom-right mark.
+  const badgeTransform = (label: SlideLabel) =>
+    label === "scene"
+      ? (buf: Buffer) => stampDrinkBringBadge(buf, { avoidBusyCorner: true })
+      : stampDrinkBringBadge;
+
   // A kie.ai slide (fallback only now): generate from the reference, rehost, and
   // stamp the badge.
   const kieSlide = async (
@@ -954,7 +977,7 @@ export async function generateProductImages(
     if ("error" in gen) return { label, error: gen.error };
     paid.add(label); // kie.ai billed one image
     const durable = await rehostImage(gen.url, `${keyBase}-${label}`, {
-      transform: stampDrinkBringBadge,
+      transform: badgeTransform(label),
     });
     return { label, url: durable };
   };
@@ -971,7 +994,7 @@ export async function generateProductImages(
     prompt: string,
   ): Promise<SlideResult> => {
     const g = await generateImageFromRef(prompt, `${keyBase}-${label}`, refImageUrl, {
-      transform: stampDrinkBringBadge,
+      transform: badgeTransform(label),
     });
     if ("url" in g) {
       paid.add(label); // gpt-image-2 billed one image (~= kie's per-image cost)

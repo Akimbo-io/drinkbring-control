@@ -142,6 +142,10 @@ export type CcVariantAttrs = {
   price: number | null;     // in euro cents (3200 = 32.00 EUR)
   quantity: number | null;
   barcode: string | null;
+  /** Parent product id. CloudCart leaves the JSON:API `relationships` object
+   *  empty on variants, but this attribute carries the product id, so it's the
+   *  only reliable variant→product link (verified live 2026-07-24). */
+  item_id: number | null;
 };
 
 export type CcListResponse<Attrs> = {
@@ -304,6 +308,94 @@ export async function getNextFreeSku(): Promise<number | null> {
   } catch {
     return null;
   }
+}
+
+/** One live variant, keyed by its SKU (= Frina's Microinvest КОД). */
+export type LiveVariant = {
+  sku: string;
+  /** Selling price in euro cents (3170 = 31.70 EUR), null if unset. */
+  priceCents: number | null;
+  /** Current stock count. <= 0 means the storefront shows it out of stock
+   *  (all products track stock — `tracking:"no"` is 0% of the catalog). */
+  quantity: number | null;
+  /** Parent CloudCart product id (from the variant's `item_id`). */
+  productId: number | null;
+};
+
+/**
+ * Every live variant indexed by SKU, for the sheet-reconcile report. Pulls all
+ * ~3080 variants in 100-row pages (CloudCart caps page size at 100) through the
+ * rate-limited fetcher. Read-only; touches nothing.
+ *
+ * `dupeSkus` holds any SKU that appears on more than one variant — the mirror's
+ * own notes warn a handful of codes are reused, so the reconcile flags a match
+ * against a duplicated code rather than trusting the first one silently.
+ */
+export async function getVariantIndexBySku(): Promise<{
+  bySku: Map<string, LiveVariant>;
+  dupeSkus: Set<string>;
+}> {
+  const e = env();
+  const bySku = new Map<string, LiveVariant>();
+  const dupeSkus = new Set<string>();
+  // Hard page ceiling as a runaway guard (3080 / 100 ≈ 31 pages today).
+  for (let page = 1; page <= 80; page++) {
+    const data = await fetchJSON<CcListResponse<CcVariantAttrs>>(
+      `${e.base}/variants?page%5Bsize%5D=100&page%5Bnumber%5D=${page}`,
+      e.key,
+    );
+    for (const v of data.data) {
+      const sku = (v.attributes?.sku ?? "").toString().trim();
+      if (!sku) continue;
+      if (bySku.has(sku)) {
+        dupeSkus.add(sku);
+        continue; // keep the first seen; the dupe is flagged, not overwritten
+      }
+      bySku.set(sku, {
+        sku,
+        priceCents: v.attributes?.price ?? null,
+        quantity: v.attributes?.quantity ?? null,
+        productId: v.attributes?.item_id != null ? Number(v.attributes.item_id) : null,
+      });
+    }
+    const last = data.meta?.page?.["last-page"] ?? 1;
+    if (page >= last || data.data.length === 0) break;
+  }
+  return { bySku, dupeSkus };
+}
+
+/** One variant found by its exact SKU, with the parent product id. */
+export type VariantBySku = {
+  variantId: string;
+  productId: number | null;
+  priceCents: number | null;
+  quantity: number | null;
+};
+
+/**
+ * Fresh lookup of every variant carrying an exact SKU (= Frina's Код), for the
+ * update-in-place path. Returns ALL matches, not the first — a handful of codes
+ * are reused across products (the mirror's own warning), and the caller must
+ * refuse to auto-update an ambiguous code rather than guess which product it
+ * meant. Read of the live shop at the moment of the write, so the price/product
+ * it patches is current, not the minutes-old snapshot from upload time.
+ */
+export async function findVariantsBySku(sku: string): Promise<VariantBySku[]> {
+  const code = sku.trim();
+  if (!code) return [];
+  const e = env();
+  const res = await fetchJSON<CcListResponse<CcVariantAttrs>>(
+    `${e.base}/variants?filter%5Bsku%5D=${encodeURIComponent(code)}&page%5Bsize%5D=10`,
+    e.key,
+  );
+  return res.data
+    .filter((v) => (v.attributes?.sku ?? "").toString().trim() === code)
+    .map((v) => ({
+      variantId: String(v.id),
+      productId: v.attributes?.item_id != null ? Number(v.attributes.item_id) : null,
+      priceCents: v.attributes?.price ?? null,
+      quantity: v.attributes?.quantity ?? null,
+    }));
 }
 
 /**
@@ -586,6 +678,10 @@ export type CcProductCreateInput = {
   /** Stock tracking. "no" = always available (buyable regardless of quantity);
    *  "yes" = enforce variant stock. Left unset, CloudCart defaults to "no". */
   tracking?: "yes" | "no";
+  /** Whether the product is shippable. Every product in the shop is "yes"; left
+   *  unset, CloudCart defaults to "no", which leaves a physical bottle marked as
+   *  not-shippable. The upload flow always sends "yes". */
+  shipping?: "yes" | "no";
 };
 
 /**
@@ -617,6 +713,7 @@ export async function createProduct(
     attrs.short_description = toShortDescriptionHtml(input.shortDescription);
   }
   if (input.tracking) attrs.tracking = input.tracking;
+  if (input.shipping) attrs.shipping = input.shipping;
   // Always ship a short, valid SEO meta (≤160). Derived from the body copy when
   // not given explicitly, so CloudCart never auto-generates an over-long one.
   const metaSource = input.seoDescription ?? input.description ?? input.name;
@@ -679,6 +776,10 @@ export type CcVariantCreateInput = {
   sku?: string | null;
   /** Showroom/stock quantity. Drafts default to 0 — Valentin sets real stock. */
   quantity?: number;
+  /** Shipping weight in GRAMS. The shop sets one on every variant (a 700ml
+   *  bottle is ~1000g) and shipping cost is weight-based, so a null weight leaves
+   *  the courier price uncomputable. The upload flow estimates it from volume. */
+  weight?: number | null;
 };
 
 /**
@@ -696,6 +797,7 @@ export async function createVariant(
   const attrs: Record<string, unknown> = { quantity: input.quantity ?? 0 };
   if (input.price != null) attrs.price = input.price;
   if (input.sku) attrs.sku = input.sku;
+  if (input.weight != null) attrs.weight = input.weight;
 
   const payload = {
     data: {

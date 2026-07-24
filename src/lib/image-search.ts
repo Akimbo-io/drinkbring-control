@@ -345,32 +345,59 @@ async function fetchImageBytes(
  * Cyrillic is only dropped when Latin text survives it, so a genuinely Bulgarian
  * product (Каменица, Пещерска) keeps its name and stays findable.
  */
-export function sourceSearchQuery(productName: string, category?: string | null): string {
-  const cat = category?.toLowerCase() ?? "";
-  const noun =
-    cat.includes("вино") || cat.includes("wine")
-      ? "wine bottle"
-      : cat.includes("бира") || cat.includes("beer")
-        ? "beer bottle"
-        : "bottle";
+/**
+ * Spirit-aware noun for the query. A category word ("whisky bottle" not just
+ * "bottle") narrows the pool and, crucially, keeps an ambiguous Cyrillic name
+ * like „4 РОЗИ" (literally "4 roses") off flower shops even before the brand is
+ * resolved. Wine and beer are kept exactly as before (pinned by the tests).
+ */
+function categoryNoun(category?: string | null): string {
+  const c = category?.toLowerCase() ?? "";
+  if (c.includes("вино") || c.includes("wine")) return "wine bottle";
+  if (c.includes("бира") || c.includes("beer")) return "beer bottle";
+  if (c.includes("уиски") || c.includes("бърбън") || c.includes("whisk") || c.includes("bourbon"))
+    return "whisky bottle";
+  if (c.includes("водка") || c.includes("vodka")) return "vodka bottle";
+  if (c.includes("джин") || c.includes("gin")) return "gin bottle";
+  if (c.includes("ром") || c.includes("rum")) return "rum bottle";
+  if (c.includes("коняк") || c.includes("cognac")) return "cognac bottle";
+  if (c.includes("бренди") || c.includes("brandy")) return "brandy bottle";
+  if (c.includes("ликьор") || c.includes("liqueur")) return "liqueur bottle";
+  return "bottle";
+}
 
-  const cleaned = productName
-    .replace(/\d+(?:[.,]\d+)?\s*%/g, " ") // ABV
-    // Volume. NOT `\b` after the unit: JS word boundaries are ASCII-only, so
-    // `\b` silently never matches after "мл" and every Cyrillic volume survived.
-    // A Unicode-aware "not followed by a letter" lookahead is the fix.
-    .replace(/\d+(?:[.,]\d+)?\s*(?:ml|мл|cl|сл|l|л)\.?(?!\p{L})/giu, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+/** The searchable core of a name: ABV and volume stripped. */
+function cleanNameForSearch(productName: string): string {
+  return (
+    productName
+      .replace(/\d+(?:[.,]\d+)?\s*%/g, " ") // ABV
+      // Volume. NOT `\b` after the unit: JS word boundaries are ASCII-only, so
+      // `\b` silently never matches after "мл" and every Cyrillic volume survived.
+      // A Unicode-aware "not followed by a letter" lookahead is the fix.
+      .replace(/\d+(?:[.,]\d+)?\s*(?:ml|мл|cl|сл|l|л)\.?(?!\p{L})/giu, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+  );
+}
 
+/**
+ * The Latin brand/name core when the listing already carries a real one, else
+ * null. A lone stray Latin token (a "DOC" or a "BIO") is not a name, so it must
+ * carry real weight. Null means the name is Cyrillic-only and a raw search would
+ * go out in Cyrillic — the caller resolves the real brand instead.
+ */
+function usableLatinBase(cleaned: string): string | null {
   const words = cleaned.split(" ").filter(Boolean);
   const latin = words.filter((w) => /[A-Za-z]/.test(w));
-  // Keep the Latin brand name when there is one; a lone stray Latin token (an
-  // "DOC" or a "BIO") is not a name, so require it to carry real weight.
   const base = latin.join(" ").replace(/[-–]/g, " ").trim();
   const useLatin = base.length >= 4 && latin.length >= Math.min(2, words.length);
+  return useLatin ? base.replace(/\s+/g, " ").trim() : null;
+}
 
-  return `${(useLatin ? base : cleaned).replace(/\s+/g, " ").trim()} ${noun} white background`;
+export function sourceSearchQuery(productName: string, category?: string | null): string {
+  const cleaned = cleanNameForSearch(productName);
+  const base = usableLatinBase(cleaned) ?? cleaned;
+  return `${base} ${categoryNoun(category)} white background`;
 }
 
 /**
