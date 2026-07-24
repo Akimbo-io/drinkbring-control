@@ -794,20 +794,41 @@ function RowAction({
   }
 
   const busy = row.status === "describing" || row.status === "creating";
+  // The button reads „Създай" until this row has actually produced something —
+  // a description or any generated slide — then flips to „Прегледай". So a glance
+  // down the list shows which rows are still untouched vs already worked on,
+  // instead of every row saying „Прегледай" whether or not anything exists yet.
+  const hasImages =
+    row.imageStatus === "ready" ||
+    !!row.imageUrls?.length ||
+    !!(row.imageSlots && Object.keys(row.imageSlots).length);
+  const started = row.status !== "pending" || hasImages;
+  const label =
+    row.status === "error" ? "Поправи" : started ? "Прегледай" : "Създай";
 
   return (
     <div className="flex items-center justify-end gap-2 lg:gap-1">
       <Button
-        variant={open ? "secondary" : row.status === "error" ? "outline" : "primary"}
+        variant={
+          open
+            ? "secondary"
+            : row.status === "error"
+              ? "outline"
+              : started
+                ? "secondary"
+                : "primary"
+        }
         size="sm"
         onClick={onOpen}
       >
         {busy ? (
           <Icons.loader className="size-3.5 animate-spin" />
-        ) : (
+        ) : started ? (
           <Icons.edit className="size-3.5" />
+        ) : (
+          <Icons.sparkles className="size-3.5" />
         )}
-        {row.status === "error" ? "Поправи" : "Прегледай"}
+        {label}
       </Button>
       {!busy ? (
         <button
