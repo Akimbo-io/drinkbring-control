@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { PageHeader, SectionLabel } from "@/components/ui/sectiontitle";
+import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -186,6 +187,11 @@ export default async function CatalogPage({
         description={`${descStatus.total.toLocaleString("bg-BG")} продукта · синхронизирани с CloudCart · обновено ${lastSyncLabel}`}
         actions={
           <>
+            <Button asChild variant="ghost">
+              <Link href="/catalog/reconcile">
+                <Icons.radar /> Сверка с файл
+              </Link>
+            </Button>
             <ImportSheetButton />
             {pendingEnrichment > 0 ? (
               <EnrichAllButton pendingCount={pendingEnrichment} />

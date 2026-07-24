@@ -142,6 +142,10 @@ export type CcVariantAttrs = {
   price: number | null;     // in euro cents (3200 = 32.00 EUR)
   quantity: number | null;
   barcode: string | null;
+  /** Parent product id. CloudCart leaves the JSON:API `relationships` object
+   *  empty on variants, but this attribute carries the product id, so it's the
+   *  only reliable variant→product link (verified live 2026-07-24). */
+  item_id: number | null;
 };
 
 export type CcListResponse<Attrs> = {
@@ -304,6 +308,60 @@ export async function getNextFreeSku(): Promise<number | null> {
   } catch {
     return null;
   }
+}
+
+/** One live variant, keyed by its SKU (= Frina's Microinvest КОД). */
+export type LiveVariant = {
+  sku: string;
+  /** Selling price in euro cents (3170 = 31.70 EUR), null if unset. */
+  priceCents: number | null;
+  /** Current stock count. <= 0 means the storefront shows it out of stock
+   *  (all products track stock — `tracking:"no"` is 0% of the catalog). */
+  quantity: number | null;
+  /** Parent CloudCart product id (from the variant's `item_id`). */
+  productId: number | null;
+};
+
+/**
+ * Every live variant indexed by SKU, for the sheet-reconcile report. Pulls all
+ * ~3080 variants in 100-row pages (CloudCart caps page size at 100) through the
+ * rate-limited fetcher. Read-only; touches nothing.
+ *
+ * `dupeSkus` holds any SKU that appears on more than one variant — the mirror's
+ * own notes warn a handful of codes are reused, so the reconcile flags a match
+ * against a duplicated code rather than trusting the first one silently.
+ */
+export async function getVariantIndexBySku(): Promise<{
+  bySku: Map<string, LiveVariant>;
+  dupeSkus: Set<string>;
+}> {
+  const e = env();
+  const bySku = new Map<string, LiveVariant>();
+  const dupeSkus = new Set<string>();
+  // Hard page ceiling as a runaway guard (3080 / 100 ≈ 31 pages today).
+  for (let page = 1; page <= 80; page++) {
+    const data = await fetchJSON<CcListResponse<CcVariantAttrs>>(
+      `${e.base}/variants?page%5Bsize%5D=100&page%5Bnumber%5D=${page}`,
+      e.key,
+    );
+    for (const v of data.data) {
+      const sku = (v.attributes?.sku ?? "").toString().trim();
+      if (!sku) continue;
+      if (bySku.has(sku)) {
+        dupeSkus.add(sku);
+        continue; // keep the first seen; the dupe is flagged, not overwritten
+      }
+      bySku.set(sku, {
+        sku,
+        priceCents: v.attributes?.price ?? null,
+        quantity: v.attributes?.quantity ?? null,
+        productId: v.attributes?.item_id != null ? Number(v.attributes.item_id) : null,
+      });
+    }
+    const last = data.meta?.page?.["last-page"] ?? 1;
+    if (page >= last || data.data.length === 0) break;
+  }
+  return { bySku, dupeSkus };
 }
 
 /**
