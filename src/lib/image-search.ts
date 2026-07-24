@@ -401,22 +401,6 @@ export function sourceSearchQuery(productName: string, category?: string | null)
 }
 
 /**
- * True when the name has no usable Latin brand, so a source search would go out
- * in Cyrillic and pull a weak or wrong pool (Bulgarian retail snaps, or for
- * „4 РОЗИ" outright flower shops). These are the names worth spending one cheap
- * LLM brand lookup on; Latin-named products skip it entirely.
- */
-export function nameNeedsBrandResolution(productName: string): boolean {
-  return usableLatinBase(cleanNameForSearch(productName)) === null;
-}
-
-/** Query built from an already-resolved Latin brand ("Four Roses" → "Four Roses
- *  whisky bottle white background"). */
-function brandSearchQuery(brand: string, category?: string | null): string {
-  return `${brand.trim()} ${categoryNoun(category)} white background`;
-}
-
-/**
  * True when a candidate's URL names a product EXPRESSION that the product being
  * searched for does not have — "smokey-monkey-bottle.png" for plain Monkey
  * Shoulder, "…-vsop.jpg" for a VS cognac.
@@ -637,19 +621,10 @@ async function isProductPhoto(
 export async function findProductSourceImage(
   productName: string,
   category?: string | null,
-  opts: { brand?: string | null } = {},
 ): Promise<string | null> {
   const name = productName.trim();
   if (!name) return null;
-  // A Cyrillic-only name ("4 РОЗИ", "ГЛЕНФИДИХ") searches badly; when the caller
-  // resolved the real Latin brand, search THAT ("Four Roses whisky bottle")
-  // instead. Latin names ignore the hint and keep their fuller name (which may
-  // carry the expression, e.g. "Chivas Regal 12").
-  const brand = opts.brand?.trim();
-  const query =
-    brand && /[A-Za-z]/.test(brand) && nameNeedsBrandResolution(name)
-      ? brandSearchQuery(brand, category)
-      : sourceSearchQuery(name, category);
+  const query = sourceSearchQuery(name, category);
 
   const PER_ENGINE = 6; // vision checks per engine — bounds cost (~$0.001 each)
   // Downloads are free, so cast wider than the gate budget and let the ranking

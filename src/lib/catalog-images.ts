@@ -28,8 +28,8 @@ import {
   submitKieJob,
   pollKieJob,
 } from "@/lib/social-image";
-import { findProductSourceImage, nameNeedsBrandResolution } from "@/lib/image-search";
-import { extractBrandName, generateBrandSlide } from "@/lib/brand-logo";
+import { findProductSourceImage } from "@/lib/image-search";
+import { generateBrandSlide } from "@/lib/brand-logo";
 import { sanitizePngForCanvas } from "@/lib/png-sanitize";
 import { drawBadge } from "@/lib/badge";
 
@@ -923,12 +923,13 @@ async function resolveKieRef(
       : await rehostImage(sourceRef, `${keyBase}-ref`);
     return { externalRef: sourceRef, refImageUrl };
   }
-  // Cyrillic-only names ("4 РОЗИ", "ГЛЕНФИДИХ") search badly, so resolve the real
-  // Latin brand first (one cached Claude-haiku call, the same lookup the brand
-  // slide makes anyway) and search on that. Latin names skip the call entirely.
-  const nm = product.name.trim();
-  const brand = nameNeedsBrandResolution(nm) ? await extractBrandName(nm).catch(() => "") : "";
-  const found = await findProductSourceImage(nm, product.category, { brand: brand || undefined });
+  // NB: we deliberately do NOT translate the name to the English brand before
+  // searching. Measured on „4 РОЗИ 1Л/40": the local Cyrillic name surfaces the
+  // exact EU bottle Frina sells (Bulgarian/EU shops photograph it), whereas
+  // "Four Roses" pulls US-market variants and ranking lands on Single Barrel.
+  // The spirit-aware noun in sourceSearchQuery is what removes the wrong-category
+  // pool (the „4 роси" flower shops), and it keeps the right product.
+  const found = await findProductSourceImage(product.name.trim(), product.category);
   if (!found) return { error: "Не намерих източникова снимка. Опитай с по-точно име." };
   return { externalRef: found, refImageUrl: await rehostImage(found, `${keyBase}-ref`) };
 }
