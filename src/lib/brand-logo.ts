@@ -119,11 +119,17 @@ export async function extractBrandName(productName: string): Promise<string> {
               `Extract ONLY the brand name from this alcoholic-drink product listing — no spirit type, ` +
               `no age statement, no volume, no ABV, no edition. Reply with the brand name in English ` +
               `Latin script (transliterating Cyrillic if needed) or the single word "unknown".\n\n` +
+              `The name may be written entirely in Bulgarian Cyrillic as a phonetic ` +
+              `spelling of an international brand — transliterate it back, even when ` +
+              `it reads like a literal phrase.\n\n` +
               `Examples:\n` +
               `"Уиски Glenfiddich 15 Solera Reserve 1л. 40%" → Glenfiddich\n` +
               `"Bombay Sapphire GIn 700ml. 40%" → Bombay Sapphire\n` +
               `"Ром Bacardi Carta Blanca 0.7l 37.5%" → Bacardi\n` +
-              `"Macallan Double Cask 12y 700ml" → Macallan\n\n` +
+              `"Macallan Double Cask 12y 700ml" → Macallan\n` +
+              `"ГЛЕНФИДИХ 15Г. 0.7л 40%" → Glenfiddich\n` +
+              `"ДЖАК ДАНИЕЛС 0.7л/40" → Jack Daniel's\n` +
+              `"4 РОЗИ 1л/40" → Four Roses\n\n` +
               `Product: ${productName}`,
           },
         ],
