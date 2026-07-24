@@ -91,8 +91,11 @@ export type ReviewRow = {
   error?: string;
   /** Non-fatal note, e.g. created but price/variant failed. */
   warn?: string;
-  /** CloudCart product id once created. */
+  /** CloudCart product id once created (or updated in place). */
   productId?: number;
+  /** True when the push UPDATED an existing shop product (matched by Код)
+   *  rather than creating a new one — drives „обновен" vs „създаден" wording. */
+  updated?: boolean;
   /** Same-brand products the operator ticked to cross-link on create (max 6).
    *  Undefined = the panel hasn't resolved candidates for this row yet, which is
    *  different from `[]` ("looked, and she unticked them all"). */

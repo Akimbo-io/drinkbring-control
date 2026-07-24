@@ -422,12 +422,17 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
       if (images.length === 0 && Array.isArray(row.imageUrls)) {
         images = row.imageUrls.filter((u): u is string => typeof u === "string" && u.length > 0);
       }
+      // Already in the shop (matched by Код)? Update it in place instead of
+      // creating a duplicate. The server matches the code fresh, refuses an
+      // ambiguous (reused) code, and patches price + reviewed text only —
+      // photos and links on the existing product are left alone.
+      const isUpdate = row.live != null;
       try {
         const res = await fetch("/api/catalog/approve-product", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
-            action: "create",
+            action: isUpdate ? "update" : "create",
             product: {
               name: row.name,
               sku: row.sku,
@@ -454,12 +459,21 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
           productId?: number;
           warn?: string;
           error?: string;
+          code?: string;
           linked?: number;
+          updated?: boolean;
         };
+        // The shop said the code isn't actually there — fall back to a create so
+        // the product still lands rather than erroring on a stale match.
+        if (res.status === 409 && data.code === "NOT_IN_SHOP") {
+          patchRow(id, { live: null });
+          throw new Error("Кодът вече не е в магазина — натисни пак, за да го създадеш.");
+        }
         if (!res.ok || !data.productId) throw new Error(data.error || `HTTP ${res.status}`);
         patchRow(id, {
           status: "created",
           productId: data.productId,
+          updated: data.updated ?? false,
           warn: data.warn,
           linked: data.linked ?? 0,
           error: undefined,
@@ -481,7 +495,10 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
   const requestCreate = React.useCallback(
     (id: string) => {
       const row = getRow(id);
-      if (row?.duplicate?.tier === "likely" && dupConfirmId !== id) {
+      // The „create anyway?" guard is about the NAME-based duplicate flag on a
+      // NEW product. A row already in the shop (matched by Код) is an update, not
+      // a create, so the guard doesn't apply — go straight through.
+      if (row?.live == null && row?.duplicate?.tier === "likely" && dupConfirmId !== id) {
         setDupConfirmId(id);
         return;
       }
@@ -916,8 +933,11 @@ function RowAction({
 
   if (row.status === "created") {
     return (
-      <span className="inline-flex items-center gap-1.5 px-2 text-[12px] text-success mono-num">
-        <Icons.check className="size-3.5" /> #{row.productId}
+      <span className="inline-flex items-center gap-1.5 px-2 text-[12px] text-success">
+        <Icons.check className="size-3.5" />
+        <span className="mono-num">
+          {row.updated ? "обновен" : ""} #{row.productId}
+        </span>
       </span>
     );
   }
@@ -1180,6 +1200,8 @@ function ProductPanel({
   // Drift vs the live shop, if this row is already online — drives the „what
   // changed" callout and the highlight on the price field.
   const drift = rowDrift(row);
+  // Matched in the shop by Код → the push updates it in place, not creates.
+  const inShop = row.live != null;
 
   return (
     <div className="flex max-h-[92vh] flex-col">
@@ -1436,6 +1458,10 @@ function ProductPanel({
           <p className="text-[12px] text-warning">
             Изглежда, че вече съществува: „{row.duplicate.name}“. Създай нов въпреки това?
           </p>
+        ) : inShop ? (
+          <span className="text-[11.5px] text-cream-faint">
+            Обновяваме съществуващия продукт (код {row.sku}). Снимките и връзките остават.
+          </span>
         ) : !hasDesc ? (
           <span className="text-[11.5px] text-cream-faint">
             Описанието е задължително, преди да създадеш продукта.
@@ -1460,9 +1486,22 @@ function ProductPanel({
             <Button variant="ghost" size="sm" onClick={onClose} disabled={busy}>
               Затвори
             </Button>
-            <Button variant="primary" size="sm" onClick={onConfirm} disabled={busy || !hasDesc}>
-              {creating ? <Icons.loader className="size-3.5 animate-spin" /> : <Icons.packagePlus className="size-3.5" />}
-              Потвърди и създай
+            {/* Update needs no fresh description (she may only be fixing a price);
+                create still requires one. */}
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={onConfirm}
+              disabled={busy || (!inShop && !hasDesc)}
+            >
+              {creating ? (
+                <Icons.loader className="size-3.5 animate-spin" />
+              ) : inShop ? (
+                <Icons.refresh className="size-3.5" />
+              ) : (
+                <Icons.packagePlus className="size-3.5" />
+              )}
+              {inShop ? "Потвърди и обнови" : "Потвърди и създай"}
             </Button>
           </div>
         )}

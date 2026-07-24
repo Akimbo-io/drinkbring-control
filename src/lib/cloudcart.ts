@@ -364,6 +364,40 @@ export async function getVariantIndexBySku(): Promise<{
   return { bySku, dupeSkus };
 }
 
+/** One variant found by its exact SKU, with the parent product id. */
+export type VariantBySku = {
+  variantId: string;
+  productId: number | null;
+  priceCents: number | null;
+  quantity: number | null;
+};
+
+/**
+ * Fresh lookup of every variant carrying an exact SKU (= Frina's Код), for the
+ * update-in-place path. Returns ALL matches, not the first — a handful of codes
+ * are reused across products (the mirror's own warning), and the caller must
+ * refuse to auto-update an ambiguous code rather than guess which product it
+ * meant. Read of the live shop at the moment of the write, so the price/product
+ * it patches is current, not the minutes-old snapshot from upload time.
+ */
+export async function findVariantsBySku(sku: string): Promise<VariantBySku[]> {
+  const code = sku.trim();
+  if (!code) return [];
+  const e = env();
+  const res = await fetchJSON<CcListResponse<CcVariantAttrs>>(
+    `${e.base}/variants?filter%5Bsku%5D=${encodeURIComponent(code)}&page%5Bsize%5D=10`,
+    e.key,
+  );
+  return res.data
+    .filter((v) => (v.attributes?.sku ?? "").toString().trim() === code)
+    .map((v) => ({
+      variantId: String(v.id),
+      productId: v.attributes?.item_id != null ? Number(v.attributes.item_id) : null,
+      priceCents: v.attributes?.price ?? null,
+      quantity: v.attributes?.quantity ?? null,
+    }));
+}
+
 /**
  * PATCH one variant's price (in stotinki). Only ever called from the price
  * approval modal — same posture as patchProductDescription: never bulk,

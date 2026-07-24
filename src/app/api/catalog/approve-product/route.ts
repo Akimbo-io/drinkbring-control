@@ -25,7 +25,11 @@ import {
   attachProductImages,
   linkRelatedProducts,
   setProductVendor,
+  findVariantsBySku,
+  patchVariantPrice,
+  patchProductDescription,
 } from "@/lib/cloudcart";
+import { toMetaDescription } from "@/lib/seo-text";
 import { getBrandSiblings } from "@/lib/products";
 import { resolveCategoryId } from "@/lib/category-map";
 import { getAuthUser, unauthorized } from "@/lib/auth";
@@ -163,6 +167,77 @@ export async function POST(req: Request) {
     } catch (e) {
       return json({ error: (e as Error).message }, 502);
     }
+  }
+
+  if (action === "update") {
+    // Update an EXISTING product in place, matched by its Код (SKU), instead of
+    // creating a duplicate. Scope: price + reviewed text (description / subheading
+    // / SEO). Photos and related-product links are left as they are — the product
+    // already has them, and re-pushing would stack or clobber. No credit charge:
+    // these are plain CloudCart PATCHes (any AI spend already happened at
+    // "describe" time).
+    const code = p.sku?.trim();
+    if (!code) return json({ error: "Липсва код за обновяване." }, 400);
+
+    let matches;
+    try {
+      matches = await findVariantsBySku(code);
+    } catch (e) {
+      return json({ error: (e as Error).message }, 502);
+    }
+    if (matches.length === 0) {
+      // The code isn't in the shop after all — tell the client to create instead.
+      return json({ error: "not-in-shop", code: "NOT_IN_SHOP" }, 409);
+    }
+    if (matches.length > 1) {
+      // Reused code across products — refuse to guess which one she meant.
+      return json(
+        { error: `Кодът ${code} се използва от ${matches.length} продукта — обнови ръчно в CloudCart.` },
+        409,
+      );
+    }
+    const { variantId, productId } = matches[0];
+
+    const warns: string[] = [];
+
+    // Price — only when it actually differs from the live variant.
+    if (p.price != null && productId != null) {
+      const cents = Math.round(Number(p.price) * 100);
+      if (cents > 0 && cents !== matches[0].priceCents) {
+        const res = await patchVariantPrice(variantId, cents).catch((e: Error) => ({
+          status: 0,
+          body: e.message,
+        }));
+        if (!(res.status >= 200 && res.status < 300)) {
+          warns.push(`цената не се обнови (${ccErrorMessage(res.body, res.status)})`);
+        }
+      }
+    }
+
+    // Text — only when the reviewer actually has a description to write (a row
+    // she only fixed the price on carries none, and we must not blank the shop's
+    // existing copy). Subheading + SEO ride along, same as the copy-commit path.
+    let textUpdated = false;
+    if (productId != null && p.description?.trim()) {
+      const res = await patchProductDescription(productId, p.description.trim(), {
+        shortDescription: normalizeSubheading(p.subheading) ?? undefined,
+        seoDescription:
+          p.seoDescription?.trim() || toMetaDescription(p.description) || undefined,
+      }).catch((e: Error) => ({ status: 0, body: e.message }));
+      if (res.status >= 200 && res.status < 300) textUpdated = true;
+      else warns.push(`текстът не се обнови (${ccErrorMessage(res.body, res.status)})`);
+    }
+
+    const warn = warns.length ? warns.join(" · ") : undefined;
+    await logActivity({
+      action: "catalog.update",
+      entityType: "product",
+      entityId: productId ?? undefined,
+      entityLabel: p.name,
+      status: "updated",
+      metadata: { warn: warn ?? null, code, textUpdated },
+    });
+    return json({ productId, updated: true, warn });
   }
 
   if (action === "create") {
