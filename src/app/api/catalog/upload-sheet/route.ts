@@ -9,13 +9,15 @@
  */
 import { parseSheetBuffer } from "@/lib/sheet-parser";
 import { findCatalogDuplicates } from "@/lib/catalog-dedup";
-import { getNextFreeSku } from "@/lib/cloudcart";
+import { getNextFreeSku, getVariantIndexBySku } from "@/lib/cloudcart";
 import { getAuthUser, unauthorized } from "@/lib/auth";
 import { logActivity } from "@/lib/activity-log";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 45;
+// Bumped from 45s: we now also read the live variant index (~31 pages) to flag
+// price/stock drift per row. Best-effort, so a timeout just drops that signal.
+export const maxDuration = 60;
 
 function json(obj: unknown, status = 200): Response {
   return new Response(JSON.stringify(obj), {
@@ -47,19 +49,55 @@ export async function POST(req: Request) {
     const dups = await findCatalogDuplicates(
       parsed.rows.map((r) => ({ name: r.name, volume: r.volume, price: r.price })),
     );
-    const rows = parsed.rows.map((r, i) => ({
-      ...r,
-      duplicate: dups[i]?.duplicate ?? null,
-      alternatives: dups[i]?.alternatives ?? [],
-    }));
+
+    // Match each row's Код against the live shop so the review can tell a
+    // brand-new product apart from one that is already online but whose price or
+    // stock has drifted (Frina's question). Read-only; best-effort — on any
+    // failure `live` is simply absent and the screen behaves exactly as before.
+    let index: Awaited<ReturnType<typeof getVariantIndexBySku>> | null = null;
+    try {
+      index = await getVariantIndexBySku();
+    } catch {
+      index = null;
+    }
+
+    const rows = parsed.rows.map((r, i) => {
+      const code = r.sku?.trim();
+      const v = code && index ? index.bySku.get(code) : undefined;
+      return {
+        ...r,
+        duplicate: dups[i]?.duplicate ?? null,
+        alternatives: dups[i]?.alternatives ?? [],
+        // Only meaningful when the check actually ran. Found → the shop's
+        // numbers; matched nothing → null (a new product); no check → absent.
+        live: index
+          ? v
+            ? {
+                price: v.priceCents != null ? v.priceCents / 100 : null,
+                qty: v.quantity,
+                productId: v.productId,
+              }
+            : null
+          : undefined,
+      };
+    });
     const duplicateCount = rows.filter((r) => r.duplicate).length;
+    const inShopCount = rows.filter((r) => r.live != null).length;
 
     // Offer sheets carry no КОД column — prefill by continuing the store's own
-    // Microinvest code sequence (next free number from the live variants), so
-    // the review's КОД column is never empty. Editable in the UI; best-effort
-    // (a CloudCart hiccup just leaves the codes blank, never blocks the upload).
+    // Microinvest code sequence (max live code + 1), reusing the index we just
+    // pulled; fall back to the light getNextFreeSku only if it didn't load. So
+    // the review's КОД column is never empty. Editable in the UI; best-effort.
     if (rows.some((r) => !r.sku)) {
-      let nextSku = await getNextFreeSku();
+      let nextSku: number | null = null;
+      if (index && index.bySku.size > 0) {
+        let max = 0;
+        for (const sku of index.bySku.keys()) {
+          if (/^\d+$/.test(sku)) max = Math.max(max, Number(sku));
+        }
+        nextSku = max > 0 ? max + 1 : null;
+      }
+      if (nextSku == null) nextSku = await getNextFreeSku();
       if (nextSku != null) {
         for (const r of rows) {
           if (!r.sku) r.sku = String(nextSku++);
@@ -72,7 +110,7 @@ export async function POST(req: Request) {
       entityType: "catalog",
       entityLabel: file.name || "Файл с продукти",
       status: "uploaded",
-      metadata: { rows: rows.length, possibleDuplicates: duplicateCount },
+      metadata: { rows: rows.length, possibleDuplicates: duplicateCount, alreadyInShop: inShopCount },
     });
     return json({ rows, mapping: parsed.mapping });
   } catch (e) {

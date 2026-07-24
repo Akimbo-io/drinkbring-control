@@ -19,9 +19,13 @@ import {
   readStored,
   saveState,
   clearReview,
+  rowGroup,
+  rowDrift,
+  rowHasContent,
   type ReviewRow,
   type ReviewState,
   type RowStatus,
+  type RowGroup,
 } from "@/lib/sheet-review-store";
 
 /* ---------------------------------------------------------------------------
@@ -50,6 +54,63 @@ function StatusBadge({ status }: { status: RowStatus }) {
       ) : null}
       {s.label}
     </Badge>
+  );
+}
+
+/* ---------------------------------------------------------------------------
+   Grouping (layout „Б") — rows are shown in piles by what to do with them,
+   the most actionable on top, so Frina's already-in-shop changes never drown
+   among hundreds of new products.
+--------------------------------------------------------------------------- */
+const GROUP_ORDER: RowGroup[] = ["changed", "ready", "new", "existing", "created"];
+
+const GROUP_META: Record<
+  RowGroup,
+  { title: string; hint?: string; dot: string }
+> = {
+  changed: {
+    title: "Вече в магазина, с промяна",
+    hint: "цена или наличност се различава от файла",
+    dot: "bg-warning",
+  },
+  ready: {
+    title: "Готови за одобрение",
+    hint: "описанието и снимките са готови",
+    dot: "bg-success",
+  },
+  new: { title: "Нови продукти", hint: "още ги няма в магазина", dot: "bg-brass" },
+  existing: {
+    title: "Вече в магазина, без промяна",
+    hint: "вече са качени — не ги създавай наново",
+    dot: "bg-cream-faint",
+  },
+  created: { title: "Създадени", dot: "bg-success" },
+};
+
+/** A full-width heading row that introduces a group inside the ledger. */
+function SectionHeaderRow({
+  group,
+  count,
+  colSpan,
+}: {
+  group: RowGroup;
+  count: number;
+  colSpan: number;
+}) {
+  const m = GROUP_META[group];
+  return (
+    <Tr className="hover:bg-transparent">
+      <Td colSpan={colSpan} className="bg-surface-2/60 py-2">
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 px-1">
+          <span className={cn("size-2 shrink-0 rounded-full", m.dot)} />
+          <span className="text-[13px] font-semibold text-cream">{m.title}</span>
+          <span className="tabular-nums text-[12px] text-cream-faint">· {count}</span>
+          {m.hint ? (
+            <span className="text-[11px] text-cream-faint">— {m.hint}</span>
+          ) : null}
+        </div>
+      </Td>
+    </Tr>
   );
 }
 
@@ -138,6 +199,8 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
             brand: r.brand,
             categoryId,
             price: r.price,
+            quantity: r.quantity,
+            live: r.live,
             specs: r.specs,
             duplicate: r.duplicate ?? null,
             alternatives: r.alternatives ?? [],
@@ -468,6 +531,28 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
   const openRow = state.rows.find((r) => r.id === openId) ?? null;
   const qIndex = openRow ? queue.findIndex((r) => r.id === openRow.id) : -1;
 
+  // Group the rows into piles (layout „Б"). The live check only runs when a Код
+  // matched the shop, so a file with no matches lands everything in „new" — a
+  // single pile — and we skip the headers to keep that common case clean.
+  const inShop = state.rows.filter((r) => r.live != null).length;
+  const changed = state.rows.filter((r) => rowGroup(r) === "changed").length;
+  const grouped = GROUP_ORDER.map((group) => ({
+    group,
+    items: state.rows
+      .map((row, i) => ({ row, i }))
+      .filter(({ row }) => rowGroup(row) === group),
+  })).filter((g) => g.items.length > 0);
+  const showHeaders = grouped.length > 1;
+  type LedgerItem =
+    | { kind: "header"; group: RowGroup; count: number }
+    | { kind: "row"; row: ReviewRow; i: number };
+  const ledger: LedgerItem[] = showHeaders
+    ? grouped.flatMap((g) => [
+        { kind: "header" as const, group: g.group, count: g.items.length },
+        ...g.items.map(({ row, i }) => ({ kind: "row" as const, row, i })),
+      ])
+    : state.rows.map((row, i) => ({ kind: "row" as const, row, i }));
+
   return (
     <div className="space-y-5">
       {/* Summary strip */}
@@ -477,7 +562,11 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
           <Stat label="Одобрени" value={created} tone="success" />
           <Stat label="Остават" value={remaining} tone={remaining ? "brass" : "muted"} />
           {errored ? <Stat label="Грешки" value={errored} tone="danger" /> : null}
-          {possibleDup ? <Stat label="Възм. дубликати" value={possibleDup} tone="warning" /> : null}
+          {inShop ? <Stat label="Вече в магазина" value={inShop} tone="brass" /> : null}
+          {changed ? <Stat label="С промяна" value={changed} tone="warning" /> : null}
+          {!inShop && possibleDup ? (
+            <Stat label="Възм. дубликати" value={possibleDup} tone="warning" />
+          ) : null}
           <span className="hidden text-[12px] text-cream-faint sm:inline">· {state.fileName}</span>
         </div>
         <div className="flex items-center gap-2">
@@ -508,7 +597,18 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
             </Tr>
           </THead>
           <TBody>
-            {state.rows.map((row, i) => {
+            {ledger.map((item) => {
+              if (item.kind === "header") {
+                return (
+                  <SectionHeaderRow
+                    key={`h-${item.group}`}
+                    group={item.group}
+                    count={item.count}
+                    colSpan={7}
+                  />
+                );
+              }
+              const { row, i } = item;
               const done = row.status === "created";
               const busy = row.status === "describing" || row.status === "creating";
               const editable = !done && !busy;
@@ -548,6 +648,35 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
                               </span>
                             </div>
                           ) : null}
+                          {(() => {
+                            // Drift vs the live shop, for a row already online.
+                            const d = rowDrift(row);
+                            if (!d) return null;
+                            return (
+                              <div className="ml-2 flex flex-wrap items-center gap-1">
+                                {d.price ? (
+                                  <span
+                                    className="inline-flex items-center gap-1 rounded bg-warning/15 px-1.5 py-0.5 text-[10px] font-medium text-warning"
+                                    title={`Във файла ${eur(d.price.from)}, онлайн ${eur(d.price.to)}`}
+                                  >
+                                    {d.price.delta > 0 ? (
+                                      <Icons.arrowUp className="size-3 shrink-0" />
+                                    ) : (
+                                      <Icons.arrowDown className="size-3 shrink-0" />
+                                    )}
+                                    Цена: файл {eur(d.price.from)} → онлайн {eur(d.price.to)}
+                                  </span>
+                                ) : null}
+                                {d.oos ? (
+                                  <span className="inline-flex items-center gap-1 rounded bg-danger/15 px-1.5 py-0.5 text-[10px] font-medium text-danger">
+                                    <Icons.alert className="size-3 shrink-0" />
+                                    Изчерпан онлайн
+                                    {row.quantity ? ` · ${row.quantity} в шоурум` : ""}
+                                  </span>
+                                ) : null}
+                              </div>
+                            );
+                          })()}
                         </div>
                       )}
                     </Td>
@@ -794,15 +923,12 @@ function RowAction({
   }
 
   const busy = row.status === "describing" || row.status === "creating";
-  // The button reads „Създай" until this row has actually produced something —
-  // a description or any generated slide — then flips to „Прегледай". So a glance
-  // down the list shows which rows are still untouched vs already worked on,
-  // instead of every row saying „Прегледай" whether or not anything exists yet.
-  const hasImages =
-    row.imageStatus === "ready" ||
-    !!row.imageUrls?.length ||
-    !!(row.imageSlots && Object.keys(row.imageSlots).length);
-  const started = row.status !== "pending" || hasImages;
+  // „Създай" only for a genuinely new, untouched product. A row already in the
+  // shop (matched by Код) must never say „Създай" — creating it would duplicate
+  // an existing product — and one that already has a description or slides is
+  // past creating, so both read „Прегледай". A glance down the list then shows
+  // what's left to make vs what's already there.
+  const started = row.live != null || rowHasContent(row);
   const label =
     row.status === "error" ? "Поправи" : started ? "Прегледай" : "Създай";
 

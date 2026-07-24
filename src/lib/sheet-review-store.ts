@@ -15,11 +15,27 @@ import type { DuplicateMatch } from "@/lib/catalog-dedup";
 
 const KEY = "drinkbring:sheet-review:v1";
 
+/** The live shop's price/stock for a row whose Код matched a CloudCart variant.
+ *  Attached by the upload route (best-effort). `null` on a row = we checked and
+ *  the code is NOT in the shop (a genuinely new product); the field being absent
+ *  on every row = the live check didn't run (offline / older state), so grouping
+ *  falls back to treating everything as new, exactly like before. */
+export type LiveMatch = {
+  /** Live selling price in EUR (null when the variant carries no price). */
+  price: number | null;
+  /** Live stock count (<= 0 = storefront shows it out of stock). */
+  qty: number | null;
+  /** Parent CloudCart product id, for a future „open in shop" / update write. */
+  productId: number | null;
+};
+
 /** A parsed sheet row plus the duplicate-detection result the upload route
  *  attaches (an existing product this row may already be). */
 export type ParsedSheetRow = SheetRow & {
   duplicate?: DuplicateMatch | null;
   alternatives?: DuplicateMatch[];
+  /** Live shop match by Код (see LiveMatch). Absent = not checked. */
+  live?: LiveMatch | null;
 };
 
 export type RowStatus =
@@ -47,6 +63,12 @@ export type ReviewRow = {
   /** Chosen CloudCart category id (prefilled by the auto-resolver). */
   categoryId: number;
   price: number | null;
+  /** Showroom stock from the sheet's „Количество" column, when it had one.
+   *  Used only to tell „изчерпан онлайн, но го имам" apart from a genuine zero. */
+  quantity?: number | null;
+  /** Live shop price/stock for this Код (see LiveMatch). Absent = not checked;
+   *  null = checked, not in the shop; object = already in the shop. */
+  live?: LiveMatch | null;
   /** Sheet attributes (region, grape, vintage, volume, ABV) as a fact line for
    *  the description AI. Carried from the parsed row; absent on older states. */
   specs?: string | null;
@@ -140,4 +162,66 @@ export function readStored():
   } catch {
     return null;
   }
+}
+
+/* ---------------------------------------------------------------------------
+   Grouping — which pile a row belongs to on the review screen (layout „Б").
+   Pure functions so they can be unit-tested without the DOM.
+--------------------------------------------------------------------------- */
+
+// A cent of rounding is not a real price change.
+const PRICE_EPS = 0.01;
+
+export type RowDrift = {
+  /** Sheet price → live price, when they meaningfully differ. */
+  price: { from: number; to: number; delta: number } | null;
+  /** Live stock is 0 while the showroom (sheet) still has some. */
+  oos: boolean;
+};
+
+/** True once the row has produced something usable — a description or a slide. */
+export function rowHasContent(row: ReviewRow): boolean {
+  return (
+    row.status === "review" ||
+    !!row.description?.trim() ||
+    row.imageStatus === "ready" ||
+    !!row.imageUrls?.length ||
+    !!(row.imageSlots && Object.keys(row.imageSlots).length)
+  );
+}
+
+/** The price/stock drift for a row already in the shop, or null when it isn't
+ *  matched or nothing meaningfully differs. */
+export function rowDrift(row: ReviewRow): RowDrift | null {
+  const live = row.live;
+  if (!live) return null; // not checked, or a genuinely new product
+  let price: RowDrift["price"] = null;
+  if (row.price != null && live.price != null && Math.abs(live.price - row.price) >= PRICE_EPS) {
+    price = {
+      from: row.price,
+      to: live.price,
+      delta: Math.round((live.price - row.price) * 100) / 100,
+    };
+  }
+  const oos = (live.qty == null || live.qty <= 0) && (row.quantity ?? 0) > 0;
+  if (!price && !oos) return null;
+  return { price, oos };
+}
+
+export type RowGroup = "changed" | "ready" | "new" | "existing" | "created";
+
+/**
+ * Single-membership bucket for a row, in priority order:
+ *   created  — already pushed to CloudCart (drops to the bottom)
+ *   changed  — matched in the shop by Код, with a price/stock difference
+ *   ready    — has a generated description or slides, waiting for approval
+ *   existing — matched in the shop, nothing changed (skip: recreating duplicates it)
+ *   new      — not in the shop → create it
+ */
+export function rowGroup(row: ReviewRow): RowGroup {
+  if (row.status === "created") return "created";
+  if (rowDrift(row)) return "changed";
+  if (rowHasContent(row)) return "ready";
+  if (row.live != null) return "existing";
+  return "new";
 }
