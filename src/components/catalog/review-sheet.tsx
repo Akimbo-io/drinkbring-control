@@ -1068,6 +1068,65 @@ function SpecsCard({ specs }: { specs: string }) {
   );
 }
 
+/**
+ * „What changed" banner at the top of the drawer, for a row already in the shop.
+ * When the price or stock drifted from the file it's a loud amber callout naming
+ * the difference (the price field below is highlighted to match); when nothing
+ * changed it's a quiet line so the product isn't recreated by mistake. Everything
+ * else in the drawer works as usual — edit, regenerate, or just push.
+ */
+function ShopMatchCallout({ row }: { row: ReviewRow }) {
+  const live = row.live;
+  if (!live) return null; // not checked, or a genuinely new product
+  const drift = rowDrift(row);
+
+  if (!drift) {
+    return (
+      <div className="flex items-start gap-2 rounded-lg border border-line bg-surface-2/60 px-3 py-2 text-[12px] text-cream-muted">
+        <Icons.check className="mt-0.5 size-3.5 shrink-0 text-cream-faint" />
+        <span>
+          Вече е в магазина{row.sku ? ` (код ${row.sku})` : ""}, без промяна в цена или наличност.
+        </span>
+      </div>
+    );
+  }
+
+  return (
+    <div className="rounded-lg border border-warning/40 bg-warning/10 px-3.5 py-3">
+      <div className="flex items-center gap-2 text-[13px] font-semibold text-warning">
+        <Icons.alert className="size-4 shrink-0" />
+        Вече е в магазина, но нещо се е променило
+      </div>
+      <div className="mt-2 space-y-1.5 text-[12.5px] text-cream">
+        {drift.price ? (
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+            <span className="text-cream-muted">Цена:</span>
+            <span className="mono-num">онлайн {eur(drift.price.to)}</span>
+            <Icons.arrowRight className="size-3 shrink-0 text-cream-faint" aria-hidden />
+            <span className="mono-num font-semibold">във файла {eur(drift.price.from)}</span>
+            <span className="text-[11px] text-cream-faint">
+              (онлайн е {drift.price.delta > 0 ? "по-скъпо" : "по-евтино"} с{" "}
+              {eur(Math.abs(drift.price.delta))})
+            </span>
+          </div>
+        ) : null}
+        {drift.oos ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-medium text-danger">Изчерпан онлайн</span>
+            {row.quantity ? (
+              <span className="text-cream-muted">· имаш {row.quantity} в шоурума</span>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+      <p className="mt-2 text-[11px] text-cream-faint">
+        Полето „Цена“ отдолу вече е със стойността от файла. Провери го (или регенерирай текст и снимки),
+        после качи както обикновено.
+      </p>
+    </div>
+  );
+}
+
 function ProductPanel({
   row,
   categories,
@@ -1118,6 +1177,10 @@ function ProductPanel({
   const seoValue = row.seoDescription ?? seoAuto;
   const seoIsCustom = row.seoDescription != null;
 
+  // Drift vs the live shop, if this row is already online — drives the „what
+  // changed" callout and the highlight on the price field.
+  const drift = rowDrift(row);
+
   return (
     <div className="flex max-h-[92vh] flex-col">
       {/* Header — which product you're on, and how to move through the queue. */}
@@ -1158,6 +1221,9 @@ function ProductPanel({
             drawer on a phone. */}
         <div className="grid grid-cols-[minmax(0,1fr)] md:grid-cols-[minmax(0,1fr)_21rem]">
           <div className="min-w-0 space-y-4 p-4 sm:p-5">
+            {/* Already in the shop? Show what drifted, up top, before anything else. */}
+            <ShopMatchCallout row={row} />
+
             {/* Read-only sheet facts — the exact data the description AI is handed. */}
             {row.specs ? <SpecsCard specs={row.specs} /> : null}
 
@@ -1181,7 +1247,7 @@ function ProductPanel({
                     className={cn(FIELD_BASE, "mono-num text-base sm:text-[13px]")}
                   />
                 </Field>
-                <Field label="Цена" hint="EUR">
+                <Field label="Цена" hint={drift?.price ? `онлайн ${eur(drift.price.to)}` : "EUR"}>
                   <div className="relative">
                     <input
                       type="number"
@@ -1199,6 +1265,8 @@ function ProductPanel({
                         "mono-num pr-7 text-base font-medium sm:text-[13px]",
                         // Native spinners would sit on top of the € suffix.
                         "[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none",
+                        // Price drifted from the live shop — call the field out.
+                        drift?.price && "border-warning/60 ring-1 ring-warning/40",
                       )}
                     />
                     <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[12px] text-cream-faint">
