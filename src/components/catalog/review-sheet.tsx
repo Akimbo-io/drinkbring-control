@@ -687,8 +687,8 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
                                 {d.oos ? (
                                   <span className="inline-flex items-center gap-1 rounded bg-danger/15 px-1.5 py-0.5 text-[10px] font-medium text-danger">
                                     <Icons.alert className="size-3 shrink-0" />
-                                    Изчерпан онлайн
-                                    {row.quantity ? ` · ${row.quantity} в шоурум` : ""}
+                                    Онлайн: 0
+                                    {row.quantity ? ` · по файла: ${row.quantity} бр.` : ""}
                                   </span>
                                 ) : null}
                               </div>
@@ -1131,10 +1131,10 @@ function ShopMatchCallout({ row }: { row: ReviewRow }) {
           </div>
         ) : null}
         {drift.oos ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-medium text-danger">Изчерпан онлайн</span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="font-medium text-danger">Изчерпан онлайн (наличност 0)</span>
             {row.quantity ? (
-              <span className="text-cream-muted">· имаш {row.quantity} в шоурума</span>
+              <span className="text-cream-muted">, а по файла имаш {row.quantity} бр.</span>
             ) : null}
           </div>
         ) : null}
