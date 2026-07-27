@@ -576,6 +576,7 @@ export function ReviewSheet({
               categoryId: row.categoryId,
               category: row.category,
               price: row.price,
+              quantity: row.quantity ?? null,
               description: row.description,
               subheading: row.subheading || null,
               // Omitted when the operator never overrode it — the server then
@@ -1658,7 +1659,7 @@ function ProductPanel({
                 CloudCart — and in a drawer it's the only place to correct it. */}
             <section className="space-y-2.5">
               <SectionLabel icon={Icons.tag}>Данни за продукта</SectionLabel>
-              <div className="grid gap-3 sm:grid-cols-[1fr_1fr_1.4fr]">
+              <div className="grid gap-3 sm:grid-cols-[1fr_1fr_1fr_1.4fr]">
                 <Field label="Код">
                   <input
                     value={row.sku ?? ""}
@@ -1694,6 +1695,33 @@ function ProductPanel({
                       €
                     </span>
                   </div>
+                </Field>
+                <Field
+                  label="Количество"
+                  hint={row.live?.qty != null ? `онлайн ${row.live.qty} бр.` : "бр."}
+                >
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    step="1"
+                    min="0"
+                    value={row.quantity == null ? "" : String(row.quantity)}
+                    placeholder="0"
+                    disabled={busy}
+                    onChange={(e) =>
+                      onPatch({
+                        quantity:
+                          e.target.value === ""
+                            ? null
+                            : Math.max(0, Math.floor(Number(e.target.value))),
+                      })
+                    }
+                    className={cn(
+                      FIELD_BASE,
+                      "mono-num text-base font-medium sm:text-[13px]",
+                      "[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none",
+                    )}
+                  />
                 </Field>
                 <Field label="Категория">
                   <CategorySelect
