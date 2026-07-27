@@ -494,7 +494,7 @@ export async function composeBrandSlide(logoBuf: Buffer): Promise<Buffer> {
  * corner. Guarantees the Марка tile always fills with something correct and
  * on-brand instead of staying empty. Auto-fits the name to ≤2 lines.
  */
-async function composeBrandNameSlide(label: string): Promise<Buffer> {
+export async function composeBrandNameSlide(label: string): Promise<Buffer> {
   const SIZE = 1024;
   const canvas = createCanvas(SIZE, SIZE);
   const ctx = canvas.getContext("2d");
