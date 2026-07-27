@@ -484,6 +484,61 @@ export function ReviewSheet({
     [getRow, patchRow, patchSlots],
   );
 
+  /* --- generate (or regenerate) ONE slide on its own --- */
+  // Drives the per-slot buttons in the image panel: fill in just the Сцена, or
+  // redo a single slide, WITHOUT touching the others. Unlike startImages this
+  // never flips the whole panel to "generating" (the panel tracks which one slot
+  // is busy), so finished tiles stay put while one regenerates. A slide that
+  // needs a bottle photo — above all the scene — takes a source in priority
+  // order: a pasted URL, then a ref an earlier run found, then the clean studio
+  // slide itself (already a perfectly isolated bottle), so it renders in the
+  // cloud where the auto image-search is blocked.
+  const startSlide = React.useCallback(
+    async (id: string, slide: SlotKey, manualSource?: string) => {
+      const row = getRow(id);
+      if (!row) return;
+      const product = { name: row.name, sku: row.sku, category: row.category };
+      const sourceRef =
+        manualSource?.trim() ||
+        row.imageSource ||
+        (slide === "scene" ? row.imageSlots?.clean : undefined) ||
+        undefined;
+      try {
+        const res = await fetch("/api/catalog/generate-images", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            product,
+            productId: row.productId ?? null,
+            slides: [slide],
+            ...(sourceRef ? { sourceRef } : {}),
+          }),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          slides?: Partial<Record<SlotKey, string>>;
+          sourceImage?: string;
+          warnings?: string[];
+          error?: string;
+        };
+        if (!res.ok || !data.ok || !data.slides?.[slide]) {
+          throw new Error(data.error || `HTTP ${res.status}`);
+        }
+        patchSlots(id, data.slides);
+        patchRow(id, {
+          imageStatus: "ready",
+          imageError: data.warnings?.length ? data.warnings.join(" · ") : undefined,
+          ...(data.sourceImage ? { imageSource: data.sourceImage } : {}),
+        });
+      } catch (e) {
+        // Surface on the row; the panel clears its own per-slot spinner.
+        patchRow(id, { imageError: (e as Error).message });
+        throw e;
+      }
+    },
+    [getRow, patchRow, patchSlots],
+  );
+
   /* --- confirm (create product + variant) --- */
   const confirmCreate = React.useCallback(
     async (id: string) => {
@@ -1007,6 +1062,7 @@ export function ReviewSheet({
             onPatch={(patch) => patchRow(openRow.id, patch)}
             onGenerate={() => startApprove(openRow.id)}
             onGenerateImages={(src?: string) => startImages(openRow.id, src)}
+            onGenerateSlide={(slide, src) => startSlide(openRow.id, slide, src)}
             onChange={(v) => editDescription(openRow.id, v)}
             onSubheadingChange={(v) => editSubheading(openRow.id, v)}
             onConfirm={() => requestCreate(openRow.id)}
@@ -1493,6 +1549,7 @@ function ProductPanel({
   onPatch,
   onGenerate,
   onGenerateImages,
+  onGenerateSlide,
   onChange,
   onSubheadingChange,
   onConfirm,
@@ -1512,6 +1569,8 @@ function ProductPanel({
   onPatch: (patch: Partial<ReviewRow>) => void;
   onGenerate: () => void;
   onGenerateImages: (manualSource?: string) => void;
+  /** Generate/regenerate ONE image slide (Студио / Марка / Сцена) on its own. */
+  onGenerateSlide: (slide: SlotKey, manualSource?: string) => Promise<void>;
   onChange: (v: string) => void;
   onSubheadingChange: (v: string) => void;
   onConfirm: () => void;
@@ -1783,7 +1842,13 @@ function ProductPanel({
               Source ref photo is found via image search, then Valentin's prompts
               run on top. Takes ~1–3 minutes; the row keeps working. */}
           <div className="min-w-0 border-t border-line bg-surface-2/25 p-4 sm:p-5 md:border-l md:border-t-0">
-            <ImagePanel key={row.id} row={row} onGenerate={onGenerateImages} onPatch={onPatch} />
+            <ImagePanel
+              key={row.id}
+              row={row}
+              onGenerate={onGenerateImages}
+              onGenerateSlide={onGenerateSlide}
+              onPatch={onPatch}
+            />
           </div>
         </div>
       </div>
@@ -2303,16 +2368,22 @@ type SlotKey = "clean" | "scene" | "brand";
 function ImagePanel({
   row,
   onGenerate,
+  onGenerateSlide,
   onPatch,
 }: {
   row: ReviewRow;
   onGenerate: (manualSource?: string) => void;
+  onGenerateSlide: (slide: SlotKey, manualSource?: string) => Promise<void>;
   onPatch: (patch: Partial<ReviewRow>) => void;
 }) {
   const status = row.imageStatus ?? "idle";
   // Optional pasted source. Empty = auto-search (works locally; blocked in the
   // cloud, where pasting a link is the way to generate).
   const [manual, setManual] = React.useState("");
+  // Which single slot is regenerating on its own (the per-slot buttons). Kept
+  // apart from row.imageStatus, which the „всички" flow uses, so redoing just the
+  // scene never blanks the finished studio + brand tiles.
+  const [busySlot, setBusySlot] = React.useState<SlotKey | null>(null);
   // Which image the operator is writing a problem note about (null = editor
   // closed). Clicking a photo's flag opens its note field below the grid.
   const [flagSlot, setFlagSlot] = React.useState<SlotKey | null>(null);
@@ -2338,6 +2409,20 @@ function ImagePanel({
         : {};
   const generating = status === "generating";
   const started = generating || status === "ready" || Object.keys(slots).length > 0;
+  // Regenerate one slide, spinning only that tile. Ignored while the whole-panel
+  // run or another single slot is already working, so two jobs can't race on the
+  // same row.
+  const genSlot = async (slide: SlotKey) => {
+    if (busySlot || generating) return;
+    setBusySlot(slide);
+    try {
+      await onGenerateSlide(slide, manual.trim() || undefined);
+    } catch {
+      // The error is surfaced on the row (imageError); the spinner clears below.
+    } finally {
+      setBusySlot(null);
+    }
+  };
 
   return (
     <section className="md:sticky md:top-0">
@@ -2361,6 +2446,7 @@ function ImagePanel({
         {IMAGE_SLOTS.map((s, i) => {
           const u = slots[s.key];
           const hero = i === 0;
+          const busy = busySlot === s.key;
           return (
             <div key={s.key} className={cn("relative min-w-0 space-y-1.5", hero && "col-span-2")}>
               {u ? (
@@ -2387,21 +2473,47 @@ function ImagePanel({
                   className={cn(
                     "flex w-full flex-col items-center justify-center gap-1.5 rounded-lg border bg-surface-2/30",
                     "aspect-square",
-                    generating ? "border-line" : "border-dashed border-line-strong",
+                    busy || generating ? "border-line" : "border-dashed border-line-strong",
                   )}
                 >
-                  {generating ? (
+                  {busy || generating ? (
                     <Icons.loader className="size-5 animate-spin text-brass" />
                   ) : (
                     <>
                       <s.icon className={cn("text-cream-faint/70", hero ? "size-7" : "size-5")} />
-                      <span className="text-[9.5px] uppercase tracking-[0.1em] text-cream-faint/70">
-                        празно
-                      </span>
+                      {/* Generate JUST this slide. The scene leans on the studio
+                          slide as its source, so „само сцената" works even in the
+                          cloud where the auto image-search is blocked. */}
+                      <button
+                        type="button"
+                        onClick={() => genSlot(s.key)}
+                        className="mt-0.5 inline-flex items-center gap-1 rounded-md border border-line-strong bg-surface-2/60 px-2 py-1 text-[9.5px] font-medium uppercase tracking-[0.08em] text-cream-muted transition-colors hover:border-brass hover:text-brass"
+                      >
+                        <Icons.sparkles className="size-3" /> Генерирай
+                      </button>
                     </>
                   )}
                 </div>
               )}
+              {/* Regenerating a FILLED slot: dim it and spin over the old image,
+                  which stays visible so the tile reads as „working", not empty. */}
+              {u && busy ? (
+                <div className="absolute inset-0 z-10 flex items-center justify-center rounded-lg bg-ink/45">
+                  <Icons.loader className="size-6 animate-spin text-brass" />
+                </div>
+              ) : null}
+              {/* Regenerate JUST this slide — mirror of the flag, top-left corner. */}
+              {u && !busy && !generating ? (
+                <button
+                  type="button"
+                  onClick={() => genSlot(s.key)}
+                  aria-label={`Генерирай наново „${s.label}"`}
+                  title={`Генерирай наново „${s.label}"`}
+                  className="absolute left-1.5 top-1.5 z-10 inline-flex size-7 items-center justify-center rounded-md border border-line bg-cream/85 text-ink/70 shadow-sm transition-colors hover:bg-cream hover:text-brass focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass"
+                >
+                  <Icons.refresh className="size-3.5" />
+                </button>
+              ) : null}
               {/* Flag THIS image — a corner button (sibling of the preview button,
                   never nested) that opens its free-text note editor below. Amber
                   once a note exists, so a flagged photo reads at a glance. */}
