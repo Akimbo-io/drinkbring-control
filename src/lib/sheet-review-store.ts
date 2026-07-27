@@ -89,11 +89,13 @@ export type ReviewRow = {
    *  anyway; only set once the operator types their own. */
   seoDescription?: string;
   error?: string;
-  /** Operator-flagged problem to fix before this product is created, e.g.
-   *  "wrong-product" | "wrong-brand" | "bad-photo" | "wrong-price" | "other".
-   *  Set/cleared from the review drawer; shown in the ledger + a filter tab.
-   *  Free-form string so the option list can grow without a schema change. */
-  issue?: string | null;
+  /** Free-text problem notes about the generated images, keyed by slide
+   *  (clean/scene/brand). Written from the image panel: the operator selects a
+   *  specific photo and says in their own words what's wrong with it (wrong
+   *  bottle, watermark, cut off…). Collected so the image pipeline's failures
+   *  can be analysed and fixed. Absent / empty string on a slot = nothing
+   *  flagged for that image. */
+  imageIssues?: Partial<Record<"clean" | "scene" | "brand", string>>;
   /** Non-fatal note, e.g. created but price/variant failed. */
   warn?: string;
   /** CloudCart product id once created (or updated in place). */
@@ -196,6 +198,19 @@ export function rowHasContent(row: ReviewRow): boolean {
     !!row.imageUrls?.length ||
     !!(row.imageSlots && Object.keys(row.imageSlots).length)
   );
+}
+
+/** The generated images the operator wrote a problem note about, with the note
+ *  text. Drives the „проблеми" count/filter and the ledger chip. A note is only
+ *  counted when it has non-whitespace content. */
+export function flaggedImages(
+  row: ReviewRow,
+): { slot: "clean" | "scene" | "brand"; note: string }[] {
+  const notes = row.imageIssues;
+  if (!notes) return [];
+  return (["clean", "scene", "brand"] as const)
+    .filter((k) => notes[k]?.trim())
+    .map((k) => ({ slot: k, note: notes[k]!.trim() }));
 }
 
 /** The price/stock drift for a row already in the shop, or null when it isn't
