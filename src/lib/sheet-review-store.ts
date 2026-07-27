@@ -89,6 +89,11 @@ export type ReviewRow = {
    *  anyway; only set once the operator types their own. */
   seoDescription?: string;
   error?: string;
+  /** Operator-flagged problem to fix before this product is created, e.g.
+   *  "wrong-product" | "wrong-brand" | "bad-photo" | "wrong-price" | "other".
+   *  Set/cleared from the review drawer; shown in the ledger + a filter tab.
+   *  Free-form string so the option list can grow without a schema change. */
+  issue?: string | null;
   /** Non-fatal note, e.g. created but price/variant failed. */
   warn?: string;
   /** CloudCart product id once created (or updated in place). */

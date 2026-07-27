@@ -229,6 +229,9 @@ export function ReviewSheet({
   // „Запази за Фрина" dialog (operator side only): title + optional note, then
   // the saved batch id so the button can offer to open the queue.
   const [saveOpen, setSaveOpen] = React.useState(false);
+  // Show only rows flagged with a problem — a quick way to work the issues among
+  // hundreds of rows. Independent of the group filter above.
+  const [flaggedOnly, setFlaggedOnly] = React.useState(false);
 
   // Load once, on mount. A saved batch is seeded straight from the server prop
   // (no sessionStorage). Otherwise read the browser store, which isn't available
@@ -632,6 +635,9 @@ export function ReviewSheet({
   const errored = state.rows.filter((r) => r.status === "error").length;
   const remaining = total - created;
   const possibleDup = state.rows.filter((r) => r.duplicate && r.status !== "created").length;
+  const flaggedCount = state.rows.filter((r) => r.issue).length;
+  // A flag filter with nothing flagged is meaningless — fall back to showing all.
+  const showFlaggedOnly = flaggedOnly && flaggedCount > 0;
 
   // The drawer walks the still-unreviewed rows, so „3 от 12“ counts work left
   // rather than sheet position, and ‹ › skip everything already created.
@@ -666,14 +672,21 @@ export function ReviewSheet({
   type LedgerItem =
     | { kind: "header"; group: RowGroup; count: number }
     | { kind: "row"; row: ReviewRow; i: number };
-  const ledger: LedgerItem[] = hasGroups
-    ? visibleGroups.flatMap((g) => [
-        ...(showHeaders
-          ? [{ kind: "header" as const, group: g.group, count: g.items.length }]
-          : []),
-        ...g.items.map(({ row, i }) => ({ kind: "row" as const, row, i })),
-      ])
-    : state.rows.map((row, i) => ({ kind: "row" as const, row, i }));
+  const ledger: LedgerItem[] = showFlaggedOnly
+    ? // Flagged-only view cuts across the groups — a flat list of just the
+      // problems, so they can be worked in one pass regardless of pile.
+      state.rows
+        .map((row, i) => ({ row, i }))
+        .filter(({ row }) => row.issue)
+        .map(({ row, i }) => ({ kind: "row" as const, row, i }))
+    : hasGroups
+      ? visibleGroups.flatMap((g) => [
+          ...(showHeaders
+            ? [{ kind: "header" as const, group: g.group, count: g.items.length }]
+            : []),
+          ...g.items.map(({ row, i }) => ({ kind: "row" as const, row, i })),
+        ])
+      : state.rows.map((row, i) => ({ kind: "row" as const, row, i }));
 
   return (
     <div className="space-y-5">
@@ -688,6 +701,28 @@ export function ReviewSheet({
           {changed ? <Stat label="С промяна" value={changed} tone="warning" /> : null}
           {!inShop && possibleDup ? (
             <Stat label="Възм. дубликати" value={possibleDup} tone="warning" />
+          ) : null}
+          {flaggedCount ? (
+            <button
+              type="button"
+              onClick={() => setFlaggedOnly((v) => !v)}
+              aria-pressed={showFlaggedOnly}
+              title={showFlaggedOnly ? "Покажи всички" : "Покажи само с проблем"}
+              className={cn(
+                "flex items-center gap-1.5 rounded-lg border px-2.5 py-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass",
+                showFlaggedOnly
+                  ? "border-warning/50 bg-warning/10"
+                  : "border-transparent hover:bg-warning/10",
+              )}
+            >
+              <Icons.flag className="size-4 text-warning" />
+              <span className="display text-xl font-medium tabular-nums leading-none text-warning">
+                {flaggedCount}
+              </span>
+              <span className="text-[11px] uppercase tracking-[0.12em] text-warning">
+                {showFlaggedOnly ? "само проблеми" : "проблеми"}
+              </span>
+            </button>
           ) : null}
           <span className="hidden text-[12px] text-cream-faint sm:inline">· {state.fileName}</span>
         </div>
@@ -838,6 +873,14 @@ export function ReviewSheet({
                               </div>
                             );
                           })()}
+                          {row.issue ? (
+                            <span
+                              className="ml-2 inline-flex items-center gap-1 rounded bg-warning/15 px-1.5 py-0.5 text-[10px] font-medium text-warning"
+                              title={`Проблем: ${issueLabel(row.issue)}`}
+                            >
+                              <Icons.flag className="size-3 shrink-0" /> {issueLabel(row.issue)}
+                            </span>
+                          ) : null}
                         </div>
                       )}
                     </Td>
@@ -1507,6 +1550,9 @@ function ProductPanel({
         <span className="hidden sm:inline-flex">
           <StatusBadge status={row.status} />
         </span>
+        {/* Flag a problem (wrong product / brand / photo …) to fix before this
+            goes live. Saved on the row, shown in the ledger + summary. */}
+        <FlagControl issue={row.issue} onChange={(v) => onPatch({ issue: v })} disabled={creating} />
         <div className="flex items-center gap-1">
           <IconBtn label="Предишен продукт" onClick={onPrev} disabled={!onPrev || busy}>
             <Icons.chevronLeft className="size-4" />
@@ -2224,6 +2270,115 @@ function DuplicateCallout({
 /* ---------------------------------------------------------------------------
    Per-row image-generation panel
 --------------------------------------------------------------------------- */
+/* ---------------------------------------------------------------------------
+   Issue flagging — mark a product that needs fixing before it goes live.
+--------------------------------------------------------------------------- */
+const ISSUE_OPTIONS: { key: string; label: string }[] = [
+  { key: "wrong-product", label: "Грешен продукт" },
+  { key: "wrong-brand", label: "Грешна марка" },
+  { key: "bad-photo", label: "Лоша снимка" },
+  { key: "wrong-price", label: "Грешна цена" },
+  { key: "other", label: "Друго" },
+];
+
+function issueLabel(key: string | null | undefined): string | null {
+  if (!key) return null;
+  return ISSUE_OPTIONS.find((o) => o.key === key)?.label ?? "Проблем";
+}
+
+/** Header control to flag a product with a problem type (or clear it). A small
+ *  dropdown so it stays out of the way until needed; the choice is saved on the
+ *  row, so it survives closing the drawer and shows in the ledger. */
+function FlagControl({
+  issue,
+  onChange,
+  disabled,
+}: {
+  issue: string | null | undefined;
+  onChange: (issue: string | null) => void;
+  disabled?: boolean;
+}) {
+  const [open, setOpen] = React.useState(false);
+  const flagged = !!issue;
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => setOpen((o) => !o)}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title={flagged ? `Проблем: ${issueLabel(issue)}` : "Отбележи проблем"}
+        className={cn(
+          "inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass disabled:opacity-50",
+          flagged
+            ? "border-warning/50 bg-warning/10 font-medium text-warning"
+            : "border-line bg-surface text-cream-muted hover:border-cream-faint hover:text-cream",
+        )}
+      >
+        <Icons.flag className="size-3.5" />
+        <span className="hidden max-w-32 truncate sm:inline">{flagged ? issueLabel(issue) : "Флаг"}</span>
+      </button>
+      {open ? (
+        <>
+          {/* Click-away catcher (a button, so keyboard users can Esc/Tab past it). */}
+          <button
+            type="button"
+            aria-hidden
+            tabIndex={-1}
+            className="fixed inset-0 z-40 cursor-default"
+            onClick={() => setOpen(false)}
+          />
+          <div
+            role="menu"
+            className="absolute right-0 z-50 mt-1.5 w-52 overflow-hidden rounded-lg border border-line bg-surface p-1 shadow-[0_10px_30px_-12px_rgba(43,33,18,0.4)]"
+          >
+            <div className="px-2 py-1 text-[10px] uppercase tracking-[0.12em] text-cream-faint">
+              Отбележи проблем
+            </div>
+            {ISSUE_OPTIONS.map((o) => (
+              <button
+                key={o.key}
+                type="button"
+                role="menuitemradio"
+                aria-checked={issue === o.key}
+                onClick={() => {
+                  onChange(issue === o.key ? null : o.key);
+                  setOpen(false);
+                }}
+                className={cn(
+                  "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] transition-colors hover:bg-surface-2",
+                  issue === o.key ? "text-warning" : "text-cream",
+                )}
+              >
+                <span
+                  className={cn(
+                    "size-1.5 shrink-0 rounded-full",
+                    issue === o.key ? "bg-warning" : "bg-cream-faint/40",
+                  )}
+                />
+                {o.label}
+              </button>
+            ))}
+            {flagged ? (
+              <button
+                type="button"
+                onClick={() => {
+                  onChange(null);
+                  setOpen(false);
+                }}
+                className="mt-1 flex w-full items-center gap-2 border-t border-line px-2 py-1.5 text-left text-[12px] text-cream-faint transition-colors hover:bg-surface-2 hover:text-cream"
+              >
+                <Icons.x className="size-3" /> Премахни флага
+              </button>
+            ) : null}
+          </div>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
 const IMAGE_SLOTS: {
   key: "clean" | "scene" | "brand";
   label: string;
@@ -2290,12 +2445,14 @@ function ImagePanel({
                   title={`${s.label} — виж голяма`}
                   className={cn(
                     "group relative block w-full overflow-hidden rounded-lg border border-line bg-surface-2/40 transition-colors hover:border-brass",
-                    hero ? "aspect-[4/5]" : "aspect-square",
+                    "aspect-square",
                   )}
                 >
-                  {/* Remote Storage URLs — plain <img> avoids Next/Image domain config. */}
+                  {/* Remote Storage URLs — plain <img> avoids Next/Image domain config.
+                      object-contain (not cover) so the square slide is shown whole,
+                      never cropped. */}
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={u} alt={s.label} className="size-full object-cover" />
+                  <img src={u} alt={s.label} className="size-full bg-white object-contain" />
                   <span className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-1 bg-cream/70 py-1 text-[10px] text-ink opacity-0 transition-opacity group-hover:opacity-100">
                     <Icons.eye className="size-3" /> Виж
                   </span>
@@ -2304,7 +2461,7 @@ function ImagePanel({
                 <div
                   className={cn(
                     "flex w-full flex-col items-center justify-center gap-1.5 rounded-lg border bg-surface-2/30",
-                    hero ? "aspect-[4/5]" : "aspect-square",
+                    "aspect-square",
                     generating ? "border-line" : "border-dashed border-line-strong",
                   )}
                 >
