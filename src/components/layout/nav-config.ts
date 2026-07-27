@@ -2,7 +2,7 @@ import { Icons } from "@/components/ui/icons";
 import type { DictKey } from "@/lib/i18n";
 
 /** Keys into the live approval-queue counts (see getQueueCounts in pulse-metrics). */
-export type NavCountKey = "catalog" | "blog";
+export type NavCountKey = "catalog" | "reviewQueue" | "blog";
 export type NavCounts = Partial<Record<NavCountKey, number>>;
 
 export type NavItem = {
@@ -23,12 +23,30 @@ export type NavSection = {
   items: NavItem[];
 };
 
+/**
+ * The single active nav href for a pathname: the LONGEST matching item wins, so
+ * a nested route (/catalog/queue) lights up its own item instead of also
+ * highlighting the parent prefix (/catalog). "/" only matches exactly.
+ */
+export function activeNavHref(pathname: string, sections: NavSection[]): string | null {
+  let best: string | null = null;
+  for (const section of sections) {
+    for (const { href } of section.items) {
+      const match =
+        href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(href + "/");
+      if (match && (best === null || href.length > best.length)) best = href;
+    }
+  }
+  return best;
+}
+
 export const navSections: NavSection[] = [
   {
     labelKey: "nav.section.operations",
     items: [
       { href: "/", labelKey: "nav.pulse", icon: "gauge" },
       { href: "/catalog", labelKey: "nav.catalog", icon: "boxes", countKey: "catalog" },
+      { href: "/catalog/queue", labelKey: "nav.reviewQueue", icon: "inbox", countKey: "reviewQueue" },
       { href: "/competitors", labelKey: "nav.competitors", icon: "radar" },
     ],
   },

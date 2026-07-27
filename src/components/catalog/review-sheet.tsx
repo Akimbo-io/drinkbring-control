@@ -200,8 +200,21 @@ function CellInput({
 /* ---------------------------------------------------------------------------
    Main
 --------------------------------------------------------------------------- */
-export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
+export function ReviewSheet({
+  categories,
+  batchId,
+  initialState,
+}: {
+  categories: CcCategory[];
+  /** Set when this screen is a SAVED batch opened from /catalog/queue (Frina's
+   *  side). The working state then lives on the server, not sessionStorage: it's
+   *  seeded from `initialState` and every edit is saved back to the batch. */
+  batchId?: string;
+  /** The batch's stored ReviewState, passed from the server page. */
+  initialState?: ReviewState;
+}) {
   const router = useRouter();
+  const isBatch = !!batchId;
   // undefined = not loaded yet, null = nothing to review, object = loaded.
   const [state, setState] = React.useState<ReviewState | null | undefined>(undefined);
   const [pendingDelete, setPendingDelete] = React.useState<string | null>(null);
@@ -213,11 +226,23 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
   // Which group the ledger is filtered to, or "all". Lets the operator jump
   // straight to „с промяна" without scrolling past hundreds of new rows.
   const [groupFilter, setGroupFilter] = React.useState<RowGroup | "all">("all");
+  // „Запази за Фрина" dialog (operator side only): title + optional note, then
+  // the saved batch id so the button can offer to open the queue.
+  const [saveOpen, setSaveOpen] = React.useState(false);
 
-  // Load from the browser store once, on mount. sessionStorage isn't available
+  // Load once, on mount. A saved batch is seeded straight from the server prop
+  // (no sessionStorage). Otherwise read the browser store, which isn't available
   // during SSR, so this one-time read into state must happen post-mount (doing
   // it in a render/initializer would cause a hydration mismatch).
   React.useEffect(() => {
+    if (isBatch) {
+      const next = initialState ?? null;
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time seed from server prop
+      setState(next);
+      const firstPending = next?.rows.find((r) => r.status !== "created");
+      if (firstPending) setOpenId(firstPending.id);
+      return;
+    }
     const stored = readStored();
     let next: ReviewState | null = null;
     if (stored?.kind === "state") {
@@ -253,7 +278,6 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
         fileName: stored.fileName,
       };
     }
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time browser-store load, see comment above
     setState(next);
     // Open the first unreviewed product straight away — you land on this page to
     // work through the sheet, so the drawer is the destination, not a detour.
@@ -264,10 +288,24 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Persist on every change so a refresh restores the same view.
+  // Persist on every change so a refresh restores the same view. A saved batch
+  // writes back to the server (debounced, so a burst of edits is one request);
+  // the working copy on /catalog/review still uses sessionStorage.
   React.useEffect(() => {
-    if (state) saveState(state);
-  }, [state]);
+    if (!state) return;
+    if (!isBatch) {
+      saveState(state);
+      return;
+    }
+    const h = setTimeout(() => {
+      void fetch(`/api/catalog/review-batches/${batchId}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ state }),
+      }).catch(() => {});
+    }, 700);
+    return () => clearTimeout(h);
+  }, [state, isBatch, batchId]);
 
   const patchRow = React.useCallback((id: string, patch: Partial<ReviewRow>) => {
     setState((prev) =>
@@ -549,6 +587,11 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
   );
 
   const newFile = () => {
+    // A saved batch goes back to Frina's list; the working copy clears the store.
+    if (isBatch) {
+      router.push("/catalog/queue");
+      return;
+    }
     clearReview();
     router.push("/catalog");
   };
@@ -570,7 +613,15 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
           {state ? "Всички редове са обработени." : "Няма продукти за преглед."}
         </p>
         <Button variant="secondary" size="sm" className="mt-5" onClick={newFile}>
-          <Icons.upload /> Към качването
+          {isBatch ? (
+            <>
+              <Icons.chevronLeft /> Към списъка
+            </>
+          ) : (
+            <>
+              <Icons.upload /> Към качването
+            </>
+          )}
         </Button>
       </div>
     );
@@ -647,9 +698,20 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
               style={{ width: `${Math.round((created / total) * 100)}%` }}
             />
           </div>
-          <Button variant="secondary" size="sm" onClick={newFile}>
-            <Icons.upload /> Качи нов файл
-          </Button>
+          {isBatch ? (
+            <Button variant="secondary" size="sm" onClick={newFile}>
+              <Icons.chevronLeft /> Към списъка
+            </Button>
+          ) : (
+            <>
+              <Button variant="primary" size="sm" onClick={() => setSaveOpen(true)}>
+                <Icons.inbox /> Запази за Фрина
+              </Button>
+              <Button variant="secondary" size="sm" onClick={newFile}>
+                <Icons.upload /> Качи нов файл
+              </Button>
+            </>
+          )}
         </div>
       </div>
 
@@ -898,7 +960,140 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
           />
         ) : null}
       </ReviewDialog>
+
+      {/* „Запази за Фрина" — persist this prepared batch to the server so Frina
+          can open and approve it later from /catalog/queue. */}
+      {saveOpen && state ? (
+        <SaveForFrinaDialog state={state} onClose={() => setSaveOpen(false)} />
+      ) : null}
     </div>
+  );
+}
+
+/**
+ * „Запази за Фрина" — writes the whole prepared review to the server as a batch.
+ * Nothing is pushed to CloudCart; this is the hand-off so Frina can open the same
+ * screen later and approve. The working sessionStorage copy is left intact, so
+ * the operator can keep editing or push some rows directly afterwards.
+ */
+function SaveForFrinaDialog({
+  state,
+  onClose,
+}: {
+  state: ReviewState;
+  onClose: () => void;
+}) {
+  const router = useRouter();
+  const [title, setTitle] = React.useState(state.fileName || "Партида за одобрение");
+  const [note, setNote] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const [savedId, setSavedId] = React.useState<string | null>(null);
+
+  const total = state.rows.length;
+
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/catalog/review-batches", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ title: title.trim(), note: note.trim() || null, state }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { id?: string; error?: string };
+      if (!res.ok || !data.id) throw new Error(data.error || `HTTP ${res.status}`);
+      setSavedId(data.id);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <ReviewDialog
+      open
+      onClose={onClose}
+      label="Запази за Фрина"
+      className="w-[min(30rem,94vw)]"
+    >
+      <div className="space-y-4 p-5">
+        <div className="flex items-start gap-2.5">
+          <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-brass/10 text-brass">
+            <Icons.inbox className="size-4" />
+          </span>
+          <div className="min-w-0">
+            <h2 className="display text-[15px] font-semibold text-cream">Запази за Фрина</h2>
+            <p className="mt-0.5 text-[12px] text-cream-faint">
+              {total} {total === 1 ? "продукт" : "продукта"} — Фрина ги отваря от „За одобрение“ и
+              ги качва, когато е готова. Нищо не се качва в магазина сега.
+            </p>
+          </div>
+        </div>
+
+        {savedId ? (
+          <div className="space-y-3">
+            <div className="flex items-center gap-2 rounded-lg border border-success/40 bg-success/10 px-3 py-2.5 text-[13px] text-success">
+              <Icons.check className="size-4 shrink-0" />
+              Запазено. Фрина вече може да го отвори.
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button variant="ghost" size="sm" onClick={onClose}>
+                Продължи тук
+              </Button>
+              <Button variant="primary" size="sm" onClick={() => router.push("/catalog/queue")}>
+                <Icons.inbox /> Виж списъка
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <label className="block space-y-1.5">
+              <span className="text-[11px] font-medium uppercase tracking-[0.12em] text-cream-faint">
+                Заглавие
+              </span>
+              <input
+                value={title}
+                disabled={busy}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="Партида за одобрение"
+                className={cn(FIELD_BASE, "text-base sm:text-[13px]")}
+              />
+            </label>
+            <label className="block space-y-1.5">
+              <span className="text-[11px] font-medium uppercase tracking-[0.12em] text-cream-faint">
+                Бележка към Фрина <span className="text-cream-faint/70">(по избор)</span>
+              </span>
+              <Textarea
+                value={note}
+                disabled={busy}
+                onChange={(e) => setNote(e.target.value)}
+                rows={2}
+                placeholder="напр. вината са проверени, качи ги"
+                className="text-base sm:text-[13px]"
+              />
+            </label>
+
+            {error ? (
+              <p className="flex items-start gap-1.5 text-[12px] text-danger">
+                <Icons.alert className="mt-px size-3.5 shrink-0" /> {error}
+              </p>
+            ) : null}
+
+            <div className="flex justify-end gap-2 pt-1">
+              <Button variant="ghost" size="sm" onClick={onClose} disabled={busy}>
+                Отказ
+              </Button>
+              <Button variant="primary" size="sm" onClick={save} disabled={busy || !title.trim()}>
+                {busy ? <Icons.loader className="size-3.5 animate-spin" /> : <Icons.inbox />}
+                Запази
+              </Button>
+            </div>
+          </>
+        )}
+      </div>
+    </ReviewDialog>
   );
 }
 
