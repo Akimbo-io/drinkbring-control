@@ -322,20 +322,33 @@ function analyzeLogo(logo: import("@napi-rs/canvas").Image): LogoAnalysis {
     return { sx, sy, sw, sh, onWhite: opaque > 0 && inkLumSum / opaque <= 140 };
   }
 
-  // Opaque file: REFUSED, whatever colour it is.
+  // Opaque file. Distinguish two cases that used to be lumped together and
+  // blanket-refused:
   //
-  // A logo a producer actually publishes has an alpha channel — that is what
-  // makes it droppable onto any background, which is the entire point of the
-  // file. An opaque rectangle is therefore not a logo, it is a PICTURE of one:
-  // a crop off a website, a photo of a label, a flattened export. Those carry a
-  // background we did not choose, and every attempt to guess what to do with it
-  // fails on some file. Tagaro was a white margin around a black card holding a
-  // white label, and it shipped as a small box marooned on a black square.
+  //   (a) a real logo PRINTED ON WHITE — the crisp „Belvédere Vodka" wordmark,
+  //       a flat PNG/JPEG on a white field. This is fine: dropped on our white
+  //       plate the background blends invisibly, and we get the real logo for
+  //       free instead of paying gpt-image-2 to approximate it.
+  //   (b) a "picture of a logo" carrying a COLOURED/DARK background nobody chose
+  //       — Tagaro was a white outer margin around a BLACK card holding a white
+  //       label, and it shipped as a small box marooned on a black square.
   //
-  // Guessing was the mistake, not the guess. gpt-image-2 redraws the real mark
-  // centred on clean white every time, and the brand cache means each brand
-  // pays for that exactly once, so consistency is the cheaper option too.
-  return { sx, sy, sw, sh, onWhite: false };
+  // Checking the outer border alone can't tell them apart: Tagaro's outer margin
+  // is white too. What separates them is what fills the CROP — a wordmark on
+  // white is mostly white pixels with a minority of ink; a coloured card is
+  // mostly non-white. So measure the near-white fraction inside the crop and only
+  // accept a clearly white-background logo. Everything else still falls to the AI
+  // path, which redraws the real mark centred on clean white.
+  let whitePx = 0;
+  let cropPx = 0;
+  for (let y = sy; y < sy + sh; y++) {
+    for (let x = sx; x < sx + sw; x++) {
+      const i = at(x, y);
+      cropPx++;
+      if (data[i + 3] >= 250 && lumRGB(data[i], data[i + 1], data[i + 2]) >= 240) whitePx++;
+    }
+  }
+  return { sx, sy, sw, sh, onWhite: cropPx > 0 && whitePx / cropPx >= 0.55 };
 }
 
 /**
@@ -546,16 +559,20 @@ function sniffMime(buf: Buffer): string {
  * especially) returns junk for obscure brands — a movie poster came back for
  * "Domaine Guillaman". Ask gpt-4o-mini whether it's actually a logo/wordmark and
  * not a poster, photo, chart, or a clearly different company. Rejecting sends the
- * slide to the typographic brand card instead. Falls open (returns true) only
- * when there is NO gate — no OPENAI_API_KEY — or for a non-raster SVG (usually a
- * genuine vector logo), so a real logo is never blocked. A configured gate that
- * ERRORS falls closed: a silently-disabled check is how an unrelated bottle photo
- * became the Марка slide, and the typographic card is always a correct fallback.
- * ~$0.001 / ~1-2s.
+ * slide to the typographic brand card instead.
+ *
+ * FAILS CLOSED with no gate (no OPENAI_API_KEY): an un-vetted scraped image is
+ * exactly how an Xbox logo got cached as „Belvedere" — the search returns a wrong
+ * image and, with the gate disabled, nothing catches it before it's written to
+ * the per-brand cache and shown on every product of that brand. A keyless env
+ * (e.g. a preview deploy where OPENAI_API_KEY is Production-scoped) therefore
+ * gets the typographic card, which is always correct. Only a non-raster SVG still
+ * passes ungated — it's usually a genuine vector logo and vision can't read it
+ * anyway. A configured gate that ERRORS also falls closed. ~$0.001 / ~1-2s.
  */
 async function isUsableLogo(buf: Buffer, brand: string): Promise<boolean> {
   const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) return true;
+  if (!apiKey) return false;
   const mime = sniffMime(buf);
   if (mime !== "image/png" && mime !== "image/jpeg" && mime !== "image/webp" && mime !== "image/gif") {
     return true; // SVG/unknown — pass through (typically a real vector logo)
