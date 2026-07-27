@@ -46,6 +46,7 @@ create index if not exists catalog_review_batches_created_idx
 create or replace function public.catalog_review_batch_counts()
 returns trigger
 language plpgsql
+set search_path = public
 as $$
 declare
   v_total int;
