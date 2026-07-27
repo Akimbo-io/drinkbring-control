@@ -363,22 +363,30 @@ export async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null>
   // back to whatever dark pixel it happened to contain and shredding the bottle
   // into vertical stripes.
   //
-  // CUTOUTS ARE EXEMPT. A baked-in ground shadow is a WHITE-BACKGROUND studio
-  // artefact; an alpha cutout already had its background (and any shadow) removed,
-  // so the pale rows below the last dark ink are not a shadow — they are the
-  // product. A FROSTED bottle (Belvedere: clear glass below the label, opaque at
-  // ~L240 but carrying no dark ink) was read as one long shadow and trimmed off
-  // at the label, shipping a bottle chopped in half. The comment above used to
-  // claim a cutout "is a no-op here"; it is not, so gate it out explicitly.
-  if (!cutout) {
+  // WHAT COUNTS AS A SHADOW: the pale tail below the last DARK ink must be SHORT.
+  // The whole trim rests on "dark = the bottle, pale-below = shadow", but that is
+  // false for a FROSTED bottle whose darkest artwork sits mid-label with lighter
+  // print and clear glass below it — Grey Goose (goose crest at ~60%, then „GREY
+  // GOOSE VODKA … FRANCE" in light grey down to the base) and Belvedere (building
+  // at ~62%, then frosted „VODKA … POLAND" to the base) both read their entire
+  // lower third as one long shadow and got chopped in half at the label.
+  //
+  // A real cast shadow is a short tail (~5% of the bottle: Le Contesse was 62px
+  // under a 1381px object). A frosted lower body is a tall one (~30%). So gate the
+  // trim on the tail being shadow-sized; a tall tail is the product, left alone.
+  // This subsumes the earlier "cutouts are exempt" rule (a frosted cutout has the
+  // same tall tail) while still trimming genuine shadows on white-bg photos.
+  {
     const CUT = 0.3; // fraction of the way from the product's darkest ink to the key
     const rowMin = new Float32Array(h).fill(255);
     let inkFloor = 255;
     let lastY = -1;
+    let firstY = -1;
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
         const i = (y * w + x) * 4;
         if (d[i + 3] <= 12) continue;
+        if (firstY < 0) firstY = y;
         lastY = y;
         const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
         if (lum < rowMin[y]) rowMin[y] = lum;
@@ -388,15 +396,21 @@ export async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null>
     const cut = inkFloor + CUT * (thr - inkFloor);
     let contact = lastY;
     while (contact > 0 && rowMin[contact] > cut) contact--;
-    const band = 2 * (lastY - contact);
-    for (let x = 0; x < w; x++) {
-      let colContact = contact;
-      for (let y = contact; band > 0 && y > contact - band && y >= 0; y--) {
-        const i = (y * w + x) * 4;
-        if (d[i + 3] <= 12) continue;
-        if (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2] <= cut) { colContact = y; break; }
+    const tail = lastY - contact;
+    const objH = Math.max(1, lastY - firstY);
+    // Only a short tail is a shadow. A tall one is the bottle's own frosted /
+    // lightly-printed lower body — trimming it amputates the bottle.
+    if (tail > 0 && tail <= objH * 0.18) {
+      const band = 2 * tail;
+      for (let x = 0; x < w; x++) {
+        let colContact = contact;
+        for (let y = contact; y > contact - band && y >= 0; y--) {
+          const i = (y * w + x) * 4;
+          if (d[i + 3] <= 12) continue;
+          if (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2] <= cut) { colContact = y; break; }
+        }
+        for (let y = colContact + 1; y < h; y++) d[(y * w + x) * 4 + 3] = 0;
       }
-      for (let y = colContact + 1; y < h; y++) d[(y * w + x) * 4 + 3] = 0;
     }
   }
 
