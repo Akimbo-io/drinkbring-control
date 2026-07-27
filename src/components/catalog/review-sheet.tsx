@@ -957,6 +957,9 @@ export function ReviewSheet({
             awaitingDupConfirm={dupConfirmId === openRow.id}
             onCancelDupConfirm={() => setDupConfirmId(null)}
             onClose={() => setOpenId(null)}
+            onSaveForFrina={
+              isBatch ? undefined : () => { setOpenId(null); setSaveOpen(true); }
+            }
           />
         ) : null}
       </ReviewDialog>
@@ -1440,6 +1443,7 @@ function ProductPanel({
   awaitingDupConfirm,
   onCancelDupConfirm,
   onClose,
+  onSaveForFrina,
 }: {
   row: ReviewRow;
   categories: CcCategory[];
@@ -1460,6 +1464,9 @@ function ProductPanel({
   awaitingDupConfirm: boolean;
   onCancelDupConfirm: () => void;
   onClose: () => void;
+  /** Operator side only: save the whole prepared batch for Frina (closes this
+   *  panel and opens the save dialog). Absent when reviewing a saved batch. */
+  onSaveForFrina?: () => void;
 }) {
   const describing = row.status === "describing";
   const creating = row.status === "creating";
@@ -1727,6 +1734,14 @@ function ProductPanel({
 
       {/* Footer — pinned, so „Потвърди и създай“ never scrolls out of reach. */}
       <div className="flex shrink-0 flex-wrap items-center gap-3 border-t border-line bg-surface px-4 py-3 sm:px-5">
+        {/* Batch-level hand-off, reachable from inside the panel (the top-bar
+            button is hidden behind this drawer while it's open). Closes the
+            panel and opens the save dialog. Operator side only. */}
+        {onSaveForFrina && !awaitingDupConfirm ? (
+          <Button variant="outline" size="sm" onClick={onSaveForFrina} disabled={busy}>
+            <Icons.inbox className="size-3.5" /> Запази за Фрина
+          </Button>
+        ) : null}
         {row.status === "error" && hasDesc && row.error ? (
           <p className="flex items-start gap-1.5 text-[12px] text-danger">
             <Icons.alert className="mt-px size-3.5 shrink-0" /> {row.error}
