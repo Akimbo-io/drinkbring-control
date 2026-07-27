@@ -454,6 +454,16 @@ const UNUSABLE_HOSTS = [
   "istockphoto.com", "gettyimages.com", "123rf.com", "depositphotos.com",
   "stock.adobe.com", "vectorstock.com", "canstockphoto.com",
   "cgtrader.com", "turbosquid.com", "sketchfab.com",
+  // Our OWN storefront CDN + shop — its product images are already stamped with
+  // the DrinkBring badge, so re-composing one bakes a SECOND badge onto the slide.
+  "cdncloudcart.com", "drinkbring.com",
+  // Adobe-Stock CDN — same watermarked-comp problem as stock.adobe.com, and the
+  // "bottle" is often a generic stand-in, not the real product.
+  "ftcdn.net",
+  // Community clip-art PNG farms: user-uploaded cutouts, usually low-res, often
+  // with a faint checkerboard/grey frame baked in, and no usage licence.
+  "kindpng.com", "nicepng.com", "pngwing.com", "pngegg.com", "pngitem.com",
+  "seekpng.com", "favpng.com", "cleanpng.com", "pngkey.com", "pngfind.com",
 ];
 
 export function isUnusableSource(url: string): boolean {
@@ -561,7 +571,7 @@ async function isProductPhoto(
       ? "wine bottle"
       : cat.includes("бира") || cat.includes("beer")
         ? "beer bottle or can"
-        : "bottle, can or boxed drink";
+        : "bottle or can";
   const dataUrl = `data:${contentType};base64,${buf.toString("base64")}`;
   try {
     const res = await fetch("https://api.openai.com/v1/chat/completions", {
@@ -578,12 +588,14 @@ async function isProductPhoto(
               {
                 type: "text",
                 text:
-                  `Candidate product photo for the alcoholic drink "${productName}". ` +
-                  `Answer "yes" ONLY if this is a real photograph of a single ${kind} ` +
-                  `(the actual product, or a close bottle/can/box), usable as an e-commerce product shot. ` +
-                  `Answer "no" if it is instead an illustration, drawing, anime/manga/cartoon or other artwork, ` +
-                  `a poster or print, a toy/LEGO/figurine, a grid or group of many different items, ` +
-                  `a person or face as the subject, a meme, a screenshot, or anything not clearly a single drink product. ` +
+                  `Candidate e-commerce product photo for the alcoholic drink "${productName}". ` +
+                  `Answer "yes" ONLY if the image shows a SINGLE bare ${kind} standing alone as the clear subject, ` +
+                  `on a plain white or transparent background, with nothing else significant in frame. ` +
+                  `Answer "no" if it instead shows: a gift box, carton, tin, tube or presentation case (even with a bottle beside it); ` +
+                  `two or more bottles; the bottle together with glasses, a cocktail, fruit or other props; ` +
+                  `an illustration, drawing, anime/cartoon or other artwork; a poster, print or label sheet; ` +
+                  `a toy/LEGO/figurine; a grid or group of many items; a person or face as the subject; ` +
+                  `a meme or screenshot; or anything that is not one clean single-bottle product shot. ` +
                   `Reply with ONLY "yes" or "no".`,
               },
               { type: "image_url", image_url: { url: dataUrl, detail: "low" } },
@@ -626,7 +638,12 @@ export async function findProductSourceImage(
   if (!name) return null;
   const query = sourceSearchQuery(name, category);
 
-  const PER_ENGINE = 6; // vision checks per engine — bounds cost (~$0.001 each)
+  // Vision checks per engine — bounds cost (~$0.001 each). Overridable because a
+  // brand that ships in a box (Dalmore, Singleton, Flor de Cana 20…) puts several
+  // high-res box shots at the top of the ranking; with the strict single-bottle
+  // gate those all get rejected, and a small budget is exhausted before the gate
+  // ever reaches the bare-bottle shot sitting lower down.
+  const PER_ENGINE = Number(process.env.CATALOG_SOURCE_GATE_BUDGET ?? "6");
   // Downloads are free, so cast wider than the gate budget and let the ranking
   // decide which of them is worth a paid check.
   const FETCH_PER_ENGINE = 20;

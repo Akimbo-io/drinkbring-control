@@ -1,0 +1,97 @@
+/**
+ * "No-key" studio compose for product shots that ALREADY sit on a white or
+ * transparent background (which is nearly every e-commerce PNG). Unlike
+ * composeCleanStudio (which flood-fills the background out and so EATS clear
+ * glass), this keeps the pixels untouched: find the bottle's bounding box,
+ * scale to the locked studio geometry, drop it on a white plate, add a short
+ * contact mirror, stamp the badge. Works for clear glass AND opaque bottles.
+ *
+ * Geometry is read from the same CATALOG_STUDIO_* env vars as catalog-images,
+ * so the two stay in lockstep.
+ */
+import fs from "node:fs";
+import { createCanvas, loadImage, type Image } from "@napi-rs/canvas";
+import { sanitizePngForCanvas } from "./png-sanitize";
+import { looksLikeCheckerboard, stripCheckerboard } from "./brand-logo";
+import { drawBadge } from "./badge";
+
+const SIZE = 1254;
+const MAXW = Number(process.env.CATALOG_STUDIO_MAXW ?? "0.70");
+const TOP = Number(process.env.CATALOG_STUDIO_TOP ?? "0.16");
+const BASE = Number(process.env.CATALOG_STUDIO_BASE ?? "0.80");
+const BADGE_DODGE = process.env.CATALOG_STUDIO_BADGE_DODGE === "1"; // default OFF → pinned bottom-right
+const LOGO = "public/brand/drinkbring-logo.png";
+
+/** Compose a studio slide from a white-bg source. Returns null if no bottle found. */
+export async function composeStudioNoKey(srcBuf: Buffer): Promise<Buffer | null> {
+  let src: Image = await loadImage(sanitizePngForCanvas(srcBuf));
+  // Fake-transparent PNG (checkerboard baked in) → key the checker back out.
+  if (looksLikeCheckerboard(src)) src = await loadImage(stripCheckerboard(src));
+  const w = src.width, h = src.height;
+  if (w < 150 || h < 150) return null;
+
+  const off = createCanvas(w, h);
+  const octx = off.getContext("2d");
+  octx.drawImage(src, 0, 0);
+  const d = octx.getImageData(0, 0, w, h).data;
+  // content = opaque AND (not near-white OR coloured)
+  let minX = w, minY = h, maxX = -1, maxY = -1;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = (y * w + x) * 4;
+    if (d[i + 3] < 24) continue;
+    const r = d[i], g = d[i + 1], b = d[i + 2];
+    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+    const chroma = Math.max(r, g, b) - Math.min(r, g, b);
+    if (lum >= 248 && chroma <= 12) continue; // near-white background
+    if (x < minX) minX = x; if (x > maxX) maxX = x;
+    if (y < minY) minY = y; if (y > maxY) maxY = y;
+  }
+  if (maxX < 0) return null;
+  // True glass base: lowest row that is still SOLID bottle, not the faint
+  // shadow puddle below it. Scan up from maxY until a row has a real band of
+  // clearly-non-white pixels. This is the line the mirror must touch — using
+  // the padded/shadowed bottom instead leaves a visible gap in the reflection.
+  const span = maxX - minX + 1;
+  let baseY = maxY;
+  for (let y = maxY; y >= minY; y--) {
+    let cnt = 0;
+    for (let x = minX; x <= maxX; x++) {
+      const i = (y * w + x) * 4;
+      if (d[i + 3] < 24) continue;
+      const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+      if (lum < 235) cnt++; // clearly non-white → real bottle, not faint shadow
+    }
+    if (cnt >= 0.12 * span) { baseY = y; break; }
+  }
+  const pad = Math.round(Math.min(w, h) * 0.01);
+  const sx = Math.max(0, minX - pad), sy = Math.max(0, minY - pad); // pad top + sides
+  const bw = Math.min(w - sx, maxX - minX + 1 + 2 * pad);
+  const bh = baseY - sy + 1; // NO bottom pad: crop ends exactly on the glass base
+
+  const cv = createCanvas(SIZE, SIZE);
+  const ctx = cv.getContext("2d");
+  ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, SIZE, SIZE);
+  const sc = Math.min((SIZE * MAXW) / bw, (SIZE * (BASE - TOP)) / bh);
+  const tw = bw * sc, th = bh * sc;
+  const px = (SIZE - tw) / 2, py = SIZE * BASE - th;
+  const contactY = py + th;
+
+  // Contact mirror — short, soft reflection so clear bottles match the opaque
+  // studio slides: reflect the crop below the contact line, fade with white.
+  ctx.save();
+  ctx.translate(0, contactY);
+  ctx.scale(1, -1);
+  ctx.drawImage(src, sx, sy, bw, bh, px, -th, tw, th);
+  ctx.restore();
+  const grad = ctx.createLinearGradient(0, contactY, 0, contactY + th);
+  grad.addColorStop(0, "rgba(255,255,255,0.5)");
+  grad.addColorStop(0.16, "rgba(255,255,255,1)");
+  grad.addColorStop(1, "rgba(255,255,255,1)");
+  ctx.fillStyle = grad;
+  ctx.fillRect(px - 30, contactY, tw + 60, th);
+
+  // Upright bottle, crisp, on top.
+  ctx.drawImage(src, sx, sy, bw, bh, px, py, tw, th);
+  if (fs.existsSync(LOGO)) drawBadge(ctx, await loadImage(LOGO), SIZE, SIZE, { avoidBusyCorner: BADGE_DODGE });
+  return cv.toBuffer("image/png");
+}

@@ -360,7 +360,7 @@ function analyzeLogo(logo: import("@napi-rs/canvas").Image): LogoAnalysis {
  * clean white-background logo both pass: the checkerboard signature is "opaque
  * AND lots of BOTH neutral white AND neutral mid-grey", which neither has.
  */
-function looksLikeCheckerboard(logo: import("@napi-rs/canvas").Image): boolean {
+export function looksLikeCheckerboard(logo: import("@napi-rs/canvas").Image): boolean {
   const w = logo.width;
   const h = logo.height;
   if (!w || !h) return false;
@@ -415,7 +415,7 @@ function looksLikeCheckerboard(logo: import("@napi-rs/canvas").Image): boolean {
  * also fills the enclosed counters of B, O, A, P, R, which a border flood can
  * never reach.
  */
-function stripCheckerboard(logo: import("@napi-rs/canvas").Image): Buffer {
+export function stripCheckerboard(logo: import("@napi-rs/canvas").Image): Buffer {
   const w = logo.width;
   const h = logo.height;
   const c = createCanvas(w, h);

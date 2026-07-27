@@ -109,6 +109,11 @@ const STUDIO_BASE = Math.min(0.999, num(process.env.CATALOG_STUDIO_BASE, 0.89));
 /** Widest the product may go, as a fraction of the frame. Only bites on squat
  *  products; a normal bottle is height-limited by the guides above. */
 const STUDIO_MAXW = Math.min(0.99, num(process.env.CATALOG_STUDIO_MAXW, 0.86));
+/** Badge dodges to bottom-left on a wide/off-centre bottle (PR #80, to avoid the
+ *  mark landing ON the glass). Set CATALOG_STUDIO_BADGE_DODGE=0 to pin it
+ *  bottom-right — safe once the bottle is small enough to clear that corner, and
+ *  Frina prefers a consistent right corner to the mark hopping sides. */
+const STUDIO_BADGE_DODGE = process.env.CATALOG_STUDIO_BADGE_DODGE !== "0";
 /** Opacity where the reflection meets the bottle. */
 const STUDIO_REFL_OP = Math.min(1, num(process.env.CATALOG_STUDIO_REFL_OP, 0.55));
 /** How fast it dies away, as a fraction of the bottle's height: the reflection
@@ -669,7 +674,7 @@ export async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null>
   // moves it to bottom-left when that corner is decisively calmer (a centred
   // narrow bottle leaves both corners white, so it stays bottom-right as before).
   if (fs.existsSync(LOGO_PATH)) {
-    drawBadge(ctx, await loadImage(LOGO_PATH), SIZE, SIZE, { avoidBusyCorner: true });
+    drawBadge(ctx, await loadImage(LOGO_PATH), SIZE, SIZE, { avoidBusyCorner: STUDIO_BADGE_DODGE });
   }
   return canvas.toBuffer("image/png");
 }
