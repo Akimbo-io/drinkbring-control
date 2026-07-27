@@ -114,6 +114,43 @@ function SectionHeaderRow({
   );
 }
 
+/** One switchable pill in the group filter bar. Real button (keyboard + SR),
+ *  ≥44px hit height, active state carried by border+background+weight, not the
+ *  dot colour alone. */
+function GroupTab({
+  label,
+  count,
+  dot,
+  active,
+  onClick,
+}: {
+  label: string;
+  count: number;
+  /** Tailwind bg-* class for the group's colour dot; omitted on „Всички". */
+  dot?: string;
+  active: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={active}
+      onClick={onClick}
+      className={cn(
+        "inline-flex min-h-11 items-center gap-1.5 rounded-lg border px-3 text-[12.5px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass",
+        active
+          ? "border-brass/50 bg-brass/10 font-semibold text-cream"
+          : "border-line bg-surface text-cream-muted hover:border-cream-faint hover:bg-surface-2 hover:text-cream",
+      )}
+    >
+      {dot ? <span className={cn("size-2 shrink-0 rounded-full", dot)} /> : null}
+      <span className="whitespace-nowrap">{label}</span>
+      <span className="tabular-nums text-[11px] text-cream-faint">{count}</span>
+    </button>
+  );
+}
+
 /* ---------------------------------------------------------------------------
    Inline editable cell
 --------------------------------------------------------------------------- */
@@ -173,6 +210,9 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
   const [openId, setOpenId] = React.useState<string | null>(null);
   // Row awaiting a "create anyway?" confirm because it looks like a duplicate.
   const [dupConfirmId, setDupConfirmId] = React.useState<string | null>(null);
+  // Which group the ledger is filtered to, or "all". Lets the operator jump
+  // straight to „с промяна" without scrolling past hundreds of new rows.
+  const [groupFilter, setGroupFilter] = React.useState<RowGroup | "all">("all");
 
   // Load from the browser store once, on mount. sessionStorage isn't available
   // during SSR, so this one-time read into state must happen post-mount (doing
@@ -559,13 +599,27 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
       .map((row, i) => ({ row, i }))
       .filter(({ row }) => rowGroup(row) === group),
   })).filter((g) => g.items.length > 0);
-  const showHeaders = grouped.length > 1;
+  const hasGroups = grouped.length > 1;
+  // The active filter only means something while there's more than one group.
+  // If the group the operator picked empties out (last row created), fall back
+  // to „all" so the ledger never renders blank under an orphaned tab.
+  const activeFilter =
+    hasGroups && groupFilter !== "all" && grouped.some((g) => g.group === groupFilter)
+      ? groupFilter
+      : "all";
+  const visibleGroups =
+    activeFilter === "all" ? grouped : grouped.filter((g) => g.group === activeFilter);
+  // Headers label each pile when several are shown at once; with a single group
+  // on screen (filtered, or only one pile exists) the tab already names it.
+  const showHeaders = activeFilter === "all" && hasGroups;
   type LedgerItem =
     | { kind: "header"; group: RowGroup; count: number }
     | { kind: "row"; row: ReviewRow; i: number };
-  const ledger: LedgerItem[] = showHeaders
-    ? grouped.flatMap((g) => [
-        { kind: "header" as const, group: g.group, count: g.items.length },
+  const ledger: LedgerItem[] = hasGroups
+    ? visibleGroups.flatMap((g) => [
+        ...(showHeaders
+          ? [{ kind: "header" as const, group: g.group, count: g.items.length }]
+          : []),
         ...g.items.map(({ row, i }) => ({ kind: "row" as const, row, i })),
       ])
     : state.rows.map((row, i) => ({ kind: "row" as const, row, i }));
@@ -598,6 +652,34 @@ export function ReviewSheet({ categories }: { categories: CcCategory[] }) {
           </Button>
         </div>
       </div>
+
+      {/* Group filter — jump straight to a pile instead of scrolling. Sticky so
+          it stays reachable down a long sheet. Only shown when there's more than
+          one pile to switch between. */}
+      {hasGroups ? (
+        <div
+          role="tablist"
+          aria-label="Филтър по група"
+          className="sticky top-2 z-20 -mx-1 flex flex-wrap gap-1.5 rounded-xl border border-line card-varnish px-2 py-2"
+        >
+          <GroupTab
+            label="Всички"
+            count={total}
+            active={activeFilter === "all"}
+            onClick={() => setGroupFilter("all")}
+          />
+          {grouped.map((g) => (
+            <GroupTab
+              key={g.group}
+              label={GROUP_META[g.group].title}
+              count={g.items.length}
+              dot={GROUP_META[g.group].dot}
+              active={activeFilter === g.group}
+              onClick={() => setGroupFilter(g.group)}
+            />
+          ))}
+        </div>
+      ) : null}
 
       {/* The ledger */}
       <div className="rounded-xl border border-line card-varnish overflow-hidden">
