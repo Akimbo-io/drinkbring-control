@@ -22,6 +22,7 @@ import {
   rowGroup,
   rowDrift,
   rowHasContent,
+  flaggedImages,
   type ReviewRow,
   type ReviewState,
   type RowStatus,
@@ -635,7 +636,7 @@ export function ReviewSheet({
   const errored = state.rows.filter((r) => r.status === "error").length;
   const remaining = total - created;
   const possibleDup = state.rows.filter((r) => r.duplicate && r.status !== "created").length;
-  const flaggedCount = state.rows.filter((r) => r.issue).length;
+  const flaggedCount = state.rows.filter((r) => flaggedImages(r).length).length;
   // A flag filter with nothing flagged is meaningless — fall back to showing all.
   const showFlaggedOnly = flaggedOnly && flaggedCount > 0;
 
@@ -677,7 +678,7 @@ export function ReviewSheet({
       // problems, so they can be worked in one pass regardless of pile.
       state.rows
         .map((row, i) => ({ row, i }))
-        .filter(({ row }) => row.issue)
+        .filter(({ row }) => flaggedImages(row).length)
         .map(({ row, i }) => ({ kind: "row" as const, row, i }))
     : hasGroups
       ? visibleGroups.flatMap((g) => [
@@ -873,14 +874,26 @@ export function ReviewSheet({
                               </div>
                             );
                           })()}
-                          {row.issue ? (
-                            <span
-                              className="ml-2 inline-flex items-center gap-1 rounded bg-warning/15 px-1.5 py-0.5 text-[10px] font-medium text-warning"
-                              title={`Проблем: ${issueLabel(row.issue)}`}
-                            >
-                              <Icons.flag className="size-3 shrink-0" /> {issueLabel(row.issue)}
-                            </span>
-                          ) : null}
+                          {(() => {
+                            const flags = flaggedImages(row);
+                            if (!flags.length) return null;
+                            const detail = flags
+                              .map((f) => `${SLOT_LABELS[f.slot]}: ${f.note}`)
+                              .join("\n");
+                            return (
+                              <span
+                                className="ml-2 inline-flex max-w-[18rem] items-center gap-1 rounded bg-warning/15 px-1.5 py-0.5 text-[10px] font-medium text-warning"
+                                title={detail}
+                              >
+                                <Icons.flag className="size-3 shrink-0" />
+                                <span className="truncate">
+                                  {flags.length === 1
+                                    ? `${SLOT_LABELS[flags[0].slot]}: ${flags[0].note}`
+                                    : `${flags.length} проблема по снимките`}
+                                </span>
+                              </span>
+                            );
+                          })()}
                         </div>
                       )}
                     </Td>
@@ -1550,9 +1563,6 @@ function ProductPanel({
         <span className="hidden sm:inline-flex">
           <StatusBadge status={row.status} />
         </span>
-        {/* Flag a problem (wrong product / brand / photo …) to fix before this
-            goes live. Saved on the row, shown in the ledger + summary. */}
-        <FlagControl issue={row.issue} onChange={(v) => onPatch({ issue: v })} disabled={creating} />
         <div className="flex items-center gap-1">
           <IconBtn label="Предишен продукт" onClick={onPrev} disabled={!onPrev || busy}>
             <Icons.chevronLeft className="size-4" />
@@ -1773,7 +1783,7 @@ function ProductPanel({
               Source ref photo is found via image search, then Valentin's prompts
               run on top. Takes ~1–3 minutes; the row keeps working. */}
           <div className="min-w-0 border-t border-line bg-surface-2/25 p-4 sm:p-5 md:border-l md:border-t-0">
-            <ImagePanel row={row} onGenerate={onGenerateImages} />
+            <ImagePanel key={row.id} row={row} onGenerate={onGenerateImages} onPatch={onPatch} />
           </div>
         </div>
       </div>
@@ -2270,136 +2280,51 @@ function DuplicateCallout({
 /* ---------------------------------------------------------------------------
    Per-row image-generation panel
 --------------------------------------------------------------------------- */
-/* ---------------------------------------------------------------------------
-   Issue flagging — mark a product that needs fixing before it goes live.
---------------------------------------------------------------------------- */
-const ISSUE_OPTIONS: { key: string; label: string }[] = [
-  { key: "wrong-product", label: "Грешен продукт" },
-  { key: "wrong-brand", label: "Грешна марка" },
-  { key: "bad-photo", label: "Лоша снимка" },
-  { key: "wrong-price", label: "Грешна цена" },
-  { key: "other", label: "Друго" },
-];
-
-function issueLabel(key: string | null | undefined): string | null {
-  if (!key) return null;
-  return ISSUE_OPTIONS.find((o) => o.key === key)?.label ?? "Проблем";
-}
-
-/** Header control to flag a product with a problem type (or clear it). A small
- *  dropdown so it stays out of the way until needed; the choice is saved on the
- *  row, so it survives closing the drawer and shows in the ledger. */
-function FlagControl({
-  issue,
-  onChange,
-  disabled,
-}: {
-  issue: string | null | undefined;
-  onChange: (issue: string | null) => void;
-  disabled?: boolean;
-}) {
-  const [open, setOpen] = React.useState(false);
-  const flagged = !!issue;
-  return (
-    <div className="relative">
-      <button
-        type="button"
-        disabled={disabled}
-        onClick={() => setOpen((o) => !o)}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        title={flagged ? `Проблем: ${issueLabel(issue)}` : "Отбележи проблем"}
-        className={cn(
-          "inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass disabled:opacity-50",
-          flagged
-            ? "border-warning/50 bg-warning/10 font-medium text-warning"
-            : "border-line bg-surface text-cream-muted hover:border-cream-faint hover:text-cream",
-        )}
-      >
-        <Icons.flag className="size-3.5" />
-        <span className="hidden max-w-32 truncate sm:inline">{flagged ? issueLabel(issue) : "Флаг"}</span>
-      </button>
-      {open ? (
-        <>
-          {/* Click-away catcher (a button, so keyboard users can Esc/Tab past it). */}
-          <button
-            type="button"
-            aria-hidden
-            tabIndex={-1}
-            className="fixed inset-0 z-40 cursor-default"
-            onClick={() => setOpen(false)}
-          />
-          <div
-            role="menu"
-            className="absolute right-0 z-50 mt-1.5 w-52 overflow-hidden rounded-lg border border-line bg-surface p-1 shadow-[0_10px_30px_-12px_rgba(43,33,18,0.4)]"
-          >
-            <div className="px-2 py-1 text-[10px] uppercase tracking-[0.12em] text-cream-faint">
-              Отбележи проблем
-            </div>
-            {ISSUE_OPTIONS.map((o) => (
-              <button
-                key={o.key}
-                type="button"
-                role="menuitemradio"
-                aria-checked={issue === o.key}
-                onClick={() => {
-                  onChange(issue === o.key ? null : o.key);
-                  setOpen(false);
-                }}
-                className={cn(
-                  "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] transition-colors hover:bg-surface-2",
-                  issue === o.key ? "text-warning" : "text-cream",
-                )}
-              >
-                <span
-                  className={cn(
-                    "size-1.5 shrink-0 rounded-full",
-                    issue === o.key ? "bg-warning" : "bg-cream-faint/40",
-                  )}
-                />
-                {o.label}
-              </button>
-            ))}
-            {flagged ? (
-              <button
-                type="button"
-                onClick={() => {
-                  onChange(null);
-                  setOpen(false);
-                }}
-                className="mt-1 flex w-full items-center gap-2 border-t border-line px-2 py-1.5 text-left text-[12px] text-cream-faint transition-colors hover:bg-surface-2 hover:text-cream"
-              >
-                <Icons.x className="size-3" /> Премахни флага
-              </button>
-            ) : null}
-          </div>
-        </>
-      ) : null}
-    </div>
-  );
-}
+/** Human labels for the three image slides. One source of truth, shared by the
+ *  image panel, the note editor and the ledger's problem chip. */
+const SLOT_LABELS: Record<"clean" | "scene" | "brand", string> = {
+  clean: "Студио",
+  brand: "Марка",
+  scene: "Сцена",
+};
 
 const IMAGE_SLOTS: {
   key: "clean" | "scene" | "brand";
   label: string;
   icon: React.ComponentType<{ className?: string }>;
 }[] = [
-  { key: "clean", label: "Студио", icon: Icons.wine },
-  { key: "brand", label: "Марка", icon: Icons.stamp },
-  { key: "scene", label: "Сцена", icon: Icons.image },
+  { key: "clean", label: SLOT_LABELS.clean, icon: Icons.wine },
+  { key: "brand", label: SLOT_LABELS.brand, icon: Icons.stamp },
+  { key: "scene", label: SLOT_LABELS.scene, icon: Icons.image },
 ];
+
+type SlotKey = "clean" | "scene" | "brand";
 
 function ImagePanel({
   row,
   onGenerate,
+  onPatch,
 }: {
   row: ReviewRow;
   onGenerate: (manualSource?: string) => void;
+  onPatch: (patch: Partial<ReviewRow>) => void;
 }) {
   const status = row.imageStatus ?? "idle";
   // Optional pasted source. Empty = auto-search (works locally; blocked in the
   // cloud, where pasting a link is the way to generate).
   const [manual, setManual] = React.useState("");
+  // Which image the operator is writing a problem note about (null = editor
+  // closed). Clicking a photo's flag opens its note field below the grid.
+  const [flagSlot, setFlagSlot] = React.useState<SlotKey | null>(null);
+  // Write/clear a free-text problem note for one image. Empty text drops the
+  // key so the flag clears; the whole `imageIssues` object is persisted with
+  // the rest of the row (batch PATCH / sessionStorage) automatically.
+  const setImageIssue = (slot: SlotKey, text: string) => {
+    const next: Partial<Record<SlotKey, string>> = { ...(row.imageIssues ?? {}) };
+    if (text.trim()) next[slot] = text;
+    else delete next[slot];
+    onPatch({ imageIssues: next });
+  };
   // Clicked slide, shown full-size in the lightbox below (was a new browser tab).
   const [preview, setPreview] = React.useState<{ url: string; label: string } | null>(null);
   const go = () => onGenerate(manual.trim() || undefined);
@@ -2437,7 +2362,7 @@ function ImagePanel({
           const u = slots[s.key];
           const hero = i === 0;
           return (
-            <div key={s.key} className={cn("min-w-0 space-y-1.5", hero && "col-span-2")}>
+            <div key={s.key} className={cn("relative min-w-0 space-y-1.5", hero && "col-span-2")}>
               {u ? (
                 <button
                   type="button"
@@ -2477,6 +2402,25 @@ function ImagePanel({
                   )}
                 </div>
               )}
+              {/* Flag THIS image — a corner button (sibling of the preview button,
+                  never nested) that opens its free-text note editor below. Amber
+                  once a note exists, so a flagged photo reads at a glance. */}
+              {u ? (
+                <button
+                  type="button"
+                  onClick={() => setFlagSlot(s.key)}
+                  aria-label={`Отбележи проблем с „${s.label}"`}
+                  title={`Отбележи проблем с „${s.label}"`}
+                  className={cn(
+                    "absolute right-1.5 top-1.5 z-10 inline-flex size-7 items-center justify-center rounded-md border shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass",
+                    row.imageIssues?.[s.key]?.trim()
+                      ? "border-warning bg-warning text-ink"
+                      : "border-line bg-cream/85 text-ink/70 hover:bg-cream hover:text-ink",
+                  )}
+                >
+                  <Icons.flag className="size-3.5" />
+                </button>
+              ) : null}
               <div className="truncate text-center text-[10.5px] font-medium uppercase tracking-[0.08em] text-cream-muted">
                 <span className="mono-num text-brass">{i + 1}</span> {s.label}
               </div>
@@ -2484,6 +2428,45 @@ function ImagePanel({
           );
         })}
       </div>
+
+      {/* Free-text problem note for the flagged image. Opens under the grid when
+          a photo's flag is clicked; saved on the row, so it survives closing the
+          drawer and is collected for later analysis of what the pipeline got
+          wrong. */}
+      {flagSlot ? (
+        <div className="mt-3 space-y-2 rounded-lg border border-warning/40 bg-warning/5 p-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex items-center gap-1.5 text-[11px] font-medium text-warning">
+              <Icons.flag className="size-3.5" /> Проблем с „{SLOT_LABELS[flagSlot]}“
+            </span>
+            <button
+              type="button"
+              onClick={() => setFlagSlot(null)}
+              className="flex items-center gap-1 rounded px-1.5 py-1 text-[10.5px] text-cream-faint transition-colors hover:text-cream"
+            >
+              <Icons.x className="size-3" /> Затвори
+            </button>
+          </div>
+          <textarea
+            key={flagSlot}
+            autoFocus
+            value={row.imageIssues?.[flagSlot] ?? ""}
+            onChange={(e) => setImageIssue(flagSlot, e.target.value)}
+            placeholder="Какво не е наред с тази снимка? напр. грешна бутилка, воден знак, отрязана…"
+            rows={2}
+            className={cn(FIELD_BASE, "resize-y text-base sm:text-[12px]")}
+          />
+          {row.imageIssues?.[flagSlot]?.trim() ? (
+            <button
+              type="button"
+              onClick={() => setImageIssue(flagSlot, "")}
+              className="flex items-center gap-1 text-[10.5px] text-cream-faint transition-colors hover:text-danger"
+            >
+              <Icons.x className="size-3" /> Премахни бележката
+            </button>
+          ) : null}
+        </div>
+      ) : null}
 
       {/* Full-size preview, in-app. Same native <dialog> as the review panel, so
           Esc/backdrop-close and focus trapping come for free; it stacks in the
