@@ -494,7 +494,7 @@ export async function composeBrandSlide(logoBuf: Buffer): Promise<Buffer> {
  * corner. Guarantees the Марка tile always fills with something correct and
  * on-brand instead of staying empty. Auto-fits the name to ≤2 lines.
  */
-async function composeBrandNameSlide(label: string): Promise<Buffer> {
+export async function composeBrandNameSlide(label: string): Promise<Buffer> {
   const SIZE = 1024;
   const canvas = createCanvas(SIZE, SIZE);
   const ctx = canvas.getContext("2d");
@@ -669,28 +669,6 @@ async function uploadBrandPng(buf: Buffer, storageKeyBase: string): Promise<Bran
   return { url: `${publicUrl}?v=${Date.now()}` };
 }
 
-/** Object-key base shared by every product of one brand. */
-function brandSlideKey(brand: string): string {
-  const slug = brand
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-  return slug ? `catalog/brands/${slug}` : "";
-}
-
-/** The brand's already-rendered slide, or null. Exact filename match — Storage
- *  `search` is a substring filter, so "chivas" alone would hit "chivas-regal". */
-async function existingBrandSlide(keyBase: string): Promise<string | null> {
-  const sb = getSupabaseAdminClient();
-  if (!sb) return null;
-  const slash = keyBase.lastIndexOf("/");
-  const dir = keyBase.slice(0, slash);
-  const file = `${keyBase.slice(slash + 1)}.png`;
-  const { data, error } = await sb.storage.from(MEDIA_BUCKET).list(dir, { search: file });
-  if (error || !data?.some((f) => f.name === file)) return null;
-  return sb.storage.from(MEDIA_BUCKET).getPublicUrl(`${keyBase}.png`).data.publicUrl;
-}
-
 /**
  * Brand slide, best-to-safest:
  *   1. A real standalone logo (Brandfetch/image search), vision-gated, and only
@@ -702,13 +680,17 @@ async function existingBrandSlide(keyBase: string): Promise<string | null> {
  *   3. Else a typographic brand card so the Марка tile still fills.
  * Only errors when there's no brand/product name at all.
  *
- * ONE BRAND, ONE SLIDE. Tiers 1 and 2 write to a brand-scoped key, so the first
- * Johnnie Walker product pays for the render and the other 27 read it back for
- * free. Tier 3 stays per-product on purpose: it fires when this product had no
- * photo to lift a mark from, and caching that would lock the whole brand out of
- * a real mark that the next product could still produce. `fresh` skips the read
- * (not the write) so an operator who supplies their own reference photo can
- * replace a brand's slide instead of being handed the cached one forever.
+ * ONE PRODUCT, ONE SLIDE — no cross-product reuse. Every tier writes to this
+ * product's own key and nothing reads another product's slide back. The old
+ * "one brand, one slide" cache shared a brand-scoped key across variants, which
+ * looked like a saving until tier 2 fed it: a mark lifted off ONE bottle's
+ * label is specific to that bottle, so "Absolut Raspberri" (lifted off the
+ * raspberry variant) was handed to Absolut Blu, Grapefruit, Mango and Citron.
+ * Resolving per product costs a little more (a logo fetch each, or one AI render
+ * where a label must be lifted) but it is the only way the slide is right for
+ * the product it sits on. Identical-logo brands (Johnnie Walker, Chivas) simply
+ * re-fetch the same standalone logo per product — same result, no wrong-variant
+ * risk.
  *
  * NO DrinkBring badge on any of the three paths. This slide's whole subject is
  * the PRODUCER's mark, so stamping ours in the corner reads as two competing
@@ -720,22 +702,11 @@ export async function generateBrandSlide(
   productName: string,
   storageKeyBase: string,
   refImageUrl?: string,
-  opts: { fresh?: boolean } = {},
 ): Promise<BrandSlideResult> {
   const brand = await extractBrandName(productName);
   // Label: LLM brand, else code-derived producer ("Le Petit Balthazar", not the
   // whole "… - Viognier & Sauvignon blanc" listing).
   const label = brand || deriveBrandLabel(productName);
-
-  // Only the LLM-resolved brand is a safe shared key. The code-derived label
-  // keeps the edition ("Johnnie Walker Black Label"), so it would split one
-  // brand across many keys — harmless, but it saves nothing.
-  const shared = brand ? brandSlideKey(brand) : "";
-  if (shared && !opts.fresh) {
-    const hit = await existingBrandSlide(shared);
-    if (hit) return { url: `${hit}?v=${Date.now()}` };
-  }
-  const goodKey = shared || storageKeyBase;
 
   // 1. Real standalone logo — only if the vision gate agrees it's this brand's
   //    logo (not a movie poster / photo / different company).
@@ -743,7 +714,7 @@ export async function generateBrandSlide(
     const logo = await fetchBrandLogo(brand);
     if (logo && (await isUsableLogo(logo, brand))) {
       try {
-        return await uploadBrandPng(await composeBrandSlide(logo), goodKey);
+        return await uploadBrandPng(await composeBrandSlide(logo), storageKeyBase);
       } catch {
         // checkerboard / not-on-white / compose failure → fall through
       }
@@ -752,11 +723,11 @@ export async function generateBrandSlide(
 
   // 2. Lift the real brand mark off the product's own label.
   if (refImageUrl && label) {
-    const g = await generateImageFromRef(brandMarkPrompt(label), goodKey, refImageUrl);
+    const g = await generateImageFromRef(brandMarkPrompt(label), storageKeyBase, refImageUrl);
     if ("url" in g) return { url: g.url, paid: true };
   }
 
-  // 3. Typographic brand card fallback — per-product, never cached per brand.
+  // 3. Typographic brand card fallback.
   if (!label) return { error: "не разпознах марката" };
   try {
     return await uploadBrandPng(await composeBrandNameSlide(label), storageKeyBase);
