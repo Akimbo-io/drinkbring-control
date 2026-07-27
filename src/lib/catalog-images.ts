@@ -362,7 +362,15 @@ export async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null>
   // an ungated per-column cut read its own glass as one — chopping every column
   // back to whatever dark pixel it happened to contain and shredding the bottle
   // into vertical stripes.
-  {
+  //
+  // CUTOUTS ARE EXEMPT. A baked-in ground shadow is a WHITE-BACKGROUND studio
+  // artefact; an alpha cutout already had its background (and any shadow) removed,
+  // so the pale rows below the last dark ink are not a shadow — they are the
+  // product. A FROSTED bottle (Belvedere: clear glass below the label, opaque at
+  // ~L240 but carrying no dark ink) was read as one long shadow and trimmed off
+  // at the label, shipping a bottle chopped in half. The comment above used to
+  // claim a cutout "is a no-op here"; it is not, so gate it out explicitly.
+  if (!cutout) {
     const CUT = 0.3; // fraction of the way from the product's darkest ink to the key
     const rowMin = new Float32Array(h).fill(255);
     let inkFloor = 255;
