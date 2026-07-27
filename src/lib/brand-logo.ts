@@ -593,11 +593,12 @@ async function isUsableLogo(buf: Buffer, brand: string): Promise<boolean> {
               {
                 type: "text",
                 text:
-                  `This is supposed to be the brand logo or wordmark of the drinks brand "${brand}". ` +
-                  `Answer "yes" if it is a logo, wordmark, emblem, or brand label on a plain background. ` +
-                  `Answer "no" if it is instead a movie or product poster, a photograph of people/scenery/a bottle, ` +
-                  `a screenshot, a chart, or clearly the logo of a DIFFERENT company than "${brand}". ` +
-                  `Reply with ONLY "yes" or "no".`,
+                  `This image is supposed to be the official brand logo or wordmark of the drinks brand "${brand}". ` +
+                  `Answer "yes" ONLY if the brand name / wordmark visible in the image clearly reads as "${brand}" — ` +
+                  `its own logo, emblem, or wordmark on a plain background. ` +
+                  `Answer "no" if the visible wordmark is a DIFFERENT name or a different company (even a similar-sounding one), ` +
+                  `or if it is a movie/product poster, a photograph of people/scenery/a bottle, a screenshot, or a chart. ` +
+                  `When in doubt, answer "no". Reply with ONLY "yes" or "no".`,
               },
               { type: "image_url", image_url: { url: dataUrl, detail: "low" } },
             ],
