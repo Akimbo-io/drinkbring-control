@@ -663,9 +663,13 @@ export async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null>
   // Product upright, over the tucked seam.
   ctx.drawImage(work, minX, minY, bw, bh, px, py, targetW, th);
 
-  // DrinkBring badge bottom-right, same size and gap as the AI slides.
+  // DrinkBring badge in the emptier bottom corner. A wide or off-centre bottle
+  // reaches into the default bottom-right and the mark landed ON the glass —
+  // Frina: "sticker overlapping the product, must never happen". avoidBusyCorner
+  // moves it to bottom-left when that corner is decisively calmer (a centred
+  // narrow bottle leaves both corners white, so it stays bottom-right as before).
   if (fs.existsSync(LOGO_PATH)) {
-    drawBadge(ctx, await loadImage(LOGO_PATH), SIZE, SIZE);
+    drawBadge(ctx, await loadImage(LOGO_PATH), SIZE, SIZE, { avoidBusyCorner: true });
   }
   return canvas.toBuffer("image/png");
 }
