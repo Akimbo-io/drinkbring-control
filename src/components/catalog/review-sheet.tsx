@@ -577,6 +577,7 @@ export function ReviewSheet({
               category: row.category,
               price: row.price,
               quantity: row.quantity ?? null,
+              trackStock: row.trackStock ?? false,
               description: row.description,
               subheading: row.subheading || null,
               // Omitted when the operator never overrode it — the server then
@@ -1835,6 +1836,22 @@ function ProductPanel({
                   />
                 </Field>
               </div>
+
+              <label className="mt-1 flex cursor-pointer select-none items-start gap-2.5 text-[12.5px] text-cream-muted">
+                <input
+                  type="checkbox"
+                  checked={row.trackStock ?? false}
+                  disabled={busy}
+                  onChange={(e) => onPatch({ trackStock: e.target.checked })}
+                  className="mt-0.5 size-4 shrink-0 accent-brass"
+                />
+                <span>
+                  Спри продажбата при 0 наличност
+                  <span className="text-cream-faint">
+                    {" "}· по подразбиране продуктът остава за продажба (изпълняваш ръчно)
+                  </span>
+                </span>
+              </label>
             </section>
 
             {/* The fields the shop renders, in the order it renders them, plus
