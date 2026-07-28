@@ -129,6 +129,7 @@ export async function POST(req: Request) {
             brand_name: p.brand_name,
             original_description: p.description,
             keywords,
+            sku: p.sku,
           });
           const { error: saveErr } = await supabase.rpc(
             "products_save_ai_description",

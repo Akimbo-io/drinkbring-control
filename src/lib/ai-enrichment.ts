@@ -31,6 +31,7 @@
 import { autocomplete } from "@/lib/blog-keywords";
 import { callClaude } from "@/lib/anthropic";
 import { stripEmDashes } from "@/lib/sanitize";
+import { polishProductCopy } from "@/lib/copy-polish";
 
 const MODEL = "claude-sonnet-4-6";
 
@@ -41,6 +42,8 @@ export type EnrichInput = {
   original_description: string | null;
   /** Real search phrases to weave in (optional, best-effort). */
   keywords?: string[];
+  /** SKU — seeds the (stable) call-to-action variant. Falls back to the name. */
+  sku?: string | null;
 };
 
 /**
@@ -88,9 +91,14 @@ SEO ПРАВИЛА:
 - Ако са подадени реални търсени фрази, вплети 1–2 от тях БУКВАЛНО и САМО там, където звучат напълно естествено. Никога не изброявай фрази механично.
 - Никакво повтаряне за плътност — пиши за читателя, не за робота.
 
+ЕЗИК И ПРАВОПИС (задължително):
+- Пиши на правилен книжовен български и използвай само реални български думи.
+- НИКОГА не използвай чуждици или калки от руски или английски — винаги утвърдената българска дума: „ром“ (не „рум“), „уиски“ (не „виски“), „джин“, „коняк“, „ликьор“.
+- Внимавай за съгласуване по род, число и членуване (напр. „зрял банан“, не „зряла банан“).
+
 ЗАБРАНИ (твърди):
 - НИКОГА не измисляй факти: години, награди, съставки, проценти, статистики. Фактите идват само от подаденото текущо описание.
-- Без „Купи СЕГА“, „на ТОП цена“, „DrinkBring“, смайлита, удивителни, ВСИЧКИ ГЛАВНИ БУКВИ.
+- Без „Купи СЕГА“, „на ТОП цена“, „DrinkBring“, смайлита, удивителни, ВСИЧКИ ГЛАВНИ БУКВИ. (Призивът за покупка се добавя отделно след описанието — не го пиши в тялото.)
 - Без лечебни свойства, без съвети за дозиране.
 - Без дълго тире (—). Свързвай изреченията със запетая или скоби.
 - Без клишета: „синоним на изисканост“, „истински ценители“, „неподражаем“, „идеалният избор“, „в днешния забързан свят“.
@@ -253,7 +261,26 @@ export async function generateAiDescription(p: EnrichInput): Promise<AiProductCo
     break;
   }
 
-  return { description: lines.slice(i).join("\n").trim(), subheading, seoDescription };
+  const rawDescription = lines.slice(i).join("\n").trim();
+
+  // Polish: proofread the Bulgarian (fixes „рум“→„ром“, gender agreement, etc.),
+  // then append the varied keyword CTA and the source-citation footer — the same
+  // pass Frina signed off on for the batch, now on every freshly generated
+  // product. Fail-soft: a polish failure must never lose the generated copy.
+  let description = rawDescription;
+  try {
+    description = await polishProductCopy({
+      sku: p.sku ?? p.name,
+      name: p.name,
+      subheading,
+      brand: p.brand_name,
+      description: rawDescription,
+    });
+  } catch {
+    // keep the raw description
+  }
+
+  return { description, subheading, seoDescription };
 }
 
 /* ---------------------------------------------------------------------------

@@ -155,6 +155,7 @@ export async function POST(req: Request) {
         // the AI is told to preserve; fall back to any scraped description.
         original_description: p.specs ?? p.description ?? null,
         keywords,
+        sku: p.sku ?? null,
       });
       await logActivity({
         action: "catalog.describe",
