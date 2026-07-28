@@ -1,0 +1,83 @@
+# Catalog product pipeline — the standard way we generate a product
+
+This is the consistent, repeatable method for turning a supplier row (or a manual
+add) into a finished DrinkBring product: **three image slides + polished copy**,
+with duplicate detection that can't be fooled by spelling. It is wired into the
+live app so every new product goes through the same steps automatically, and the
+same method can be re-run in bulk over a saved review batch.
+
+Established on branch `fix/real-brand-logos` for the „Нови продукти · 190" batch
+(`2dc5e92d-2a68-4f4d-b979-9f9bf833fe6c`).
+
+---
+
+## 1. The three image slides (house style)
+
+Every product gets exactly three slides, in this order. Slide 1 is the hero.
+
+| # | Slide | What it is | Built by | House-style knobs |
+|---|-------|------------|----------|-------------------|
+| 1 | **СТУДИО** | The real bottle, clean, on a white studio plate with a short contact mirror + soft contact shadow so clear glass doesn't dissolve into the background | `composeStudioNoKey` / `composeCleanStudio` (`src/lib/studio-nokey.ts`, `catalog-images.ts`) | `CATALOG_STUDIO_FIT` (bottle ≈85% of frame), `CATALOG_STUDIO_REFL_LEN`/`_REFL_OP` (mirror), `CATALOG_STUDIO_SHADOW` (contact shadow, default ON) |
+| 2 | **МАРКА** | The brand logo on an **always-white** plate. Cached once per brand at `catalog/brands/<slug>` (keyed on `extractBrandName`) so a brand renders one time | `composeBrandSlide` (real logo) or `generateBrandSlide` (tier-2 AI label-lift) | Opaque logo files are refused → fall to AI lift. One render per brand |
+| 3 | **СЦЕНА** | A lifestyle pour shot — the bottle slightly right of centre, a poured glass of its serve to the left, ambiance chosen by category. **Badge-free** (the studio slide already carries the mark) | `submitCatalogScene` + `pollCatalogScene` with `buildScenePrompt` (`catalog-images.ts`); category ambiance from the `SCENES` map, uncovered categories → `DEFAULT_SCENE` | Composition „E" (intimate pour close-up). `pollCatalogScene` no longer stamps the badge |
+
+**Why these choices:** the studio slide is the trustworthy product truth; the brand
+slide is the recognisable label; the scene is the aspirational lifestyle. The scene
+always renders off the **clean studio bottle as its reference**, so labels stay
+faithful (no invented text).
+
+## 2. The copy (generate, then polish)
+
+1. **Generate** — `generateAiDescription` (`src/lib/ai-enrichment.ts`, claude-sonnet)
+   returns `{ description, subheading, seoDescription }` in one call. The system
+   prompt is sommelier voice, no emoji, no em dashes, and has an „ЕЗИК И ПРАВОПИС"
+   section that forbids Russian/English calques (e.g. „рум", „виски") and watches
+   Bulgarian gender agreement.
+2. **Polish** — the description is then run through `polishProductCopy`
+   (`src/lib/copy-polish.ts`), a light pass over the existing copy that:
+   - **Proofreads Bulgarian** (LLM, fixes only language, never facts/tone) plus a
+     deterministic glossary safety-net („рум"→„ром", „виски"→„уиски").
+   - Appends a **call-to-action**, rotated across price-hook templates by a hash of
+     the Код so 190 pages aren't duplicate content. **Gender-safe** (no „го/я").
+   - Appends a **source note**: „Информацията за продукта е взета от официалния
+     сайт на &lt;brand&gt;."
+   - Idempotent: strips a prior CTA/source before re-appending.
+
+Both live call sites (`/api/catalog/enrich` and `/api/catalog/approve-product`)
+pass `sku` so the CTA variant is stable per product.
+
+## 3. Duplicate detection — Код first, always
+
+`findCatalogDuplicates(rows, variantIndex)` (`src/lib/catalog-dedup.ts`):
+
+1. **Exact Код (SKU) match** against the live CloudCart variant index
+   (`getVariantIndexBySku`) — the authoritative, language-proof key. This is what a
+   name-only match missed: „АРДБЕГ УИЙ БИЙСТИ" scored 0 against „Ardbeg Wee Beastie"
+   even though Код 23484 matched perfectly.
+2. **Fuzzy name/volume/brand** fallback for rows with no Код or a Код the shop
+   doesn't carry yet.
+
+The upload route (`/api/catalog/upload-sheet`) fetches the variant index **before**
+dedup and passes it in. Код is on the **variant** (`variant.sku` → `item_id` →
+product), never the unreliable mirror `products.sku`.
+
+---
+
+## Re-running the method in bulk (over a saved review batch)
+
+For a batch already saved via „Запази за Фрина", these scripts apply the same
+method without re-uploading. All are read-your-writes safe (a debounced
+merge-writer re-reads the fresh batch and only sets the slot it owns, never
+clobbering Frina's edits).
+
+| Goal | Script |
+|------|--------|
+| Generate + live-apply СЦЕНА for every row | `scripts/_r2-scene-run.mts` (worker pool, resumable `urls.json`) then `_r2-scene-apply-final.mts` |
+| Proofread + CTA + source over every description | `scripts/_r3-copy-run.mts` (resumable; `CTA_ONLY=1` re-appends CTA/source with proofread off) |
+| Audit a batch (new vs already-in-shop, internal dupes) | `scripts/_r3-batch-audit.mts` → `.out/batch-audit.{md,json}` |
+| Shop-wide near-duplicate audit (fuzzy) | `scripts/_dupe-audit-fuzzy.mts` |
+
+**Environment gotchas:** long background jobs get killed in this env — run
+resumable foreground `timeout 480` chunks. kie throughput ≈ 15–18 renders per
+8-minute chunk regardless of client concurrency. Validate JSON key counts with a
+real `JSON.parse`, not `grep -c`.
