@@ -76,10 +76,13 @@ export async function proofreadBulgarian(description: string): Promise<string> {
  * („на топ цена“, „разумна цена“, „влезе напоследък“, „отлична цена“). `{n}` is
  * the product's Bulgarian name; the seed (SKU) picks one stably.
  */
+// Gender-safe on purpose: no „го/я/то“ referring to the product (the name can be
+// masculine „ром“, feminine „водка“ or neuter „уиски“, so a fixed pronoun would
+// mis-agree on a third of the catalog).
 const CTA_TEMPLATES: Array<(n: string) => string> = [
   (n) => `Поръчайте ${n} на отлична цена в DrinkBring, с бърза доставка до адрес.`,
-  (n) => `${n} вече е в наличност в DrinkBring — вземете го на разумна цена.`,
-  (n) => `Открийте ${n} на топ цена в DrinkBring и си го поръчайте още днес.`,
+  (n) => `${n} вече е в наличност в DrinkBring — поръчайте на разумна цена.`,
+  (n) => `Открийте ${n} на топ цена в DrinkBring и поръчайте още днес.`,
   (n) => `${n} се предлага на достъпна цена в DrinkBring, с доставка до дома ви.`,
   (n) => `Възползвайте се от отличната цена на ${n} в DrinkBring.`,
   (n) => `Купете ${n} на изгодна цена в DrinkBring, с доставка в цялата страна.`,
