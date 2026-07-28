@@ -1201,6 +1201,8 @@ export async function pollCatalogScene(
   if ("pending" in r) return { ok: true, status: "pending" };
   if ("error" in r) return { ok: false, error: r.error };
   const keyBase = catalogKeyBase(product, productId);
-  const url = await rehostImage(r.url, `${keyBase}-scene`, { transform: stampDrinkBringBadge });
+  // No DrinkBring badge on the scene: it's a clean lifestyle shot and the studio
+  // slide already carries the shop mark, so a sticker here just clutters it.
+  const url = await rehostImage(r.url, `${keyBase}-scene`);
   return { ok: true, status: "ready", url, paid: true };
 }
