@@ -20,6 +20,7 @@ const MAXW = Number(process.env.CATALOG_STUDIO_MAXW ?? "0.70");
 const TOP = Number(process.env.CATALOG_STUDIO_TOP ?? "0.16");
 const BASE = Number(process.env.CATALOG_STUDIO_BASE ?? "0.80");
 const BADGE_DODGE = process.env.CATALOG_STUDIO_BADGE_DODGE === "1"; // default OFF → pinned bottom-right
+const SHADOW = process.env.CATALOG_STUDIO_SHADOW !== "0"; // default ON → soft contact shadow grounds the bottle
 const LOGO = "public/brand/drinkbring-logo.png";
 
 /** Compose a studio slide from a white-bg source. Returns null if no bottle found. */
@@ -89,6 +90,28 @@ export async function composeStudioNoKey(srcBuf: Buffer): Promise<Buffer | null>
   grad.addColorStop(1, "rgba(255,255,255,1)");
   ctx.fillStyle = grad;
   ctx.fillRect(px - 30, contactY, tw + 60, th);
+
+  // Soft contact shadow at the base — grounds the bottle so CLEAR glass (which
+  // is near-white and otherwise dissolves into the white plate) reads as a solid
+  // object. Drawn between the mirror and the upright bottle, centred on the
+  // contact line; the bottle then sits over its top half, leaving a natural
+  // ambient-occlusion smudge spreading sideways. Subtle by design — barely
+  // perceptible under opaque bottles, decisive under clear ones.
+  if (SHADOW) {
+    const shW = tw * 0.82, shH = Math.max(16, th * 0.055);
+    ctx.save();
+    ctx.translate(px + tw / 2, contactY - shH * 0.1);
+    ctx.scale(shW / 2, shH / 2);
+    const sg = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+    sg.addColorStop(0, "rgba(28,24,18,0.28)");
+    sg.addColorStop(0.55, "rgba(28,24,18,0.12)");
+    sg.addColorStop(1, "rgba(28,24,18,0)");
+    ctx.fillStyle = sg;
+    ctx.beginPath();
+    ctx.arc(0, 0, 1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
 
   // Upright bottle, crisp, on top.
   ctx.drawImage(src, sx, sy, bw, bh, px, py, tw, th);
