@@ -36,6 +36,17 @@ export type DedupInput = {
   name: string;
   volume?: string | null;
   price?: number | null;
+  /** The row's Код (Microinvest SKU). An EXACT match against a live variant code
+   *  is the authoritative duplicate signal — see findCatalogDuplicates. */
+  sku?: string | null;
+};
+
+/** The live variant index (from CloudCart), passed in so the exact-Код match can
+ *  run without a second fetch. Readonly + minimal so getVariantIndexBySku's
+ *  richer LiveVariant map assigns straight in (covariance). */
+export type VariantIndex = {
+  bySku: ReadonlyMap<string, { productId: number | null }>;
+  dupeSkus: ReadonlySet<string>;
 };
 
 // Surface anything from this floor up; >=LIKELY is the "probably exists" tier.
@@ -97,24 +108,39 @@ async function loadProductsForMatch(): Promise<IndexProduct[]> {
 /**
  * For each input row return its best existing-catalog match (and up to two
  * runner-ups). The result array is aligned 1:1 with `rows`.
+ *
+ * Match order:
+ *   1. EXACT Код (SKU) against the live variant index — the authoritative key.
+ *      Microinvest sheets carry the shop's OWN Код, so an exact hit is a certain
+ *      duplicate no matter how the name is spelled (Cyrillic vs Latin). This is
+ *      what a name-only match missed: „АРДБЕГ УИЙ БИЙСТИ“ scored 0 against
+ *      „Ardbeg Wee Beastie“ even though Код 23484 matched perfectly.
+ *   2. Fuzzy name/volume/brand — the fallback for rows with no Код or a Код the
+ *      shop doesn't carry yet.
+ * `variantIndex` is optional; without it (or on any fetch failure) the function
+ * behaves exactly as before — name-only.
  */
 export async function findCatalogDuplicates(
   rows: DedupInput[],
+  variantIndex?: VariantIndex | null,
 ): Promise<Array<{ duplicate: DuplicateMatch | null; alternatives: DuplicateMatch[] }>> {
   const empty = rows.map(() => ({
     duplicate: null as DuplicateMatch | null,
     alternatives: [] as DuplicateMatch[],
   }));
 
-  let products: IndexProduct[];
+  let products: IndexProduct[] = [];
   try {
     products = await loadProductsForMatch();
   } catch {
-    return empty; // dedup is best-effort; never block the upload
+    products = []; // dedup is best-effort; the Код path below still works
   }
-  if (products.length === 0) return empty;
+  // With neither a name mirror NOR a variant index there is nothing to match on.
+  if (products.length === 0 && !variantIndex) return empty;
 
-  const index = buildIndex(products);
+  // The name-fuzzy index needs the mirror; the Код-exact path does not, so build
+  // the index only when we actually have products.
+  const index = products.length > 0 ? buildIndex(products) : null;
   const byId = new Map(products.map((p) => [p.id, p]));
 
   const toMatch = (m: { productId: number; confidence: number }): DuplicateMatch | null => {
@@ -131,7 +157,26 @@ export async function findCatalogDuplicates(
   };
 
   return rows.map((row) => {
-    if (!row.name?.trim()) return { duplicate: null, alternatives: [] };
+    // 1. EXACT Код match — authoritative, language-proof. Confidence 1.0.
+    const code = row.sku?.trim();
+    if (code && variantIndex?.bySku.has(code)) {
+      const productId = variantIndex.bySku.get(code)?.productId ?? null;
+      const p = productId != null ? byId.get(productId) : undefined;
+      const dup: DuplicateMatch = {
+        productId: productId ?? -1,
+        // Mirror may not carry this product id (its id space can lag CloudCart),
+        // so fall back to naming it by its Код — enough for the reviewer to act.
+        name: p?.name ?? `Продукт с Код ${code}`,
+        price: p?.price ?? null,
+        url: p?.url ?? null,
+        confidence: 1,
+        tier: "likely",
+      };
+      return { duplicate: dup, alternatives: [] };
+    }
+
+    // 2. Fuzzy name/volume/brand fallback — needs the name mirror.
+    if (!row.name?.trim() || !index) return { duplicate: null, alternatives: [] };
     let matches: Array<{ productId: number; confidence: number }>;
     try {
       matches = findMatches(row.name, volumeToMl(row.volume), products, index, {

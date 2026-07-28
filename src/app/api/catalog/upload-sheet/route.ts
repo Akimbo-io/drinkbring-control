@@ -43,23 +43,24 @@ export async function POST(req: Request) {
     const buf = Buffer.from(await file.arrayBuffer());
     const parsed = parseSheetBuffer(buf);
 
-    // Flag rows that look like products we already carry, so the reviewer can
-    // skip re-creating duplicates. Best-effort: on any failure each row simply
-    // carries no match and the upload proceeds unchanged.
-    const dups = await findCatalogDuplicates(
-      parsed.rows.map((r) => ({ name: r.name, volume: r.volume, price: r.price })),
-    );
-
-    // Match each row's Код against the live shop so the review can tell a
-    // brand-new product apart from one that is already online but whose price or
-    // stock has drifted (Frina's question). Read-only; best-effort — on any
-    // failure `live` is simply absent and the screen behaves exactly as before.
+    // Read the live variant index FIRST so duplicate detection can match on the
+    // exact Код (authoritative) before falling back to fuzzy names. Also drives
+    // the price/stock-drift signal below. Read-only; best-effort — on any failure
+    // `index` is null and everything degrades to the old name-only behaviour.
     let index: Awaited<ReturnType<typeof getVariantIndexBySku>> | null = null;
     try {
       index = await getVariantIndexBySku();
     } catch {
       index = null;
     }
+
+    // Flag rows that look like products we already carry, so the reviewer can
+    // skip re-creating duplicates. Код-exact match first (language-proof), then
+    // fuzzy name. Best-effort: on any failure each row simply carries no match.
+    const dups = await findCatalogDuplicates(
+      parsed.rows.map((r) => ({ name: r.name, volume: r.volume, price: r.price, sku: r.sku })),
+      index,
+    );
 
     const rows = parsed.rows.map((r, i) => {
       const code = r.sku?.trim();
