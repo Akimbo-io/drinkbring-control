@@ -20,7 +20,7 @@ const OUT = path.join(process.cwd(), ".out", "scene-all");
 fs.mkdirSync(OUT, { recursive: true });
 const URLS = path.join(OUT, "urls.json");
 const BATCH_ID = "2dc5e92d-2a68-4f4d-b979-9f9bf833fe6c";
-const CONCURRENCY = 10;
+const CONCURRENCY = 16;
 const MAX_RETRY = 2;
 const SEED = ["4", "23726", "23714", "23986", "23500"]; // already-rendered test scenes
 
