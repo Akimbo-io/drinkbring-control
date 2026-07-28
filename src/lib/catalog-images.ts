@@ -218,12 +218,15 @@ function buildScenePrompt(scene: string): string {
     "Keep the bottle shape, liquid colour and the EXACT label artwork identical to the reference. " +
     "Do not alter, translate or invent any text. " +
     "Remove any round sticker or watermark from the bottle. Subtle realistic reflection on the surface. " +
-    // A DrinkBring logo is stamped bottom-right afterwards, so compose the subject
-    // toward the left and keep that corner empty — otherwise the model drops the
-    // glass into the bottom-right and it ends up hidden behind the badge.
-    "COMPOSITION: group the bottle and any glass together in the LEFT and CENTER of the frame, " +
-    "with the glass to the LEFT of the bottle. Keep the BOTTOM-RIGHT corner completely clear: " +
-    "only empty surface or soft out-of-focus background there, no bottle, no glass, no props. " +
+    // A small DrinkBring logo is stamped in the bottom-right afterwards, so only
+    // that one corner must stay clear. The bottle itself is CENTERED — the old
+    // prompt shoved the whole subject into the left half, which left the frame
+    // lopsided with dead space on the right.
+    "COMPOSITION: stand the bottle CENTERED in the frame as the clear main subject, " +
+    "with balanced space on the left and right — do NOT push it to one side or the edge. " +
+    "If a glass is shown, place it close to the LEFT of the bottle. " +
+    "Keep only the extreme BOTTOM-RIGHT corner clear of the bottle and glass " +
+    "(just empty surface or soft out-of-focus background there) for a small logo stamp. " +
     "Square 1:1."
   );
 }
