@@ -89,6 +89,13 @@ type ProductPayload = {
   category?: string | null;
   categoryId?: number;
   price?: number | null;
+  /** Showroom stock for the created variant. Comes from the sheet's „Количество"
+   *  column and is editable in the review drawer. Was previously hardcoded to 0
+   *  on create, which is why new products landed in the shop showing no stock. */
+  quantity?: number | null;
+  /** When true, create the product with stock tracking on so it goes out-of-stock
+   *  at 0. Default / false = tracking off (always buyable, fulfilled manually). */
+  trackStock?: boolean;
   description?: string | null;
   /** Storefront subheading (CloudCart short_description) — plain text, shop
    *  convention „Уиски Аберлор 10 г. 700 мл 40%“. Generated with the
@@ -258,9 +265,11 @@ export async function POST(req: Request) {
           // Publish straight to the storefront (not a hidden draft) — reviewed
           // rows are ready to sell once created.
           draft: "no",
-          // Always available: no stock tracking, so the product is buyable
-          // immediately and never shows out-of-stock (fulfilled manually).
-          tracking: "no",
+          // Stock tracking off by default: the product is buyable immediately and
+          // never shows out-of-stock (fulfilled manually) — the shop's standing
+          // behaviour. The reviewer can opt a product INTO tracking, so it goes
+          // out-of-stock at 0 and the shop blocks the sale.
+          tracking: p.trackStock ? "yes" : "no",
           // Every product in the shop is shippable; without this CloudCart
           // defaults a new product to shipping:"no" (not-shippable bottle).
           shipping: "yes",
@@ -273,12 +282,17 @@ export async function POST(req: Request) {
       }
 
       const warns: string[] = [];
-      if (p.price != null || p.sku) {
+      if (p.price != null || p.sku || p.quantity != null) {
         const variant = await createVariant({
           productId: result.productId,
           price: p.price != null ? Math.round(Number(p.price) * 100) : undefined,
           sku: p.sku ?? null,
-          quantity: 0,
+          // Real showroom stock from the review drawer (was hardcoded 0). Clamp to
+          // a non-negative integer; a missing/blank value keeps the old 0.
+          quantity:
+            p.quantity != null && Number.isFinite(Number(p.quantity))
+              ? Math.max(0, Math.round(Number(p.quantity)))
+              : 0,
           // Weight-tiered shipping needs a per-variant weight; estimate from the
           // bottle volume in the name/spec line (the shop sets one on every
           // variant, so a null here would leave the courier price uncomputable).
