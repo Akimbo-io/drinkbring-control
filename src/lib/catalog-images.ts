@@ -211,23 +211,22 @@ const CLEAN_PROMPT =
  *  bottle and its glassware, so the box is now excluded explicitly. */
 function buildScenePrompt(scene: string): string {
   return (
-    "Photorealistic premium e-commerce lifestyle scene. Take ONLY the bottle from the " +
-    `reference image and place it standing on a surface in a ${scene}. ` +
-    "Show the bottle alone: do NOT include a gift box, carton, tube, tin or any packaging, " +
-    "and do not invent one, even if the reference image shows a box. " +
-    "Keep the bottle shape, liquid colour and the EXACT label artwork identical to the reference. " +
-    "Do not alter, translate or invent any text. " +
-    "Remove any round sticker or watermark from the bottle. Subtle realistic reflection on the surface. " +
-    // A small DrinkBring logo is stamped in the bottom-right afterwards, so only
-    // that one corner must stay clear. The bottle itself is CENTERED — the old
-    // prompt shoved the whole subject into the left half, which left the frame
-    // lopsided with dead space on the right.
-    "COMPOSITION: stand the bottle CENTERED in the frame as the clear main subject, " +
-    "with balanced space on the left and right — do NOT push it to one side or the edge. " +
-    "If a glass is shown, place it close to the LEFT of the bottle. " +
-    "Keep only the extreme BOTTOM-RIGHT corner clear of the bottle and glass " +
-    "(just empty surface or soft out-of-focus background there) for a small logo stamp. " +
-    "Square 1:1."
+    "Photorealistic premium lifestyle product scene, an intimate warm close-up. " +
+    "Use ONLY the bottle from the reference image, kept STANDING and UPRIGHT (never poured or tilted). " +
+    "Keep the bottle shape, liquid colour and the EXACT label artwork and text identical to the reference; " +
+    "do NOT alter, translate, redraw or invent any label detail or text. " +
+    "Do NOT include a gift box, carton, tube, tin or any packaging, even if the reference shows one. " +
+    "Remove any round sticker or watermark from the bottle. " +
+    `Place the bottle standing on a surface in a ${scene}. ` +
+    // House style = composition "E": an intimate close-up with the bottle as the
+    // hero and a poured glass of its serve beside it. The badge is stamped small
+    // in the bottom-right afterwards, so the glass goes to the LEFT of the bottle
+    // and that one corner is kept clear so the stamp never covers the drink.
+    "COMPOSITION: an intimate, appetizing close-up. Stand the bottle slightly RIGHT of centre as the clear hero; " +
+    "just to its LEFT, a freshly poured glass of the drink with ice catching the light, close to the bottle. " +
+    "Warm, inviting, shallow depth of field, the bottle in sharp focus. " +
+    "Keep the extreme BOTTOM-RIGHT corner clear of the glass (only surface or soft background there) " +
+    "so a small logo can sit there. Square 1:1."
   );
 }
 
