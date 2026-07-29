@@ -1346,7 +1346,7 @@ function ReviewDialog({
         "m-auto max-w-none bg-surface p-0 text-cream shadow-[0_30px_60px_-22px_rgba(43,33,18,0.35)]",
         "backdrop:bg-cream/40 backdrop:backdrop-blur-[2px]",
         fullScreenOnMobile
-          ? "h-[100dvh] w-screen border-0 max-sm:max-h-none sm:h-auto sm:w-[min(72rem,94vw)] sm:rounded-2xl sm:border sm:border-line"
+          ? "h-[100dvh] w-screen border-0 max-sm:max-h-none sm:h-[92vh] sm:w-[min(72rem,94vw)] sm:rounded-2xl sm:border sm:border-line"
           : "w-[min(72rem,94vw)] rounded-2xl border border-line",
         className,
       )}
@@ -1752,7 +1752,7 @@ function ProductPanel({
   const inShop = row.live != null;
 
   return (
-    <div className="flex h-full max-h-[100dvh] flex-col sm:h-auto sm:max-h-[92vh]">
+    <div className="flex h-full max-h-[100dvh] flex-col sm:h-full sm:max-h-[92vh]">
       {/* Header — which product you're on, and how to move through the queue. */}
       <header className="flex shrink-0 flex-wrap items-center gap-3 border-b border-line px-4 py-3 sm:px-5">
         <div className="min-w-0 flex-1">
