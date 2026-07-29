@@ -539,6 +539,25 @@ export function ReviewSheet({
     [getRow, patchRow, patchSlots],
   );
 
+  /* --- upload the operator's own source photo, persist it as the row's source --- */
+  const uploadSource = React.useCallback(
+    async (id: string, file: File): Promise<string> => {
+      const row = getRow(id);
+      if (!row) throw new Error("Няма такъв ред.");
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("name", row.name);
+      if (row.sku) fd.append("sku", row.sku);
+      if (row.productId != null) fd.append("productId", String(row.productId));
+      const res = await fetch("/api/catalog/upload-source", { method: "POST", body: fd });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; url?: string; error?: string };
+      if (!res.ok || !data.ok || !data.url) throw new Error(data.error || `HTTP ${res.status}`);
+      patchRow(id, { imageSource: data.url });
+      return data.url;
+    },
+    [getRow, patchRow],
+  );
+
   /* --- confirm (create product + variant) --- */
   const confirmCreate = React.useCallback(
     async (id: string) => {
@@ -1065,6 +1084,7 @@ export function ReviewSheet({
             onGenerate={() => startApprove(openRow.id)}
             onGenerateImages={(src?: string) => startImages(openRow.id, src)}
             onGenerateSlide={(slide, src) => startSlide(openRow.id, slide, src)}
+            onUploadSource={(file) => uploadSource(openRow.id, file)}
             onChange={(v) => editDescription(openRow.id, v)}
             onSubheadingChange={(v) => editSubheading(openRow.id, v)}
             onConfirm={() => requestCreate(openRow.id)}
@@ -1552,6 +1572,7 @@ function ProductPanel({
   onGenerate,
   onGenerateImages,
   onGenerateSlide,
+  onUploadSource,
   onChange,
   onSubheadingChange,
   onConfirm,
@@ -1573,6 +1594,9 @@ function ProductPanel({
   onGenerateImages: (manualSource?: string) => void;
   /** Generate/regenerate ONE image slide (Студио / Марка / Сцена) on its own. */
   onGenerateSlide: (slide: SlotKey, manualSource?: string) => Promise<void>;
+  /** Upload the operator's own source photo; returns the stored URL after it is
+   *  persisted as the row's source. */
+  onUploadSource: (file: File) => Promise<string>;
   onChange: (v: string) => void;
   onSubheadingChange: (v: string) => void;
   onConfirm: () => void;
@@ -1892,6 +1916,7 @@ function ProductPanel({
               row={row}
               onGenerate={onGenerateImages}
               onGenerateSlide={onGenerateSlide}
+              onUploadSource={onUploadSource}
               onPatch={onPatch}
             />
           </div>
@@ -2414,11 +2439,13 @@ function ImagePanel({
   row,
   onGenerate,
   onGenerateSlide,
+  onUploadSource,
   onPatch,
 }: {
   row: ReviewRow;
   onGenerate: (manualSource?: string) => void;
   onGenerateSlide: (slide: SlotKey, manualSource?: string) => Promise<void>;
+  onUploadSource: (file: File) => Promise<string>;
   onPatch: (patch: Partial<ReviewRow>) => void;
 }) {
   const status = row.imageStatus ?? "idle";
@@ -2429,6 +2456,11 @@ function ImagePanel({
   // apart from row.imageStatus, which the „всички" flow uses, so redoing just the
   // scene never blanks the finished studio + brand tiles.
   const [busySlot, setBusySlot] = React.useState<SlotKey | null>(null);
+  // The operator's own photo: use it exactly as sent (skip the white-studio
+  // composite) when ticked; otherwise it goes through the house style.
+  const [asIs, setAsIs] = React.useState(false);
+  const [uploading, setUploading] = React.useState(false);
+  const fileInputRef = React.useRef<HTMLInputElement>(null);
   // Which image the operator is writing a problem note about (null = editor
   // closed). Clicking a photo's flag opens its note field below the grid.
   const [flagSlot, setFlagSlot] = React.useState<SlotKey | null>(null);
@@ -2466,6 +2498,41 @@ function ImagePanel({
       // The error is surfaced on the row (imageError); the spinner clears below.
     } finally {
       setBusySlot(null);
+    }
+  };
+
+  // Upload the operator's own photo, set it as the row's source, and redraw the
+  // two slides that depend on the bottle photo. Brand is never touched. Reuses
+  // onGenerateSlide so each tile shows the existing per-slot spinner (busySlot).
+  const onPickFile = async (file: File | undefined) => {
+    if (!file || uploading || busySlot || generating) return;
+    setUploading(true);
+    try {
+      const url = await onUploadSource(file); // POSTs + persists imageSource
+      if (asIs) {
+        // Hero = the photo exactly as sent; only the scene is AI-drawn from it.
+        onPatch({ imageSlots: { ...(row.imageSlots ?? {}), clean: url } });
+        setBusySlot("scene");
+        try {
+          await onGenerateSlide("scene", url);
+        } finally {
+          setBusySlot(null);
+        }
+      } else {
+        // House style: redraw the studio shot and the scene from the photo.
+        for (const slide of ["clean", "scene"] as SlotKey[]) {
+          setBusySlot(slide);
+          try {
+            await onGenerateSlide(slide, url);
+          } finally {
+            setBusySlot(null);
+          }
+        }
+      }
+    } catch {
+      // onUploadSource / onGenerateSlide surface the error on the row (imageError).
+    } finally {
+      setUploading(false);
     }
   };
 
@@ -2584,6 +2651,43 @@ function ImagePanel({
             </div>
           );
         })}
+      </div>
+
+      {/* Качи своя снимка, прегенерира студийната снимка и сцената от нея.
+          Марката не се пипа (тя идва от името на бранда, не от снимката). */}
+      <div className="mt-3 space-y-2 rounded-lg border border-dashed border-line-strong bg-surface-2/20 p-2.5">
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          className="hidden"
+          onChange={(e) => {
+            onPickFile(e.target.files?.[0]);
+            e.target.value = "";
+          }}
+        />
+        <button
+          type="button"
+          disabled={uploading || busySlot != null || generating}
+          onClick={() => fileInputRef.current?.click()}
+          className="inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-line-strong bg-surface-2/60 px-2 py-1.5 text-[11px] font-medium uppercase tracking-[0.08em] text-cream-muted transition-colors hover:border-brass hover:text-brass disabled:opacity-50"
+        >
+          {uploading ? (
+            <Icons.loader className="size-3.5 animate-spin" />
+          ) : (
+            <Icons.upload className="size-3.5" />
+          )}
+          Качи своя снимка
+        </button>
+        <label className="flex cursor-pointer items-center gap-2 text-[10.5px] text-cream-faint">
+          <input
+            type="checkbox"
+            checked={asIs}
+            onChange={(e) => setAsIs(e.target.checked)}
+            className="size-3.5 accent-brass"
+          />
+          Използвай точно както е качена (без студийна обработка)
+        </label>
       </div>
 
       {/* Free-text problem note for the flagged image. Opens under the grid when
