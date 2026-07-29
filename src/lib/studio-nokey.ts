@@ -35,6 +35,18 @@ export async function composeStudioNoKey(srcBuf: Buffer): Promise<Buffer | null>
   const octx = off.getContext("2d");
   octx.drawImage(src, 0, 0);
   const d = octx.getImageData(0, 0, w, h).data;
+  // Only key off a droppable background — a near-white studio shot or a transparent
+  // cutout. A photo/coloured background has no white plate to sit on, so return null
+  // and let the caller fall back (composeCleanStudio bails the same way, then an AI
+  // render). Mirrors composeCleanStudio's corner guard so the two agree on which
+  // sources are "clean enough" for the free code path.
+  const cornerAlpha0 = (cx: number, cy: number) => d[(cy * w + cx) * 4 + 3] < 16;
+  const cornerBg = (cx: number, cy: number) => {
+    const i = (cy * w + cx) * 4;
+    return cornerAlpha0(cx, cy) || (d[i] >= 224 && d[i + 1] >= 224 && d[i + 2] >= 224);
+  };
+  const corners: Array<[number, number]> = [[0, 0], [w - 1, 0], [0, h - 1], [w - 1, h - 1]];
+  if (corners.filter(([cx, cy]) => cornerBg(cx, cy)).length < 3) return null;
   // content = opaque AND (not near-white OR coloured)
   let minX = w, minY = h, maxX = -1, maxY = -1;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {

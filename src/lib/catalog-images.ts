@@ -29,6 +29,7 @@ import {
   pollKieJob,
 } from "@/lib/social-image";
 import { findProductSourceImage } from "@/lib/image-search";
+import { composeStudioNoKey } from "@/lib/studio-nokey";
 import { generateBrandSlide } from "@/lib/brand-logo";
 import { sanitizePngForCanvas } from "@/lib/png-sanitize";
 import { drawBadge } from "@/lib/badge";
@@ -1044,7 +1045,11 @@ export async function generateProductImages(
       try {
         const res = await fetch(refImageUrl);
         if (res.ok) {
-          const composed = await composeCleanStudio(Buffer.from(await res.arrayBuffer()));
+          const buf = Buffer.from(await res.arrayBuffer());
+          // Prefer the no-key composer: it keeps clear glass intact and grounds the
+          // bottle with a contact shadow. It self-rejects non-white sources (returns
+          // null), so fall back to the flood-fill composer, then to an AI render.
+          const composed = (await composeStudioNoKey(buf)) ?? (await composeCleanStudio(buf));
           if (composed) {
             const url = await uploadImageBuffer(composed, `${keyBase}-clean`);
             if (url) return { label: "clean", url };
