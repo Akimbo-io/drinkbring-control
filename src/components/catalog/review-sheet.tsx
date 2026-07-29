@@ -549,11 +549,25 @@ export function ReviewSheet({
       fd.append("name", row.name);
       if (row.sku) fd.append("sku", row.sku);
       if (row.productId != null) fd.append("productId", String(row.productId));
-      const res = await fetch("/api/catalog/upload-source", { method: "POST", body: fd });
-      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; url?: string; error?: string };
-      if (!res.ok || !data.ok || !data.url) throw new Error(data.error || `HTTP ${res.status}`);
-      patchRow(id, { imageSource: data.url });
-      return data.url;
+      try {
+        const res = await fetch("/api/catalog/upload-source", { method: "POST", body: fd });
+        const data = (await res.json().catch(() => ({}))) as { ok?: boolean; url?: string; error?: string };
+        if (!res.ok || !data.ok || !data.url) throw new Error(data.error || `HTTP ${res.status}`);
+        patchRow(id, { imageSource: data.url });
+        return data.url;
+      } catch (e) {
+        // Surface the failure on the row the way startSlide/startImages do, then
+        // rethrow so onPickFile stops. A "ready" panel keeps its status (the
+        // inline warning at the bottom shows the message); otherwise flip to
+        // "error" so the banner is visible even before any image exists.
+        patchRow(
+          id,
+          row.imageStatus === "ready"
+            ? { imageError: (e as Error).message }
+            : { imageStatus: "error", imageError: (e as Error).message },
+        );
+        throw e;
+      }
     },
     [getRow, patchRow],
   );
@@ -2530,7 +2544,8 @@ function ImagePanel({
         }
       }
     } catch {
-      // onUploadSource / onGenerateSlide surface the error on the row (imageError).
+      // Both onUploadSource and onGenerateSlide surface their own failures on the
+      // row (imageError), so there is nothing to do here but stop the spinner.
     } finally {
       setUploading(false);
     }
