@@ -876,8 +876,10 @@ export function ReviewSheet({
         </div>
       ) : null}
 
-      {/* The ledger */}
-      <div className="rounded-xl border border-line card-varnish overflow-hidden">
+      {/* The ledger — a dense table for tablet/desktop. Hidden on phones, where
+          the same rows render as a card stack below (a 7-column table is
+          unreadable at 390px). */}
+      <div className="hidden overflow-hidden rounded-xl border border-line card-varnish sm:block">
         <Table>
           <THead className="bg-surface/95 backdrop-blur">
             <Tr className="hover:bg-transparent">
@@ -918,79 +920,7 @@ export function ReviewSheet({
                       ) : (
                         <div className="space-y-1">
                           <CellInput value={row.name} disabled={!editable} onChange={(v) => patchRow(row.id, { name: v })} />
-                          {row.duplicate ? (
-                            <div>
-                              <span
-                                className={cn(
-                                  "ml-2 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium",
-                                  row.duplicate.tier === "likely"
-                                    ? "bg-warning/15 text-warning"
-                                    : "bg-surface-2 text-cream-faint",
-                                )}
-                                title={`Прилича на: ${row.duplicate.name} (${row.duplicate.confidence.toFixed(2)})`}
-                              >
-                                {row.duplicate.tier === "likely" ? (
-                                  <>
-                                    <Icons.alert className="size-3 shrink-0" /> Възможен дубликат
-                                  </>
-                                ) : (
-                                  "Прилича на съществуващ"
-                                )}
-                              </span>
-                              <span className="ml-2 mt-0.5 line-clamp-1 text-[10px] text-cream-faint md:hidden">
-                                {row.duplicate.name}
-                              </span>
-                            </div>
-                          ) : null}
-                          {(() => {
-                            // Drift vs the live shop, for a row already online.
-                            const d = rowDrift(row);
-                            if (!d) return null;
-                            return (
-                              <div className="ml-2 flex flex-wrap items-center gap-1">
-                                {d.price ? (
-                                  <span
-                                    className="inline-flex items-center gap-1 rounded bg-warning/15 px-1.5 py-0.5 text-[10px] font-medium text-warning"
-                                    title={`Във файла ${eur(d.price.from)}, онлайн ${eur(d.price.to)}`}
-                                  >
-                                    {d.price.delta > 0 ? (
-                                      <Icons.arrowUp className="size-3 shrink-0" />
-                                    ) : (
-                                      <Icons.arrowDown className="size-3 shrink-0" />
-                                    )}
-                                    Цена: файл {eur(d.price.from)} → онлайн {eur(d.price.to)}
-                                  </span>
-                                ) : null}
-                                {d.oos ? (
-                                  <span className="inline-flex items-center gap-1 rounded bg-danger/15 px-1.5 py-0.5 text-[10px] font-medium text-danger">
-                                    <Icons.alert className="size-3 shrink-0" />
-                                    Онлайн: 0
-                                    {row.quantity ? ` · по файла: ${row.quantity} бр.` : ""}
-                                  </span>
-                                ) : null}
-                              </div>
-                            );
-                          })()}
-                          {(() => {
-                            const flags = flaggedImages(row);
-                            if (!flags.length) return null;
-                            const detail = flags
-                              .map((f) => `${SLOT_LABELS[f.slot]}: ${f.note}`)
-                              .join("\n");
-                            return (
-                              <span
-                                className="ml-2 inline-flex max-w-[18rem] items-center gap-1 rounded bg-warning/15 px-1.5 py-0.5 text-[10px] font-medium text-warning"
-                                title={detail}
-                              >
-                                <Icons.flag className="size-3 shrink-0" />
-                                <span className="truncate">
-                                  {flags.length === 1
-                                    ? `${SLOT_LABELS[flags[0].slot]}: ${flags[0].note}`
-                                    : `${flags.length} проблема по снимките`}
-                                </span>
-                              </span>
-                            );
-                          })()}
+                          <RowSignals row={row} />
                         </div>
                       )}
                     </Td>
@@ -1079,6 +1009,86 @@ export function ReviewSheet({
         </Table>
       </div>
 
+      {/* Mobile ledger — the same `ledger` array (headers + rows) as a card
+          stack, so nothing is squeezed by table columns. Only below `sm`. */}
+      <div className="space-y-2.5 sm:hidden">
+        {ledger.map((item) => {
+          if (item.kind === "header") {
+            const m = GROUP_META[item.group];
+            return (
+              <div key={`mh-${item.group}`} className="flex items-center gap-2 px-1 pt-2">
+                <span className={cn("size-2 shrink-0 rounded-full", m.dot)} />
+                <span className="text-[12.5px] font-semibold text-cream">{m.title}</span>
+                <span className="tabular-nums text-[11px] text-cream-faint">· {item.count}</span>
+              </div>
+            );
+          }
+          const { row } = item;
+          const done = row.status === "created";
+          return (
+            <div
+              key={row.id}
+              className={cn(
+                "rounded-xl border border-line card-varnish p-3",
+                done && "bg-success/5",
+                row.status === "error" && "border-danger/40 bg-danger/5",
+              )}
+            >
+              <div className="flex items-start justify-between gap-2">
+                {/* Read-only, wrapping — long names must be fully visible. The
+                    name stays editable in the drawer's „Заглавие" field. */}
+                <span className="min-w-0 flex-1 text-[14px] font-medium leading-snug text-cream">
+                  {row.name || "Без име"}
+                </span>
+                <StatusBadge status={row.status} />
+              </div>
+
+              {!done ? (
+                <div className="mt-1 space-y-1">
+                  <RowSignals row={row} />
+                </div>
+              ) : null}
+
+              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 pl-0.5 text-[12px]">
+                <span className="mono-num font-medium text-cream">
+                  {row.price != null ? eur(row.price) : "—"}
+                </span>
+                {row.sku ? <span className="mono-num text-cream-faint">Код {row.sku}</span> : null}
+                {row.category ? (
+                  <span className="min-w-0 truncate text-cream-muted">{row.category}</span>
+                ) : null}
+              </div>
+
+              {done && row.warn ? (
+                <p className="mt-2 flex items-start gap-1.5 text-[12px] text-warning">
+                  <Icons.alert className="mt-px size-3.5 shrink-0" /> {row.warn}
+                </p>
+              ) : null}
+              {done && (row.linked ?? 0) > 0 ? (
+                <p className="mt-2 flex items-start gap-1.5 text-[12px] text-success">
+                  <Icons.link className="mt-px size-3.5 shrink-0" /> Свързани {row.linked}{" "}
+                  {row.linked === 1 ? "продукт" : "продукта"}
+                  {row.linkedBrand ? ` от ${row.linkedBrand}` : ""}
+                </p>
+              ) : null}
+
+              <div className="mt-3">
+                <RowAction
+                  row={row}
+                  fullWidth
+                  open={openId === row.id}
+                  pendingDelete={pendingDelete === row.id}
+                  onOpen={() => setOpenId(row.id)}
+                  onAskDelete={() => setPendingDelete(row.id)}
+                  onConfirmDelete={() => removeRow(row.id)}
+                  onCancelDelete={() => setPendingDelete(null)}
+                />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
       <p className="text-[11px] text-cream-faint">
         Продуктите се създават като <strong className="text-cream-muted">чернови</strong> (скрити в магазина). Валентин
         добавя снимки и публикува от CloudCart. Редактирай тук, преди да одобриш. Нищо не се изпраща, докато не натиснеш
@@ -1087,7 +1097,7 @@ export function ReviewSheet({
 
       {/* Focus mode: the panel sits over the ledger instead of inside a table
           row, so nothing is squeezed by the column widths. */}
-      <ReviewDialog open={!!openRow} onClose={() => setOpenId(null)}>
+      <ReviewDialog open={!!openRow} onClose={() => setOpenId(null)} fullScreenOnMobile>
         {openRow ? (
           <ProductPanel
             key={openRow.id}
@@ -1287,6 +1297,7 @@ function ReviewDialog({
   onClose,
   children,
   label = "Преглед на продукта",
+  fullScreenOnMobile = false,
   className,
 }: {
   open: boolean;
@@ -1294,6 +1305,10 @@ function ReviewDialog({
   children: React.ReactNode;
   /** Accessible name — the image lightbox reuses this dialog. */
   label?: string;
+  /** Fill the whole phone screen (100dvh) instead of a centered card, so a tall
+   *  panel's pinned footer never hides under the mobile browser bar. Centered
+   *  card returns at `sm`+. The lightbox keeps its own centered chrome. */
+  fullScreenOnMobile?: boolean;
   /** Override the panel chrome (the lightbox is transparent and narrower). */
   className?: string;
 }) {
@@ -1328,9 +1343,11 @@ function ReviewDialog({
       /* `ink` is the warm paper token, `cream` the near-black ink — the names
          are inherited from the old dark theme, so the scrim is cream/… here. */
       className={cn(
-        "m-auto w-[min(72rem,94vw)] max-w-none rounded-2xl border border-line bg-surface p-0",
-        "text-cream shadow-[0_30px_60px_-22px_rgba(43,33,18,0.35)]",
+        "m-auto max-w-none bg-surface p-0 text-cream shadow-[0_30px_60px_-22px_rgba(43,33,18,0.35)]",
         "backdrop:bg-cream/40 backdrop:backdrop-blur-[2px]",
+        fullScreenOnMobile
+          ? "h-[100dvh] w-screen border-0 max-sm:max-h-none sm:h-auto sm:w-[min(72rem,94vw)] sm:rounded-2xl sm:border sm:border-line"
+          : "w-[min(72rem,94vw)] rounded-2xl border border-line",
         className,
       )}
     >
@@ -1339,10 +1356,85 @@ function ReviewDialog({
   );
 }
 
+/** Duplicate / price-drift / image-flag chips for a row. Shared by the desktop
+ *  table cell and the mobile card so the two never drift apart. Renders nothing
+ *  when a row has no signals. */
+function RowSignals({ row }: { row: ReviewRow }) {
+  const drift = rowDrift(row);
+  const flags = flaggedImages(row);
+  if (!row.duplicate && !drift && !flags.length) return null;
+  return (
+    <>
+      {row.duplicate ? (
+        <div>
+          <span
+            className={cn(
+              "ml-2 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium",
+              row.duplicate.tier === "likely"
+                ? "bg-warning/15 text-warning"
+                : "bg-surface-2 text-cream-faint",
+            )}
+            title={`Прилича на: ${row.duplicate.name} (${row.duplicate.confidence.toFixed(2)})`}
+          >
+            {row.duplicate.tier === "likely" ? (
+              <>
+                <Icons.alert className="size-3 shrink-0" /> Възможен дубликат
+              </>
+            ) : (
+              "Прилича на съществуващ"
+            )}
+          </span>
+          <span className="ml-2 mt-0.5 line-clamp-1 text-[10px] text-cream-faint md:hidden">
+            {row.duplicate.name}
+          </span>
+        </div>
+      ) : null}
+      {drift ? (
+        <div className="ml-2 flex flex-wrap items-center gap-1">
+          {drift.price ? (
+            <span
+              className="inline-flex items-center gap-1 rounded bg-warning/15 px-1.5 py-0.5 text-[10px] font-medium text-warning"
+              title={`Във файла ${eur(drift.price.from)}, онлайн ${eur(drift.price.to)}`}
+            >
+              {drift.price.delta > 0 ? (
+                <Icons.arrowUp className="size-3 shrink-0" />
+              ) : (
+                <Icons.arrowDown className="size-3 shrink-0" />
+              )}
+              Цена: файл {eur(drift.price.from)} → онлайн {eur(drift.price.to)}
+            </span>
+          ) : null}
+          {drift.oos ? (
+            <span className="inline-flex items-center gap-1 rounded bg-danger/15 px-1.5 py-0.5 text-[10px] font-medium text-danger">
+              <Icons.alert className="size-3 shrink-0" />
+              Онлайн: 0
+              {row.quantity ? ` · по файла: ${row.quantity} бр.` : ""}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+      {flags.length ? (
+        <span
+          className="ml-2 inline-flex max-w-[18rem] items-center gap-1 rounded bg-warning/15 px-1.5 py-0.5 text-[10px] font-medium text-warning"
+          title={flags.map((f) => `${SLOT_LABELS[f.slot]}: ${f.note}`).join("\n")}
+        >
+          <Icons.flag className="size-3 shrink-0" />
+          <span className="truncate">
+            {flags.length === 1
+              ? `${SLOT_LABELS[flags[0].slot]}: ${flags[0].note}`
+              : `${flags.length} проблема по снимките`}
+          </span>
+        </span>
+      ) : null}
+    </>
+  );
+}
+
 function RowAction({
   row,
   open,
   pendingDelete,
+  fullWidth,
   onOpen,
   onAskDelete,
   onConfirmDelete,
@@ -1351,6 +1443,8 @@ function RowAction({
   row: ReviewRow;
   open: boolean;
   pendingDelete: boolean;
+  /** Stretch the primary button to fill its container (mobile card layout). */
+  fullWidth?: boolean;
   onOpen: () => void;
   onAskDelete: () => void;
   onConfirmDelete: () => void;
@@ -1358,10 +1452,12 @@ function RowAction({
 }) {
   if (pendingDelete) {
     return (
-      <div className="flex items-center justify-end gap-1.5">
+      <div className={cn("flex items-center gap-1.5", fullWidth ? "justify-between" : "justify-end")}>
         <span className="text-[12px] text-cream-muted">Изтрий?</span>
-        <Button variant="danger" size="sm" onClick={onConfirmDelete}>Да</Button>
-        <Button variant="ghost" size="sm" onClick={onCancelDelete}>Не</Button>
+        <span className="flex items-center gap-1.5">
+          <Button variant="danger" size="sm" onClick={onConfirmDelete}>Да</Button>
+          <Button variant="ghost" size="sm" onClick={onCancelDelete}>Не</Button>
+        </span>
       </div>
     );
   }
@@ -1388,7 +1484,7 @@ function RowAction({
     row.status === "error" ? "Поправи" : started ? "Прегледай" : "Създай";
 
   return (
-    <div className="flex items-center justify-end gap-2 lg:gap-1">
+    <div className={cn("flex items-center gap-2", fullWidth ? "" : "justify-end lg:gap-1")}>
       <Button
         variant={
           open
@@ -1401,6 +1497,7 @@ function RowAction({
         }
         size="sm"
         onClick={onOpen}
+        className={cn(fullWidth && "flex-1 justify-center")}
       >
         {busy ? (
           <Icons.loader className="size-3.5 animate-spin" />
@@ -1416,7 +1513,12 @@ function RowAction({
           type="button"
           onClick={onAskDelete}
           aria-label="Изтрий реда"
-          className="-m-1.5 grid size-10 shrink-0 place-items-center rounded-md text-cream-faint transition-colors hover:bg-danger/10 hover:text-danger lg:m-0 lg:size-auto lg:p-1.5"
+          className={cn(
+            "grid shrink-0 place-items-center rounded-md text-cream-faint transition-colors hover:bg-danger/10 hover:text-danger",
+            fullWidth
+              ? "size-10 border border-line"
+              : "-m-1.5 size-10 lg:m-0 lg:size-auto lg:p-1.5",
+          )}
         >
           <Icons.trash className="size-3.5" />
         </button>
@@ -1650,7 +1752,7 @@ function ProductPanel({
   const inShop = row.live != null;
 
   return (
-    <div className="flex max-h-[92vh] flex-col">
+    <div className="flex h-full max-h-[100dvh] flex-col sm:h-auto sm:max-h-[92vh]">
       {/* Header — which product you're on, and how to move through the queue. */}
       <header className="flex shrink-0 flex-wrap items-center gap-3 border-b border-line px-4 py-3 sm:px-5">
         <div className="min-w-0 flex-1">
@@ -1944,8 +2046,10 @@ function ProductPanel({
         </div>
       </div>
 
-      {/* Footer — pinned, so „Потвърди и създай“ never scrolls out of reach. */}
-      <div className="flex shrink-0 flex-wrap items-center gap-3 border-t border-line bg-surface px-4 py-3 sm:px-5">
+      {/* Footer — pinned, so „Потвърди и създай“ never scrolls out of reach. On a
+          phone it stacks: helper text on top, the primary action full-width at
+          the bottom, thumb-reachable. */}
+      <div className="flex shrink-0 flex-col gap-3 border-t border-line bg-surface px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:px-5">
         {/* Batch-level hand-off, reachable from inside the panel (the top-bar
             button is hidden behind this drawer while it's open). Closes the
             panel and opens the save dialog. Operator side only. */}
@@ -1976,17 +2080,17 @@ function ProductPanel({
           </span>
         )}
         {awaitingDupConfirm ? (
-          <div className="ml-auto flex items-center gap-2">
+          <div className="flex w-full items-center gap-2 sm:ml-auto sm:w-auto">
             <Button variant="ghost" size="sm" onClick={onCancelDupConfirm} disabled={busy}>
               Отказ
             </Button>
-            <Button variant="danger" size="sm" onClick={onConfirm} disabled={busy || !hasDesc}>
+            <Button variant="danger" size="sm" onClick={onConfirm} disabled={busy || !hasDesc} className="flex-1 justify-center sm:flex-none">
               {creating ? <Icons.loader className="size-3.5 animate-spin" /> : <Icons.packagePlus className="size-3.5" />}
               Създай въпреки това
             </Button>
           </div>
         ) : (
-          <div className="ml-auto flex items-center gap-2">
+          <div className="flex w-full items-center gap-2 sm:ml-auto sm:w-auto">
             <Button variant="ghost" size="sm" onClick={onClose} disabled={busy}>
               Затвори
             </Button>
@@ -1997,6 +2101,7 @@ function ProductPanel({
               size="sm"
               onClick={onConfirm}
               disabled={busy || (!inShop && !hasDesc)}
+              className="flex-1 justify-center sm:flex-none"
             >
               {creating ? (
                 <Icons.loader className="size-3.5 animate-spin" />
@@ -2621,7 +2726,7 @@ function ImagePanel({
                       <button
                         type="button"
                         onClick={() => genSlot(s.key)}
-                        className="mt-0.5 inline-flex items-center gap-1 rounded-md border border-line-strong bg-surface-2/60 px-2 py-1 text-[9.5px] font-medium uppercase tracking-[0.08em] text-cream-muted transition-colors hover:border-brass hover:text-brass"
+                        className="mt-0.5 inline-flex min-h-9 items-center gap-1 rounded-md border border-line-strong bg-surface-2/60 px-2.5 py-1.5 text-[10px] font-medium uppercase tracking-[0.08em] text-cream-muted transition-colors hover:border-brass hover:text-brass sm:min-h-0 sm:px-2 sm:py-1 sm:text-[9.5px]"
                       >
                         <Icons.sparkles className="size-3" /> Генерирай
                       </button>
@@ -2643,7 +2748,7 @@ function ImagePanel({
                   onClick={() => genSlot(s.key)}
                   aria-label={`Генерирай наново „${s.label}"`}
                   title={`Генерирай наново „${s.label}"`}
-                  className="absolute left-1.5 top-1.5 z-10 inline-flex size-7 items-center justify-center rounded-md border border-line bg-cream/85 text-ink/70 shadow-sm transition-colors hover:bg-cream hover:text-brass focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass"
+                  className="absolute left-1.5 top-1.5 z-10 inline-flex size-9 items-center justify-center rounded-md border border-line bg-cream/85 text-ink/70 shadow-sm transition-colors hover:bg-cream hover:text-brass focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass sm:size-7"
                 >
                   <Icons.refresh className="size-3.5" />
                 </button>
@@ -2658,7 +2763,7 @@ function ImagePanel({
                   aria-label={`Отбележи проблем с „${s.label}"`}
                   title={`Отбележи проблем с „${s.label}"`}
                   className={cn(
-                    "absolute right-1.5 top-1.5 z-10 inline-flex size-7 items-center justify-center rounded-md border shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass",
+                    "absolute right-1.5 top-1.5 z-10 inline-flex size-9 items-center justify-center rounded-md border shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass sm:size-7",
                     row.imageIssues?.[s.key]?.trim()
                       ? "border-warning bg-warning text-ink"
                       : "border-line bg-cream/85 text-ink/70 hover:bg-cream hover:text-ink",
