@@ -12,11 +12,11 @@ console.log(JSON.stringify({sku:r?.sku,name:r?.name,duplicate:r?.duplicate,live:
 // 2) mirror: any Ardbeg / Beastie by name?
 const { data: byName } = await sb.from("products").select("id,name,price,url,sku").or("name.ilike.%ardbeg%,name.ilike.%beastie%,name.ilike.%ардбег%,name.ilike.%бийсти%");
 console.log("\n=== MIRROR products matching Ardbeg/Beastie by name ===");
-for(const p of (byName??[])) console.log(p.id, "| sku:", (p as any).sku, "|", p.name);
+for(const p of ((byName??[]) as any[])) console.log(p.id, "| sku:", p.sku, "|", p.name);
 if(!byName?.length) console.log("(none found by name)");
 
 // 3) mirror: any product with sku 23484?
 const { data: bySku } = await sb.from("products").select("id,name,sku,url").in("sku",[23484,"23484"] as any);
 console.log("\n=== MIRROR products with sku 23484 ===");
-for(const p of (bySku??[])) console.log(p.id, "| sku:", (p as any).sku, "|", p.name);
+for(const p of ((bySku??[]) as any[])) console.log(p.id, "| sku:", p.sku, "|", p.name);
 if(!bySku?.length) console.log("(none — mirror has no product with sku 23484)");
