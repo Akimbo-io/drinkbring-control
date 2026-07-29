@@ -531,8 +531,15 @@ export function ReviewSheet({
           ...(data.sourceImage ? { imageSource: data.sourceImage } : {}),
         });
       } catch (e) {
-        // Surface on the row; the panel clears its own per-slot spinner.
-        patchRow(id, { imageError: (e as Error).message });
+        // Surface on the row (the panel clears its own per-slot spinner). Flip to
+        // "error" unless the panel is already "ready" (which keeps its status and
+        // shows the inline warning), so the message is visible on an idle row too.
+        patchRow(
+          id,
+          row.imageStatus === "ready"
+            ? { imageError: (e as Error).message }
+            : { imageStatus: "error", imageError: (e as Error).message },
+        );
         throw e;
       }
     },
@@ -2803,7 +2810,7 @@ function ImagePanel({
         </div>
       ) : (
         <div className="mt-3 space-y-1.5">
-          {status === "ready" && row.imageError ? (
+          {(status === "ready" || status === "error") && row.imageError ? (
             <p className="flex items-start gap-1.5 text-[10.5px] text-warning">
               <Icons.alert className="mt-px size-3 shrink-0" /> {row.imageError}
             </p>
