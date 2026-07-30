@@ -6,9 +6,6 @@ seamlessly. The detailed per-session memory lives in the Windows Claude auto-mem
 the Obsidian vault note (`ObsidianVault/drinkbring/index.md`) are the transferable
 summary. Repo: `Akimbo-io/drinkbring-control` (gh: Timscore25).
 
-> `HANDOFF.md` in this repo is a SEPARATE, older doc (Valentin → Nicky about the
-> Content Studio / multi-business publishing). This file is the current session handoff.
-
 ## Current state (all shipped + live)
 
 - Branch **`fix/real-brand-logos`** was **MERGED into `main` and deployed** on 2026-07-29.
