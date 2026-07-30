@@ -464,6 +464,7 @@ const UNUSABLE_HOSTS = [
   // with a faint checkerboard/grey frame baked in, and no usage licence.
   "kindpng.com", "nicepng.com", "pngwing.com", "pngegg.com", "pngitem.com",
   "seekpng.com", "favpng.com", "cleanpng.com", "pngkey.com", "pngfind.com",
+  "pngset.com", "pngimg.com", "freepnglogos.com",
 ];
 
 export function isUnusableSource(url: string): boolean {
