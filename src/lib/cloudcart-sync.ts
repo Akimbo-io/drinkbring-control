@@ -13,6 +13,7 @@ import {
   listProducts,
   indexIncluded,
   toProductRow,
+  getVariantIndexBySku,
 } from "@/lib/cloudcart";
 import { getSupabaseSystemClient } from "@/lib/supabase/system";
 
@@ -45,6 +46,42 @@ async function upsertBatch(rows: unknown[]): Promise<number> {
   });
   if (error) throw new Error(`Supabase RPC: ${error.message}`);
   return Number(data) || rows.length;
+}
+
+/**
+ * Refresh products.stock_qty from the live variants (db/053). Price + stock
+ * live on the VARIANT, so the product pages above can't see quantity; one
+ * variants sweep (~31 pages) covers the whole shop. Products whose variant
+ * stock is <= 0 show "изчерпан" on the storefront and leave the /competitors
+ * comparison. Never throws: stock is an enrichment — a CloudCart hiccup here
+ * must not fail the whole sync (stale stock beats no sync; NULL stays
+ * fail-open on read).
+ */
+async function refreshStockQuantities(): Promise<number> {
+  try {
+    const { bySku } = await getVariantIndexBySku();
+    const byProduct = new Map<number, number>();
+    for (const v of bySku.values()) {
+      if (v.productId == null) continue;
+      // A product's stock is the sum of its variants' (exactly one in this shop).
+      byProduct.set(v.productId, (byProduct.get(v.productId) ?? 0) + (v.quantity ?? 0));
+    }
+    const rows = [...byProduct].map(([cloudcart_id, qty]) => ({ cloudcart_id, qty }));
+    if (rows.length === 0) return 0;
+    const sb = await getSupabaseSystemClient();
+    let updated = 0;
+    for (let i = 0; i < rows.length; i += 500) {
+      const { data, error } = await sb.rpc("products_set_stock", {
+        p_rows: rows.slice(i, i + 500),
+      });
+      if (error) throw new Error(error.message);
+      updated += Number(data) || 0;
+    }
+    return updated;
+  } catch (e) {
+    console.error("stock refresh skipped:", (e as Error).message);
+    return -1;
+  }
 }
 
 export async function* runCloudcartSync(opts: {
@@ -103,6 +140,10 @@ export async function* runCloudcartSync(opts: {
         skipped,
       };
     }
+
+    // Stock enrichment (db/053): refresh products.stock_qty from the live
+    // variants so storefront-"изчерпан" products leave the comparison.
+    await refreshStockQuantities();
 
     yield {
       event: "done",

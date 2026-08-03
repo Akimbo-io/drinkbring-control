@@ -44,7 +44,7 @@ function ordinal(n: number): string {
   return `${n}-ти`;
 }
 
-type SortKey = "name" | "our" | "lowest" | "confidence" | "diff" | "rank";
+type SortKey = "name" | "our" | "meditredi" | "lowest" | "confidence" | "diff" | "rank";
 
 function sortValue(r: CompetitorPriceRow, key: SortKey): string | number | null {
   switch (key) {
@@ -52,6 +52,8 @@ function sortValue(r: CompetitorPriceRow, key: SortKey): string | number | null 
       return r.productName;
     case "our":
       return r.ourPrice;
+    case "meditredi":
+      return r.mediTrediPrice;
     case "lowest":
       return r.lowestPrice;
     case "confidence":
@@ -325,6 +327,14 @@ export function PriceMonitor({
               <Tr>
                 <SortableTh label="Продукт" sortKey="name" sort={sort} onToggle={toggle} />
                 <SortableTh label="Нашата цена" sortKey="our" align="right" sort={sort} onToggle={toggle} />
+                <SortableTh
+                  label="Меди Треди"
+                  sortKey="meditredi"
+                  align="right"
+                  sort={sort}
+                  onToggle={toggle}
+                  hint="Цената от месечната оферта на Меди Треди (VM Club). Показва се първа, но не участва в пазарните статистики и препоръките."
+                />
                 <SortableTh label="Най-ниска у конкурент" sortKey="lowest" align="right" sort={sort} onToggle={toggle} />
                 <Th scope="col" className="hidden md:table-cell">Магазин</Th>
                 <SortableTh
@@ -389,6 +399,14 @@ export function PriceMonitor({
                         <ProductThumb name={r.productName} image={r.productImage} />
                         <div className="min-w-0">
                           <div className="font-medium text-cream">
+                            {r.priorityRank != null ? (
+                              <span
+                                className="mr-1.5 inline-flex items-center gap-0.5 rounded bg-brass/15 px-1 py-0.5 align-middle text-[10px] font-semibold uppercase tracking-wide text-brass"
+                                title={`Приоритетен продукт №${r.priorityRank} от списъка на Фрина`}
+                              >
+                                ★ топ
+                              </span>
+                            ) : null}
                             {r.productName}
                           </div>
                           {appliedInfo ? (
@@ -441,8 +459,33 @@ export function PriceMonitor({
                         ) : null}
                       </div>
                     </Td>
+                    {/* Меди Треди reference price — shown before the market's
+                        lowest (Frina's rule), never part of its stats. */}
+                    <Td className="text-right tabular-nums">
+                      {r.mediTrediPrice == null ? (
+                        <span className="text-cream-faint">—</span>
+                      ) : r.mediTrediUrl ? (
+                        <a
+                          href={r.mediTrediUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-label={`Отвори офертата на Меди Треди за ${r.productName}`}
+                          title="Меди Треди (VM Club)"
+                          className="inline-flex items-center justify-end gap-1 font-semibold text-brass underline-offset-2 hover:underline"
+                        >
+                          {eur(r.mediTrediPrice)}
+                          <Icons.external className="size-3 shrink-0 opacity-60" aria-hidden />
+                        </a>
+                      ) : (
+                        <span className="font-semibold text-brass">
+                          {eur(r.mediTrediPrice)}
+                        </span>
+                      )}
+                    </Td>
                     <Td className="text-right tabular-nums text-cream-muted">
-                      {r.lowestShopUrl ? (
+                      {r.lowestPrice == null ? (
+                        <span className="text-cream-faint">—</span>
+                      ) : r.lowestShopUrl ? (
                         <a
                           href={r.lowestShopUrl}
                           target="_blank"

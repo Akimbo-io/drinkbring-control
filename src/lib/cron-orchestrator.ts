@@ -27,11 +27,12 @@ import * as sid from "@/lib/scrape/sid-shop.mjs";
 import * as whiskeybrands from "@/lib/scrape/whiskeybrands.mjs";
 import * as didico from "@/lib/scrape/didico.mjs";
 import * as whiskystore from "@/lib/scrape/whiskystore.mjs";
-import * as nokov from "@/lib/scrape/nokov.mjs";
+// nokov ("Ноков и Син") retired 2026-08-03 (db/053): their "per bottle" price
+// is really the whole-carton price, which poisons the comparison (Frina).
 import * as avanti from "@/lib/scrape/avanti.mjs";
 import { buildIndex, findMatches } from "@/lib/scrape/matcher.mjs";
 import { collectDiscounts } from "@/lib/scrape/drinkbring-discounts.mjs";
-import { getWrongMatchKeys, dismissalKey } from "@/lib/competitors";
+import { getWrongMatchKeys, dismissalKey, MEDI_TREDI_SHOP_ID } from "@/lib/competitors";
 
 type Adapter = {
   id: string;
@@ -45,7 +46,6 @@ const ADAPTERS: Adapter[] = [
   whiskeybrands as unknown as Adapter,
   didico as unknown as Adapter,
   whiskystore as unknown as Adapter,
-  nokov as unknown as Adapter,
   avanti as unknown as Adapter,
 ];
 
@@ -265,9 +265,17 @@ async function loadAllProducts(): Promise<SbProduct[]> {
 // db/026's 7-day competitor_prices_latest window (+1 day of slack).
 const MATCH_MAX_AGE_DAYS = 8;
 
+// Меди Треди (db/053) is fed from a MONTHLY offer file, not a nightly scraper —
+// its raw rows stay valid until the next import. 40 days covers a late month;
+// beyond that a forgotten import stops resurrecting last month's prices.
+const MEDITREDI_MAX_AGE_DAYS = 40;
+
 async function loadRawForMatch(): Promise<SbRaw[]> {
   const sb = await getSupabaseSystemClient();
   const cutoff = new Date(Date.now() - MATCH_MAX_AGE_DAYS * 24 * 3600 * 1000).toISOString();
+  const importCutoff = new Date(
+    Date.now() - MEDITREDI_MAX_AGE_DAYS * 24 * 3600 * 1000,
+  ).toISOString();
   const out: SbRaw[] = [];
   const size = 1000;
   let from = 0;
@@ -275,11 +283,17 @@ async function loadRawForMatch(): Promise<SbRaw[]> {
     const { data, error } = await sb
       .from("competitor_products_raw")
       .select("id, shop_id, url, name, price, currency, volume_ml, scraped_at, in_stock")
-      .gte("scraped_at", cutoff)
+      .gte("scraped_at", importCutoff)
       .order("id", { ascending: true })
       .range(from, from + size - 1);
     if (error) throw new Error(`load raw: ${error.message}`);
-    out.push(...(data as SbRaw[]));
+    // Scraped shops keep the tight 8-day bound (a stale row is a dead-shop
+    // signal); only the import-fed meditredi rows use the long window.
+    for (const r of data as SbRaw[]) {
+      if (r.shop_id === MEDI_TREDI_SHOP_ID || (r.scraped_at ?? "") >= cutoff) {
+        out.push(r);
+      }
+    }
     if (!data || data.length < size) break;
     from += size;
   }
@@ -313,7 +327,17 @@ async function stageMatch(): Promise<CronStageResult> {
     // cron always rematches the full unmatched set anyway because
     // competitor_prices is the source of truth.
     for (const r of raw) {
-      const candidates = findMatches(r.name, r.volume_ml, products, index);
+      const isMeditredi = r.shop_id === MEDI_TREDI_SHOP_ID;
+      // Meditredi names are short trusted cyrillic lines from the offer file
+      // ("Бейлис") — one distinctive brand token is legitimate there. The hard
+      // guards (volume, age, color, variant) still apply in full.
+      const candidates = findMatches(
+        r.name,
+        r.volume_ml,
+        products,
+        index,
+        isMeditredi ? { minTokens: 1, minDistinctive: 1, strictColor: true } : {},
+      );
       if (candidates.length === 0) continue;
       // Take the best candidate that isn't a rejected wrong match for this shop.
       const top = candidates.find(
@@ -328,8 +352,10 @@ async function stageMatch(): Promise<CronStageResult> {
         // Record the row's REAL scrape date, not current_date — otherwise a row
         // scraped days ago (e.g. a shop that scrapes on a slower cadence) would
         // be stamped as today's snapshot. competitor_prices_record coalesces a
-        // blank back to current_date (db/018).
-        scrape_date: r.scraped_at ? r.scraped_at.slice(0, 10) : "",
+        // blank back to current_date (db/018). EXCEPTION: meditredi's monthly
+        // offer is valid until replaced — stamp TODAY so the reference price
+        // stays inside the 7-day latest window all month.
+        scrape_date: isMeditredi ? "" : r.scraped_at ? r.scraped_at.slice(0, 10) : "",
         price: priceEur != null ? String(priceEur) : "",
         currency: "EUR",
         url: r.url,

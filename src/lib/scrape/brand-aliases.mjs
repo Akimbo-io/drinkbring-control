@@ -127,7 +127,11 @@ export const BRAND_ALIASES = new Map([
   ["сапфир",      "sapphire"],
   ["танкверей",   "tanqueray"],
   ["танкарей",    "tanqueray"],
-  ["хендрикс",    "hendricks"],
+  // "Hendrick's" tokenizes to "hendrick" (apostrophe split) — the alias must
+  // target that token form, not the possessive-collapsed "hendricks".
+  ["хендрикс",    "hendrick"],
+  ["дъмпъл",      "dimple"],
+  ["димпъл",      "dimple"],
   ["гордон",      "gordon"],
   ["гордонс",     "gordon"],
   ["шлихте",      "schlichte"],
