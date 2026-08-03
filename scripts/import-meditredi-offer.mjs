@@ -46,6 +46,19 @@ async function rpc(name, body) {
 const offer = JSON.parse(readFileSync(FILE, "utf8"));
 console.log(`offer rows: ${offer.length} (${offer.filter((r) => r.in_stock).length} налични)`);
 
+// Hand-audited resolutions for BASE-EXPRESSION brand lines the fuzzy matcher
+// cannot decide from text ("Белуга" IS Beluga Noble — catalog knowledge).
+// Keyed "lowercase name|volume_ml". Stamped into matched_product_id on the raw
+// row so the nightly cron trusts them instead of re-guessing (checked live
+// 2026-08-03: 2643 = Noble 700ml, 933/1567 = London Dry 700ml/1L).
+const OVERRIDES = new Map([
+  ["белуга|700", 2643],
+  ["гордънс|700", 933],
+  ["гордънс|1000", 1567],
+]);
+const overrideFor = (r) =>
+  OVERRIDES.get(`${r.name.toLowerCase().replace(/\s+/g, " ").trim()}|${r.volume_ml}`) ?? null;
+
 // Stable per-bottle pseudo-URL = the (shop_id, url) upsert key across months.
 const slug = (r) =>
   `https://vmclub.bg/offer/${r.name.toLowerCase().replace(/[^a-zа-я0-9]+/gi, "-").replace(/^-+|-+$/g, "")}-${r.volume_ml}`;
@@ -81,11 +94,14 @@ const priceRows = [];
 const matchedLog = [];
 let unmatched = 0;
 for (const r of offer) {
-  const candidates = findMatches(r.name, r.volume_ml, products, index, {
-    minTokens: 1,
-    minDistinctive: 1,
-    strictColor: true,
-  });
+  const override = overrideFor(r);
+  const candidates = override
+    ? [{ productId: override, confidence: 1 }]
+    : findMatches(r.name, r.volume_ml, products, index, {
+        minTokens: 1,
+        minDistinctive: 1,
+        strictColor: true,
+      });
   if (candidates.length === 0) {
     unmatched += 1;
     continue;
@@ -135,6 +151,19 @@ for (let i = 0; i < rawRows.length; i += 200) {
   up += await rpc("competitor_products_raw_upsert", { p_rows: rawRows.slice(i, i + 200) });
 }
 console.log(`✅ competitor_products_raw upserted: ${up}`);
+
+// Stamp the hand-audited overrides so the nightly cron reuses them (the raw
+// upsert RPC has no matched_product_id column; PATCH directly, service role).
+for (const r of offer) {
+  const override = overrideFor(r);
+  if (override == null) continue;
+  const res = await fetch(
+    `${SB}/rest/v1/competitor_products_raw?shop_id=eq.${SHOP}&url=eq.${encodeURIComponent(slug(r))}`,
+    { method: "PATCH", headers: { ...H, Prefer: "return=minimal" }, body: JSON.stringify({ matched_product_id: override }) },
+  );
+  if (!res.ok) throw new Error(`override stamp: ${res.status} ${await res.text()}`);
+  console.log(`  📌 ${r.name} ${r.volume_ml}ml → [${override}] (ръчно, запечатано)`);
+}
 
 let rec = 0;
 for (let i = 0; i < deduped.length; i += 200) {

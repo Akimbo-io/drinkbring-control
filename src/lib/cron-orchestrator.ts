@@ -214,6 +214,11 @@ type SbRaw = {
   volume_ml: number | null;
   scraped_at: string | null;
   in_stock: boolean | null;
+  // For SCRAPED shops this is the CLI matcher's skip-stamp and is IGNORED here
+  // (honoring it froze prices — see loadRawForMatch). For the import-fed
+  // meditredi rows it is the importer's hand-audited resolution ("Белуга" =
+  // Beluga NOBLE is catalog knowledge no fuzzy score can derive) and is TRUSTED.
+  matched_product_id: number | null;
 };
 
 /** Statutory BGN→EUR rate (fixed by law at euro adoption, 2026-01-01). */
@@ -282,7 +287,7 @@ async function loadRawForMatch(): Promise<SbRaw[]> {
   for (;;) {
     const { data, error } = await sb
       .from("competitor_products_raw")
-      .select("id, shop_id, url, name, price, currency, volume_ml, scraped_at, in_stock")
+      .select("id, shop_id, url, name, price, currency, volume_ml, scraped_at, in_stock, matched_product_id")
       .gte("scraped_at", importCutoff)
       .order("id", { ascending: true })
       .range(from, from + size - 1);
@@ -331,13 +336,18 @@ async function stageMatch(): Promise<CronStageResult> {
       // Meditredi names are short trusted cyrillic lines from the offer file
       // ("Бейлис") — one distinctive brand token is legitimate there. The hard
       // guards (volume, age, color, variant) still apply in full.
-      const candidates = findMatches(
-        r.name,
-        r.volume_ml,
-        products,
-        index,
-        isMeditredi ? { minTokens: 1, minDistinctive: 1, strictColor: true } : {},
-      );
+      const candidates =
+        isMeditredi && r.matched_product_id != null
+          ? // Importer's hand-audited stamp (base-expression lines like
+            // "Белуга" → Beluga Noble) — trust it, don't re-guess nightly.
+            [{ productId: r.matched_product_id, confidence: 1 }]
+          : findMatches(
+              r.name,
+              r.volume_ml,
+              products,
+              index,
+              isMeditredi ? { minTokens: 1, minDistinctive: 1, strictColor: true } : {},
+            );
       if (candidates.length === 0) continue;
       // Take the best candidate that isn't a rejected wrong match for this shop.
       const top = candidates.find(
