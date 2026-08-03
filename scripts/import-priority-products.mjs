@@ -62,13 +62,13 @@ const byId = new Map(products.map((p) => [p.id, p]));
 
 // Hand-audited resolutions the fuzzy matcher can't make safely (checked
 // against the live catalog 2026-08-03). Keyed on the normalized sheet line.
+// Base-expression brand lines are catalog knowledge, not fuzzy-matchable:
+// plain "Beluga" = Beluga NOBLE, plain "Gordon's" = London Dry (checked live
+// 2026-08-03, all three in stock).
 const OVERRIDES = new Map([
-  // Plain classic Gordon's — catalog names it by its green bottle, and the
-  // color guard keeps the fuzzy matcher away from it.
-  ["gordon's gin", 1568], // Gordon's Джин UK зелена бутилка
-  ["beluga 1/40", 730],   // Beluga 1 л (the plain bottle, not the 2x bundle)
-  // "beluga 0.7/40" stays unresolved on purpose: the catalog has NO plain
-  // 700ml Beluga (only 1L/1.5L/minis and flavored variants).
+  ["gordon's gin", 933],    // Джин Gordon's London Dry Gin 700ml. 37,5%
+  ["beluga 1/40", 58],      // Водка Beluga Noble vodka 1L. 40%
+  ["beluga 0.7/40", 2643],  // Водка Beluga Noble vodka 700ml. 40%
 ]);
 
 // ── 3. resolve each line (volume-aware via the "0.7/40" notation) ──
