@@ -301,6 +301,29 @@ function parseVolumeMl(name) {
     const n = Number(l[1].replace(",", "."));
     if (Number.isFinite(n) && n > 0 && n < 10) return Math.round(n * 1000);
   }
+  // "0.7/40", "1/40", "0,700/37,5" — the volume/ABV slash pair Frina's sheets
+  // (and some catalog names) use. Liters < 5 and ABV 15–70 keep non-volume
+  // pairs out ("Pastis 12/12", "Black Bush 80/20 PX" are cask ratios).
+  const pair = name.match(/(?<!\d)(\d(?:[.,]\d{1,3})?)\s*\/\s*(\d{2}(?:[.,]\d)?)(?=\s|$|[.,);])/);
+  if (pair) {
+    const lit = Number(pair[1].replace(",", "."));
+    const abv = Number(pair[2].replace(",", "."));
+    if (lit > 0 && lit < 5 && abv >= 15 && abv <= 70) return Math.round(lit * 1000);
+  }
+  return null;
+}
+
+/**
+ * Still wine vs sparkling (champagne/prosecco/spumante): totally different
+ * products that share brand-ish tokens, and the worst kind of mismatch to show
+ * Frina. Classify ONLY on explicit words — sparkling wins over a stray "вино"
+ * ("Пенливо вино") and an unclassified name never rejects anything.
+ */
+function wineClass(name) {
+  if (/шампанск|champagne|просеко|prosecco|спуманте|spumante|пенлив|фризанте|frizzante/i.test(name)) {
+    return "sparkling";
+  }
+  if (/(?:^|\s)вино(?=\s|$|[.,)])|\bwine\b/i.test(name)) return "still";
   return null;
 }
 
@@ -327,6 +350,7 @@ export function buildIndex(products) {
       vintage: parseVintage(p.name),
       colors: colorSet(p.name),
       isMini: /\b(?:50|100|200|350)\s*(?:ml|мл)\b/i.test(p.name),
+      wineClass: wineClass(p.name),
     });
     for (const t of tokens) {
       if (!index.has(t)) index.set(t, new Set());
@@ -377,6 +401,7 @@ export function findMatches(rawName, rawVolumeMl, products, index, opts = {}) {
   const rawNo = variantNo(rawName);
   const rawVintage = parseVintage(rawName);
   const rawColors = colorSet(rawName);
+  const rawWine = wineClass(rawName);
   // If the scraper didn't store a volume (older rows / drinkstrade pre-fix),
   // parse it from the name ourselves so the volume guard still works.
   const effectiveRawVolume = rawVolumeMl ?? parseVolumeMl(rawName);
@@ -441,7 +466,11 @@ export function findMatches(rawName, rawVolumeMl, products, index, opts = {}) {
     // vintages on exactly one side (or differing) = different bottling.
     const meta = index.productMeta.get(productId) ?? {
       variants: new Set(), no: null, vintage: null, colors: new Set(), isMini: false,
+      wineClass: null,
     };
+    // A still wine must never be priced against champagne/prosecco (Frina's
+    // guideline): both sides explicitly classified AND different → reject.
+    if (rawWine && meta.wineClass && rawWine !== meta.wineClass) continue;
     if (rawVariants.size !== meta.variants.size) continue;
     {
       let variantsMatch = true;
