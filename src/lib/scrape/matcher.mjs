@@ -52,6 +52,9 @@ const STOPWORDS = new Set([
   // Container / accessory noise
   "бутилка", "кутия", "подарък", "чаша", "чаши", "тин", "тубус",
   "картонена", "коробка", "box", "tin", "tube",
+  // Pour-spout cap ("Финландия с дозатор") — packaging, not identity; rare
+  // enough in the catalog to otherwise count as an ultra-distinctive token.
+  "дозатор",
   // "label"/"етикет" themselves say nothing (every color variant has them).
   // The color WORDS are not stopworded — tokenize() canonicalizes them
   // (червен → red) so bilingual color SKUs still share a token, and the
@@ -94,6 +97,8 @@ const COLOR_CANON = new Map([
   ["сребърен", "silver"], ["сребърна", "silver"], ["силвър", "silver"], ["silver", "silver"],
   ["зелен", "green"], ["зелена", "green"], ["зелено", "green"], ["green", "green"],
   ["розов", "pink"], ["розова", "pink"], ["розово", "pink"], ["pink", "pink"],
+  // Cyrillic TRANSLITERATIONS (не преводи) — offer files write "Блек"/"Ред".
+  ["блек", "black"], ["блу", "blue"], ["ред", "red"], ["уайт", "white"], ["пинк", "pink"],
 ]);
 
 /**
@@ -186,6 +191,7 @@ function isBundle(name) {
     /(?:mini|мини)(?=\s|$|[.,)])/i.test(name) ||
     /чаш(?:а|и)/i.test(name) ||      // "с чаша", "+ 2 Чаши в Кутия"
     /\+\s*\d/.test(name) ||          // "0.700 + 2 ..."
+    /\s\+\s/.test(name) ||           // "Jack Daniels 700 ml + Jack Daniels honey"
     /\d\s*[xх×]\s*\d/i.test(name) || // "2 х 1.0L", "6x200 мл"
     /^\s*\d+\s*[xх×]\s/i.test(name)  // leading multiplier: "2 x Водка Beluga 1л."
   );
@@ -232,13 +238,18 @@ function parseVintage(name) {
  * match stems on the original name.
  */
 const COLOR_STEMS = [
-  ["red",    /\bred\b|червен/i],
-  ["blue",   /\bblue\b|син(?:ьо|я|и)?(?=\s|$|[.,)])/i],
-  ["black",  /\bblack\b|черен|черна|(?:^|\s)чер(?=\s|$)/i],
+  // Cyrillic transliterations (Блек/Ред/Блу…) carry no ASCII \b — anchor them
+  // with explicit boundaries so "Редефайн"/"Блуум" don't false-positive.
+  ["red",    /\bred\b|червен|(?:^|\s)ред(?=\s|$|[.,)])/i],
+  ["blue",   /\bblue\b|син(?:ьо|я|и)?(?=\s|$|[.,)])|(?:^|\s)блу(?=\s|$|[.,)])/i],
+  ["black",  /\bblack\b|черен|черна|(?:^|\s)чер(?=\s|$)|(?:^|\s)блек(?=\s|$|[.,)])/i],
   ["green",  /\bgreen\b|зелен/i],
   ["gold",   /\bgold\b|злат|голд/i],
-  ["white",  /\bwhite\b|(?:^|\s)бял|бяла/i],
+  ["white",  /\bwhite\b|(?:^|\s)бял|бяла|(?:^|\s)уайт(?=\s|$|[.,)])/i],
   ["silver", /\bsilver\b|сребър|силвър/i],
+  // Pink was missing entirely — "Гордънс" happily matched "Gordon's Premium
+  // Pink" because the guard never saw pink as a color (2026-08-03).
+  ["pink",   /\bpink\b|розов|пинк/i],
 ];
 
 function colorSet(name) {
@@ -393,6 +404,11 @@ export function findMatches(rawName, rawVolumeMl, products, index, opts = {}) {
   // ONE distinctive token — importers pass 1 to accept them.
   const minTokens = opts.minTokens ?? 2;
   const minDistinctive = opts.minDistinctive ?? 2;
+  // For TRUSTED-complete names (offer files, hand-typed lists): the name states
+  // the full product, so a color on the product side that's absent from the raw
+  // name means a DIFFERENT variant (plain "Гордънс" must not match "Gordon's
+  // Pink") — reject instead of the default soft penalty.
+  const strictColor = opts.strictColor ?? false;
 
   // Skip gift packs / multi-bottle bundles outright — they aren't comparable
   // to a single-bottle SKU on our side.
@@ -492,12 +508,14 @@ export function findMatches(rawName, rawVolumeMl, products, index, opts = {}) {
     }
 
     // Label colors: both declared and disjoint → different SKU of the same
-    // brand (Johnnie Walker Blue ≠ Red). One side only → mild uncertainty.
+    // brand (Johnnie Walker Blue ≠ Red). One side only → mild uncertainty,
+    // or a hard reject when the raw name is trusted-complete (strictColor).
     if (rawColors.size > 0 && meta.colors.size > 0) {
       let colorShared = false;
       for (const c of rawColors) if (meta.colors.has(c)) { colorShared = true; break; }
       if (!colorShared) continue;
     } else if (rawColors.size !== meta.colors.size) {
+      if (strictColor && meta.colors.size > rawColors.size) continue;
       score -= 0.15;
     }
 
