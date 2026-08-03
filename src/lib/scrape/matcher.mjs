@@ -186,7 +186,8 @@ function isBundle(name) {
     /(?:mini|мини)(?=\s|$|[.,)])/i.test(name) ||
     /чаш(?:а|и)/i.test(name) ||      // "с чаша", "+ 2 Чаши в Кутия"
     /\+\s*\d/.test(name) ||          // "0.700 + 2 ..."
-    /\d\s*[xх×]\s*\d/i.test(name)    // "2 х 1.0L"
+    /\d\s*[xх×]\s*\d/i.test(name) || // "2 х 1.0L", "6x200 мл"
+    /^\s*\d+\s*[xх×]\s/i.test(name)  // leading multiplier: "2 x Водка Beluga 1л."
   );
 }
 
@@ -387,13 +388,18 @@ export function findMatches(rawName, rawVolumeMl, products, index, opts = {}) {
   // through. Higher threshold + stopword'd label colors handle most.
   const threshold = opts.threshold ?? 0.6;
   const volumeBonus = opts.volumeBonus ?? 0.15;
+  // Both default to 2 for scraped shop listings (long names, noise likely).
+  // Hand-typed short queries ("Hendrick's", "Beluga 1/40") legitimately carry
+  // ONE distinctive token — importers pass 1 to accept them.
+  const minTokens = opts.minTokens ?? 2;
+  const minDistinctive = opts.minDistinctive ?? 2;
 
   // Skip gift packs / multi-bottle bundles outright — they aren't comparable
   // to a single-bottle SKU on our side.
   if (isBundle(rawName)) return [];
 
   const rawTokens = new Set(tokenize(rawName));
-  if (rawTokens.size < 2) return [];
+  if (rawTokens.size < minTokens) return [];
 
   const rawAge = parseAge(rawName);
   const rawLead = leadTokens(rawName);
@@ -445,7 +451,7 @@ export function findMatches(rawName, rawVolumeMl, products, index, opts = {}) {
     const distinctiveShared = sharedWeights.filter(
       (w) => w >= MIN_RARE_WEIGHT,
     ).length;
-    if (distinctiveShared < 2) continue;
+    if (distinctiveShared < minDistinctive) continue;
 
     // Lead-token brand containment: the brand leads a spirit name, so one
     // side's lead token (or a brand alias of it) must appear in the other
