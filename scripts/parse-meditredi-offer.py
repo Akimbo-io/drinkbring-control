@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Extract the Меди Треди (VM Club) monthly offer PDF into JSON rows.
+"""Extract the Меди Трейд (VM Club) monthly offer PDF into JSON rows.
 
 Columns in the PDF: Артикул | Обем | Градус | Цена с ДДС EUR | Статус
 Line shapes vary (price before/after status, wrapped names), so parse by

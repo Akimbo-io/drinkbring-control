@@ -45,7 +45,7 @@ function toEur(price: number | null, currency: string | null): number | null {
 }
 
 /**
- * The import-fed reference source (db/053, Меди Треди / VM Club monthly offer).
+ * The import-fed reference source (db/053, Меди Трейд / VM Club monthly offer).
  * Its price is DISPLAYED first on /competitors (Frina's rule) but excluded from
  * every market stat (lowest/avg/max/rank/trend) and from price suggestions —
  * it is a reference price, not one of the retail competitors.
@@ -92,7 +92,7 @@ export type CompetitorPriceRow = {
   credibleLowestShopName: string | null;
   credibleLowestShopUrl: string | null;  // competitor listing for the credible offer
   credibleLowestConfidence: number | null;
-  // Меди Треди (VM Club) reference offer — shown FIRST on /competitors
+  // Меди Трейд (VM Club) reference offer — shown FIRST on /competitors
   // (Frina's rule), excluded from all market stats and suggestions.
   mediTrediPrice: number | null;
   mediTrediUrl: string | null;
@@ -552,7 +552,7 @@ export async function getPriceOutliers(): Promise<PriceOutlier[]> {
       if (wrongMatch.has(dismissalKey(p.id, c.shop_id))) continue;
       // Out-of-stock listings never belong in the outlier review either.
       if (c.in_stock === false) continue;
-      // Retired shops (active=false, e.g. Ноков и Син) and the Меди Треди
+      // Retired shops (active=false, e.g. Ноков и Син) and the Меди Трейд
       // reference price are out of the market — no point reviewing them.
       if (c.shop_id === MEDI_TREDI_SHOP_ID) continue;
       if (c.competitor_shops?.active === false) continue;
@@ -727,7 +727,7 @@ export async function getCompetitorPriceData(
       // the trend, or the KPI ribbon — not only the suggestion.
       .filter((c) => !wrongMatch.has(dismissalKey(p.id, c.shop_id)));
 
-    // Меди Треди (db/053) is a REFERENCE source: displayed first in the UI,
+    // Меди Трейд (db/053) is a REFERENCE source: displayed first in the UI,
     // excluded from lowest/avg/max/rank/trend and from suggestions.
     const mtOffer = comps.find((c) => c.shop_id === MEDI_TREDI_SHOP_ID) ?? null;
     const marketComps = comps.filter((c) => c.shop_id !== MEDI_TREDI_SHOP_ID);
@@ -889,7 +889,7 @@ export async function getCompetitorPriceData(
       // Wrong-match offers must not skew the trend's historical "from" lowest
       // either — keep them out of the 7d/30d window as well (db/034).
       if (wrongMatch.has(dismissalKey(h.product_id, h.shop_id))) continue;
-      // Neither must the Меди Треди reference price nor retired shops' rows:
+      // Neither must the Меди Трейд reference price nor retired shops' rows:
       // the trend compares the MARKET lowest against its own history.
       if (h.shop_id === MEDI_TREDI_SHOP_ID || inactiveShops.has(h.shop_id)) continue;
       const list = historyByProduct.get(h.product_id);

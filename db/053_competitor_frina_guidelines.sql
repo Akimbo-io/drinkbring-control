@@ -7,7 +7,7 @@
 --    offers from inactive shops so the 267 rows in the latest window vanish
 --    immediately instead of aging out of the 7-day view.
 --
--- 2. New price source "Меди Треди" (VM Club, vmclub.bg): fed monthly from
+-- 2. New price source "Меди Трейд" (VM Club, vmclub.bg): fed monthly from
 --    their offer file via scripts/import-meditredi-offer.py — NOT a scraper.
 --    On /competitors its price is displayed FIRST (Frina: "цената на меди
 --    треди и след това втората най-добра цена"), and it is EXCLUDED from the
@@ -31,9 +31,9 @@ update public.competitor_shops
  where id = 'nokov'
    and active is distinct from false;
 
--- ── 2. Меди Треди (VM Club) as an import-fed source ──────────────────────────
+-- ── 2. Меди Трейд (VM Club) as an import-fed source ──────────────────────────
 insert into public.competitor_shops (id, name, domain, url, active)
-values ('meditredi', 'Меди Треди', 'vmclub.bg', 'https://vmclub.bg', true)
+values ('meditredi', 'Меди Трейд', 'vmclub.bg', 'https://vmclub.bg', true)
 on conflict (id) do update
   set name   = excluded.name,
       domain = excluded.domain,

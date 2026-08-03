@@ -270,7 +270,7 @@ async function loadAllProducts(): Promise<SbProduct[]> {
 // db/026's 7-day competitor_prices_latest window (+1 day of slack).
 const MATCH_MAX_AGE_DAYS = 8;
 
-// Меди Треди (db/053) is fed from a MONTHLY offer file, not a nightly scraper —
+// Меди Трейд (db/053) is fed from a MONTHLY offer file, not a nightly scraper —
 // its raw rows stay valid until the next import. 40 days covers a late month;
 // beyond that a forgotten import stops resurrecting last month's prices.
 const MEDITREDI_MAX_AGE_DAYS = 40;
