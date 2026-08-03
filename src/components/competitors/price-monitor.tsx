@@ -328,12 +328,12 @@ export function PriceMonitor({
                 <SortableTh label="Продукт" sortKey="name" sort={sort} onToggle={toggle} />
                 <SortableTh label="Нашата цена" sortKey="our" align="right" sort={sort} onToggle={toggle} />
                 <SortableTh
-                  label="Меди Треди"
+                  label="Меди Трейд"
                   sortKey="meditredi"
                   align="right"
                   sort={sort}
                   onToggle={toggle}
-                  hint="Цената от месечната оферта на Меди Треди (VM Club). Показва се първа, но не участва в пазарните статистики и препоръките."
+                  hint="Цената от месечната оферта на търговската фирма Меди Трейд (собственикът на онлайн платформата VM Club). Показва се първа, но не участва в пазарните статистики и препоръките."
                 />
                 <SortableTh label="Най-ниска у конкурент" sortKey="lowest" align="right" sort={sort} onToggle={toggle} />
                 <Th scope="col" className="hidden md:table-cell">Магазин</Th>
@@ -459,7 +459,7 @@ export function PriceMonitor({
                         ) : null}
                       </div>
                     </Td>
-                    {/* Меди Треди reference price — shown before the market's
+                    {/* Меди Трейд reference price — shown before the market's
                         lowest (Frina's rule), never part of its stats. */}
                     <Td className="text-right tabular-nums">
                       {r.mediTrediPrice == null ? (
@@ -469,8 +469,8 @@ export function PriceMonitor({
                           href={r.mediTrediUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          aria-label={`Отвори офертата на Меди Треди за ${r.productName}`}
-                          title="Меди Треди (VM Club)"
+                          aria-label={`Отвори офертата на Меди Трейд за ${r.productName}`}
+                          title="Меди Трейд (VM Club)"
                           className="inline-flex items-center justify-end gap-1 font-semibold text-brass underline-offset-2 hover:underline"
                         >
                           {eur(r.mediTrediPrice)}

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Import the Меди Треди (VM Club) monthly offer into the competitor pipeline.
+ * Import the Меди Трейд (VM Club) monthly offer into the competitor pipeline.
  *
  *   1. python scripts/parse-meditredi-offer.py "оферта.pdf" .out/meditredi.json
  *   2. node scripts/import-meditredi-offer.mjs .out/meditredi.json [--dry]
