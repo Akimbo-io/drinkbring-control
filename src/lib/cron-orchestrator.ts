@@ -27,7 +27,8 @@ import * as sid from "@/lib/scrape/sid-shop.mjs";
 import * as whiskeybrands from "@/lib/scrape/whiskeybrands.mjs";
 import * as didico from "@/lib/scrape/didico.mjs";
 import * as whiskystore from "@/lib/scrape/whiskystore.mjs";
-import * as nokov from "@/lib/scrape/nokov.mjs";
+// nokov ("Ноков и Син") retired 2026-08-03 (db/053): their "per bottle" price
+// is really the whole-carton price, which poisons the comparison (Frina).
 import * as avanti from "@/lib/scrape/avanti.mjs";
 import { buildIndex, findMatches } from "@/lib/scrape/matcher.mjs";
 import { collectDiscounts } from "@/lib/scrape/drinkbring-discounts.mjs";
@@ -45,7 +46,6 @@ const ADAPTERS: Adapter[] = [
   whiskeybrands as unknown as Adapter,
   didico as unknown as Adapter,
   whiskystore as unknown as Adapter,
-  nokov as unknown as Adapter,
   avanti as unknown as Adapter,
 ];
 

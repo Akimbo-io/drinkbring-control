@@ -116,6 +116,7 @@ export default async function CompetitorsPage({
     productName: r.productName,
     productSku: r.productSku,
     ourPrice: r.ourPrice,
+    mediTrediPrice: r.mediTrediPrice,
     lowestPrice: r.lowestPrice,
     lowestShopName: r.lowestShopName,
     marketAvg: r.marketAvg,
@@ -123,6 +124,7 @@ export default async function CompetitorsPage({
     ourRank: r.ourRank,
     totalShops: r.totalShops,
     matchConfidence: r.matchConfidence,
+    priorityRank: r.priorityRank,
   }));
 
   const sub = anchorDate ? (
