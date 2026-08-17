@@ -16,10 +16,13 @@ import type { ParseResult } from "@/lib/sheet-parser";
 type State = { phase: "idle" } | { phase: "parsing" } | { phase: "error"; message: string };
 
 /**
- * Dropzone entry point. Parses the file (server, no external writes), stashes
- * the result in the browser, then routes to the full /catalog/review sheet
- * where products are edited and approved one-by-one. Nothing renders the parsed
- * rows here on purpose; review happens on its own page.
+ * Dropzone entry point. Parses the file (server, no external writes) and the
+ * route saves it as a „За одобрение" batch, so the upload is findable later and
+ * every edit persists server-side. We then route to that batch's review screen.
+ *
+ * When the batch could not be saved (queue table missing / Supabase down) the
+ * route returns `batchId: null` and we fall back to the old in-browser hand-off
+ * so an upload still works — just without the durable queue entry.
  */
 export function SheetUploadCard() {
   const router = useRouter();
@@ -42,13 +45,18 @@ export function SheetUploadCard() {
         form.append("file", file);
         const res = await fetch("/api/catalog/upload-sheet", { method: "POST", body: form });
         const data = (await res.json().catch(() => ({}))) as
-          | { rows: ParsedSheetRow[]; mapping: ParseResult["mapping"] }
+          | { rows: ParsedSheetRow[]; mapping: ParseResult["mapping"]; batchId: string | null }
           | { error: string };
 
         if (!res.ok || "error" in data) {
           throw new Error(("error" in data && data.error) || `HTTP ${res.status}`);
         }
 
+        if (data.batchId) {
+          router.push(`/catalog/queue/${data.batchId}`);
+          return;
+        }
+        // Fallback: no durable batch, keep the one-tab working copy.
         saveHandoff({ rows: data.rows, mapping: data.mapping, fileName: file.name });
         router.push("/catalog/review");
       } catch (e) {
@@ -77,9 +85,10 @@ export function SheetUploadCard() {
         <div>
           <CardTitle>Качване на продукти от файл</CardTitle>
           <CardDescription>
-            Качи Excel файл (.xls / .xlsx). Ще се отвори{" "}
-            <strong className="text-cream-muted">таблица за преглед</strong>, където редактираш и одобряваш всеки
-            продукт поотделно. Нищо не се изпраща в CloudCart на този етап.
+            Качи Excel файл (.xls / .xlsx). Файлът се запазва автоматично в{" "}
+            <strong className="text-cream-muted">„За одобрение“</strong> и се отваря таблица за преглед, където
+            редактираш и одобряваш всеки продукт поотделно. Промените се пазят, така че можеш да спреш и да
+            продължиш по-късно. Нищо не се изпраща в CloudCart на този етап.
           </CardDescription>
         </div>
         <Icons.sheet className="text-brass size-5" />

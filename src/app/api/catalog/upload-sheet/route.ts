@@ -1,17 +1,26 @@
 /**
  * POST /api/catalog/upload-sheet
  *
- * Parse only. Takes a "file" field (.xls/.xlsx), returns JSON { rows, mapping }.
- * Touches NOTHING external — no Claude, no CloudCart. The upload card stashes
- * the result in the browser and sends the user to /catalog/review, where each
- * product is edited and approved one-by-one (that path calls
- * /api/catalog/approve-product to enrich + create).
+ * Parses a "file" field (.xls/.xlsx) and SAVES the result as a „За одобрение"
+ * batch, returning JSON { rows, mapping, batchId }. Nothing is pushed to
+ * CloudCart and no AI is called — the batch is only a durable review list.
+ *
+ * The batch is what makes an upload findable later: before this, a parsed file
+ * lived in one browser tab's sessionStorage and vanished with the tab unless
+ * somebody remembered to press „Запази за Фрина". Now every upload is in the
+ * queue, and every edit is persisted server-side.
+ *
+ * `batchId` is null when the save could not happen (migration db/052 missing,
+ * Supabase down). The caller then falls back to the old in-browser path, so an
+ * upload never fails outright because the queue is unavailable.
  */
 import { parseSheetBuffer } from "@/lib/sheet-parser";
 import { findCatalogDuplicates } from "@/lib/catalog-dedup";
-import { getNextFreeSku, getVariantIndexBySku } from "@/lib/cloudcart";
+import { getNextFreeSku, getVariantIndexBySku, listCategories, type CcCategory } from "@/lib/cloudcart";
 import { getAuthUser, unauthorized } from "@/lib/auth";
 import { logActivity } from "@/lib/activity-log";
+import { createReviewBatch } from "@/lib/review-batches";
+import { initReviewState } from "@/lib/sheet-review-init";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -27,7 +36,8 @@ function json(obj: unknown, status = 200): Response {
 }
 
 export async function POST(req: Request) {
-  if (!(await getAuthUser())) return unauthorized();
+  const user = await getAuthUser();
+  if (!user) return unauthorized();
 
   let formData: FormData;
   try {
@@ -106,14 +116,45 @@ export async function POST(req: Request) {
       }
     }
 
+    // Save the upload as a review batch so it shows up in „За одобрение" and
+    // survives the tab. Category names are only needed for the Bulgarian name
+    // prefix, so a CloudCart hiccup degrades the naming, never the save.
+    let batchId: string | null = null;
+    try {
+      let categories: CcCategory[] = [];
+      try {
+        categories = await listCategories();
+      } catch {
+        categories = [];
+      }
+      const state = initReviewState(
+        { rows, mapping: parsed.mapping, fileName: file.name || "" },
+        categories,
+      );
+      batchId = await createReviewBatch({
+        title: file.name || "Качен файл с продукти",
+        fileName: file.name || null,
+        note: null,
+        state,
+        createdBy: user.id,
+      });
+    } catch {
+      batchId = null;
+    }
+
     await logActivity({
       action: "catalog.upload",
       entityType: "catalog",
       entityLabel: file.name || "Файл с продукти",
       status: "uploaded",
-      metadata: { rows: rows.length, possibleDuplicates: duplicateCount, alreadyInShop: inShopCount },
+      metadata: {
+        rows: rows.length,
+        possibleDuplicates: duplicateCount,
+        alreadyInShop: inShopCount,
+        batchId,
+      },
     });
-    return json({ rows, mapping: parsed.mapping });
+    return json({ rows, mapping: parsed.mapping, batchId });
   } catch (e) {
     return json({ error: (e as Error).message }, 422);
   }

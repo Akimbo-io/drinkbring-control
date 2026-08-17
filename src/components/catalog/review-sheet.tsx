@@ -10,7 +10,7 @@ import { Icons } from "@/components/ui/icons";
 import { Table, THead, TBody, Tr, Th, Td } from "@/components/ui/table";
 import { eur } from "@/lib/format";
 import { toMetaDescription } from "@/lib/seo-text";
-import { resolveCategoryId, applyCategoryNamePrefix } from "@/lib/category-map";
+import { initReviewState } from "@/lib/sheet-review-init";
 import type { CcCategory } from "@/lib/cloudcart";
 import type { DuplicateMatch } from "@/lib/catalog-dedup";
 import { CategorySelect } from "@/components/catalog/category-select";
@@ -243,8 +243,6 @@ export function ReviewSheet({
       const next = initialState ?? null;
       // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time seed from server prop
       setState(next);
-      const firstPending = next?.rows.find((r) => r.status !== "created");
-      if (firstPending) setOpenId(firstPending.id);
       return;
     }
     const stored = readStored();
@@ -252,45 +250,44 @@ export function ReviewSheet({
     if (stored?.kind === "state") {
       next = { rows: stored.rows, mapping: stored.mapping, fileName: stored.fileName };
     } else if (stored?.kind === "parsed") {
-      // Fresh hand-off from the upload card: initialise review rows.
-      next = {
-        rows: stored.rows.map((r, i) => {
-          const categoryId = resolveCategoryId(r.category, r.country, r.name);
-          // Live-catalog naming convention: lead with the Bulgarian type word
-          // („Водка Beluga“, „Бяло вино Manzanos“). Applied once here so the
-          // reviewer sees exactly the name that will be created; still editable.
-          const catName = categories.find((c) => c.id === categoryId)?.name;
-          return {
-            id: `r${i}`,
-            name: applyCategoryNamePrefix(r.name, catName),
-            sku: r.sku,
-            category: r.category,
-            brand: r.brand,
-            categoryId,
-            price: r.price,
-            quantity: r.quantity,
-            live: r.live,
-            specs: r.specs,
-            duplicate: r.duplicate ?? null,
-            alternatives: r.alternatives ?? [],
-            status: "pending" as const,
-            description: "",
-            subheading: "",
-          };
-        }),
-        mapping: stored.mapping,
-        fileName: stored.fileName,
-      };
+      // Fresh hand-off from the upload card: initialise review rows. Shared with
+      // the upload route so a browser-initialised list matches a server-saved one.
+      next = initReviewState(
+        { rows: stored.rows, mapping: stored.mapping, fileName: stored.fileName },
+        categories,
+      );
     }
     setState(next);
-    // Open the first unreviewed product straight away — you land on this page to
-    // work through the sheet, so the drawer is the destination, not a detour.
-    const firstPending = next?.rows.find((r) => r.status !== "created");
-    if (firstPending) setOpenId(firstPending.id);
+    // The drawer is NOT opened automatically. Landing straight in a product's
+    // edit popup right after an upload reads as an unexplained modal and hides
+    // the list you came to see; the operator picks the row to work on.
     // `categories` is intentionally NOT a dependency: it's a mount-stable server
     // prop, and re-running this one-time init would wipe the operator's edits.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // The newest state that has not reached the server yet. Held in a ref so a
+  // navigation or tab close inside the debounce window can still flush it —
+  // otherwise the last edit before leaving the screen is silently dropped.
+  const unsaved = React.useRef<ReviewState | null>(null);
+
+  const flush = React.useCallback(
+    (keepalive = false) => {
+      const s = unsaved.current;
+      if (!s || !batchId) return;
+      unsaved.current = null;
+      void fetch(`/api/catalog/review-batches/${batchId}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ state: s }),
+        // keepalive lets the request outlive an unloading page. Browsers cap a
+        // keepalive body at 64 KB, so on a big batch this is best-effort; the
+        // unmount path below (a normal in-page navigation) has no such limit.
+        keepalive,
+      }).catch(() => {});
+    },
+    [batchId],
+  );
 
   // Persist on every change so a refresh restores the same view. A saved batch
   // writes back to the server (debounced, so a burst of edits is one request);
@@ -301,15 +298,23 @@ export function ReviewSheet({
       saveState(state);
       return;
     }
-    const h = setTimeout(() => {
-      void fetch(`/api/catalog/review-batches/${batchId}`, {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ state }),
-      }).catch(() => {});
-    }, 700);
+    unsaved.current = state;
+    const h = setTimeout(() => flush(), 700);
     return () => clearTimeout(h);
-  }, [state, isBatch, batchId]);
+  }, [state, isBatch, batchId, flush]);
+
+  // Leaving the screen must not swallow an edit still waiting on the debounce:
+  // „Към списъка" unmounts us (normal fetch), a tab close / refresh fires
+  // pagehide (keepalive fetch).
+  React.useEffect(() => {
+    if (!isBatch) return;
+    const onHide = () => flush(true);
+    window.addEventListener("pagehide", onHide);
+    return () => {
+      window.removeEventListener("pagehide", onHide);
+      flush();
+    };
+  }, [isBatch, flush]);
 
   const patchRow = React.useCallback((id: string, patch: Partial<ReviewRow>) => {
     setState((prev) =>
@@ -1333,7 +1338,14 @@ function ReviewDialog({
   return (
     <dialog
       ref={ref}
-      onClose={onClose}
+      // Only react to OUR OWN close. The DOM never bubbles `close`, but React
+      // simulates bubbling for it over the component tree (only scroll/scrollend
+      // are target-only), so a nested dialog's close would also fire every
+      // ancestor dialog's onClose. That is what closed the whole product panel
+      // whenever the image lightbox inside it was dismissed.
+      onClose={(e) => {
+        if (e.target === ref.current) onClose();
+      }}
       // A click that lands on the dialog element itself is a click on the
       // backdrop — anything inside targets a child.
       onClick={(e) => {
@@ -1474,12 +1486,27 @@ function RowAction({
   }
 
   const busy = row.status === "describing" || row.status === "creating";
-  // „Създай" only for a genuinely new, untouched product. A row already in the
+  // „Създай" only for a genuinely new, UNTOUCHED product. A row already in the
   // shop (matched by Код) must never say „Създай" — creating it would duplicate
   // an existing product — and one that already has a description or slides is
   // past creating, so both read „Прегледай". A glance down the list then shows
   // what's left to make vs what's already there.
-  const started = row.live != null || rowHasContent(row);
+  //
+  // „Touched" has to include work that is still IN FLIGHT or that produced
+  // something other than a description: the moment you press generate the row is
+  // no longer something you create from scratch, so it must not fall back to
+  // „Създай" while the images are being drawn (or after they failed, or after
+  // only a subheading / source photo / problem note was saved). rowHasContent is
+  // deliberately left alone — it also decides the „готови" bucket, where a row
+  // mid-generation does not belong.
+  const started =
+    row.live != null ||
+    rowHasContent(row) ||
+    row.status === "describing" ||
+    (row.imageStatus != null && row.imageStatus !== "idle") ||
+    !!row.subheading?.trim() ||
+    !!row.imageSource ||
+    !!(row.imageIssues && Object.keys(row.imageIssues).length);
   const label =
     row.status === "error" ? "Поправи" : started ? "Прегледай" : "Създай";
 
