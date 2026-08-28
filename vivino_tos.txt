@@ -1,0 +1,474 @@
+ 
+ Terms of Service
+ Ship to Language English Wines Pairings Grapes Regions Premium Wineries New 
+ Home 
+ / 
+ Legal 
+ / 
+ Terms & Policies 
+ / 
+ Terms of Service 
+ Terms of Service
+ The rules of the road for using Vivino. Covers your account, the content you post, how we handle disputes, and — if you're in the US — how arbitration works. Your contracting party depends on where you're based.
+ In this document 
+ 1. Acceptance of the Terms 
+ 2. User Categories and Applicability of Terms 
+ 3. The Vivino Platform 
+ 4. Eligibility and Account Registration 
+ 5. Access to the Vivino Platform and License 
+ 6. User Responsibilities and Acceptable Use 
+ 7. Interactions with Other Users and User Content 
+ 8. User Content, Reviews, and Contributions 
+ 9. Platform Integrity, Moderation, and Enforcement 
+ 10. EU Digital Services Act (DSA) Disclosures and User Redress (EEA/UK-EU Users) 
+ 11. Intellectual Property Rights 
+ 12. Term, Suspension, and Termination 
+ 13. Disclaimers 
+ 14. Limitation of Liability 
+ 15. Indemnification 
+ 16. Dispute Resolution; Arbitration; Governing Law 
+ 17. Miscellaneous 
+ Appendix A – App Store Additional Terms 
+ Schedule 1 – Vivino Contracting Entities 
+ Appendix B – Copyright Infringement and DMCA Notice Policy 
+ Version 1.1 
+Effective as of 18 May 2026 for existing users. Effective immediately upon acceptance for new users. This version supersedes the Vivino Terms of Use dated 8 February 2024. 
+ These Terms of Service (the “Terms”) govern your access to and use of the Vivino website (www.vivino.com), our mobile applications, and related services (together, the “Vivino Platform”). By creating a Vivino account or otherwise using the Vivino Platform, you agree to these Terms. 
+ IMPORTANT NOTICE REGARDING DISPUTE RESOLUTION (U.S. USERS) : These Terms contain a binding arbitration agreement and a class action waiver that apply to users whose place of habitual residence is in the United States. Subject to limited exceptions, this means disputes must be resolved through individual arbitration and not in court and may not be brought as a class or representative action. Please review Section 16 (Dispute Resolution) carefully. 
+ They include provisions that affect your legal rights, including limitations on liability (Section 14), governing law and jurisdiction (Section 16 and Schedule 1), and, for users in the United States, an arbitration agreement and class action waiver (Section 16). 
+ The supplemental Terms of Sale , Premium Subscription Terms , Privacy Policy , Cookie Policy , Community Content Guidelines , Content Moderation Policy , Trust & Safety Policy , Returns, Cancellations & Refunds Policy , and Ranking & Algorithmic Transparency Notice are incorporated by reference into these Terms. 
+ 1. Acceptance of the Terms 
+ By accessing or using the Vivino Platform, including by creating an account or interacting with any features of the Vivino Platform, you agree to be bound by these Terms. If you do not agree to these Terms, you must not access or use the Vivino Platform. 
+ Where you create an account, subscribe to Premium, or otherwise enter into a transaction through the Vivino Platform, you may be required to provide affirmative acceptance of these Terms through a click-through or similar mechanism. You agree that such electronic acceptance constitutes your legally binding agreement to these Terms. 
+ Your use of the Vivino Platform is also subject to Vivino’s Privacy Policy, which describes how personal data is collected, used, and shared. The Privacy Policy is incorporated by reference into these Terms. 
+ 1.1 Supplemental Terms 
+ Certain features, products, subscriptions, artificial intelligence tools, or other offerings made available through the Vivino Platform may be subject to additional terms, policies, or guidelines (“Supplemental Terms”). Supplemental Terms will be made available to you in connection with the applicable feature or offering and are incorporated into these Terms by reference. 
+ Supplemental Terms apply only to the specific feature, product, or offering to which they relate. If there is a conflict between these Terms and any applicable Supplemental Terms, the Supplemental Terms will control solely with respect to that feature, product, or offering, except that Supplemental Terms may not modify or override the dispute resolution and arbitration provisions in Section 16, the limitation of liability in Section 14, or any mandatory consumer rights that cannot be excluded under applicable law. Together, these Terms and any applicable Supplemental Terms form the binding agreement between you and Vivino. Nothing in these Terms limits any mandatory rights or remedies you may have under applicable law. 
+ 2. User Categories and Applicability of Terms 
+ The Vivino Platform may be accessed by individuals for personal use and by individuals or entities acting in a commercial, professional, or business capacity. Certain provisions of these Terms apply differently depending on the capacity in which you access or use the Vivino Platform. 
+ For purposes of these Terms: 
+ “Consumers” are individuals who access or use the Vivino Platform for personal, non-commercial purposes. 
+ “Business Users” are individuals or entities that access or use the Vivino Platform in a commercial, professional, or business capacity, including sellers, retailers, producers, distributors, partners, and other entities offering goods or services through the Vivino Platform or otherwise using the Vivino Platform to conduct business activities. 
+ “Merchants” means independent sellers offering Products or services through the Vivino Platform pursuant to a separate merchant, seller, or partner agreement with Vivino. References to “third-party sellers” in prior versions of these Terms are equivalent to references to “Merchants”. 
+ If you access or use the Vivino Platform in a commercial, professional, or business capacity, you may do so only pursuant to a separate written agreement with Vivino expressly governing such use, including any seller onboarding agreement, merchant terms, or other Supplemental Terms that Vivino makes available to Business Users. Unless expressly authorized under such an agreement, you may not offer goods or services, conduct transactions, or otherwise use the Vivino Platform for commercial purposes. Access to the Vivino Platform during onboarding or prior to execution of a written agreement does not confer any license for commercial use and remains subject to these Terms. 
+ Classification as a Consumer or Business User depends on the capacity in which you use the Vivino Platform in the relevant circumstances. 
+ Unauthorized commercial use of the Vivino Platform may result in suspension or termination of access in accordance with Section 12 (Term, Suspension, and Termination). 
+ 2.1 Consumer Terms 
+ This Section applies to Consumers. Nothing in these Terms excludes, restricts, or limits any mandatory rights or remedies available to Consumers under applicable consumer protection laws. To the extent these Terms conflict with mandatory consumer protection laws, those laws prevail. 
+ 2.2 Business User Terms 
+ This Section applies to Business Users solely with respect to their commercial or business use of the Vivino Platform. 
+ If you are a Business User and have entered into a separate written agreement with Vivino governing such use, that agreement controls to the extent of any conflict or inconsistency with these Terms. 
+ Except as otherwise expressly agreed in such separate written agreement, and to the fullest extent permitted by applicable law: 
+ the limitation of liability provisions set out in these Terms apply in full; 
+ the indemnification obligations set out in these Terms apply in full; 
+ Vivino does not undertake fiduciary duties toward Business Users; and 
+ Business Users are solely responsible for compliance with all laws and regulatory requirements applicable to their activities on or through the Vivino Platform.
+ 3. The Vivino Platform 
+ The Vivino Platform is a digital platform that enables users to access wine-related content and features, contribute and interact with user-generated content, and, where available, interact with or purchase products and services offered by third parties. 
+ Vivino and its affiliates operate and maintain the technical infrastructure of the Vivino Platform. The specific role of Vivino in relation to any feature, product, service, or transaction depends on the structure of that feature and any applicable Supplemental Terms governing it. 
+ 3.1 Role of Vivino; Marketplace Functionality 
+ The features and services available through the Vivino Platform may differ by jurisdiction, product type, and transaction structure. Depending on the specific feature or transaction: 
+ Vivino may act solely as the operator of a digital platform that enables users to access content and interact with Merchants or other third-party service providers; 
+ Vivino may provide technical, payment processing, invoicing, or customer support functionality that facilitates transactions between users and Merchants, while the applicable Merchant remains the seller and contracting party for the relevant product or service; or 
+ Vivino or one of its affiliates may act as the seller of record for specific products or services, including subscriptions or other offerings, where expressly identified in the applicable Terms of Sale or Supplemental Terms. 
+ Except where expressly stated in applicable Supplemental Terms, Vivino does not act as a commercial agent, distributor, reseller, or representative of users or Merchants. Unless expressly stated otherwise in applicable Supplemental Terms, Vivino does not take title to Products offered by Merchants and does not acquire ownership of such Products. 
+ The allocation of rights, obligations, and liability among Vivino, users, and Merchants depends on the specific feature or transaction involved and is described in the applicable Supplemental Terms, subject to mandatory requirements of applicable law. 
+ Merchants are responsible for ensuring that their products and listings comply with applicable laws and regulations. Vivino does not independently verify merchant compliance with applicable laws and regulations, and primarily relies on merchant representations, contractual commitments, and applicable legal requirements. 
+ 3.2 Purchases and Subscriptions 
+ Purchases of products or subscriptions made through the Vivino Platform are governed by Vivino’s Terms of Sale or other applicable Supplemental Terms, which identify the seller of record, applicable taxes, delivery terms, refund rights, and other transaction-specific conditions. 
+ The identity of the seller and Vivino’s role may vary depending on the product, jurisdiction, and transaction structure. Before completing any purchase, you should review the applicable Terms of Sale or other Supplemental Terms presented to you at checkout. 
+ Any statutory rights relating to withdrawal, refunds, conformity of goods or digital content, legal guarantees, or dispute resolution in connection with a purchase are governed by applicable law and described in the relevant Terms of Sale or seller-specific terms. 
+ 3.3 Consumer Rights (EEA and United Kingdom) 
+ If you are a Consumer residing in the European Economic Area or the United Kingdom, nothing in these Terms excludes, restricts, or limits any mandatory rights or remedies available to you under applicable consumer protection laws. To the extent these Terms conflict with mandatory consumer protection laws, those laws prevail. 
+ 4. Eligibility and Account Registration 
+ 4.1 Eligibility and Legal Capacity 
+ You must be at least eighteen (18) years old, or the age of majority in your jurisdiction of residence if higher, to create an account or use the Vivino Platform. By accessing or using the Vivino Platform, you represent that you meet this minimum age requirement, have the legal capacity to enter into a binding agreement, and that your use of the Vivino Platform complies with applicable law. 
+ If you access or use the Vivino Platform on behalf of an organization, you represent that you have the authority to bind that organization to these Terms. 
+ Certain features, including alcohol purchasing functionality, may be restricted to users who meet the legal drinking age requirements applicable in their jurisdiction. By accessing such features, you represent that you meet those requirements. 
+ Vivino may require age verification or other eligibility verification measures for certain features. Vivino may suspend or terminate accounts that do not meet applicable eligibility requirements. 
+ 4.2 Alcohol-Related Compliance 
+ Access to alcohol-related content, purchasing functionality, or transactions through the Vivino Platform may be subject to age restrictions and other legal requirements that vary by jurisdiction. 
+ Where alcohol is offered for sale through the Vivino Platform, the seller of record identified at checkout or in the applicable transaction documentation is responsible for compliance with laws governing the sale, licensing, distribution, taxation, labeling, shipment, and delivery of alcoholic beverages. Vivino is not the seller of record unless expressly identified as such. 
+ Vivino does not represent or warrant that alcohol-related products or transactions are lawful in every jurisdiction or available for delivery to all locations. Availability may be restricted based on applicable law, licensing limitations, or logistical constraints. 
+ You must comply with all applicable age restrictions and other alcohol-related laws in your jurisdiction in connection with your use of the Vivino Platform and any purchase or consumption of alcoholic beverages. 
+ 4.3 Account Registration and Security 
+ To access certain features of the Vivino Platform, you must create an account. When registering, you agree to provide accurate, current, and complete information and to keep such information up to date. 
+ You are responsible for maintaining the confidentiality and security of your account credentials and for restricting access to your account. You are responsible for all activities that occur under your account, except to the extent such activities result from Vivino’s breach of these Terms, Vivino’s failure to implement reasonable security measures required under applicable law, or unauthorized access to your account arising from a security incident affecting Vivino’s own systems or infrastructure. You agree to notify Vivino promptly of any unauthorized access to or use of your account. 
+ Your account is personal to you and may not be sold, transferred, assigned, or shared without Vivino’s prior written authorization. You may not create more than one account unless expressly permitted by Vivino. 
+ Your account does not confer any proprietary or ownership interest. Accounts are licensed for use and may be suspended, restricted, or terminated in accordance with these Terms. Accounts have no monetary value and may not be transferred except as expressly permitted by Vivino. 
+ Vivino reserves the right to reclaim, modify, suspend, or remove usernames or accounts that violate these Terms, infringe third-party rights, are misleading or impersonative, or are otherwise inappropriate, or as reasonably necessary to operate and protect the integrity of the Vivino Platform. 
+ 4.4 Third-Party Services and Content 
+ The Vivino Platform may contain links to, embed, or integrate with third-party services, websites, applications, or content that are not owned or controlled by Vivino. Your access to and use of such third-party services or content may be subject to separate terms and privacy policies established by the applicable third party. 
+ Vivino does not control and is not responsible for the availability, accuracy, legality, quality, security, or content of any third-party services or content and does not endorse or assume responsibility for them. Accessing or interacting with third-party services is at your own risk. 
+ Nothing in this Section limits any rights you may have under mandatory consumer protection or data protection laws. 
+ 4.5 Export Controls and Sanctions Compliance 
+ You may not access or use the Vivino Platform in violation of applicable export control, trade sanctions, or embargo laws and regulations. 
+ You represent that: 
+ you are not located in, organized under the laws of, or ordinarily resident in any country or territory that is subject to comprehensive trade sanctions or embargoes administered by the United States, the European Union, the United Kingdom, or other applicable authorities; and 
+ you are not identified on any applicable government list of prohibited or restricted parties. 
+ Vivino may restrict access to the Vivino Platform as necessary to comply with applicable export control and sanctions laws. 
+ 5. Access to the Vivino Platform and License 
+ Subject to your compliance with these Terms, Vivino grants you a limited, non-exclusive, non-transferable, revocable license to access and use the Vivino Platform for your personal, non-commercial use as a Consumer. 
+ Any access to or use of the Vivino Platform in a commercial, professional, or business capacity is permitted only pursuant to a separate written agreement with Vivino expressly governing such use, including any seller onboarding agreement or Supplemental Terms made available to Business Users. Unless expressly authorized in such an agreement, you may not use the Vivino Platform for commercial purposes. A Business User’s access to the Vivino Platform prior to or during the onboarding process does not confer any commercial license and is governed solely by these Terms. 
+ Any unauthorized commercial or business use of the Vivino Platform constitutes a material violation of these Terms and may result in suspension or termination of access. 
+ 6. User Responsibilities and Acceptable Use 
+ You agree to use the Vivino Platform only for lawful purposes and in accordance with these Terms and any applicable Supplemental Terms. 
+ You must not: 
+ misuse, disrupt, damage, or interfere with the operation or security of the Vivino Platform; 
+ access or attempt to access the Vivino Platform through automated means, scraping tools, crawlers, or bots, or circumvent technical access controls or rate limits, except as expressly authorized by Vivino; 
+ impersonate any entity or person or misrepresent your identity or affiliation; 
+ engage in fraudulent, deceptive, abusive, unlawful or harmful conduct; 
+ manipulate, distort, or improperly influence ratings, reviews, rankings, or other user-generated content, including by posting content relating to wines, wineries, or retailers with which you have a material affiliation or financial interest without appropriate disclosure, by offering or accepting compensation or incentives in exchange for ratings or reviews without clear disclosure, or by using multiple accounts, coordinated activity, or other deceptive practices; 
+ post or distribute unauthorized advertising, promotional materials, or marketing content; 
+ in a systematic or commercial manner, solicit, incentivize, or direct other users to complete transactions outside the Vivino Platform for Products or services discovered through the Vivino Platform, including by providing off-platform promotional codes or commercial inducements designed to bypass Vivino’s marketplace functionality; provided that ordinary personal communications between users about wines, wineries, or merchants do not constitute a violation of this provision; 
+ use the Vivino Platform in a manner that materially undermines user trust, platform integrity, or the experience of other users; 
+ engage in fraudulent or abusive transaction behavior, including providing false or misleading payment, identity, or shipping information, circumventing geographic or legal restrictions, or otherwise attempting to misuse ordering, delivery, or transaction systems; 
+ post, upload, transmit, or distribute content that is hateful, harassing, threatening, or discriminatory on the basis of race, ethnicity, national origin, religion, gender, sexual orientation, disability, or other protected characteristics; 
+ post, upload, transmit, or distribute content that sexually exploits minors or that promotes, glorifies, or facilitates violence, terrorism, or other unlawful acts; or 
+ misuse or attempt to circumvent any artificial intelligence, recommendation, or automated feature of the Vivino Platform, including by submitting false or synthetic inputs designed to manipulate AI-generated outputs, recommendations, or platform features. 
+ use any data, content, metadata, or other information obtained from the Vivino Platform to train, fine-tune, benchmark, or otherwise develop machine learning or artificial intelligence models, systems, or products, except to the extent expressly permitted by applicable law or authorized in writing by Vivino.
+Vivino may, in its discretion, suspend or terminate your access to the Vivino Platform, remove or restrict content, limit account functionality, or take other appropriate action if you breach these Terms, violate applicable law, or engage in conduct that Vivino reasonably determines is harmful to users, merchants, or the integrity of the Vivino Platform. Additional standards governing platform conduct and integrity may be published from time to time as Supplemental Terms, which will form part of these Terms when made available to you. 
+ Nothing in this Section 6 restricts access to the Vivino Platform by public search engines for the purpose of indexing publicly available content, provided such access is conducted in compliance with Vivino’s robots.txt file or equivalent technical access signals. Vivino reserves the right to modify its robots.txt directives at any time. This carve-out does not permit any use of Vivino Platform data for commercial purposes, competitive analysis, or AI/ML model training or development. 
+ 7. Interactions with Other Users and User Content 
+ You are solely responsible for your interactions with other users and any third parties through the Vivino Platform, including follows, comments, reactions, messaging, or other social or interactive features made available from time to time. 
+ “User Content” means any content, data, text, images, audio, video, profile information, activity information, messages, or other materials submitted, posted, uploaded, transmitted, shared, or otherwise made available by users through the Vivino Platform. 
+ Vivino does not control, endorse, review in advance, or assume responsibility for User Content or for the conduct of users or third parties. User Content is provided by users and reflects their views and opinions. Vivino does not guarantee the accuracy, completeness, reliability, or legality of User Content. 
+ Vivino may introduce, modify, suspend, or discontinue social, community, or interactive features at its discretion. 
+ Vivino may, but is not obligated to, monitor, review, moderate, remove, restrict access to, or take other action with respect to User Content or user interactions in its discretion and in accordance with these Terms and applicable policies. Vivino may also suspend or terminate accounts and cooperate with law enforcement or regulatory authorities where appropriate. 
+ Subject to mandatory requirements of applicable law, your use of the Vivino Platform, User Content, and interactions with other users is at your own risk. 
+ 8. User Content, Reviews, and Contributions 
+ 8.1 User Content 
+ The Vivino Platform allows users to submit, post, and share content, including ratings, reviews, comments, photos, images, and other content submitted or displayed by users (“User Content”). You retain ownership of your User Content. Vivino has no obligation to store or maintain User Content and may delete or remove User Content at any time, subject to applicable law. 
+ To the extent permitted by applicable law, you waive any moral rights in your User Content, or agree not to assert such rights against Vivino, to enable Vivino to use your User Content as contemplated by these Terms. 
+ By submitting User Content through the Vivino Platform, you grant Vivino a non-exclusive, worldwide, royalty-free, and sublicensable license to use, host, store, reproduce, modify, adapt, publish, translate, distribute, display, and otherwise make available your User Content for the following purposes and related activities: 
+ operating, maintaining, supporting, and improving the Vivino Platform and related services; 
+ promoting, marketing, and demonstrating the Vivino Platform and its features; 
+ developing, training, testing, and improving analytics, recommendation systems, algorithms, and machine-learning models used to operate, personalize, and improve the Vivino Platform, using User Content in aggregated, de-identified, or anonymized form where required by applicable law; and 
+ enabling Vivino’s affiliates, partners, and service providers acting on Vivino’s behalf to perform the foregoing activities.
+This license continues for as long as your User Content remains available on the Vivino Platform and thereafter only to the extent reasonably necessary to comply with legal obligations, resolve disputes, enforce these Terms, or maintain backup and archival records in accordance with Vivino’s data retention practices. 
+ Vivino may use User Content to operate, improve, and develop features of the Vivino Platform, including recommendation systems, search, ranking, analytics, and other technical systems. 
+ For clarity, where User Content has been used to train or improve analytics systems, algorithms, or machine-learning models, such systems or models may continue to operate using information derived from that training, provided that such derived information is processed in a form that does not permit the identification of any individual (whether directly or indirectly) and even if the original User Content is later removed from the Vivino Platform. The foregoing applies only to the extent permitted by applicable data protection laws, including any requirements regarding irreversibility of anonymization. 
+ Where User Content includes personal data, Vivino’s processing of such personal data is governed by its Privacy Policy and applicable data protection laws. Nothing in this license expands or modifies the rights of data subjects under applicable data protection law. Removal of User Content does not affect Vivino’s right to continue lawful uses made prior to removal. 
+ 8.2 User Representations 
+ You represent and warrant that: 
+ you have all rights and permissions necessary to submit your User Content; 
+ your User Content does not violate applicable law or the rights of any third party; 
+ your User Content complies with Vivino’s Community Content Guidelines.
+### 8.3 Responsibility for User Content 
+ You are solely responsible for your User Content and any consequences of submitting or publishing it through the Vivino Platform. User Content reflects the views of the user who submitted it and does not represent the views of Vivino. 
+ Vivino does not endorse, verify, or guarantee the accuracy, completeness, or reliability of any User Content and is not responsible for User Content posted by users. Subject to applicable law, users rely on User Content at their own discretion and risk. 
+ Vivino may remove or restrict access to User Content in accordance with these Terms and applicable policies, but such actions do not constitute endorsement of or responsibility for that content. 
+ 8.4 Circumvention of Enforcement 
+ You may not attempt to access or use the Vivino Platform if your account has been suspended or terminated, including by creating a new account, using another person’s account, or otherwise attempting to circumvent Vivino’s enforcement actions or access controls. 
+ Attempts to circumvent enforcement measures may result in further suspension or termination of accounts and other actions reasonably necessary to protect the integrity of the Vivino Platform. 
+ 9. Platform Integrity, Moderation, and Enforcement 
+ Users must comply with Vivino’s Community Content Guidelines and other platform policies referenced in these Terms. These policies are incorporated into and form part of these Terms of Service. 
+ Vivino is not obligated to monitor or review User Content before it is made available on the Vivino Platform. Vivino may, in its discretion, review, moderate, remove, restrict, reorder, deprioritize, annotate, or otherwise take action with respect to User Content or user accounts where Vivino determines such action is appropriate to enforce these Terms, applicable policies, or legal requirements, or to protect the integrity and reliability of ratings, reviews, rankings, or other user-generated signals on the Vivino Platform. 
+ Vivino may use automated or manual processes to support moderation, ranking, personalization, and enforcement. The use of such processes does not create any obligation for Vivino to monitor or review User Content. Nothing in this Section is intended to impose on Vivino any obligation to monitor content or to remove content beyond what is required under applicable law, nor to limit any liability protections available to Vivino under applicable intermediary liability or safe harbor regimes. 
+ Where required by applicable law, including the EU Digital Services Act, Vivino will provide users with information regarding significant content moderation or account enforcement decisions and, where applicable, access to internal complaint-handling or redress mechanisms. Vivino may take immediate action without prior notice where necessary to address illegal content, security risks, fraud, or imminent harm. 
+ Compliance with these Terms and applicable policies is a condition of continued access to the Vivino Platform. Vivino may take enforcement action, including warnings, feature limitations, content restrictions, reduced visibility, ranking adjustments, suspension, or termination of accounts, where appropriate to protect platform integrity, the reliability of ratings and reviews, user trust, or the safety of the Vivino Platform. 
+ 10. EU Digital Services Act (DSA) Disclosures and User Redress (EEA/UK-EU Users) 
+ This section applies to recipients of the Vivino Platform who are located in the European Economic Area (including all EU member states, plus Iceland, Liechtenstein, and Norway) at the time they use the Vivino Platform. This section is intended to provide information required by Regulation (EU) 2022/2065 (Digital Services Act). 
+ 10.1 Restrictions and Content Moderation Tools 
+ Vivino’s Terms and related policies restrict certain content and conduct on the Vivino Platform, including content that may be illegal under applicable law and content that violates Vivino’s policies (for example, fraud/scams, infringement of intellectual property rights, unsafe or prohibited products, harassment, or other abusive behavior). Vivino enforces these restrictions using a combination of measures and tools, which may include: user and third-party reports, including notices submitted through Vivino’s DSA notice-and-action mechanism; human review by trained reviewers, including escalations for complex cases; and automated tools to detect or identify potential violations (for example, to detect spam, fraud signals, counterfeit indicators, or policy-violating content), with human oversight where appropriate. 
+ 10.2 Types of Enforcement Action 
+ Depending on the issue, Vivino may take measures affecting content, visibility, monetization, access to features, or accounts. These may include removing or disabling access to content, restricting visibility (including demotion), restricting monetization, limiting access to features, or suspending or terminating an account. 
+ 10.3 DSA Notice-and-Action Mechanism (Illegal Content Reporting) 
+ Vivino maintains an electronic mechanism that allows any individual or entity to notify Vivino of specific items of information that the notifier considers to be illegal content (the “DSA Notice & Action Mechanism”). The DSA Notice & Action Mechanism is accessible through the in-product reporting tools on the Vivino Platform and through notices@vivino.com. Notices must include: (i) a sufficiently substantiated explanation of why the information is alleged to be illegal content; (ii) the precise electronic location (for example, the exact URL(s) and any additional identification information needed); (iii) the notifier’s name and email address (except where applicable law permits otherwise, including for notices concerning offences referred to in Articles 3 to 7 of Directive 2011/93/EU); (iv) the date and time at which the content was published or last modified, where known; and (v) a statement confirming the notifier’s good-faith belief that the information and allegations in the notice are accurate and complete. Vivino will confirm receipt where contact details are provided and will notify the notifier of its decision and available redress options without undue delay. 
+ 10.4 Statements of Reasons for Moderation and Enforcement Decisions 
+ Where Vivino restricts the visibility of content (including removal, disabling access, or demotion), restricts monetization, suspends or terminates service access, or suspends or terminates an account on the ground that information is illegal content or incompatible with these Terms, Vivino will provide the affected user a clear and specific statement of reasons that includes, as applicable: the type and scope/duration of the restriction; the key facts and circumstances relied upon (including whether based on a notice or Vivino’s own-initiative review); whether automated means were used; the legal or contractual basis relied upon; and information on available redress (internal complaint-handling, out-of-court dispute settlement, and judicial redress). 
+ 10.5 Internal Complaint-Handling (Appeals) 
+ Vivino provides an internal complaint-handling system that allows eligible recipients (including notifiers, where applicable) to submit complaints electronically and free of charge against certain decisions regarding content and accounts, for at least six (6) months after Vivino informs the recipient of the decision. Complaints may be submitted through the in-product reporting tools on the Vivino Platform or by contacting Vivino Customer Support. Vivino reviews complaints in a timely, non-discriminatory, diligent, and non-arbitrary manner and will reverse a decision without undue delay where a complaint provides sufficient grounds. Complaint outcomes are decided under the supervision of appropriately qualified staff and not solely by automated means. 
+ 10.6 Out-of-Court Dispute Settlement 
+ If a dispute relating to an eligible decision is not resolved through Vivino’s internal complaint-handling system, recipients (including notifiers, where applicable) may select an EU-certified out-of-court dispute settlement body to attempt to resolve the dispute. A list of certified consumer dispute resolution entities in EU member states is available through the relevant national consumer authority or at consumer-redress.ec.europa.eu/dispute-resolution-bodies. Vivino and the recipient will engage in good faith with the selected certified body, without prejudice to the right to go to court. 
+ 10.7 Trusted Flaggers 
+ Vivino will give priority to notices submitted by entities that have been awarded “trusted flagger” status under the DSA, acting within their designated area of expertise, and will process and decide on those notices without undue delay. Notices from trusted flaggers should be submitted through the DSA Notice & Action Mechanism. Vivino maintains a dedicated processing queue for trusted flagger notices. 
+ 10.8 Measures Against Misuse 
+ Vivino may, after issuing a prior warning, suspend for a reasonable period (a) users who frequently provide manifestly illegal content, and (b) individuals or entities who frequently submit notices or complaints that are manifestly unfounded. In assessing misuse and determining suspension duration, Vivino considers factors such as volume, proportion relative to overall activity, gravity and consequences, and apparent intent. In assessing misuse and determining the appropriate duration of any suspension, Vivino considers factors including: the number of items of manifestly illegal content submitted, or manifestly unfounded notices filed, within the relevant period; the proportion of such items relative to the total number of items submitted by that person during the same period; the gravity and consequences of the conduct; and the apparent intent of the person concerned, to the extent ascertainable. 
+ 10.9 Recommender Systems and Ranking Transparency 
+ Vivino uses recommender systems to help users discover wines, listings, reviews, Merchants, and other content. The main parameters Vivino uses, and the options available to users to modify or influence those parameters (including sorting and personalization controls available in the relevant interface), are described in Vivino’s Ranking & Algorithmic Transparency Notice, which is incorporated into and forms part of these Terms and is accessible from the footer of the Vivino website and from relevant settings menus within the Vivino mobile applications. 
+ 10.10 Online Marketplace Information 
+ Where Vivino enables EU/EEA consumers to conclude distance contracts with traders, Vivino makes reasonable efforts to verify that traders have provided the information required under applicable law — including the trader’s name, address, and contact details — and presents that information to consumers before a distance contract is concluded, in accordance with Article 30 of the Digital Services Act. Vivino may notify affected consumers if Vivino becomes aware that an illegal product or service was offered by a trader to EU/EEA consumers through the Vivino Platform, in accordance with applicable law. 
+ 10.11 Public Availability and Accessibility 
+ The information referenced in this section is made available in a publicly accessible and machine-readable format. 
+ 10.12 DSA Transparency Reporting (Article 24) 
+ Vivino publishes a transparency report at least once a year containing the information required by Article 24 DSA, including information on content moderation activities, orders received from EU Member State authorities, notices submitted under the Article 16 mechanism, and the use of automated means in content moderation. Transparency reports are made available on the Vivino website. In accordance with Article 24(5) DSA, Vivino also submits decisions and statements of reasons relating to content moderation actions taken in respect of users in the European Union to the European Commission’s DSA Transparency Database. 
+ 10.13 DSA Trader Traceability and Article 32 Information to Consumers 
+ In accordance with Article 30 DSA, Vivino obtains, and where applicable verifies, information from Merchants offering Products to consumers in the European Union through the Vivino Platform, as further described in the Trust & Safety Policy. In accordance with Article 31 DSA, the Vivino Platform is designed in a way that enables Merchants to comply with their pre-contractual information, identification, and product safety obligations under EU law, including by providing the necessary fields and tools at the point of listing creation. In accordance with Article 32 DSA, where Vivino becomes aware that an illegal Product has been offered by a Merchant to consumers located in the European Union through the Vivino Platform within the previous six (6) months, Vivino will inform those affected consumers of: (a) the fact that the Product was illegal; (b) the identity of the Merchant; and (c) any relevant means of redress, in each case to the extent that Vivino has the relevant contact details and in accordance with Article 32 DSA. 
+ 10.14 DSA Authorities Contact (Article 11) 
+ In accordance with Article 11 DSA, Vivino has designated a single point of contact to enable direct communication with EU Member State authorities, the European Commission, and the European Board for Digital Services. The contact details of the designated point of contact and the language(s) accepted are published on the Vivino website in the DSA Disclosures section accessible from the website footer, and are kept up to date. 
+ 10.15 DSA Recipients Single Point of Contact (Article 12) 
+ In accordance with Article 12 DSA, Vivino has designated dsa-contact@vivino.com as the single point of contact for direct communication with recipients of the Vivino Platform in the European Union. Specific channels remain applicable for: content moderation matters and DSA notice-and-action (notices@vivino.com); trust and safety complaints (trust@vivino.com); privacy requests (privacy@vivino.com); and DMCA copyright notices (dmca@vivino.com). A full list of Vivino contact addresses is set out in Section 17.4. Communications may be made in any official language of the institutions of the European Union. 
+ 11. Intellectual Property Rights 
+ The Vivino Platform and all related content, features, functionality, software, databases, algorithms, recommendation systems, trademarks, logos, and branding (excluding User Content) are owned by or licensed to Vivino and are protected by intellectual property and other applicable laws. Except as expressly provided in these Terms, no rights are granted to you in or to the Vivino Platform or Vivino’s intellectual property. 
+ Except as expressly permitted by these Terms or applicable law, you may not copy, modify, reproduce, distribute, sell, license, reverse engineer, extract, or create derivative works based on the Vivino Platform or Vivino’s intellectual property. 
+ If you submit feedback, suggestions, ideas, or other input regarding the Vivino Platform (“Feedback”), you agree that such Feedback is provided voluntarily and may be used by Vivino without restriction, attribution, or compensation. Unless you expressly mark specific elements of Feedback as confidential in writing at the time of submission, Feedback will be treated as non-confidential. Vivino will not be obligated to treat as confidential any Feedback that is not so marked. 
+ All rights not expressly granted to you in these Terms are reserved by Vivino. 
+ 12. Term, Suspension, and Termination 
+ 12.1 Term 
+ These Terms commence when you first access or use the Vivino Platform or otherwise accept these Terms and will remain in effect until terminated in accordance with these Terms. 
+ 12.2 Suspension 
+ Vivino may suspend your access to the Vivino Platform, in whole or in part, if Vivino reasonably determines that: 
+ you have violated these Terms or applicable law; 
+ your use of the Vivino Platform poses a risk to Vivino, other users, or the integrity, security, or operation of the Vivino Platform; or 
+ suspension is necessary to comply with legal or regulatory obligations.
+Vivino may take such action immediately where necessary to protect users, the Vivino Platform, or applicable legal interests. 
+ Vivino may lift a suspension once the underlying issue has been resolved. In determining enforcement actions, Vivino will seek to apply enforcement measures in a reasonable and proportionate manner taking into account the nature, severity, and recurrence of the conduct. 
+ 12.3 Termination 
+ Vivino may terminate your access to the Vivino Platform if: 
+ you materially breach these Terms; 
+ you repeatedly or seriously violate these Terms or applicable policies; 
+ Vivino is required to do so by law or regulation; or 
+ your continued use of the Vivino Platform would expose Vivino to legal, regulatory, or security risk.
+You may terminate these Terms at any time by discontinuing your use of the Vivino Platform and, where applicable, deleting your account. 
+ Nothing in these Terms limits any mandatory rights or remedies you may have under applicable law. 
+ 12.4 Notice 
+ Vivino may, but is not required to, provide notice of suspension or termination. Where required by applicable law or where appropriate in light of the circumstances, Vivino will use reasonable efforts to provide notice and, where feasible, information regarding the basis for the action taken. In cases involving fraud, abuse, security risks, or illegal conduct, Vivino may take action without prior notice. 
+ 12.5 Effect of Termination 
+ Upon termination of these Terms or your account, your license to access or use the Vivino Platform will immediately terminate. 
+ Termination or suspension does not limit Vivino’s right to pursue remedies or enforce these Terms with respect to conduct occurring prior to termination or suspension. 
+ Termination does not affect: 
+ any rights or obligations accrued prior to termination; 
+ any amounts owed to Vivino or to you, as applicable; or 
+ any provisions of these Terms that by their nature are intended to survive termination, as described in Section 17.17 (Survival).
+Vivino may retain or delete User Content in accordance with applicable law and its data retention practices and shall not be liable for any such deletion to the extent permitted by law. 
+ 13. Disclaimers 
+ The Vivino Platform is provided on an “as is” and “as available” basis. To the extent permitted by applicable law, Vivino disclaims all warranties and representations, whether express, implied, or statutory, including any warranties of merchantability, fitness for a particular purpose, and non-infringement. Except as required by applicable law, including applicable data protection obligations, Vivino is not responsible for the loss, deletion, or unavailability of any User Content or other data, to the maximum extent permitted by applicable law. 
+ Vivino does not warrant that the Vivino Platform will be uninterrupted, error-free, or secure, or that any content, including User Content, made available through the Vivino Platform will be accurate, complete, or reliable. 
+ Nothing in these Terms excludes, restricts, or limits any mandatory rights or remedies you may have under applicable consumer protection laws. To the extent these Terms conflict with mandatory consumer protection laws, those laws prevail. 
+ If you are a Consumer residing in the European Economic Area or the United Kingdom, Vivino will provide the Vivino Platform in conformity with applicable legal requirements relating to digital content and digital services, including applicable requirements regarding functionality, compatibility, accessibility, and security. 
+ 14. Limitation of Liability 
+ To the maximum extent permitted by applicable law, Vivino will not be liable for any indirect, incidental, consequential, special, or punitive damages, including loss of profits, data, goodwill, or other intangible losses, arising out of or relating to your use of, or inability to use, the Vivino Platform, even if Vivino has been advised of the possibility of such damages. 
+ To the extent permitted by applicable law, Vivino is not liable for the conduct of users or third parties, including Merchants, or for any suspension or termination of your access to the Vivino Platform. 
+ To the maximum extent permitted by applicable law, Vivino’s total aggregate liability, whether in contract, tort (including negligence), or otherwise, arising out of or relating to these Terms or the Vivino Platform will not exceed: 
+ for paid products or services, the total amount paid by you to Vivino in connection with the Vivino Platform in the twelve (12) months preceding the event giving rise to the claim; or 
+ for free services or features, EUR 100 (or the equivalent in the currency of your jurisdiction of residence at the time of the claim). 
+ Where a user accesses both free services and paid services through the Vivino Platform, the liability cap applicable to the claim will be determined based on the specific service giving rise to the claim. 
+ Nothing in these Terms excludes or limits liability for death or personal injury caused by negligence, fraud, willful misconduct, or gross negligence, or for any liability that cannot be excluded or limited under applicable law. 
+ 15. Indemnification 
+ To the extent permitted by applicable law, you agree to indemnify and hold harmless Vivino, its parents, subsidiaries, and affiliates, and their respective directors, officers, employees, agents, partners, suppliers, and licensors from and against any third-party claims, damages, losses, liabilities, costs, and expenses (including reasonable attorneys’ fees) arising out of or resulting from: 
+ your breach of these Terms; 
+ your violation of applicable law; 
+ your unlawful, infringing, or otherwise prohibited User Content.
+If you are a Consumer, this obligation applies only to the extent permitted by applicable law. Vivino reserves the right, at its own expense, to assume the exclusive defense and control of any matter otherwise subject to indemnification by you. In such cases, you agree to cooperate reasonably with Vivino in the defense of the claim. 
+ 16. Dispute Resolution; Arbitration; Governing Law 
+ IMPORTANT NOTICE FOR U.S. USERS - BINDING ARBITRATION AND CLASS ACTION WAIVER 
+ IF YOUR PLACE OF HABITUAL RESIDENCE IS IN THE UNITED STATES, THIS SECTION CONTAINS A BINDING ARBITRATION AGREEMENT AND A WAIVER OF THE RIGHT TO PARTICIPATE IN CLASS, COLLECTIVE, OR REPRESENTATIVE ACTIONS. EXCEPT AS EXPRESSLY PROVIDED BELOW, DISPUTES MUST BE RESOLVED THROUGH INDIVIDUAL ARBITRATION AND NOT IN COURT. 
+ 16.1 Informal Resolution 
+ The parties agree to attempt to resolve any dispute, claim, or controversy arising out of or relating to these Terms or the Vivino Platform (a “Dispute”) informally before initiating arbitration or court proceedings. 
+ You may contact Vivino through the support channels made available on the Vivino Platform. 
+ If a Dispute cannot be resolved informally, either party may proceed in accordance with the applicable dispute resolution provisions below. 
+ Nothing in these Terms excludes, restricts, or limits any mandatory rights or remedies you may have under applicable consumer protection laws. To the extent these Terms conflict with mandatory consumer protection laws, those laws prevail. 
+ 16.2 United States – Governing Law; Binding Arbitration and Class Action Waiver 
+ IMPORTANT NOTICE: This Section affects your legal rights, including your right to bring claims in court and to participate in class actions. 
+ 16.3 Applicability 
+ This Section applies only to users whose place of habitual residence is in the United States. 
+ 16.4 Governing Law 
+ These Terms and any Dispute arising out of or relating to these Terms or the Vivino Platform will be governed by and construed in accordance with the laws of the State of Delaware, United States, without regard to its conflict of laws principles. The Federal Arbitration Act (“FAA”) governs the interpretation and enforcement of the arbitration agreement in this Section. 
+ 16.5 Agreement to Arbitrate 
+ Except as expressly provided below, you and the applicable Vivino contracting entity identified in Schedule 1 agree that any Dispute arising out of or relating to these Terms or the Vivino Platform will be resolved exclusively through final and binding arbitration rather than in court. 
+ 16.6 Pre-Arbitration Notice 
+ Before initiating arbitration, the party initiating arbitration must provide the other party with written notice of the Dispute (“Notice of Dispute”) and engage in a good-faith effort to resolve the Dispute for a period of thirty (30) days. Before initiating any arbitration or legal proceeding against you, Vivino will similarly provide you with thirty (30) days’ written notice and an opportunity to resolve the Dispute informally. 
+ The Notice of Dispute must include sufficient information to allow Vivino to understand the nature of the claim and the relief sought and must be delivered in accordance with the Notices provisions of these Terms. 
+ Any applicable statute of limitations or contractual limitations period will be tolled from the date a compliant Notice of Dispute is received until the earlier of (a) the expiration of the thirty (30) day resolution period, or (b) the date on which either party notifies the other that informal resolution has been unsuccessful. If you are a Consumer, this tolling provision does not shorten any statute of limitations or limitations period otherwise available to you under applicable law. 
+ If the Dispute is not resolved within the thirty (30) day period, either party may initiate arbitration. 
+ 16.7 Requirements for Arbitration Demand 
+ Any arbitration demand must include sufficient information to allow the parties and the arbitration provider to identify the claimant and understand the nature of the claim. At a minimum, the arbitration demand must include: (i) the claimant’s name, address, and account email address associated with the Vivino Platform; (ii) a description of the Dispute and the specific relief sought; and (iii) a statement confirming the claimant is bringing the claim on an individual basis and not on behalf of any other person. 
+ Arbitration demands that do not comply with these requirements may be subject to administrative correction or may be stayed until the required information is provided. 
+ 16.8 Arbitration Procedure 
+ Arbitration will be administered by the American Arbitration Association (“AAA”) in accordance with its Consumer Arbitration Rules for disputes involving Consumers and its Commercial Arbitration Rules for other disputes, as applicable, as modified by these Terms. 
+ The arbitration will be conducted by a single neutral arbitrator selected in accordance with the applicable AAA rules. 
+ The seat of arbitration will be Wilmington, Delaware, United States, unless otherwise required by applicable law. Arbitration proceedings may be conducted in person, by video conference, or by other remote means, as determined by the arbitrator. 
+ Payment of arbitration fees and costs will be governed by the applicable AAA rules, subject to any mandatory consumer protection laws regarding costs and fees. 
+ 16.9 Small Claims Court 
+ Notwithstanding the foregoing, either party may bring an individual claim in small claims court if the claim qualifies and remains in that court. 
+ 16.10 Subscription and Auto-Renewal Disputes 
+ Nothing in this arbitration agreement limits your right to cancel a subscription or recurring charge in accordance with the cancellation mechanism made available through the Vivino Platform, the applicable Supplemental Terms, or as required by applicable law, including the Restore Online Shoppers’ Confidence Act (15 U.S.C. § 8401 et seq.) and applicable state auto-renewal and subscription laws. To the extent any cancellation mechanism is required by federal or state law, that mechanism will be provided regardless of whether a Dispute regarding the subscription is pending in arbitration. 
+ 16.11 Class Action Waiver 
+ You and Vivino agree that any Dispute must be brought in an individual capacity only and not as a plaintiff or class member in any purported class, collective, representative, or consolidated proceeding. 
+ The arbitrator may not consolidate claims or preside over any form of representative or class proceeding. The arbitrator may award relief only on an individual basis and only to the extent necessary to resolve the claimant’s individual claim. 
+ If any portion of this class action waiver is found to be unenforceable, the arbitration agreement will be enforced as to individual claims to the fullest extent permitted by applicable law. 
+ If any other provision of this arbitration agreement (other than the class action waiver) is found to be invalid or unenforceable, the remaining provisions will continue in effect and the invalid or unenforceable provision will be modified to the minimum extent necessary to make it valid and enforceable, or if such modification is not possible, will be severed. If the mass arbitration procedures in this Section are found to be unenforceable, the parties agree that Mass Arbitration claims will proceed to individual arbitration subject to the other terms of this arbitration agreement. 
+ 16.12 Mass Arbitration Procedures 
+ If fifty (50) or more similar arbitration demands are asserted against Vivino by or with the assistance or coordination of the same law firm, group of law firms, organization, or coordinated group within a sixty (60) day period (each a “Mass Arbitration”), the following procedures will apply: 
+ the parties will first participate in a mandatory, good-faith mediation administered by the AAA or another mutually agreed mediation provider, to be completed within sixty (60) days of the date on which the Mass Arbitration threshold is met, unless the parties agree in writing to extend this period; 
+ if mediation does not resolve all demands, ten (10) disputes will be selected for initial arbitration proceedings (the “Bellwether Arbitrations”), with five (5) selected by Vivino and five (5) selected by the claimants, to be selected within thirty (30) days after the conclusion of mediation; 
+ the Bellwether Arbitrations will be administered concurrently to the extent practicable, and each Bellwether Arbitration should be resolved within one hundred and twenty (120) days of arbitrator appointment, unless the arbitrator determines that additional time is necessary; 
+ all remaining demands will be stayed pending resolution of the Bellwether Arbitrations, but the stay will not exceed eighteen (18) months from the date the Mass Arbitration threshold was met; if the Bellwether Arbitrations and the settlement conference described below have not been completed within that period, any claimant whose demand remains stayed may elect to proceed to individual arbitration; 
+ after completion of the Bellwether Arbitrations, the parties will participate in a good-faith settlement conference regarding the remaining demands, to occur within thirty (30) days after the final Bellwether Arbitration award is issued; 
+ if the remaining disputes are not resolved, they will proceed to arbitration in batches of no more than fifty (50) disputes at a time, unless otherwise agreed by the parties; and 
+ arbitration fees and costs for the Bellwether Arbitrations will be paid in accordance with the applicable AAA rules, and fees for subsequent arbitrations will be assessed in batches as the proceedings advance. To the extent permitted by applicable law and the applicable AAA rules, Vivino will pay the arbitration filing fees for individual consumer claimants in the Bellwether Arbitrations. 
+ No additional arbitration demands subject to this Mass Arbitration provision may be filed until the Bellwether Arbitrations have concluded and the settlement conference described above has occurred, except that this limitation will not apply after the expiration of the eighteen (18) month period described in subsection (d) above. 
+ 16.13 Opt-Out Right 
+ You may opt out of this arbitration agreement by providing written notice of your decision to opt out within thirty (30) days of first accepting these Terms, or within thirty (30) days of the effective date of any material change to this arbitration agreement, whichever is later. 
+ The opt-out notice must include: 
+ your name 
+your account email address 
+a clear statement of your intent to opt out of the arbitration agreement. 
+ The notice must be sent in accordance with the Notices provisions in Section 17.1 (Notices). Vivino will acknowledge receipt of an opt-out notice within a reasonable period. 
+ Opting out of arbitration will not affect any other provisions of these Terms and will not result in any adverse treatment of your account. 
+ If you previously opted out of an earlier version of this arbitration agreement, your opt-out remains in effect and you do not need to opt out again. 
+ 16.14 Injunctive Relief 
+ Nothing in this Section prevents either party from seeking injunctive or equitable relief in a court of competent jurisdiction, including to enforce intellectual property or confidentiality obligations. 
+ 16.15 Government Enforcement 
+ Nothing in this arbitration agreement prevents any federal, state, or local government agency, including without limitation the Federal Trade Commission, state attorneys general, or state consumer protection agencies, from bringing an action against Vivino in any court of competent jurisdiction. Nothing in this arbitration agreement requires any government agency to arbitrate claims on behalf of the public or individual consumers. This arbitration agreement does not waive your right to participate in or benefit from any relief obtained through a government enforcement action. 
+ 16.16 EEA and United Kingdom – Consumers 
+ If your place of habitual residence is in the European Economic Area or the United Kingdom and you are a Consumer, you may bring a Dispute before the courts of your place of habitual residence or, where permitted by applicable law, before the courts of the Vivino contracting entity identified in Schedule 1. 
+ These Terms will be governed by the laws of the jurisdiction in which the applicable Vivino contracting entity identified in Schedule 1 is established. However, if you are a Consumer residing in the European Economic Area or the United Kingdom, you will also benefit from any mandatory protections provided by the laws of the country in which you reside. 
+ Nothing in these Terms deprives you of the right to bring proceedings in the courts of your country of habitual residence or before any other competent court provided by mandatory law. 
+ Where applicable law requires disclosure regarding consumer alternative dispute resolution or mediation, Vivino or the relevant contracting entity will provide that information in accordance with applicable law. Unless expressly stated otherwise, Vivino does not undertake and is not obliged to participate in proceedings before a consumer alternative dispute resolution entity, except where participation is required by applicable law. Nothing in these Terms limits any rights that Consumers may have under mandatory law to access a consumer mediation or alternative dispute resolution process. 
+ Nothing in this Section limits or excludes any rights that Consumers may have under mandatory consumer protection laws. 
+ 16.17 Rest of World – Consumers 
+ If your place of habitual residence is outside the United States, the European Economic Area, or the United Kingdom, and you are a Consumer, these Terms and any Dispute will be governed by the laws of the jurisdiction in which the applicable Vivino contracting entity identified in Schedule 1 is established, without prejudice to any mandatory consumer protection laws applicable in your country of habitual residence. 
+ You may bring a Dispute before the courts of the Vivino contracting entity identified in Schedule 1 or before any other competent court provided by mandatory law. 
+ 16.18 Business Users 
+ If you are a Business User and have entered into a separate written agreement with Vivino governing your commercial or business use of the Vivino Platform, the dispute resolution and governing law provisions of that agreement will control. 
+ Except as otherwise expressly agreed in such an agreement, disputes involving Business Users will be governed by the laws of the jurisdiction in which the applicable Vivino contracting entity identified in Schedule 1 is established, without regard to conflict of laws principles. The courts of that jurisdiction will have exclusive jurisdiction over such disputes. 
+ 17. Miscellaneous 
+ 17.1 Notices 
+ Any notices or other formal legal communications required or permitted under these Terms must be provided in writing and delivered in accordance with this Section, including as specified in Section 16 (Dispute Resolution). 
+ Notices must be delivered by one of the following methods: (a) physical mail or courier; or (b) electronic delivery, in each case to the mailing address or electronic contact designated by Vivino for legal notices, as made available on the Vivino Platform or otherwise communicated by Vivino from time to time. Vivino does not accept legal notices, Notices of Dispute, arbitration opt-out notices, or other formal legal communications through the Help Center or customer support channels. 
+ Nothing in this Section prevents consumers from submitting complaints or inquiries through Vivino’s customer support channels. This Section applies solely to formal legal notices and dispute-related communications. 
+ Notices to Vivino, including arbitration opt-out notices, Notices of Dispute, and other formal legal demands, should be addressed as follows: 
+ For users whose place of habitual residence is in the United States: Legal Department, Vivino, Inc., 455 Market Street, Suite 1940, San Francisco, CA 94105-2448; or by email to arbitration@vivino.com. 
+ For users whose place of habitual residence is in the European Economic Area or the United Kingdom: Vivino ApS, Legal Department, Njalsgade 21G, 5th Floor, 2300 Copenhagen S, Denmark; or by email to arbitration@vivino.com. 
+ Notices sent to either address will be forwarded to the appropriate Vivino entity. Notices sent by physical mail or courier will be deemed received three (3) business days after deposit with the carrier. Notices sent by email will be deemed received on the date transmitted, provided no delivery failure notification is received within twenty-four (24) hours. Nothing in this Section affects any mandatory requirements under applicable law regarding notice effectiveness. 
+ 17.2 Customer Support 
+ If you have questions, complaints, or feedback regarding the Vivino Platform or these Terms, you may contact Vivino through the Help Center available on the Vivino Platform. Vivino does not accept legal notices, Notices of Dispute, arbitration opt-out notices, or other formal legal communications through the Help Center. 
+ 17.3 Consumer Complaints 
+ If you are a consumer and have a complaint regarding the Vivino Platform or these Terms, you may submit your complaint through the Help Center available on the Vivino Platform. Vivino will use reasonable efforts to address consumer complaints in a timely and appropriate manner. Nothing in this Section limits any rights you may have to pursue a complaint or dispute through applicable courts or alternative dispute resolution mechanisms, as described in these Terms. For users in the European Economic Area or the United Kingdom, this includes any statutory rights to access consumer alternative dispute resolution bodies or online dispute resolution mechanisms. 
+ 17.4 Contact Addresses 
+ Postal addresses for formal legal notices are set out in Section 17.1. The following email addresses are designated for specific purposes: 
+ Privacy queries: privacy@vivino.com 
+DSA notice and action (illegal content reports): notices@vivino.com 
+DSA recipient single point of contact (Article 12): dsa-contact@vivino.com 
+Trust and safety complaints: trust@vivino.com 
+Legal queries: legal@vivino.com 
+US arbitration notices and opt-out: arbitration@vivino.com 
+DMCA copyright notices: dmca@vivino.com (see Appendix B) 
+ 17.5 No Obligation to Provide or Maintain the Vivino Platform 
+ Vivino does not guarantee the continued availability of the Vivino Platform or any particular feature or functionality. Vivino may modify, update, suspend, or discontinue the Vivino Platform, or any part of it, including specific features, at any time, including to reflect changes in technology, user needs, or legal requirements, in accordance with these Terms and subject to applicable law. Nothing in these Terms limits any mandatory rights or remedies you may have under applicable law. 
+ 17.6 Modification of the Terms 
+ Vivino may update these Terms from time to time to reflect changes in the Vivino Platform, applicable law, regulatory requirements, security practices, or business operations. 
+ Non-material changes (such as corrections of typographical errors, clarifications that do not alter users’ rights or obligations, or updates required by applicable law on short notice) may take effect without prior notice, to the extent permitted by applicable law. If Vivino makes material changes to these Terms — meaning changes that significantly alter users’ rights or obligations, or the scope of Vivino’s liability — Vivino will provide reasonable advance notice, such as by posting the updated Terms on the Vivino Platform or by notifying you through your account or by email. The updated Terms will apply from the effective date indicated. Material changes will not apply retroactively unless required by law or necessary to address security, legal, or regulatory issues. 
+ If you are a Consumer residing in the European Economic Area or the United Kingdom and you do not agree to a material change to these Terms, you may terminate your account and discontinue use of the Vivino Platform before the effective date of the change without penalty. Vivino will inform you of this right when providing notice of the material change. If you continue to access or use the Vivino Platform after the effective date of the updated Terms, you will be deemed to have accepted the updated Terms. 
+ By continuing to access or use the Vivino Platform after the effective date of the updated Terms, you agree to be bound by the updated Terms, to the extent permitted by applicable law. 
+ 17.7 Assignment 
+ Vivino may assign or transfer these Terms, in whole or in part, without restriction, including in connection with a merger, acquisition, corporate reorganization, or sale of all or substantially all of its assets. You may not assign or transfer these Terms, in whole or in part, without Vivino’s prior written consent. Any attempted assignment in violation of this Section shall be null and void. Subject to the foregoing, these Terms shall bind and inure to the benefit of the parties and their respective successors and permitted assigns. 
+ 17.8 Governing Language 
+ These Terms are written in English. Any translated version of these Terms is provided for convenience only. To the extent permitted by applicable law, the English version shall prevail in the event of any conflict or inconsistency between the English version and a translated version. 
+ 17.9 Electronic Communications 
+ By accessing or using the Vivino Platform, you consent to receiving communications from Vivino electronically, including notices, disclosures, and other communications related to the Vivino Platform or these Terms. Vivino may communicate with you by email, through the Vivino Platform, through your account, or through other electronic means. You agree that all such electronic communications satisfy any legal requirement that such communications be in writing, to the extent permitted by applicable law. 
+ 17.10 Electronic Acceptance 
+ By creating an account, accessing, or using the Vivino Platform, including by clicking “accept,” “agree,” or similar buttons when presented with these Terms, you acknowledge that you have read and agree to be bound by these Terms. Such actions constitute your electronic signature and have the same legal effect as a handwritten signature to the extent permitted by applicable law. 
+ 17.11 Force Majeure 
+ Vivino shall not be liable for any failure or delay in performance of its obligations to the extent caused by events beyond its reasonable control, including without limitation acts of God, natural disasters, fire, flood, war, terrorism, civil unrest, government action, labor disputes, power or network failures, epidemics, pandemics, or public health emergencies. 
+ During any such event, Vivino’s obligations shall be suspended to the extent affected. If a force majeure event continues for an extended period and substantially prevents performance, Vivino may terminate or suspend the affected services upon reasonable notice. 
+ 17.12 Severability 
+ If any provision of these Terms is held to be invalid, illegal, or unenforceable under applicable law, such provision shall be enforced to the maximum extent permissible, and the remaining provisions of these Terms shall remain in full force and effect. 
+ 17.13 Waiver 
+ No failure or delay by Vivino in exercising any right, power, or remedy under these Terms shall operate as a waiver of such right, power, or remedy. Any waiver must be in writing and signed by an authorized representative of Vivino. 
+ 17.14 Enforcement Rights 
+ Vivino’s failure to enforce any provision of these Terms in a particular instance does not constitute a waiver of its right to enforce that provision or any other provision in the future. 
+ 17.15 Interpretation 
+ Section headings are provided for convenience only and do not affect the interpretation of these Terms. 
+ 17.16 Entire Agreement 
+ These Terms, together with any documents expressly incorporated by reference, constitute the entire agreement between you and Vivino regarding your access to and use of the Vivino Platform, and supersede all prior or contemporaneous agreements, communications, or understandings, whether written or oral, relating to the same subject matter. 
+ 17.17 Survival 
+ Any provisions of these Terms that by their nature should survive termination or expiration of these Terms shall survive, including, without limitation, provisions relating to intellectual property ownership, disclaimers of warranties, limitation of liability, indemnification, dispute resolution, arbitration, governing law, and any obligations intended to survive termination. 
+ 17.18 No Third-Party Beneficiaries 
+ Except where expressly stated in these Terms, nothing in these Terms is intended to confer any rights or remedies on any person or entity other than you and Vivino, nor creates any third-party beneficiary rights. 
+ Appendix A – App Store Additional Terms 
+ If you access or download the Vivino Platform application through a third-party application store or distribution platform (for example, the Apple App Store, Apple Mac App Store, or Google Play) (each, an “App Provider”), the following additional terms apply. 
+ You acknowledge and agree that: 
+ Relationship with App Provider. These Terms are concluded solely between you and Vivino, and not with the App Provider. The App Provider is not responsible for the Vivino Platform or its content. The license granted to you for the application is limited to a non-transferable license to use the application on devices that you own or control and as permitted by the App Provider’s terms. 
+ Maintenance and Support. The App Provider has no obligation to provide maintenance, support, or other services with respect to the Vivino Platform. Any support requests relating to the Vivino Platform must be directed to Vivino. 
+ Claims and Liability. To the maximum extent permitted by applicable law, the App Provider is not responsible for addressing any claims by you or any third party relating to the Vivino Platform, including claims relating to product liability, failure of the application to conform to applicable legal or regulatory requirements, or claims arising under consumer protection, privacy, or similar laws. 
+ Warranty. To the maximum extent permitted by applicable law, the App Provider has no warranty obligations with respect to the Vivino Platform, and any claims relating to the performance or functionality of the Vivino Platform must be directed to Vivino. 
+ Third-Party Beneficiary. The App Provider and its subsidiaries are third-party beneficiaries of these Terms and may enforce these Terms as third-party beneficiaries to the extent applicable to them. 
+ Export Compliance. You represent and warrant that you are not located in a country subject to a U.S. government embargo, are not designated by the U.S. government as a terrorist-supporting country, and are not listed on any U.S. government list of prohibited or restricted parties, to the extent required by the applicable App Provider’s terms. 
+ App Provider Terms. Your use of the mobile application must also comply with the applicable terms and policies of the App Provider. 
+ Schedule 1 – Vivino Contracting Entities 
+ This Schedule forms part of the Terms of Service and identifies the Vivino entity with which you are contracting under these Terms based on your place of habitual residence. 
+ If mandatory law in your jurisdiction requires that a different Vivino entity be treated as the contracting party or imposes obligations on a different entity, those mandatory provisions will prevail. 
+ Each Vivino contracting entity identified below is solely responsible for performing obligations under these Terms with respect to users contracting with that entity. No other Vivino entity will be responsible for those obligations unless expressly stated in these Terms or required by applicable law. 
+ Determination of Place of Habitual Residence For purposes of these Terms, Vivino may determine your place of habitual residence based on information associated with your account registration details and, where relevant, your billing, payment, or shipping address at the time you accept these Terms. 
+ If you permanently change your place of habitual residence to the United States or from the United States to another country, Vivino may transfer your contractual relationship under these Terms to the applicable Vivino entity upon reasonable notice. Such transfer will not reduce any mandatory consumer rights under applicable law. 
+ The following sets out the contracting entity, governing law, jurisdiction, and regulatory contact details for each jurisdiction: 
+ United States 
+ Contracting entity: Vivino, Inc., a Delaware corporation. Registered office: 455 Market Street, Suite 1940, San Francisco, CA 94105-2448, United States. 
+ Governing law and jurisdiction: Governed by the laws of the State of Delaware, without regard to conflict-of-laws principles. Disputes are subject to binding arbitration on an individual basis as set out in Section 16; the state and federal courts located in New Castle County, Delaware retain jurisdiction over matters expressly excluded from arbitration. Class action waiver applies. US users may opt out of arbitration within thirty (30) days of first agreeing to these Terms by sending written notice to arbitration@vivino.com. 
+ Legal presence and regulatory contact: Vivino, Inc., 455 Market Street, Suite 1940, San Francisco, CA 94105-2448, United States. DMCA agent: Vivino Legal, dmca@vivino.com (see Appendix B). 
+ European Union and EEA 
+ Contracting entity: Vivino ApS, a Danish private limited company (CVR 32081193). Registered office: Njalsgade 21G, 5th Floor, 2300 Copenhagen S, Denmark. 
+ Governing law and jurisdiction: Governed by the laws of Denmark, without regard to conflict-of-laws principles. The City Court of Copenhagen has jurisdiction in the first instance, subject to mandatory consumer protection law granting consumers the right to bring proceedings in the courts of their habitual residence and to the EU rules on jurisdiction in consumer contracts (Regulation (EU) 1215/2012, Brussels I Recast). 
+ Legal presence and regulatory contact: Vivino ApS, Njalsgade 21G, 5th Floor, 2300 Copenhagen S, Denmark. DSA single point of contact for authorities (Article 11) and for recipients of the service (Article 12) as described in Sections 10.14 and 10.15. 
+ United Kingdom 
+ Contracting entity: Vivino ApS (CVR 32081193). Registered office: Njalsgade 21G, 5th Floor, 2300 Copenhagen S, Denmark. 
+ Governing law and jurisdiction: Governed by the laws of England and Wales. The courts of England and Wales have non-exclusive jurisdiction, subject to mandatory consumer protection law granting UK consumers the right to bring proceedings in the courts of their habitual residence. 
+ Legal presence and regulatory contact: Vivino ApS, Njalsgade 21G, 5th Floor, 2300 Copenhagen S, Denmark. Designated UK contact for purposes of the Online Safety Act 2023 and applicable UK legislation requiring a designated UK presence. Contact details published on the Vivino website. 
+ Switzerland 
+ Contracting entity: Vivino ApS (CVR 32081193). Registered office: Njalsgade 21G, 5th Floor, 2300 Copenhagen S, Denmark. 
+ Governing law and jurisdiction: Governed by the laws of Denmark, without prejudice to the application of mandatory provisions of Swiss law applicable to Swiss consumers. The courts of Copenhagen have jurisdiction in the first instance, subject to mandatory consumer protection law granting consumers the right to bring proceedings in the courts of their habitual residence. 
+ Legal presence and regulatory contact: Vivino ApS, Njalsgade 21G, 5th Floor, 2300 Copenhagen S, Denmark. 
+ France 
+ Contracting entity: Vivino ApS (CVR 32081193). Registered office: Njalsgade 21G, 5th Floor, 2300 Copenhagen S, Denmark. 
+ Governing law and jurisdiction: Governed by the laws of Denmark, without prejudice to the mandatory protection of French law applicable to consumers habitually resident in France. French consumers may also invoke the mediation procedure provided by the Centre de Mediation et d'Arbitrage de Paris (CMAP), 39 avenue Franklin D. Roosevelt, 75008 Paris, www.cmap.fr. 
+ Legal presence and regulatory contact: Vivino ApS, Njalsgade 21G, 5th Floor, 2300 Copenhagen S, Denmark. Designated mediator for French consumers: CMAP. 
+ Japan 
+ Contracting entity: Vivino ApS (CVR 32081193). Registered office: Njalsgade 21G, 5th Floor, 2300 Copenhagen S, Denmark. 
+ Governing law and jurisdiction: Governed by the laws of Denmark, without prejudice to the mandatory provisions of Japanese law applicable to consumers habitually resident in Japan. Tokyo District Court has jurisdiction in the first instance, subject to mandatory consumer protection law granting consumers the right to bring proceedings in the courts of their habitual residence. 
+ Legal presence and regulatory contact: Vivino ApS, Njalsgade 21G, 5th Floor, 2300 Copenhagen S, Denmark. 
+ All other jurisdictions 
+ Contracting entity: Vivino ApS (CVR 32081193). Registered office: Njalsgade 21G, 5th Floor, 2300 Copenhagen S, Denmark. 
+ Governing law and jurisdiction: Governed by the laws of Denmark, without prejudice to mandatory consumer protection law applicable in the consumer's country of habitual residence. The City Court of Copenhagen has jurisdiction in the first instance, subject to mandatory consumer protection law granting consumers the right to bring proceedings in the courts of their habitual residence. 
+ Legal presence and regulatory contact: Vivino ApS, Njalsgade 21G, 5th Floor, 2300 Copenhagen S, Denmark. 
+ Appendix B – Copyright Infringement and DMCA Notice Policy 
+ Vivino respects the intellectual property rights of others and expects users of the Vivino Platform to do the same. Vivino complies with the Digital Millennium Copyright Act (17 U.S.C. §512) (“DMCA”) and will respond to properly submitted notices of alleged copyright infringement in accordance with applicable law. 
+ The Vivino Platform allows users to upload and share user-generated content, photographs (including photographs of wine bottles and labels), reviews, and other materials. Vivino hosts this content at the direction of users and responds to copyright notices in accordance with the DMCA. Vivino does not pre-screen all such content and relies on the DMCA notice-and-takedown process to address alleged copyright infringement. 
+ Claims relating to illegal content, trademark infringement, defamation, or other non-copyright matters are not governed by this Appendix and should be submitted through Vivino’s reporting mechanisms or legal notice procedures described in the Terms. 
+ Appendix B.1 Copyright Infringement Notices 
+ If you believe that content available on the Vivino Platform infringes a copyright that you own or control, you may submit a written notification of claimed infringement to Vivino’s designated copyright agent that includes the following information: 
+ a physical or electronic signature of the person authorized to act on behalf of the owner of the copyright interest; 
+ identification of the copyrighted work claimed to have been infringed, or, if multiple copyrighted works are covered by a single notification, a representative list of such works; 
+ identification of the material that is claimed to be infringing and information reasonably sufficient to permit Vivino to locate the material; 
+ your contact information, including your address, telephone number, and email address; 
+ a statement that you have a good-faith belief that use of the material in the manner complained of is not authorized by the copyright owner, its agent, or the law; and 
+ a statement, made under penalty of perjury, that the information in the notification is accurate and that you are authorized to act on behalf of the copyright owner.
+Notices of claimed infringement should be sent to Vivino’s designated copyright agent at: 
+ Designated Copyright Agent: Vivino Legal, Vivino, Inc., 455 Market Street, Suite 1940, San Francisco, CA 94105-2448, United States. Email: dmca@vivino.com 
+ Appendix B.2 Counter-Notification 
+ If you believe that material you posted on the Vivino Platform was removed or disabled as a result of mistake or misidentification, you may submit a counter-notification to Vivino’s designated copyright agent. The counter-notification must include: 
+ your physical or electronic signature; 
+ identification of the material that has been removed or to which access has been disabled and the location at which the material appeared before it was removed or disabled; 
+ a statement under penalty of perjury that you have a good-faith belief that the material was removed or disabled as a result of mistake or misidentification; and 
+ your name, address, telephone number, and email address, and a statement that you consent to the jurisdiction of the federal court located in the judicial district in which your address is located (or, if you reside outside the United States, the federal district court for the District of Delaware), and that you will accept service of process from the person who provided the original notification or an agent of such person.
+If Vivino receives a valid counter-notification, Vivino may restore the removed material within the time period required by the DMCA unless the original complainant files an action seeking a court order to restrain the alleged infringement. 
+ Appendix B.3 Repeat Infringers 
+ In appropriate circumstances and at Vivino’s discretion, Vivino may suspend, disable, or terminate accounts of users determined to be repeat infringers of intellectual property rights. 
+ Appendix B.4 Modifications 
+ Vivino reserves the right to modify this Copyright / DMCA Policy at any time in accordance with applicable law. 
+ Trusted by millions to discover and buy the right wine every time.
+ Shop the world’s largest wine marketplace
+ Our support team is always here to help
+ Careful delivery right to your doorstep
+ Check honest reviews of any wine before purchase
+ Payment options will vary by merchant
+ App 
+ About 
+ Contact 
+ Press 
+ Grapes 
+ Regions 
+ Wine News 
+ Countries 
+ Wineries by Region 
+ Wineries by Country 
+ Wineries 
+ Careers 
+ Legal 
+ Sitemap 
+ Toplists 
+ Whistleblower 
+ Cookie Settings
+ © Vivino 2026

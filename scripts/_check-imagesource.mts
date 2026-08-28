@@ -1,0 +1,13 @@
+import { createClient } from "@supabase/supabase-js";
+const sb = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
+const { data } = await sb.from("catalog_review_batches").select("state").eq("id", "2dc5e92d-2a68-4f4d-b979-9f9bf833fe6c").single();
+const rows = (data as any).state.rows as any[];
+const hasSource = rows.filter((r) => r.imageSource).length;
+const slotCounts = { clean: 0, brand: 0, scene: 0 };
+for (const r of rows) for (const k of ["clean", "brand", "scene"] as const) if (r.imageSlots?.[k]) slotCounts[k]++;
+const noScene = rows.filter((r) => !r.imageSlots?.scene).length;
+const noSceneButSource = rows.filter((r) => !r.imageSlots?.scene && r.imageSource).length;
+console.log("rows:", rows.length);
+console.log("has imageSource:", hasSource);
+console.log("slots present:", slotCounts);
+console.log("missing scene:", noScene, "| of those, have a source ref:", noSceneButSource);
