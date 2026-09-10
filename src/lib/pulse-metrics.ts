@@ -8,6 +8,7 @@
  *
  * Query + EUR normalization mirror src/lib/competitors.ts getCompetitorPriceRows.
  */
+import { countNewRequests } from "@/lib/change-requests";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getPendingPushCount } from "@/lib/push";
 import { getReviewQueueRemaining } from "@/lib/review-batches";
@@ -166,6 +167,8 @@ export type QueueCounts = {
   reviewQueue: number;
   /** Unpublished blog drafts awaiting review + publish. */
   blog: number;
+  /** Change requests from the team still waiting for Anchor's decision (db/056). */
+  requests: number;
 };
 
 /**
@@ -186,10 +189,11 @@ export async function getBlogPendingCount(): Promise<number> {
 }
 
 export async function getQueueCounts(): Promise<QueueCounts> {
-  const [catalog, reviewQueue, blog] = await Promise.all([
+  const [catalog, reviewQueue, blog, requests] = await Promise.all([
     getPendingPushCount(),
     getReviewQueueRemaining(),
     getBlogPendingCount(),
+    countNewRequests(),
   ]);
-  return { catalog, reviewQueue, blog };
+  return { catalog, reviewQueue, blog, requests };
 }
