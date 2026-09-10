@@ -164,3 +164,37 @@ export async function createPost(opts: CreatePostOpts): Promise<{ id: string }> 
     result && "message" in result ? result.message : "unknown createPost failure";
   throw new Error(`Buffer createPost: ${msg}`);
 }
+
+export type BufferPostStatus =
+  | "draft" | "needs_approval" | "scheduled" | "sending" | "sent" | "error";
+
+export type BufferPost = {
+  id: string;
+  status: BufferPostStatus;
+  dueAt: string | null;
+  sentAt: string | null;
+  externalLink: string | null;
+  error: { message: string } | null;
+};
+
+/**
+ * Read one post back from Buffer: the state of a hand-off we made earlier.
+ * `sent` + `sentAt` means it is live on the platform; `error` carries Buffer's
+ * own reason (expired token, media rejected, ...). Same query the Buffer CLI
+ * runs for `buffer posts get --id`.
+ */
+export async function getPost(id: string): Promise<BufferPost | null> {
+  const data = await gql<{ post: BufferPost | null }>(
+    `query GetPost {
+      post(input: { id: ${gstr(id)} }) {
+        id
+        status
+        dueAt
+        sentAt
+        externalLink
+        error { message }
+      }
+    }`,
+  );
+  return data.post ?? null;
+}
