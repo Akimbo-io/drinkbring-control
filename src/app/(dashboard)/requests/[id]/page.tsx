@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/ui/sectiontitle";
 import { Badge } from "@/components/ui/badge";
 import { Icons } from "@/components/ui/icons";
-import { RequestTriage } from "@/components/requests/request-triage";
+import { RequestTriage, VoicePlayback } from "@/components/requests/request-triage";
 import { getRequest, getRequester, KIND_LABEL, STATUS_LABEL, STATUS_TONE } from "@/lib/change-requests";
 
 export const dynamic = "force-dynamic";
@@ -28,7 +28,8 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <div className="flex flex-col gap-3">
           <div className="rounded-xl border border-line bg-surface p-4">
-            <p className="whitespace-pre-line text-[14px] leading-relaxed">{r.body}</p>
+            {r.body !== "(гласова бележка)" ? <p className="whitespace-pre-line text-[14px] leading-relaxed">{r.body}</p> : null}
+            {r.voice_url ? <VoicePlayback url={r.voice_url} transcript={r.voice_transcript} /> : null}
             <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-line pt-3 text-[12px] text-cream-faint">
               {r.page_path ? <Link href={r.page_path} className="inline-flex items-center gap-1 hover:text-cream"><Icons.external className="size-3.5" /> {r.page_title || r.page_path}</Link> : null}
               {r.screenshot_url ? <a href={r.screenshot_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 hover:text-cream"><Icons.image className="size-3.5" /> Снимка на екрана</a> : null}

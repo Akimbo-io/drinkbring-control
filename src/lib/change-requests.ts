@@ -57,7 +57,7 @@ export async function getRequest(id: number): Promise<{ request: ChangeRequest; 
     if (!data) return null;
     const { data: comments } = await sb
       .from("change_request_comments")
-      .select("id, request_id, author_name, author_email, is_anchor, body, created_at")
+      .select("id, request_id, author_name, author_email, is_anchor, body, voice_url, voice_transcript, created_at")
       .eq("request_id", id)
       .order("created_at", { ascending: true });
     return { request: data as ChangeRequest, comments: (comments ?? []) as RequestComment[] };
@@ -104,16 +104,60 @@ export async function setRequestStatus(id: number, to: RequestStatus, note: stri
   return data as ChangeRequest;
 }
 
-export async function addComment(requestId: number, body: string, by: Requester): Promise<RequestComment> {
+export async function addComment(requestId: number, body: string, by: Requester, voiceUrl: string | null = null): Promise<RequestComment> {
   const sb = getSupabaseAdminClient();
   if (!sb) throw new Error("SUPABASE_SERVICE_ROLE_KEY not configured");
   const { data, error } = await sb
     .from("change_request_comments")
-    .insert({ request_id: requestId, author_user_id: by.userId, author_name: by.name, author_email: by.email, is_anchor: by.isAnchor, body } as never)
-    .select("id, request_id, author_name, author_email, is_anchor, body, created_at")
+    .insert({ request_id: requestId, author_user_id: by.userId, author_name: by.name, author_email: by.email, is_anchor: by.isAnchor, body, voice_url: voiceUrl } as never)
+    .select("id, request_id, author_name, author_email, is_anchor, body, voice_url, voice_transcript, created_at")
     .single();
   if (error || !data) throw new Error(error?.message ?? "insert failed");
   return data as RequestComment;
+}
+
+/**
+ * Transcribe a voice note to Bulgarian text with Gemini (the same free-tier
+ * model the DrinkBring email assistant uses). Best effort: no key, a fetch
+ * error or a slow model leaves the transcript empty and the audio still plays.
+ */
+export async function transcribeVoice(url: string): Promise<string | null> {
+  const key = process.env.GEMINI_API_KEY;
+  if (!key) return null;
+  try {
+    const audio = await fetch(url, { signal: AbortSignal.timeout(15000) });
+    if (!audio.ok) return null;
+    const mime = (audio.headers.get("content-type") || "").split(";")[0] || (url.endsWith(".mp4") ? "audio/mp4" : "audio/webm");
+    const buf = Buffer.from(await audio.arrayBuffer());
+    if (buf.length > 12 * 1024 * 1024) return null; // inline limit; a 12 MB note is minutes long
+    const model = process.env.GEMINI_TRANSCRIBE_MODEL ?? "gemini-2.5-flash";
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: AbortSignal.timeout(40000),
+      body: JSON.stringify({
+        contents: [{ parts: [
+          { inline_data: { mime_type: mime, data: buf.toString("base64") } },
+          { text: "Транскрибирай това гласово съобщение дословно на български (ако е на английски, преведи на български). Върни само текста, без обяснения." },
+        ] }],
+        generationConfig: { temperature: 0 },
+      }),
+    });
+    if (!res.ok) return null;
+    const json = (await res.json()) as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> };
+    const text = json.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("").trim();
+    return text ? text.slice(0, 4000) : null;
+  } catch (e) {
+    console.error("requests: transcription failed:", (e as Error).message);
+    return null;
+  }
+}
+
+/** Store a transcript on a request or a comment. */
+export async function saveTranscript(table: "change_requests" | "change_request_comments", id: number, transcript: string): Promise<void> {
+  const sb = getSupabaseAdminClient();
+  if (!sb) return;
+  await sb.from(table).update({ voice_transcript: transcript } as never).eq("id", id);
 }
 
 /**
@@ -130,6 +174,7 @@ export async function notifyAnchor(req: ChangeRequest, appUrl: string | undefine
   const html = `<p><b>${KIND_LABEL[req.kind]}</b> от ${req.author_name ?? req.author_email ?? "член на екипа"}${req.page_path ? ` на страница <code>${req.page_path}</code>` : ""}:</p>
 <h3>${escapeHtml(req.title)}</h3><p>${escapeHtml(req.body).replace(/\n/g, "<br>")}</p>
 ${req.screenshot_url ? `<p><a href="${req.screenshot_url}">Снимка на екрана</a></p>` : ""}
+${req.voice_url ? `<p><a href="${req.voice_url}">Гласова бележка</a>${req.voice_transcript ? `: ${escapeHtml(req.voice_transcript)}` : ""}</p>` : ""}
 <p><a href="${link}">Отвори заявката</a></p>`;
   try {
     await fetch("https://api.resend.com/emails", {

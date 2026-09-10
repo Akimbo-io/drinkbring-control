@@ -41,3 +41,10 @@ test("validateNewRequest: normalises, rejects short/long/bad input in Bulgarian"
   const noHttps = cr.validateNewRequest({ kind: "idea", title: "Нещо ново", body: "Описание с достатъчно думи.", screenshot_url: "http://insecure", page_path: "javascript:alert(1)" });
   assert.ok(noHttps.ok && noHttps.value.screenshot_url === null && noHttps.value.page_path === null);
 });
+
+test("a voice note may replace the written description", () => {
+  const v = cr.validateNewRequest({ kind: "bug", title: "Сянката", body: "", voice_url: "https://x.y/voice.webm" });
+  assert.ok(v.ok && v.value.voice_url === "https://x.y/voice.webm" && v.value.body === "(гласова бележка)");
+  const none = cr.validateNewRequest({ kind: "bug", title: "Сянката", body: "", voice_url: "http://x.y/voice.webm" });
+  assert.ok(!none.ok);
+});

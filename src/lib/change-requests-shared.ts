@@ -25,6 +25,8 @@ export type ChangeRequest = {
   page_path: string | null;
   page_title: string | null;
   screenshot_url: string | null;
+  voice_url: string | null;
+  voice_transcript: string | null;
   priority: RequestPriority;
   author_user_id: string | null;
   author_name: string | null;
@@ -44,6 +46,8 @@ export type RequestComment = {
   author_email: string | null;
   is_anchor: boolean;
   body: string;
+  voice_url: string | null;
+  voice_transcript: string | null;
   created_at: string;
 };
 
@@ -80,8 +84,14 @@ export type NewRequestInput = {
   page_path: string | null;
   page_title: string | null;
   screenshot_url: string | null;
+  voice_url: string | null;
   priority: RequestPriority;
 };
+
+/** An https URL from our own upload path, or null. */
+export function cleanMediaUrl(v: unknown): string | null {
+  return typeof v === "string" && /^https:\/\//.test(v) ? v.slice(0, 1000) : null;
+}
 
 /** Validate and normalise a request body from the form. Returns Bulgarian errors. */
 export function validateNewRequest(raw: unknown): { ok: true; value: NewRequestInput } | { ok: false; error: string } {
@@ -91,12 +101,14 @@ export function validateNewRequest(raw: unknown): { ok: true; value: NewRequestI
   const title = String(b.title ?? "").replace(/\s+/g, " ").trim();
   if (title.length < 4) return { ok: false, error: "напиши кратко заглавие (поне 4 знака)" };
   if (title.length > 140) return { ok: false, error: "заглавието е твърде дълго (до 140 знака)" };
+  const voice = cleanMediaUrl(b.voice_url);
   const body = String(b.body ?? "").trim();
-  if (body.length < 10) return { ok: false, error: "опиши какво искаш да се промени (поне 10 знака)" };
+  // a voice note may stand in for the written description
+  if (body.length < 10 && !voice) return { ok: false, error: "опиши какво искаш да се промени (поне 10 знака) или запиши гласово" };
   if (body.length > 4000) return { ok: false, error: "описанието е твърде дълго (до 4000 знака)" };
   const pagePath = typeof b.page_path === "string" && b.page_path.startsWith("/") ? b.page_path.slice(0, 300) : null;
   const pageTitle = typeof b.page_title === "string" ? b.page_title.trim().slice(0, 200) || null : null;
-  const shot = typeof b.screenshot_url === "string" && /^https:\/\//.test(b.screenshot_url) ? b.screenshot_url.slice(0, 1000) : null;
+  const shot = cleanMediaUrl(b.screenshot_url);
   const priority: RequestPriority = b.priority === "high" ? "high" : "normal";
-  return { ok: true, value: { kind: kind as RequestKind, title, body, page_path: pagePath, page_title: pageTitle, screenshot_url: shot, priority } };
+  return { ok: true, value: { kind: kind as RequestKind, title, body: body || "(гласова бележка)", page_path: pagePath, page_title: pageTitle, screenshot_url: shot, voice_url: voice, priority } };
 }

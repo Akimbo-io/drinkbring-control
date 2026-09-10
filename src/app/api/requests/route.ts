@@ -6,7 +6,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { unauthorized } from "@/lib/auth";
 import { logActivity } from "@/lib/activity-log";
-import { createRequest, getRequester, KIND_LABEL, notifyAnchor, validateNewRequest } from "@/lib/change-requests";
+import { createRequest, getRequester, KIND_LABEL, notifyAnchor, saveTranscript, transcribeVoice, validateNewRequest } from "@/lib/change-requests";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -24,6 +24,10 @@ export async function POST(req: NextRequest) {
   if (!v.ok) return NextResponse.json({ error: v.error }, { status: 422 });
   try {
     const created = await createRequest(v.value, who);
+    if (created.voice_url) {
+      const t = await transcribeVoice(created.voice_url);
+      if (t) { await saveTranscript("change_requests", created.id, t); created.voice_transcript = t; }
+    }
     await logActivity({
       action: "request.new",
       entityType: "change_request",
