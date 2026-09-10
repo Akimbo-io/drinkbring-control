@@ -30,6 +30,7 @@ const CATEGORY_ICON: Record<string, keyof typeof Icons> = {
   "Конкуренция и търговия": "radar",
   "Регулации и акцизи": "flag",
   "Продукти и брандове": "wine",
+  "Социални мрежи и формати": "share",
 };
 
 export default async function DigestPage() {
