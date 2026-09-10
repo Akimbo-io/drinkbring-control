@@ -15,6 +15,7 @@ import {
   DEFAULT_STYLE_ID,
   type StudioStyle,
   type StudioDuration,
+  STUDIO_STYLES_ENABLED,
 } from "@/lib/studio-styles";
 
 export type StudioProduct = {
@@ -93,11 +94,15 @@ export function VideoStudio({
   // explicit Рендирай / Преглед CTAs.
   const [selectedProduct, setSelectedProduct] =
     React.useState<StudioProduct | null>(null);
-  // The render style is fixed to the flagship "История на марката" treatment —
-  // the only vetted style — so the picker step was removed. Kept as a value
-  // because the preview frame and the pipeline still need its grade + preview.
+  // Two vetted treatments: the flagship "История на марката" film and the fast
+  // "Свежо" social cut (captions, music, no narrator). The other styles stay
+  // renderable by id but are not offered.
+  const [styleId, setStyleId] = React.useState<string>(DEFAULT_STYLE_ID);
   const selectedStyle: StudioStyle =
-    STUDIO_STYLES.find((s) => s.id === DEFAULT_STYLE_ID) ?? STUDIO_STYLES[0];
+    STUDIO_STYLES.find((s) => s.id === styleId) ?? STUDIO_STYLES[0];
+  const enabledStyles = STUDIO_STYLES.filter((s) =>
+    (STUDIO_STYLES_ENABLED as readonly string[]).includes(s.id),
+  );
   const [duration, setDuration] = React.useState<Duration>(DEFAULT_DURATION);
   // Музика + Воден знак are COSMETIC / local-only: the generate route accepts
   // only { product, beats }, so these toggles do NOT change the output and are
@@ -614,9 +619,38 @@ export function VideoStudio({
             <div className="min-w-0">
               <div className="flex flex-col">
                 <SettingRow
+                  label="Стил"
+                  sub={selectedStyle.description}
+                  first
+                >
+                  <div
+                    role="group"
+                    aria-label="Стил"
+                    className="inline-flex gap-0.5 rounded-lg border border-line bg-surface p-0.5"
+                  >
+                    {enabledStyles.map((st) => (
+                      <button
+                        key={st.id}
+                        type="button"
+                        aria-pressed={styleId === st.id}
+                        onClick={() => setStyleId(st.id)}
+                        className={cn(
+                          "min-h-[36px] cursor-pointer rounded-md px-3 py-1.5 text-[12.5px] font-semibold transition-colors",
+                          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass",
+                          styleId === st.id
+                            ? "bg-cream text-white"
+                            : "text-cream-muted hover:text-cream",
+                        )}
+                      >
+                        {st.label}
+                      </button>
+                    ))}
+                  </div>
+                </SettingRow>
+
+                <SettingRow
                   label="Продължителност"
                   sub="По-кратко се рендира по-бързо."
-                  first
                 >
                   <div
                     role="group"

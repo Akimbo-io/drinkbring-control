@@ -1,9 +1,9 @@
 /**
  * The Video Studio render styles. The generate route validates the id and
- * forwards it to the pipeline as `--style`. The UI no longer offers a picker
- * step — it always renders DEFAULT_STYLE_ID ("story" / История на марката), the
- * one vetted treatment; the extra entries remain valid ids the route accepts and
- * are kept for the inline preview frame + easy re-enablement later.
+ * forwards it to the pipeline as `--style`. The UI offers the styles listed in
+ * STUDIO_STYLES_ENABLED (the vetted "story" flagship and the fast "fresh" social
+ * cut); the other entries remain valid ids the route accepts and are kept for
+ * the inline preview frame + easy re-enablement later.
  *
  * The actual render behaviour of each style (image-prompt grade + story
  * structure) lives in tools/content-studio/pipeline/styles.json; the ids here
@@ -28,6 +28,13 @@ export const STUDIO_STYLES: StudioStyle[] = [
     description: "Истинската история на марката, като късометражен филм.",
     preview: "/studio/styles/story.jpg",
     tile: "bg-[linear-gradient(160deg,#3a2f1c,#1a130a)]",
+  },
+  {
+    id: "fresh",
+    label: "Свежо",
+    description: "Кратко и бързо: бутилката от първата секунда, надписи, музика, без глас.",
+    preview: "/studio/styles/fresh.jpg",
+    tile: "bg-[linear-gradient(150deg,#0b1f3a,#f05423)]",
   },
   {
     id: "drops",
@@ -55,6 +62,14 @@ export const STUDIO_STYLES: StudioStyle[] = [
 /** Server-side default: the flagship story treatment, used when no/invalid style is sent. */
 export const DEFAULT_STYLE_ID = "story";
 
+/** The styles the picker shows. The rest stay renderable by id. */
+export const STUDIO_STYLES_ENABLED = ["story", "fresh"] as const;
+
+/** A style that runs without a narrator: captions carry the words. */
+export function isCaptionOnlyStyle(id: string): boolean {
+  return id === "fresh";
+}
+
 export function isStudioStyleId(id: unknown): id is string {
   return typeof id === "string" && STUDIO_STYLES.some((s) => s.id === id);
 }
@@ -74,7 +89,10 @@ export function isStudioDuration(d: unknown): d is StudioDuration {
   return d === 15 || d === 30 || d === 60;
 }
 
-/** More seconds -> more story beats (each beat is one kie image + one VO line). */
-export function beatsForDuration(d: StudioDuration): number {
+/** More seconds -> more story beats (each beat is one kie image + one VO line).
+ *  The narrator-less "fresh" cut runs on fast fixed-length beats instead
+ *  (~2.5 s each), capped at the pipeline's 12-scene ceiling. */
+export function beatsForDuration(d: StudioDuration, styleId: string = DEFAULT_STYLE_ID): number {
+  if (isCaptionOnlyStyle(styleId)) return d === 15 ? 6 : d === 30 ? 10 : 12;
   return d === 15 ? 3 : d === 30 ? 5 : 8;
 }

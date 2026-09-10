@@ -55,12 +55,12 @@ export async function POST(req: Request) {
   // seconds (the pipeline sizes narration to `seconds` too). Fall back to the
   // default duration; still accept a raw `beats` from an out-of-date client.
   const seconds = isStudioDuration(body.seconds) ? body.seconds : DEFAULT_DURATION;
-  const beats = body.seconds === undefined && typeof body.beats === "number"
-    ? Math.min(Math.max(body.beats, 4), 8)
-    : beatsForDuration(seconds);
   // Unknown/missing style falls back to the historical look rather than 400ing,
   // so an out-of-date client still renders something sensible.
   const style = isStudioStyleId(body.style) ? body.style : DEFAULT_STYLE_ID;
+  const beats = body.seconds === undefined && typeof body.beats === "number"
+    ? Math.min(Math.max(body.beats, 4), 8)
+    : beatsForDuration(seconds, style);
 
   // Cost scales with the image count: one storyboard call + one kie.ai image
   // per scene (voiceover is free-tier). A beat may carry up to 3 scenes (12
