@@ -200,15 +200,34 @@ def _normalize(beats: list, product: dict) -> list:
     return out
 
 
+SYSTEM_CAPTIONS = (
+    "You are the creative director for DrinkBring, a premium Bulgarian online "
+    "spirits retailer. You write FAST, modern social clips for a single product "
+    "(9:16 Reels/TikTok): no narrator, the words are short on-screen captions, "
+    "quick cuts, appetite and energy over heritage. Captions are in natural "
+    "spoken Bulgarian. Image prompts are in English."
+)
+
+
 def generate_storyboard(product: dict, n: int = 6, story_rule: str | None = None,
-                        target_seconds: int | None = None) -> dict:
+                        target_seconds: int | None = None, caption_mode: bool = False) -> dict:
     key = os.environ.get("ANTHROPIC_API_KEY")
     if not key:
         raise SystemExit("Set ANTHROPIC_API_KEY (tools/content-studio/.env)")
     # A target length turns into a narration word budget that OVERRIDES any
     # per-beat word counts in the base rules / style rule; without one we keep the
     # legacy free-length behaviour.
-    if target_seconds:
+    if caption_mode:
+        vo_words = "IDENTICAL to \"caption\": 2 to 6 words"
+        length_rule = (
+            f"\n\nFORMAT (top priority, this OVERRIDES any narration guidance above): this is "
+            f"a fast social clip of about {target_seconds or 15} seconds with NO narrator. "
+            f"Each beat is on screen for about {round((target_seconds or 15) / n, 1)} seconds, "
+            f"so \"caption\" is ONE punchy line of 2 to 6 plain Bulgarian words (digits are "
+            f"fine) and \"vo\" repeats it word for word. The final beat's caption still ends "
+            f"with \"Само в DrinkBring.\" and must stay within 8 words in total."
+        )
+    elif target_seconds:
         total_words, per_beat = _word_budget(target_seconds, n)
         vo_words = f"about {per_beat} words"
         length_rule = (
@@ -236,7 +255,7 @@ def generate_storyboard(product: dict, n: int = 6, story_rule: str | None = None
     body = json.dumps({
         "model": MODEL,
         "max_tokens": 2000,
-        "system": SYSTEM,
+        "system": SYSTEM_CAPTIONS if caption_mode else SYSTEM,
         "messages": [{"role": "user", "content": prompt}],
     }).encode("utf-8")
     req = urllib.request.Request(

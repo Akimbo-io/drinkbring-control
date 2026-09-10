@@ -48,6 +48,18 @@ REVEAL_EXTRA = (" Premium studio product photography. Faithfully reproduce the e
 
 W, H, FPS, XF = 1080, 1920, 30, 0.4
 LEAD, TAIL = 0.35, 0.6
+# Per-style overrides, applied in main() from styles.json ("pace", "caption",
+# "voice", "music", "open_with_product"). Flagship values are the defaults.
+VOICE_ON = True
+CAPTION = {"size": 80, "words": 2, "margin_v": 300}
+MUSIC_VOL = 0.10
+
+
+def beat_window_for(seconds, n_segments, xfade):
+    """Fixed on-screen window per segment for a narrator-less clip, sized so the
+    whole cut (with its crossfade overlaps) runs about `seconds`."""
+    n = max(1, n_segments)
+    return round((seconds + xfade * (n - 1)) / n, 3)
 # 2.5x supersample. The Ken Burns runs at this size and we lanczos-DOWNSCALE to
 # WxH afterwards, so zoompan's whole-pixel x/y rounding lands sub-pixel at final
 # resolution — that (plus linear motion) is what kills the frame-to-frame shake.
@@ -205,18 +217,23 @@ def gen_image(task, outdir, bottle_url):
     return label, None, reason
 
 
-def image_tasks(beats):
+def image_tasks(beats, open_with_product=False):
     """Flatten beats into per-still tasks and record each beat's image labels.
     First still keeps the classic shot-NN name; extras get shot-NNb, shot-NNc
     (mirrors the product-story-kit convention). The reveal (single scene of the
-    last beat) is image-to-image off the real bottle photo."""
+    last beat) is image-to-image off the real bottle photo. With
+    open_with_product the FIRST beat is a real-bottle composite too, so the
+    product is on screen from the first frame (the fresh social style)."""
     tasks = []
     for bi, b in enumerate(beats):
+        real = bi == len(beats) - 1 or (open_with_product and bi == 0)
+        if real:
+            b["scenes"] = b["scenes"][:1]
         labels = []
         for si, scene in enumerate(b["scenes"]):
             label = f"shot-{b['id']:02d}" + ("" if si == 0 else chr(97 + si))
             labels.append(label)
-            tasks.append((label, scene, bi == len(beats) - 1))
+            tasks.append((label, scene, real))
         b["images"] = labels
     return tasks
 
@@ -248,20 +265,26 @@ def probe(p):
          "-of", "default=nk=1:nw=1", str(p)]).strip())
 
 
-def build_clips(beats, outdir):
+def build_clips(beats, outdir, fixed_window=None):
     """Flatten beats into segments (1-3 stills per beat, kit-style): a beat's
     LEAD+vo+TAIL window is split evenly across its stills, so long narration
-    never sits on one image. Returns (durs per segment, first segment index per
-    beat, vo duration per beat)."""
+    never sits on one image. Without a narrator (fixed_window) every beat gets
+    the same window and the "spoken" span is what is left after lead/tail, so
+    caption timing keeps working. Returns (durs per segment, first segment index
+    per beat, vo duration per beat)."""
     clipdir = outdir / "clips"
     clipdir.mkdir(exist_ok=True)
     segments = []   # (png label, duration)
     beat_first = []
     vo_durs = []
     for b in beats:
-        vo = probe(outdir / f"vo-{b['id']:02d}.mp3")
+        if fixed_window is not None:
+            window = fixed_window * len(b["images"])
+            vo = max(0.3, window - LEAD - TAIL)
+        else:
+            vo = probe(outdir / f"vo-{b['id']:02d}.mp3")
+            window = LEAD + vo + TAIL
         vo_durs.append(vo)
-        window = LEAD + vo + TAIL
         seg = round(window / len(b["images"]), 3)
         beat_first.append(len(segments))
         for label in b["images"]:
@@ -316,26 +339,34 @@ def concat_xfade(n, durs, outdir):
     return silent
 
 
-def mix_audio(beats, durs, beat_first, outdir, silent):
-    """durs are per SEGMENT; each beat's VO is delayed to its first segment."""
+def mix_audio(beats, durs, beat_first, outdir, silent, music_bed=None):
+    """durs are per SEGMENT; each beat's VO is delayed to its first segment.
+    Without a narrator (VOICE_ON false) the mix is the music bed alone."""
     nseg = len(durs)
     nb = len(beats)
     seg_start = [0.0]
     for i in range(1, nseg):
         seg_start.append(round(seg_start[-1] + durs[i - 1] - XF, 3))
     total = round(seg_start[-1] + durs[-1], 3)
+    bed = music_bed or MUSIC_BED
+    fade = min(2, max(0.3, round(total / 6, 2)))  # a 15s clip cannot afford 2s fades
     ainputs = []
-    for b in beats:
-        ainputs += ["-i", str(outdir / f"vo-{b['id']:02d}.mp3")]
-    ainputs += ["-stream_loop", "-1", "-i", str(MUSIC_BED)]
+    if VOICE_ON:
+        for b in beats:
+            ainputs += ["-i", str(outdir / f"vo-{b['id']:02d}.mp3")]
+    ainputs += ["-stream_loop", "-1", "-i", str(bed)]
     af = ""
-    for b in range(nb):
-        delay = int((seg_start[beat_first[b]] + LEAD) * 1000)
-        af += f"[{b+1}:a]adelay={delay}|{delay},apad[a{b}];"
-    af += "".join(f"[a{b}]" for b in range(nb)) + f"amix=inputs={nb}:normalize=0:dropout_transition=0[vo];"
-    af += (f"[{nb+1}:a]atrim=0:{total},volume=0.10,afade=t=in:st=0:d=2,"
-           f"afade=t=out:st={round(total-2,2)}:d=2[mus];")
-    af += "[vo][mus]amix=inputs=2:normalize=0:dropout_transition=0,alimiter=limit=0.95[mix]"
+    if VOICE_ON:
+        for b in range(nb):
+            delay = int((seg_start[beat_first[b]] + LEAD) * 1000)
+            af += f"[{b+1}:a]adelay={delay}|{delay},apad[a{b}];"
+        af += "".join(f"[a{b}]" for b in range(nb)) + f"amix=inputs={nb}:normalize=0:dropout_transition=0[vo];"
+        af += (f"[{nb+1}:a]atrim=0:{total},volume={MUSIC_VOL},afade=t=in:st=0:d={fade},"
+               f"afade=t=out:st={round(total-fade,2)}:d={fade}[mus];")
+        af += "[vo][mus]amix=inputs=2:normalize=0:dropout_transition=0,alimiter=limit=0.95[mix]"
+    else:
+        af += (f"[1:a]atrim=0:{total},volume={MUSIC_VOL},afade=t=in:st=0:d={fade},"
+               f"afade=t=out:st={round(total-fade,2)}:d={fade},alimiter=limit=0.95[mix]")
     final = outdir / "video_final.mp4"
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(silent), *ainputs,
         "-filter_complex", af, "-map", "0:v", "-map", "[mix]",
@@ -351,8 +382,9 @@ def ts(t):
 CAPTION_WORDS = 2  # burn subtitles two words at a time (punchy, karaoke-style)
 
 
-def _word_pairs(text, n=CAPTION_WORDS):
+def _word_pairs(text, n=None):
     """Split the narration into <=n-word cues that pop in time with the voice."""
+    n = n or CAPTION["words"] or CAPTION_WORDS
     words = [w for w in text.split() if w]
     return [" ".join(words[i:i + n]) for i in range(0, len(words), n)]
 
@@ -360,8 +392,8 @@ def _word_pairs(text, n=CAPTION_WORDS):
 def burn_captions(beats, vo_durs, seg_start, beat_first, outdir, final):
     # Bold brand display font (Unbounded), big, lower-third, crisp white with a
     # strong semi-black outline + soft shadow so it reads on any footage.
-    style = ("Style: Cap,Unbounded,80,&H00FFFFFF,&H00FFFFFF,&HB4000000,&H64000000,"
-             "0,0,0,0,100,100,1,0,1,4,2,2,110,110,300,1")
+    style = (f"Style: Cap,Unbounded,{CAPTION['size']},&H00FFFFFF,&H00FFFFFF,&HB4000000,&H64000000,"
+             f"0,0,0,0,100,100,1,0,1,4,2,2,110,110,{CAPTION['margin_v']},1")
     header = (f"[Script Info]\nScriptType: v4.00+\nPlayResX: {W}\nPlayResY: {H}\n"
               "ScaledBorderAndShadow: yes\n\n[V4+ Styles]\n"
               "Format: Name,Fontname,Fontsize,PrimaryColour,SecondaryColour,OutlineColour,"
@@ -378,7 +410,12 @@ def burn_captions(beats, vo_durs, seg_start, beat_first, outdir, final):
             dur = min(dur, max(0.4, nxt - bstart))
         # Subtitle the spoken narration itself (fall back to the caption), two
         # words at a time, timed across the beat so the pairs track the voice.
-        text = (beat.get("vo") or beat.get("caption") or "").replace("\n", " ").strip()
+        # Without a narrator the written caption IS the text.
+        if VOICE_ON:
+            text = (beat.get("vo") or beat.get("caption") or "")
+        else:
+            text = (beat.get("caption") or beat.get("vo") or "")
+        text = text.replace("\\N", " ").replace("\n", " ").strip()
         cks = _word_pairs(text)
         if not cks:
             continue
@@ -424,11 +461,24 @@ def main():
     ap.add_argument("--style", default="story", choices=sorted(STYLES.keys()))
     args = ap.parse_args()
 
-    global STYLE_BASE
+    global STYLE_BASE, LEAD, TAIL, XF, VOICE_ON, CAPTION, MUSIC_VOL
     style = STYLES[args.style]
     STYLE_BASE = style["suffix"]
+    VOICE_ON = style.get("voice", {}) is not None
+    pace = style.get("pace") or {}
+    LEAD = float(pace.get("lead", LEAD)); TAIL = float(pace.get("tail", TAIL)); XF = float(pace.get("xfade", XF))
+    CAPTION = {**CAPTION, **(style.get("caption") or {})}
+    music = style.get("music") or {}
+    MUSIC_VOL = float(music.get("volume", MUSIC_VOL))
+    music_bed = MUSIC_BED
+    if music.get("file"):
+        cand = (ROOT / music["file"]).resolve()
+        if cand.exists():
+            music_bed = cand
+        else:
+            print(f"[music] {music['file']} not found, using {MUSIC_BED.name}", file=sys.stderr, flush=True)
 
-    if not (KIE and EL):
+    if not KIE or (VOICE_ON and not EL):
         die("Missing KIE_API_KEY or ELEVENLABS_API_KEY")
     if not MUSIC_BED.exists():
         die(f"Music bed not found: {MUSIC_BED}")
@@ -453,7 +503,7 @@ def main():
     emit("step", step="script", status="start", style=args.style)
     try:
         sb = generate_storyboard(product, args.beats, story_rule=style.get("story"),
-                                 target_seconds=args.seconds)
+                                 target_seconds=args.seconds, caption_mode=not VOICE_ON)
     except Exception as e:
         die(f"storyboard failed: {e}")
     beats = sb["beats"]
@@ -464,7 +514,7 @@ def main():
     emit("step", step="script", status="done", beats=len(beats))
 
     # 2. images (parallel; one task per scene — a beat may have several stills)
-    tasks = image_tasks(beats)
+    tasks = image_tasks(beats, open_with_product=bool(style.get("open_with_product")))
     emit("step", step="images", status="start", total=len(tasks))
     bottle_url = product.get("image")
     done_imgs = 0
@@ -486,25 +536,29 @@ def main():
         die(f"{len(missing)}/{len(tasks)} image(s) failed to generate — {detail[:380]}")
     emit("step", step="images", status="done")
 
-    # 3. voice (sequential; free plan rate)
+    # 3. voice (sequential; free plan rate). A narrator-less style skips it.
     vcfg = style.get("voice") or {}
-    emit("step", step="voice", status="start", total=len(beats))
-    for i, b in enumerate(beats):
-        try:
-            gen_vo(b, work, vcfg)
-        except urllib.error.HTTPError as e:
-            die(f"TTS failed (beat {b['id']}): HTTP {e.code}: {e.read().decode()[:160]}")
-        except Exception as e:
-            die(f"TTS failed (beat {b['id']}): {e}")
-        emit("progress", step="voice", done=i + 1, total=len(beats))
-    emit("step", step="voice", status="done")
+    if VOICE_ON:
+        emit("step", step="voice", status="start", total=len(beats))
+        for i, b in enumerate(beats):
+            try:
+                gen_vo(b, work, vcfg)
+            except urllib.error.HTTPError as e:
+                die(f"TTS failed (beat {b['id']}): HTTP {e.code}: {e.read().decode()[:160]}")
+            except Exception as e:
+                die(f"TTS failed (beat {b['id']}): {e}")
+            emit("progress", step="voice", done=i + 1, total=len(beats))
+        emit("step", step="voice", status="done")
+    else:
+        emit("step", step="voice", status="skipped")
 
     # 4. assemble
     emit("step", step="assemble", status="start")
     try:
-        durs, beat_first, vo_durs = build_clips(beats, work)
+        fixed = None if VOICE_ON else beat_window_for(args.seconds, len(tasks), XF)
+        durs, beat_first, vo_durs = build_clips(beats, work, fixed_window=fixed)
         silent = concat_xfade(len(durs), durs, work)
-        final, total, seg_start = mix_audio(beats, durs, beat_first, work, silent)
+        final, total, seg_start = mix_audio(beats, durs, beat_first, work, silent, music_bed=music_bed)
     except subprocess.CalledProcessError as e:
         die(f"ffmpeg assemble failed: {e}")
     emit("step", step="assemble", status="done", duration=total)
