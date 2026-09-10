@@ -15,6 +15,7 @@ import { Label } from "@/components/ui/label";
 import { useDialogA11y } from "@/components/ui/use-dialog-a11y";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/cn";
+import { VoiceRecorder, uploadVoiceNote, type VoiceNote } from "@/components/requests/voice-recorder";
 
 const KINDS = [
   { value: "bug", label: "Грешка", hint: "Нещо не работи или показва грешно" },
@@ -53,6 +54,7 @@ function RequestDialog({ onClose, onDone, doneId }: { onClose: () => void; onDon
   const [body, setBody] = React.useState("");
   const [high, setHigh] = React.useState(false);
   const [file, setFile] = React.useState<File | null>(null);
+  const [voice, setVoice] = React.useState<VoiceNote | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const { panelRef, panelProps } = useDialogA11y({ onClose, titleId: "request-title", enabled: !busy });
@@ -79,10 +81,11 @@ function RequestDialog({ onClose, onDone, doneId }: { onClose: () => void; onDon
     setError(null);
     try {
       const screenshot_url = file ? await uploadScreenshot(file) : null;
+      const voice_url = voice ? await uploadVoiceNote(voice) : null;
       const res = await fetch("/api/requests", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ kind, title, body, page_path: pathname, page_title: pageTitle, screenshot_url, priority: high ? "high" : "normal" }),
+        body: JSON.stringify({ kind, title, body, page_path: pathname, page_title: pageTitle, screenshot_url, voice_url, priority: high ? "high" : "normal" }),
       });
       const json = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; request?: { id: number } };
       if (!res.ok || !json.ok || !json.request) { setError(json.error ?? "Не се получи. Опитай пак."); setBusy(false); return; }
@@ -141,7 +144,11 @@ function RequestDialog({ onClose, onDone, doneId }: { onClose: () => void; onDon
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="req-body">Какво искаш да се промени</Label>
-              <Textarea id="req-body" value={body} onChange={(e) => setBody(e.target.value)} rows={5} maxLength={4000} placeholder="Какво виждаш, какво очакваш, при кой продукт или екран." required />
+              <Textarea id="req-body" value={body} onChange={(e) => setBody(e.target.value)} rows={4} maxLength={4000} placeholder="Какво виждаш, какво очакваш, при кой продукт или екран. Или го кажи гласово по-долу." required={!voice} />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label>Гласова бележка (по желание, до 3 минути)</Label>
+              <VoiceRecorder value={voice} onChange={setVoice} disabled={busy} />
             </div>
             <div className="flex flex-wrap items-center gap-4">
               <label className="flex items-center gap-2 text-[12.5px] text-cream-muted">

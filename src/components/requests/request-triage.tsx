@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/input";
 import { Icons } from "@/components/ui/icons";
 import { canTransition, STATUS_LABEL, STATUS_TONE, type ChangeRequest, type RequestComment, type RequestStatus } from "@/lib/change-requests-shared";
+import { VoiceRecorder, uploadVoiceNote, type VoiceNote } from "@/components/requests/voice-recorder";
 
 const ACTIONS: Array<{ to: RequestStatus; label: string; variant: "primary" | "secondary" }> = [
   { to: "accepted", label: "Приеми", variant: "primary" },
@@ -23,6 +24,7 @@ export function RequestTriage({ request, comments, isAnchor }: { request: Change
   const router = useRouter();
   const [note, setNote] = React.useState(request.decision_note ?? "");
   const [reply, setReply] = React.useState("");
+  const [voice, setVoice] = React.useState<VoiceNote | null>(null);
   const [busy, setBusy] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -43,15 +45,20 @@ export function RequestTriage({ request, comments, isAnchor }: { request: Change
 
   async function send(e: React.FormEvent) {
     e.preventDefault();
-    if (busy || reply.trim().length < 2) return;
+    if (busy || (reply.trim().length < 2 && !voice)) return;
     setBusy("reply"); setError(null);
-    const res = await fetch(`/api/requests/${request.id}/comments`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ body: reply }),
-    });
-    if (!res.ok) setError("Отговорът не се изпрати.");
-    else { setReply(""); router.refresh(); }
+    try {
+      const voice_url = voice ? await uploadVoiceNote(voice) : null;
+      const res = await fetch(`/api/requests/${request.id}/comments`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ body: reply, voice_url }),
+      });
+      if (!res.ok) setError("Отговорът не се изпрати.");
+      else { setReply(""); setVoice(null); router.refresh(); }
+    } catch (err) {
+      setError((err as Error).message || "Отговорът не се изпрати.");
+    }
     setBusy(null);
   }
 
@@ -86,19 +93,34 @@ export function RequestTriage({ request, comments, isAnchor }: { request: Change
               <span className="font-semibold text-cream">{c.author_name ?? c.author_email ?? "член на екипа"}{c.is_anchor ? " · Anchor" : ""}</span>
               <span>{new Date(c.created_at).toLocaleString("bg-BG", { timeZone: "Europe/Sofia", dateStyle: "medium", timeStyle: "short" })}</span>
             </div>
-            <p className="whitespace-pre-line text-[13.5px]">{c.body}</p>
+            {c.body && c.body !== "(гласова бележка)" ? <p className="whitespace-pre-line text-[13.5px]">{c.body}</p> : null}
+            {c.voice_url ? <VoicePlayback url={c.voice_url} transcript={c.voice_transcript} /> : null}
           </div>
         ))}
         <form onSubmit={send} className="flex flex-col gap-2">
-          <Textarea value={reply} onChange={(e) => setReply(e.target.value)} rows={3} maxLength={4000} placeholder="Отговор или уточнение" />
+          <Textarea value={reply} onChange={(e) => setReply(e.target.value)} rows={3} maxLength={4000} placeholder="Отговор или уточнение, с текст или гласово" />
+          <VoiceRecorder value={voice} onChange={setVoice} disabled={busy != null} />
           <div className="flex items-center justify-end gap-2">
             {error ? <span className="text-[12px] text-danger">{error}</span> : null}
-            <Button type="submit" size="sm" variant="secondary" disabled={busy != null || reply.trim().length < 2}>
+            <Button type="submit" size="sm" variant="secondary" disabled={busy != null || (reply.trim().length < 2 && !voice)}>
               {busy === "reply" ? <Icons.loader className="animate-spin" /> : <Icons.send />} Изпрати
             </Button>
           </div>
         </form>
       </section>
+    </div>
+  );
+}
+
+/** A stored voice note with its transcript, on a request or a reply. */
+export function VoicePlayback({ url, transcript }: { url: string; transcript: string | null }) {
+  return (
+    <div className="mt-2 flex flex-col gap-1.5 rounded-lg border border-line bg-ink-2/60 px-3 py-2">
+      <div className="flex items-center gap-2">
+        <Icons.play className="size-4 text-gold" />
+        <audio controls src={url} preload="none" className="h-8 w-full max-w-[320px]" />
+      </div>
+      {transcript ? <p className="text-[12.5px] text-cream-muted"><span className="font-semibold text-cream">Текст:</span> {transcript}</p> : null}
     </div>
   );
 }

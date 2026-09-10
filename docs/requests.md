@@ -13,6 +13,13 @@ Media decides before anything is built.
   the thread. The Anchor team sees the decision box (Приеми / В работа /
   Готово / Откажи + note) — `PATCH /api/requests/[id]`, Anchor only. Everyone
   can reply in the thread — `POST /api/requests/[id]/comments`.
+- **Voice notes**: the form and every reply can carry a recorded note
+  (`VoiceRecorder`, browser MediaRecorder: webm on Chrome/Firefox, mp4 on
+  Safari and iPhone, up to 3 minutes, uploaded through the same signed-upload
+  route). A note may replace the written description. With `GEMINI_API_KEY`
+  set, the server transcribes it to Bulgarian (`transcribeVoice`,
+  `gemini-2.5-flash`) and shows the text under the player; without the key the
+  audio still plays. Columns from `db/057`.
 - **Who is Anchor**: emails in `ANCHOR_TEAM_EMAILS` (comma-separated). Default
   is Valentin's address; add Nikola's on Vercel.
 - **Status flow**: new → accepted / rejected → in_progress → done; done and

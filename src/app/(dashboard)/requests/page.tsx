@@ -66,7 +66,7 @@ export default async function RequestsPage({ searchParams }: { searchParams: Pro
                 <span className="ml-auto text-[11.5px] text-cream-faint">№ {r.id} · {new Date(r.created_at).toLocaleDateString("bg-BG")}</span>
               </div>
               <p className="mt-2 text-[14px] font-semibold">{r.title}</p>
-              <p className="line-clamp-2 text-[12.5px] text-cream-muted">{r.body}</p>
+              <p className="line-clamp-2 text-[12.5px] text-cream-muted">{r.voice_transcript ?? r.body}{r.voice_url ? " · гласова бележка" : ""}</p>
               <p className="mt-1 text-[11.5px] text-cream-faint">
                 {r.author_name ?? r.author_email ?? "член на екипа"}{r.page_path ? ` · ${r.page_path}` : ""}{r.decision_note ? " · има отговор" : ""}
               </p>
