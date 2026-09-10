@@ -14,6 +14,7 @@ import { createCanvas, loadImage, type Image } from "@napi-rs/canvas";
 import { sanitizePngForCanvas } from "./png-sanitize";
 import { looksLikeCheckerboard, stripCheckerboard } from "./brand-logo";
 import { drawBadge } from "./badge";
+import { detectBaseLine } from "./studio-base";
 
 const SIZE = 1254;
 const MAXW = Number(process.env.CATALOG_STUDIO_MAXW ?? "0.70");
@@ -60,22 +61,11 @@ export async function composeStudioNoKey(srcBuf: Buffer): Promise<Buffer | null>
     if (y < minY) minY = y; if (y > maxY) maxY = y;
   }
   if (maxX < 0) return null;
-  // True glass base: lowest row that is still SOLID bottle, not the faint
-  // shadow puddle below it. Scan up from maxY until a row has a real band of
-  // clearly-non-white pixels. This is the line the mirror must touch — using
-  // the padded/shadowed bottom instead leaves a visible gap in the reflection.
-  const span = maxX - minX + 1;
-  let baseY = maxY;
-  for (let y = maxY; y >= minY; y--) {
-    let cnt = 0;
-    for (let x = minX; x <= maxX; x++) {
-      const i = (y * w + x) * 4;
-      if (d[i + 3] < 24) continue;
-      const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-      if (lum < 235) cnt++; // clearly non-white → real bottle, not faint shadow
-    }
-    if (cnt >= 0.12 * span) { baseY = y; break; }
-  }
+  // True glass base: strip a baked-in reflection or shadow puddle so the
+  // bottle is stood on its real bottom and the studio's own mirror and
+  // contact shadow are drawn from a clean base. See studio-base.ts.
+  const dbg = process.env.CATALOG_STUDIO_DEBUG ? (m: string) => console.error(`[nokey] ${m}`) : undefined;
+  const { baseY, solidCnt, span } = detectBaseLine(d, w, { minX, maxX, minY, maxY }, dbg);
   const pad = Math.round(Math.min(w, h) * 0.01);
   const sx = Math.max(0, minX - pad), sy = Math.max(0, minY - pad); // pad top + sides
   const bw = Math.min(w - sx, maxX - minX + 1 + 2 * pad);
@@ -105,18 +95,29 @@ export async function composeStudioNoKey(srcBuf: Buffer): Promise<Buffer | null>
 
   // Soft contact shadow at the base — grounds the bottle so CLEAR glass (which
   // is near-white and otherwise dissolves into the white plate) reads as a solid
-  // object. Drawn between the mirror and the upright bottle, centred on the
-  // contact line; the bottle then sits over its top half, leaving a natural
-  // ambient-occlusion smudge spreading sideways. Subtle by design — barely
-  // perceptible under opaque bottles, decisive under clear ones.
+  // object. Drawn between the mirror and the upright bottle, anchored to the
+  // contact line so it can never float; the bottle sits over most of it,
+  // leaving a natural ambient-occlusion smudge spreading sideways. Subtle by
+  // design, barely perceptible under opaque bottles, decisive under clear ones.
   if (SHADOW) {
-    const shW = tw * 0.82, shH = Math.max(16, th * 0.055);
+    // Width follows the FOOTPRINT (the widest solid row in the bottom 3% of the
+    // crop), not the whole crop: a shouldered bottle or a bottle beside its box
+    // otherwise gets a puddle far wider than what touches the plate.
+    let footW = 0;
+    for (let y = Math.max(sy, baseY - Math.round(bh * 0.03)); y <= baseY; y++) {
+      if (solidCnt[y] > footW) footW = solidCnt[y];
+    }
+    const footPx = Math.max(tw * 0.35, Math.min(tw, (footW || span) * sc));
+    const shW = footPx * 1.2, shH = Math.max(18, th * 0.045);
     ctx.save();
-    ctx.translate(px + tw / 2, contactY - shH * 0.1);
+    // three quarters of the ellipse hides under the bottle; the rest bleeds a
+    // few pixels into the mirror, which is what a real contact shadow does
+    ctx.translate(px + tw / 2, contactY - shH * 0.25);
     ctx.scale(shW / 2, shH / 2);
     const sg = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
-    sg.addColorStop(0, "rgba(28,24,18,0.28)");
-    sg.addColorStop(0.55, "rgba(28,24,18,0.12)");
+    sg.addColorStop(0, "rgba(28,24,18,0.22)");
+    sg.addColorStop(0.45, "rgba(28,24,18,0.10)");
+    sg.addColorStop(0.8, "rgba(28,24,18,0.03)");
     sg.addColorStop(1, "rgba(28,24,18,0)");
     ctx.fillStyle = sg;
     ctx.beginPath();
