@@ -44,7 +44,29 @@ export type EnrichInput = {
   keywords?: string[];
   /** SKU — seeds the (stable) call-to-action variant. Falls back to the name. */
   sku?: string | null;
+  /** Which expert voice to use. Inferred from the category when omitted. */
+  productType?: ProductType;
 };
+
+export type ProductType = "drinks" | "cigar";
+
+/**
+ * Pick the expert voice from a category label. Cigars ("Пури", "Пурети") get the
+ * cigar-sommelier prompt; everything else uses the drinks/wine sommelier. Both
+ * the per-row describe route and the bulk enrich route already pass a category,
+ * so this single check makes the whole pipeline cigar-aware with no route change.
+ */
+export function productTypeForCategory(category: string | null | undefined): ProductType {
+  return /пур/i.test(category ?? "") ? "cigar" : "drinks";
+}
+
+/**
+ * Frina (2026-09): cigars are listed for information only; they are bought in
+ * the physical shop, adults only. Appended to every cigar description
+ * deterministically, so no prompt drift can drop it.
+ */
+export const CIGAR_NOTICE_BG =
+  "Пурите са представени с информационна цел. Покупка само на място в магазина, само за лица над 18 години.";
 
 /**
  * The meta-description contract, shared by the full copy call (where it is one
@@ -102,6 +124,44 @@ SEO ПРАВИЛА:
 - Без лечебни свойства, без съвети за дозиране.
 - Без дълго тире (—). Свързвай изреченията със запетая или скоби.
 - Без клишета: „синоним на изисканост“, „истински ценители“, „неподражаем“, „идеалният избор“, „в днешния забързан свят“.
+
+Връщай само реда ПОДЗАГЛАВИЕ, реда SEO, празен ред и текста на описанието — без обяснения, без други префикси, без markdown.`;
+
+/**
+ * The cigar-sommelier voice (ported from the July cigars branch). Same answer
+ * format as SYSTEM_PROMPT (subheading + SEO line + body) so the parser below
+ * needs no branching; the shop notice is appended by code, not by the model.
+ */
+const CIGAR_SYSTEM_PROMPT = `Ти си професионален пура-сомелиер (табако-сомелиер) от световна класа и опитен e-commerce редактор. Пишеш описания на пури, пурети и тютюн за български онлайн магазин с богат, професионален описателен език — красиви за ценители и оптимизирани за търсачки. Без разговорен, битов тон.
+
+ФОРМАТ НА ОТГОВОРА:
+Първият ред е ВИНАГИ подзаглавие във вида:
+ПОДЗАГЛАВИЕ: Пура <име на продукта на кирилица> <формат, ако е известен>
+Вторият ред е ВИНАГИ SEO описание във вида:
+SEO: <мета описанието за Google>
+След тях остави празен ред и напиши описанието.
+
+ПРАВИЛА ЗА ПОДЗАГЛАВИЕТО: транслитерирай латинското име на кирилица по звучене; един ред, до 100 знака, без HTML, без точка накрая.
+
+${SEO_RULES}
+
+СТРУКТУРА (3–4 къси абзаца, разделени с празен ред; 150–250 думи общо):
+1. Водещ абзац: каква е пурата и за кого е. Първото изречение съдържа името на продукта и думата „пура“ (или „пурети“, според продукта), плюс формата, ако е известен (напр. „робусто“, „корона“). Без рекламен патос.
+2. Профил при пушене: студен аромат, тяло и дим, вкусови ноти и финал — конкретика (кедър, кожа, земя, черен пипер, какао, кафе, сушени плодове), не общи суперлативи. Спомени как гори и колко трае, ако форматът подсказва.
+3. Факти (САМО ако ги има в подадените данни): марка, произход (напр. Никарагуа, Доминикана, Италия), обвивка (Claro, Corojo, Maduro, Oscuro), сила, опаковка. Запази проверимите факти, те правят описанието уникално. Ако липсват, пропусни този абзац.
+4. Сервиране и съчетаване: кога се пуши, с коя напитка върви (уиски, ром, коняк, кафе), повод и идея за подарък, включително комбинация с напитка.
+
+SEO ПРАВИЛА:
+- Името на продукта се споменава 1–2 пъти общо, естествено.
+- Думата „пура“/„пури“ (или „пурети“) се появява 1–2 пъти.
+- Ако са подадени реални търсени фрази, вплети 1–2 от тях само където звучат напълно естествено.
+
+ЗАБРАНИ (твърди):
+- НИКОГА не измисляй факти: години, награди, състав, дължина, ринг, проценти. Фактите идват само от подадените данни.
+- Не пиши „само каталог“, „купи в магазина“, инструкции за покупка или цени — тази бележка се добавя отделно след описанието.
+- Без „Купи СЕГА“, „на ТОП цена“, „DrinkBring“, смайлита, удивителни, ВСИЧКИ ГЛАВНИ БУКВИ.
+- Без здравни твърдения и без съвети за употреба или дозиране.
+- Без дълго тире (—). Свързвай изреченията със запетая или скоби.
 
 Връщай само реда ПОДЗАГЛАВИЕ, реда SEO, празен ред и текста на описанието — без обяснения, без други префикси, без markdown.`;
 
@@ -235,8 +295,10 @@ const SUBHEADING_MARKER = /^ПОДЗАГЛАВИЕ:\s*(.*)$/iu;
 const SEO_MARKER = /^SEO:\s*(.*)$/iu;
 
 export async function generateAiDescription(p: EnrichInput): Promise<AiProductCopy> {
+  const type = p.productType ?? productTypeForCategory(p.category);
+  const system = type === "cigar" ? CIGAR_SYSTEM_PROMPT : SYSTEM_PROMPT;
   const text = stripEmDashes(
-    await callClaude({ system: SYSTEM_PROMPT, user: buildUserPrompt(p), model: MODEL }),
+    await callClaude({ system, user: buildUserPrompt(p), model: MODEL }),
   ).trim();
 
   // Peel the marker lines off the top, in order, each one optional. A missing
@@ -269,15 +331,22 @@ export async function generateAiDescription(p: EnrichInput): Promise<AiProductCo
   // product. Fail-soft: a polish failure must never lose the generated copy.
   let description = rawDescription;
   try {
-    description = await polishProductCopy({
-      sku: p.sku ?? p.name,
-      name: p.name,
-      subheading,
-      brand: p.brand_name,
-      description: rawDescription,
-    });
+    description = await polishProductCopy(
+      {
+        sku: p.sku ?? p.name,
+        name: p.name,
+        subheading,
+        brand: p.brand_name,
+        description: rawDescription,
+      },
+      // Cigars are not sold online: no „поръчайте с доставка“ line.
+      { cta: type !== "cigar" },
+    );
   } catch {
     // keep the raw description
+  }
+  if (type === "cigar" && !description.includes(CIGAR_NOTICE_BG)) {
+    description = `${description.trimEnd()}\n\n${CIGAR_NOTICE_BG}`;
   }
 
   return { description, subheading, seoDescription };

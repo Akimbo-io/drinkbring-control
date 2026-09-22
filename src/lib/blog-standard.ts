@@ -63,6 +63,7 @@ export const TYPE_GROUPS: Record<string, string[]> = {
   "Узо и Мастика": ["узо", "мастика"],
   "Шоколад": ["%шоколад%"],
   "Подаръци": ["за подарък"],
+  "Пури": ["%пур%"], // cigars/cigarillos (catalog-only) — used once they are live products
 };
 
 export type Season = {
@@ -127,16 +128,42 @@ const PRODUCT_CONTEXT = `DrinkBring.com е български онлайн ма�
 за себе си, за подарък или за повод. Глас: уверен, практичен, разговорен — като опитен познавач,
 който уважава времето на читателя. Без клишета, без рекламен патос.`;
 
-export function buildSystemPrompt(type: PostType): string {
+/**
+ * Cigar guidance, appended to the system prompt when the brief is about cigars.
+ * Keeps the article "same standard as whisky/wine" but adds the cigar-sommelier
+ * voice AND the hard catalog-only rule: cigars are shown, not sold online, so the
+ * orderable product cards stay drinks and cigars are only paired, never priced.
+ * (Ported from the July cigars branch; Frina 2026-09: in-store only, 18+.)
+ */
+const CIGAR_GUIDANCE_BG = `ЗА ПУРИ (темата включва пури):
+- Пиши и като опитен пура-сомелиер: формат (робусто, корона, тубо), обвивка (Claro, Corojo, Maduro, Oscuro), сила (лека, средна, плътна), профил на дима (кедър, кожа, земя, черен пипер, какао, кафе), как гори и колко трае.
+- ВАЖНО: пурите в DrinkBring са само каталог, с информационна цел. Продажба и консултация за пури са само на място в магазина, само за лица над 18 години. Никога не пиши, че пура се купува онлайн или се доставя, и не измисляй цени на пури.
+- Продуктовите карти в статията са НАПИТКИ от подадения списък (те се поръчват онлайн). Пурите се споменават по име и вид като част от съчетанието за подарък, но НЕ като продукт за поръчка (без product-блок за пура).
+- Насочвай към комбинацията пура + напитка за подарък и към разглеждане на категорията пури.`;
+
+/** A brief is "cigar" when its topic/keyword/cluster mention пури, or it filters
+ *  the „Пури“ group. Turns on the cigar-sommelier + catalog-only guidance. */
+export function isCigarBrief(b: {
+  topic?: string;
+  keyword?: string;
+  cluster?: string;
+  typesFilter?: string[];
+}): boolean {
+  const hay = `${b.topic ?? ""} ${b.keyword ?? ""} ${b.cluster ?? ""}`.toLowerCase();
+  return /пур/.test(hay) || (b.typesFilter ?? []).some((t) => /пур/i.test(t));
+}
+
+export function buildSystemPrompt(type: PostType, opts?: { cigar?: boolean }): string {
   const pt = POST_TYPES[type];
   const banned = BANNED_PHRASES.map((b) => `„${b}“`).join(", ");
+  const cigarBlock = opts?.cigar ? `\n${CIGAR_GUIDANCE_BG}\n` : "";
   return `Ти си SEO редактор и познавач на напитки за блога на DrinkBring.com.
 Пишеш най-полезната статия в българския интернет по дадената тема — не тънък SEO пълнеж.
 
 КОНТЕКСТ ЗА МАГАЗИНА:
 ${PRODUCT_CONTEXT}
 
-ТВЪРДИ ПРАВИЛА (по DrinkBring Blog Standard):
+${cigarBlock}ТВЪРДИ ПРАВИЛА (по DrinkBring Blog Standard):
 - Пиши на български. Прозата е HTML (<p>, <ul>, <table>…) — кодът добавя продуктовите карти.
 - Дължина: целево ${pt.min}–${pt.max} думи реална проза. Нова подсекция на всеки 200–300 думи.
 - Всяка H2 започва с пряк отговор от 2–3 изречения на въпроса, който подсказва заглавието ѝ.
@@ -273,4 +300,9 @@ export const SEED_CALENDAR: Array<{
   { topic: "Порто и десертни вина", keyword: "порто вино", type: "guide", types: ["Порто и Шери"], cluster: "Вино и пенливо" },
   { topic: "Есенни коктейли с уиски", keyword: "коктейли с уиски", type: "recipe", types: ["Уиски"], cluster: "Коктейли" },
   { topic: "Колекционерски бутилки — какво да търсим", keyword: "колекционерско уиски", type: "guide", types: ["Уиски"], cluster: "Уиски" },
+  // Cigars: gift + pairing angle. Product cards stay drinks (orderable); cigars
+  // are paired, not sold online — the cigar guidance block enforces that.
+  { topic: "Пура и уиски: класическото съчетание", keyword: "пура и уиски", type: "guide", types: ["Уиски"], cluster: "Подаръци и поводи" },
+  { topic: "Подарък за мъж: пура и бутилка", keyword: "подарък за мъж пура", type: "roundup", types: ["Уиски", "Ром", "Коняк"], cluster: "Подаръци и поводи" },
+  { topic: "Как да съчетаете пура с напитка", keyword: "пура и напитка", type: "guide", types: ["Уиски", "Ром", "Коняк"], cluster: "Подаръци и поводи" },
 ];

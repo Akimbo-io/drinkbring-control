@@ -24,7 +24,6 @@
 import sanitizeHtmlLib from "sanitize-html";
 import { callClaude } from "@/lib/anthropic";
 import { fixBulgarianGlossary } from "@/lib/copy-polish";
-import { extractJsonObject } from "@/lib/json-repair";
 import type { BlogDoc } from "@/lib/blog-generate";
 
 const MODEL = "claude-sonnet-4-6";
@@ -164,27 +163,36 @@ export function acceptProofread(
 ): { accepted: TextMap; rejected: string[] } {
   const accepted: TextMap = {};
   const rejected: string[] = [];
+  const count = (s: string, ch: string) => s.split(ch).length - 1;
+  const tokens = (s: string) => (s.match(PLACEHOLDER_TOKEN_RE) ?? []).sort().join("|");
   for (const [path, orig] of Object.entries(before)) {
     const v = after[path];
     if (typeof v !== "string" || !v.trim()) continue; // missing → keep original silently
-    if (v === orig) continue;
-    const lt = (s: string) => (s.match(/</g) ?? []).length;
-    const gt = (s: string) => (s.match(/>/g) ?? []).length;
-    const tokens = (s: string) => (s.match(PLACEHOLDER_TOKEN_RE) ?? []).sort().join("|");
-    const slack = Math.max(20, Math.round(orig.length * 0.35));
+    const core = v.trim();
+    const origCore = orig.trim();
+    if (core === origCore) continue; // whitespace-only differences are not edits
+    const slack = Math.max(20, Math.round(origCore.length * 0.35));
     const ok =
-      lt(v) === lt(orig) &&
-      gt(v) === gt(orig) &&
-      tokens(v) === tokens(orig) &&
-      Math.abs(v.length - orig.length) <= slack;
-    if (ok) accepted[path] = v;
-    else rejected.push(path);
+      count(core, "<") === count(origCore, "<") &&
+      count(core, ">") === count(origCore, ">") &&
+      count(core, "&") === count(origCore, "&") &&
+      tokens(core) === tokens(origCore) &&
+      Math.abs(core.length - origCore.length) <= slack;
+    if (!ok) {
+      rejected.push(path);
+      continue;
+    }
+    // Keep the original's surrounding whitespace: in rendered HTML a leading
+    // space is what separates this text from the inline tag before it.
+    const lead = orig.slice(0, orig.length - orig.trimStart().length);
+    const trail = orig.slice(orig.trimEnd().length);
+    accepted[path] = lead + core + trail;
   }
   return { accepted, rejected };
 }
 
 const PROOF_SYSTEM = `Ти си коректор на български език за блога на онлайн магазин за алкохол, вино и шоколад.
-Получаваш JSON обект: ключ → текст (част от статия, понякога с HTML тагове). Поправяш САМО езиковите грешки във всеки текст и връщаш JSON със СЪЩИТЕ ключове и поправените стойности.
+Получаваш части от статия (понякога с HTML тагове). Всяка част започва с ред „@@ключ“ и продължава до следващия такъв ред. Поправяш САМО езиковите грешки във всяка част и връщаш всички части в СЪЩИЯ формат: ред „@@ключ“, после поправеният текст.
 
 ПОПРАВИ:
 - правописни и печатни грешки (напр. „летно парти“ → „лятно парти“, „наряжи“ → „нарежи“, „яйчени“ → „яйчни“, „свинско врат“ → „свински врат“, „пресаляват“ → „пресоляват“, „изключително напитка“ → „изключителна напитка“, „джинджифилово бира“ → „джинджифилова бира“)
@@ -193,17 +201,41 @@ const PROOF_SYSTEM = `Ти си коректор на български ези�
 - пунктуация и двойни интервали
 
 НЕ ПРАВИ:
-- не пренаписвай изречения, които са правилни
+- не пренаписвай изречения, които са правилни; не сменяй думи със синоними
 - не променяй факти: числа, години, проценти, цени, имена на продукти, марки и линкове
 - не сменяй тона, стила или дължината
-- не махай, не добавяй и не променяй HTML тагове и атрибути (<p>, <strong>, <a href="…">, <ul>, <li> остават точно както са)
+- не махай, не добавяй и не променяй HTML тагове, атрибути и HTML entities (&nbsp;, &#9733; и подобни остават точно както са)
 - не махай и не добавяй абзаци или изречения
 - не пипай текст в скоби от вида [ДАННИ: …] — той остава дословно
 - не превеждай латински имена на продукти и марки
+- не сменяй кавичките и тиретата (те се уеднаквяват отделно)
 
 Правопис по официалния правописен речник на БАН: „коригирам“ (не „корегирам“), „придавам аромат“ (не „предавам“).
-Ако в даден текст няма грешки, върни го непроменен.
-Върни САМО валиден JSON без markdown ограждане. Вътре в стойностите използвай само български кавички „…“ и никога гол знак ".`;
+Ако в дадена част няма грешки, върни я непроменена. Върни ВСИЧКИ части, само тях, без обяснения и без markdown ограждане.`;
+
+/** `path → text` as the delimited block the proofreader reads and writes. */
+export function encodeTextBlocks(map: TextMap): string {
+  return Object.entries(map)
+    .map(([k, v]) => `@@${k}\n${v}`)
+    .join("\n");
+}
+
+/** Parse the proofreader's reply back into `path → text`. Unknown keys are dropped. */
+export function decodeTextBlocks(text: string, known: Iterable<string>): Record<string, string> {
+  const keys = new Set(known);
+  const out: Record<string, string> = {};
+  const body = text.replace(/^```[a-z]*[ \t]*$/gim, "");
+  const re = /^@@(\S+)[ \t]*\r?\n?/gm;
+  let m: RegExpExecArray | null;
+  const marks: Array<{ key: string; start: number; end: number }> = [];
+  while ((m = re.exec(body))) marks.push({ key: m[1], start: m.index, end: m.index + m[0].length });
+  marks.forEach((mk, i) => {
+    if (!keys.has(mk.key)) return;
+    const next = marks[i + 1]?.start ?? body.length;
+    out[mk.key] = body.slice(mk.end, next).replace(/\r?\n$/, "");
+  });
+  return out;
+}
 
 export type ProofreadResult = {
   doc: BlogDoc;
@@ -244,12 +276,11 @@ export async function proofreadTextMap(
   try {
     const raw = await callClaude({
       system: PROOF_SYSTEM,
-      user: JSON.stringify(before, null, 1),
+      user: encodeTextBlocks(before),
       model: MODEL,
       maxTokens: 16_000,
     });
-    const after = extractJsonObject<Record<string, unknown>>(raw);
-    return acceptProofread(before, after);
+    return acceptProofread(before, decodeTextBlocks(raw, Object.keys(before)));
   } catch (e) {
     return { accepted: {}, rejected: [], error: (e as Error).message };
   }

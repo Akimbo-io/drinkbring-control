@@ -317,6 +317,15 @@ export async function POST(req: Request) {
             `снимки ${att.attached}/${att.total}${att.errors[0] ? ` (${att.errors[0]})` : ""}`,
           );
         }
+        // Measured 2026-09-22 on the 40 newest products: a product created
+        // through the API shows the shop's logo instead of its photo until
+        // someone opens it in CloudCart admin and saves it once. The API has
+        // no way to trigger that (image_id is read-only, relationship PATCH,
+        // no-op PATCH and a real PATCH all leave the storefront unchanged),
+        // so the reviewer is told instead of finding out from the site.
+        if (att.attached > 0) {
+          warns.push("снимката се показва в сайта след едно „Запази“ на продукта в администрацията на CloudCart");
+        }
       }
 
       // Same-brand cross-links (the storefront „може да ви хареса" block) plus

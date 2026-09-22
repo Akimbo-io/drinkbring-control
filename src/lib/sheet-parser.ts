@@ -55,9 +55,19 @@ const VINTAGE_KEYS = ["реколта", "рек", "vintage", "годин"];
 const VOLUME_KEYS = ["обем", "разфасовка", "volume", "капацитет"];
 const ABV_KEYS = ["алк", "градус", "abv"];
 
+// Optional cigar/tobacco columns — folded into `specs` exactly like the wine
+// attributes above, so a cigar sheet enriches the AI fact source without any
+// special-casing. Kept narrow so they can't collide with the wine keys (no
+// "капа" → "капацитет", no "разфас" → "разфасовка").
+const FORMAT_KEYS = ["формат", "витола", "vitola", "format"];
+const WRAPPER_KEYS = ["обвивка", "wrapper"];
+const STRENGTH_KEYS = ["сила", "интензитет", "strength", "тяло"];
+const PACK_KEYS = ["опаковка", "pack"];
+
 const ALL_KEYS = [
   ...NAME_KEYS, ...SKU_KEYS, ...CATEGORY_KEYS, ...BRAND_KEYS, ...PRICE_KEYS, ...DESC_KEYS, ...QTY_KEYS,
   ...REGION_KEYS, ...COUNTRY_KEYS, ...GRAPE_KEYS, ...VINTAGE_KEYS, ...VOLUME_KEYS, ...ABV_KEYS,
+  ...FORMAT_KEYS, ...WRAPPER_KEYS, ...STRENGTH_KEYS, ...PACK_KEYS,
 ];
 
 function match(header: string, keys: string[]): boolean {
@@ -168,6 +178,12 @@ export function parseSheetBuffer(buf: Buffer): ParseResult {
   const volumeCol = findCol(headers, VOLUME_KEYS);
   const abvCol = findCol(headers, ABV_KEYS);
 
+  // Optional cigar columns (format, wrapper, strength, pack).
+  const formatCol = findCol(headers, FORMAT_KEYS);
+  const wrapperCol = findCol(headers, WRAPPER_KEYS);
+  const strengthCol = findCol(headers, STRENGTH_KEYS);
+  const packCol = findCol(headers, PACK_KEYS);
+
   if (!nameCol) {
     throw new Error(
       `Не намерих колона с наименование. Намерени колони: ${headers.slice(0, 8).join(", ")}`,
@@ -201,6 +217,11 @@ export function parseSheetBuffer(buf: Buffer): ParseResult {
       ["Реколта", cell(r, vintageCol)],
       ["Обем", volume ? formatVolume(volume) : ""],
       ["Алкохол", abv],
+      // Cigar attributes — empty for drinks rows, so they simply drop out.
+      ["Формат", cell(r, formatCol)],
+      ["Обвивка", cell(r, wrapperCol)],
+      ["Сила", cell(r, strengthCol)],
+      ["Опаковка", cell(r, packCol)],
     ];
     const specs = specPairs.filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join(" · ") || null;
 

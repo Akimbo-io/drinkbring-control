@@ -150,12 +150,18 @@ export type PolishInput = {
  * already stores). `proofread:false` skips the LLM pass (glossary only) for a
  * fast/cheap dry preview.
  */
-export async function polishProductCopy(p: PolishInput, opts: { proofread?: boolean } = {}): Promise<string> {
+export async function polishProductCopy(
+  p: PolishInput,
+  opts: { proofread?: boolean; cta?: boolean } = {},
+): Promise<string> {
   const proofread = opts.proofread !== false;
   const base = stripAppended(p.description.trim());
   const corrected = fixBulgarianGlossary(proofread ? await proofreadBulgarian(base) : base).trimEnd();
   const label = cleanProductLabel(p.subheading, p.name);
-  const cta = buildCta(label, p.sku);
   const source = buildSourceNote(p.brand, label);
+  // `cta:false` for products that are NOT sold online (cigars: in-store only),
+  // where „поръчайте с доставка“ would be a false promise.
+  if (opts.cta === false) return `${corrected}\n\n${source}`;
+  const cta = buildCta(label, p.sku);
   return `${corrected}\n\n${cta}\n\n${source}`;
 }

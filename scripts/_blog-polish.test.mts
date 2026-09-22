@@ -106,3 +106,20 @@ test("acceptProofread: same tags and sane length pass, anything else is rejected
   const r4 = polish.acceptProofread({ a: "x" }, { a: 5, b: "y" } as never);
   assert.equal(Object.keys(r4.accepted).length, 0);
 });
+
+test("encode/decode text blocks round-trip, tolerate fences and drop unknown keys", () => {
+  const map = { "faq.0.a": "Да, „batch\": смеси всичко.\nВтори ред.", "title": "Уиски за подарък" };
+  const encoded = polish.encodeTextBlocks(map);
+  assert.ok(encoded.startsWith("@@faq.0.a\n"));
+  const decoded = polish.decodeTextBlocks("```\n" + encoded + "\n@@bogus\nx\n```", Object.keys(map));
+  assert.deepEqual(decoded, map);
+});
+
+test("acceptProofread keeps the original's surrounding whitespace and rejects entity changes", () => {
+  const r = polish.acceptProofread({ a: " летно парти\n" }, { a: "лятно парти" });
+  assert.equal(r.accepted.a, " лятно парти\n");
+  const r2 = polish.acceptProofread({ a: "&#9733;&nbsp;Най-добро за летно парти" }, { a: "★ Най-добро за лятно парти" });
+  assert.equal(Object.keys(r2.accepted).length, 0);
+  const r3 = polish.acceptProofread({ a: "  same text  " }, { a: "same text" });
+  assert.deepEqual(r3, { accepted: {}, rejected: [] });
+});
