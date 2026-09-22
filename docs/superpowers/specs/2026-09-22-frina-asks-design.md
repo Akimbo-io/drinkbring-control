@@ -87,6 +87,6 @@ permanent fix needs CloudCart support or admin-UI automation (admin login not in
 | 2026-09-22 11:4x | Product 8614 (Водка 9 Mile): PATCH `image_id` (refused 422), PATCH `active` and `name` with their current values, PATCH variant 10665 `sku` with its current value, PATCH `/relationships/image` (204) | none visible; storefront unchanged | nothing to undo |
 | 2026-09-22 11:51 | Product 8614: `new` toggled yes → restored to no within 5 s | the „Ново" badge could have flashed for 5 s | already restored (`new: "no"`, verified) |
 | 2026-09-22 11:5x | Product 8614: PATCH `/images/13647` → 405 | none | nothing to undo |
-| (pending) | PATCH posts 9, 12, 15, 18, 21, 22 (the six live articles): content, name, seo_title, seo_description | the repaired articles go live | `npx tsx scripts/blog-repair-published.mts --restore .repair-backups/blog-<id>-<stamp>.json` (restores Supabase + the shop's previous copy) |
+| 2026-09-22 12:23–12:34 | PATCH posts 9, 12, 15, 18, 21, 22 (the six live articles): content, name, seo_title, seo_description | the repaired articles are live; shop copies re-read: 0 escaped tags, 0 listed typos, no placeholder, no leva, no long dashes | `npx tsx scripts/blog-repair-published.mts --restore .repair-backups/blog-<id>-2026-09-22T12-23-13-833Z.json` (restores Supabase + the shop's previous copy) |
 
 Not live: nothing was pushed to GitHub or Vercel; db/055 was not applied; no category was created.
