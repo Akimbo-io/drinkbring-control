@@ -341,3 +341,13 @@ upgrade temporarily for the big push, then revert.
 
 `/settings` shows the current limit + the "може до 800" hint right next to the
 CloudCart row.
+
+## Probed 2026-09-22 (Frina's asks)
+
+| Question | Answer | How it was measured |
+|---|---|---|
+| Can the API set a product's main photo? | **No.** `image_id` is read-only on PATCH (422 "The image_id field is read only"); `PATCH /images/{id}` → 405; `PATCH /products/{id}/relationships/image` → 204 but the storefront is unchanged; a real attribute change (`new` toggled, `date_modified` bumped) also changes nothing. Only a save in CloudCart admin makes the storefront render the photo. | 40 newest products: the 4 never opened in admin show `<img class="image primary" data-gallery-id="#img">` + the logo; all 33 opened+saved show the photo. |
+| Do product tags exist in the API? | **No.** Not in `products-update` docs; `fields[products]=tags` → nothing; `filter[tag]`/`include=tag` → 400; `/product-tags` → 404. Only customer, blog and subscriber tags exist. | API probes + developers.cloudcart.com index. |
+| What does the storefront search read? | Name, **short_description and the long description**. The real parameter is `?query=` (`?q=` serves a cached listing). | Search typed in the site's own box: „нарежда“ (a word only in product 8617's description) → exactly that product; „Сингълтън“ (only in a short_description) → the two Singleton whiskies. |
+| Can a published blog article be edited? | **Yes.** `PATCH /posts/{id}` with `content`, `name`, `seo_title`, `seo_description` (developers.cloudcart.com/2.0/blog-posts-update). `url_handle` is never sent. | Used by `updateBlogPost` / `syncPublishedPost`. |
+| Is there a cigars category? | **No** (GET /categories/477 → 404, nothing named „пур…“). Create it in admin, then set `CLOUDCART_CIGAR_CATEGORY_ID`. | API probe. |
