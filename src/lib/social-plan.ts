@@ -1,24 +1,51 @@
 /**
- * Monthly social content plan (contract Приложение 1, A.3.1).
+ * Monthly social content plan (contract Приложение 1, A.3.1) in Frina's
+ * template (2026-09): week 1 the seven newest products plus a drinks-news
+ * post, week 2 gift ideas for the month's zodiac sign (woman/man alternating,
+ * Sunday reposts), week 3 two-bottle deals, a cocktail and a story video.
+ * The template itself (days, times, zodiac) is pure and lives in
+ * social-plan-template.ts; this file is the model call and the I/O.
  *
- * One Claude call per month turns the live catalog (what is in stock, at what
- * price, which products are under the market) plus the Bulgarian retail
- * calendar into a list of recommended posts: two a week, Monday photo and
- * Thursday video, each with a product, a ready caption, a visual brief, an
- * audience and the reason. The operator approves slots one by one; an
- * approved slot becomes a social_posts draft in the existing queue, so
- * publishing keeps its single approval gate.
+ * One Claude call per month writes the slots it can (new products, news,
+ * zodiac gifts, cocktail, story video) from the live catalog, the zodiac
+ * notes and the retail calendar. Two-bottle deals are NOT written by the
+ * model: the bottles, the price and the valid days come from Aleksandra and
+ * Adam each month, so those slots land as placeholders the operator fills.
+ * Sunday reposts copy Monday's and Tuesday's gift posts.
  *
- * Pure helpers (month slots, seasonal events, JSON parsing) are exported and
- * unit tested in scripts/_social-plan.test.mts; I/O lives in the two async
- * functions at the bottom.
+ * The operator approves slots one by one; an approved slot becomes a
+ * social_posts draft in the existing queue, so publishing keeps its single
+ * approval gate.
+ *
+ * Pure helpers are unit tested in scripts/_social-plan.test.mts and
+ * scripts/_social-plan-template.test.mts.
  */
 import { callClaude, DEFAULT_MODEL } from "@/lib/anthropic";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getCompetitorPriceData } from "@/lib/competitors";
+import { getSetting } from "@/lib/app-settings";
+import {
+  monthSlots,
+  zodiacForMonth,
+  ZODIAC_DEFAULT_NOTES,
+  type PlanSlotKind,
+  type SlotSeed,
+  type ZodiacKey,
+} from "@/lib/social-plan-template";
 
-export type PlanSlotKind = "photo" | "video" | "carousel";
+export {
+  monthSlots,
+  sofiaToIso,
+  slotTemplate,
+  zodiacForMonth,
+  zodiacSign,
+  ZODIAC,
+  ZODIAC_DEFAULT_NOTES,
+  TEMPLATE_LABEL,
+  WEEK_TITLE,
+} from "@/lib/social-plan-template";
+export type { PlanSlotKind, SlotSeed, SlotTemplate, Zodiac, ZodiacKey } from "@/lib/social-plan-template";
 export type PlanSlotStatus = "planned" | "drafted" | "skipped";
 
 export type PlanSlot = {
@@ -71,36 +98,6 @@ export function shiftMonth(month: string, delta: number): string {
   const [y, m] = month.split("-").map(Number);
   const d = new Date(Date.UTC(y, m - 1 + delta, 1));
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-01`;
-}
-
-/** Sofia wall-clock -> ISO instant. Europe/Sofia is UTC+3 in summer, UTC+2 in winter. */
-export function sofiaToIso(y: number, m: number, d: number, hour: number): string {
-  // last Sunday of March 01:00 UTC .. last Sunday of October 01:00 UTC is summer time
-  const lastSunday = (mo: number) => { const x = new Date(Date.UTC(y, mo, 0)); x.setUTCDate(x.getUTCDate() - x.getUTCDay()); return x; };
-  const t = Date.UTC(y, m - 1, d, hour);
-  const summer = t >= lastSunday(3).getTime() + 3600e3 && t < lastSunday(10).getTime() + 3600e3;
-  return new Date(t - (summer ? 3 : 2) * 3600e3).toISOString();
-}
-
-export type SlotSeed = { slot_at: string; kind: PlanSlotKind; week: number; dayLabel: string };
-
-/**
- * The cadence Frina asked for: a photo post every Monday at 19:00 and a video
- * (Reel) every Thursday at 19:00, Sofia time. Weeks are numbered from the
- * first Monday that falls in the month.
- */
-export function monthSlots(month: string): SlotSeed[] {
-  const [y, m] = month.split("-").map(Number);
-  const days = new Date(Date.UTC(y, m, 0)).getUTCDate();
-  const out: SlotSeed[] = [];
-  let week = 0;
-  for (let d = 1; d <= days; d++) {
-    const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay(); // 1 = Monday, 4 = Thursday
-    if (dow === 1) week++;
-    if (dow === 1) out.push({ slot_at: sofiaToIso(y, m, d, 19), kind: "photo", week: Math.max(1, week), dayLabel: "понеделник" });
-    if (dow === 4) out.push({ slot_at: sofiaToIso(y, m, d, 19), kind: "video", week: Math.max(1, week), dayLabel: "четвъртък" });
-  }
-  return out;
 }
 
 /** Bulgarian retail moments that shape a month's plan. Day = day of month. */
@@ -188,18 +185,58 @@ export function planSystemPrompt(): string {
 Отговаряй САМО с валиден JSON без markdown ограждане.`;
 }
 
-export function planUserPrompt(args: {
+export type PlanPromptArgs = {
   month: string;
   seeds: SlotSeed[];
   events: ReturnType<typeof seasonalEvents>;
   products: PlanProduct[];
   edges: PriceEdge[];
-}): string {
-  const { month, seeds, events, products, edges } = args;
-  const slotLines = seeds.map((s, i) => {
+  /** The newest in-stock products, newest first: week 1 shows them one a day. */
+  newest: PlanProduct[];
+  zodiac: { name: string; notes: string };
+  /** Recent drinks-news headlines the news post may pick from. */
+  news: string[];
+};
+
+/** Indexes (into `seeds`) of the slots the model writes. Deals and reposts are code-filled. */
+export function modelSlotIndexes(seeds: SlotSeed[]): number[] {
+  return seeds
+    .map((s, i) => (s.template === "bundle_deal" || s.template === "repost" ? -1 : i))
+    .filter((i) => i >= 0);
+}
+
+export function planUserPrompt(args: PlanPromptArgs): string {
+  const { month, seeds, events, products, edges, newest, zodiac, news } = args;
+  let newIdx = 0;
+  const slotLines = modelSlotIndexes(seeds).map((i) => {
+    const s = seeds[i];
     const d = new Date(s.slot_at);
     const day = d.toLocaleDateString("bg-BG", { timeZone: "Europe/Sofia", day: "numeric", month: "long" });
-    return `${i + 1}. ${s.dayLabel} ${day}, седмица ${s.week}, ${s.kind === "photo" ? "СНИМКА (Facebook + Instagram)" : "ВИДЕО Reel (Instagram + TikTok + Facebook)"}`;
+    let what: string;
+    switch (s.template) {
+      case "new_product": {
+        const p = newest[newIdx++];
+        what = p
+          ? `НОВ ПРОДУКТ: #${p.id} ${p.name}. Представи го (трите снимки от сайта, кратко описание, линк). product_id остава ${p.id}.`
+          : "НОВ ПРОДУКТ: избери най-новия продукт от списъка, който още не е ползван този месец.";
+        break;
+      }
+      case "news":
+        what = "НОВИНА ОТ СВЕТА НА НАПИТКИТЕ: дестилерия, изба, нов продукт или коктейл. Избери една от новините по-долу или подходящ повод от месеца. Продуктът е по избор, само ако е свързан с новината.";
+        break;
+      case "zodiac_gift":
+        what = `ПОДАРЪК ПО ЗОДИЯ ${zodiac.name.toUpperCase()} за ${s.gender === "жена" ? "ЖЕНА" : "МЪЖ"}: за рожден ден или юбилей. Избери продукт според вкусовете на зодията, с линк.`;
+        break;
+      case "cocktail":
+        what = "КОКТЕЙЛ: интересен коктейл с 2 до 3 продукта от списъка, със съставки и мерки. product_id е основната бутилка; спомени и другите бутилки по точното им име.";
+        break;
+      case "story_video":
+        what = "ВИДЕО ИСТОРИЯ (Reel): продукт с история за разказване (марка, произход, майстор). Текстът е кратък увод към видеото.";
+        break;
+      default:
+        what = s.template;
+    }
+    return `${i + 1}. ${s.dayLabel} ${day}, седмица ${s.week}, ${s.kind === "video" ? "ВИДЕО" : "СНИМКА"}: ${what}`;
   });
   const productLines = products.map((p) => {
     const price = p.discount_price ?? p.price;
@@ -208,24 +245,34 @@ export function planUserPrompt(args: {
   const edgeLines = edges.map((e) => `- ${e.name}: наша цена ${e.ourPrice.toFixed(2)} €, средна на пазара ${e.marketAvg != null ? e.marketAvg.toFixed(2) + " €" : "?"}, място ${e.rank} от ${e.shops}`);
   return `Месец: ${monthLabelBg(month)}.
 
+СТРУКТУРА НА МЕСЕЦА (зададена от клиента, не я променяй):
+- седмица 1: най-новите продукти, по един на ден, плюс една новина от света на напитките
+- седмица 2: идеи за подарък за родените под знака ${zodiac.name}: жена и мъж през ден; в неделя се повтарят понеделник и вторник (това го прави кодът)
+- седмица 3: двойни оферти (две бутилки, вино / водка / уиски; попълват се от екипа, не от теб), коктейл в петък, видео история в събота
+
+ЗОДИЯ НА МЕСЕЦА: ${zodiac.name}. Предпочитани аромати и вкусове: ${zodiac.notes}
+
 ПОВОДИ ПРЕЗ МЕСЕЦА (ден, повод, ъгъл):
 ${events.map((e) => `- ${e.day} ${monthLabelBg(month).split(" ")[0]}: ${e.name}. ${e.angle}`).join("\n") || "- няма специални поводи"}
 
-СЛОТОВЕ ЗА ЗАПЪЛВАНЕ (точно толкова, в този ред):
+НОВИНИ ОТ ПОСЛЕДНИТЕ ДНИ (за поста „новина“):
+${news.map((n) => `- ${n}`).join("\n") || "- няма събрани новини; използвай повод от месеца"}
+
+СЛОТОВЕ ЗА ЗАПЪЛВАНЕ (върни точно тези номера):
 ${slotLines.join("\n")}
 
 ПРОДУКТИ В НАЛИЧНОСТ (id | име | категория | цена | бройки):
 ${productLines.join("\n")}
 
-${edgeLines.length ? `КЪДЕ СМЕ ПОД ПАЗАРА (добри за оферта или за акцент върху цената):\n${edgeLines.join("\n")}\n` : ""}
+${edgeLines.length ? `КЪДЕ СМЕ ПОД ПАЗАРА (добри за акцент върху цената):\n${edgeLines.join("\n")}\n` : ""}
 ЗАДАЧА
-1. Раздели месеца на седмични теми (една тема на седмица), водени от поводите и сезона.
-2. За всеки слот избери ЕДИН продукт от списъка (с точното име и id), напиши:
+1. За всяка седмица напиши тема с едно изречение защо (седмица 1: новите продукти; 2: подаръци по зодия; 3: оферти, коктейли и истории).
+2. За всеки слот избери ЕДИН продукт от списъка (с точното име и id; при „нов продукт“ използвай зададения), напиши:
    - "theme": темата на седмицата
-   - "caption": готов текст за публикацията, 2 до 4 изречения плюс „Консумирай отговорно", без хаштагове
-   - "visual": какво показва снимката или видеото, едно до две изречения (за видео: стил „Свежо": бърз монтаж, надписи, бутилката в първите две секунди)
-   - "audience": за кого е (напр. „подарък за мъж 35 до 55", „домашни коктейли, 25 до 35")
-   - "why": защо този продукт в тази седмица, едно изречение (наличност, цена спрямо пазара, повод)
+   - "caption": готов текст за публикацията, 2 до 4 изречения плюс „Консумирай отговорно“, без хаштагове
+   - "visual": какво показва снимката или видеото, едно до две изречения (за видео: стил „Свежо“: бърз монтаж, надписи, бутилката в първите две секунди)
+   - "audience": за кого е (напр. „подарък за жена, зодия Везни“, „домашни коктейли, 25 до 35“)
+   - "why": защо този продукт в този слот, едно изречение (наличност, цена спрямо пазара, повод, зодия)
 3. "lead": две изречения как да мисли собственикът за месеца.
 
 Формат:
@@ -293,22 +340,51 @@ export async function generateContentPlan(month: string): Promise<GeneratePlanRe
   // middle sells.
   const { data: prodRows, error: prodErr } = await sb
     .from("products")
-    .select("id, name, category, price, discount_price, stock_qty, image, availability")
+    .select("id, name, category, price, discount_price, stock_qty, image, availability, cloudcart_id")
     .eq("availability", "InStock")
     .not("price", "is", null)
     .order("stock_qty", { ascending: false, nullsFirst: false })
     .limit(400);
   if (prodErr) return { ok: false, planId: null, month, slots: 0, productsConsidered: 0, error: prodErr.message };
-  const products: PlanProduct[] = ((prodRows ?? []) as Array<Record<string, unknown>>)
+  const all: Array<PlanProduct & { cloudcart_id: number | null }> = ((prodRows ?? []) as Array<Record<string, unknown>>)
     .map((r) => ({
       id: Number(r.id), name: String(r.name ?? ""), category: (r.category as string) ?? null,
       price: r.price != null ? Number(r.price) : null,
       discount_price: r.discount_price != null ? Number(r.discount_price) : null,
       stock_qty: r.stock_qty != null ? Number(r.stock_qty) : null,
       image: (r.image as string) ?? null,
+      cloudcart_id: r.cloudcart_id != null ? Number(r.cloudcart_id) : null,
     }))
-    .filter((p) => p.name && (p.stock_qty == null || p.stock_qty > 0))
-    .slice(0, 220);
+    .filter((p) => p.name && (p.stock_qty == null || p.stock_qty > 0));
+  // Week 1 = the newest products: the shop's ids grow with time, so the
+  // highest CloudCart ids are the latest additions.
+  const newest: PlanProduct[] = [...all]
+    .filter((p) => p.cloudcart_id != null)
+    .sort((a, b) => (b.cloudcart_id as number) - (a.cloudcart_id as number))
+    .slice(0, 7);
+  const newestIds = new Set(newest.map((p) => p.id));
+  const products: PlanProduct[] = [...newest, ...all.filter((p) => !newestIds.has(p.id)).slice(0, 220 - newest.length)];
+
+  const zodiac = zodiacForMonth(month);
+  const storedNotes = await getSetting<Partial<Record<ZodiacKey, string>>>("zodiac_notes");
+  const zodiacNotes = storedNotes?.[zodiac.key]?.trim() || ZODIAC_DEFAULT_NOTES[zodiac.key];
+
+  let news: string[] = [];
+  try {
+    const { data: digest } = await sb
+      .from("news_digests")
+      .select("items")
+      .order("digest_date", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    const items = (digest as { items?: Array<{ title_bg?: string; source?: string }> } | null)?.items ?? [];
+    news = items
+      .map((i) => `${i.title_bg ?? ""}${i.source ? ` (${i.source})` : ""}`)
+      .filter((t) => t.trim())
+      .slice(0, 8);
+  } catch (e) {
+    console.error("content plan: news digest unavailable:", (e as Error).message);
+  }
 
   let edges: PriceEdge[] = [];
   try {
@@ -325,7 +401,7 @@ export async function generateContentPlan(month: string): Promise<GeneratePlanRe
   const events = seasonalEvents(month);
   const text = await callClaude({
     system: planSystemPrompt(),
-    user: planUserPrompt({ month, seeds, events, products, edges }),
+    user: planUserPrompt({ month, seeds, events, products, edges, newest, zodiac: { name: zodiac.name, notes: zodiacNotes }, news }),
     model: PLAN_MODEL,
     maxTokens: 6000,
   });
@@ -351,23 +427,60 @@ export async function generateContentPlan(month: string): Promise<GeneratePlanRe
   const planId = Number((planRow as { id: number }).id);
   await sb.from("content_plan_slots").delete().eq("plan_id", planId).eq("status", "planned");
 
-  const rows = seeds.map((seed, idx) => {
-    const s = plan.slots.find((x) => x.i === idx + 1) ?? plan.slots[idx];
+  type SlotRow = {
+    plan_id: number; slot_at: string; channels: string[]; kind: PlanSlotKind;
+    product_id: number | null; product_name: string | null; theme: string | null; caption: string | null;
+    visual_brief: string | null; audience: string | null; rationale: string | null; status: "planned";
+  };
+  const rows: SlotRow[] = [];
+  seeds.forEach((seed, idx) => {
+    const base = { plan_id: planId, slot_at: seed.slot_at, channels: channelsForKind(seed.kind), kind: seed.kind, status: "planned" as const };
+    if (seed.template === "bundle_deal") {
+      // Filled by the operator: bottles, price and valid days come from
+      // Aleksandra and Adam each month, and they create the promotion in the shop.
+      rows.push({
+        ...base,
+        product_id: null,
+        product_name: `Две бутилки ${seed.deal}`,
+        theme: `Двойна оферта: ${seed.deal}`,
+        caption: null,
+        visual_brief: "Двете бутилки една до друга (снимка от екипа или композиция от каталога).",
+        audience: null,
+        rationale: "Бутилките, цената и дните на валидност идват от Александра и Адам за месеца. Те пускат промоцията в магазина; тук попълни продукта и текста и направи чернова.",
+      });
+      return;
+    }
+    if (seed.template === "repost" && seed.repostOf != null) {
+      const src = rows[seed.repostOf];
+      rows.push({
+        ...base,
+        product_id: src?.product_id ?? null,
+        product_name: src?.product_name ?? null,
+        theme: src?.theme ?? null,
+        caption: src?.caption ?? null,
+        visual_brief: src?.visual_brief ?? null,
+        audience: src?.audience ?? null,
+        rationale: `Повторение на публикацията от ${seeds[seed.repostOf].dayLabel}.`,
+      });
+      return;
+    }
+    const s = plan.slots.find((x) => x.i === idx + 1);
     const p = s ? resolve(s) : null;
-    return {
-      plan_id: planId,
-      slot_at: seed.slot_at,
-      channels: channelsForKind(seed.kind),
-      kind: seed.kind,
-      product_id: p?.id ?? null,
-      product_name: p?.name ?? s?.product ?? null,
+    // A "new product" slot keeps the product the code assigned, whatever the model wrote.
+    const fixed =
+      seed.template === "new_product"
+        ? newest[seeds.slice(0, idx).filter((x) => x.template === "new_product").length]
+        : undefined;
+    rows.push({
+      ...base,
+      product_id: fixed?.id ?? p?.id ?? null,
+      product_name: fixed?.name ?? p?.name ?? s?.product ?? null,
       theme: s?.theme ?? null,
       caption: s?.caption ?? null,
       visual_brief: s?.visual ?? null,
-      audience: s?.audience ?? null,
+      audience: s?.audience ?? (seed.template === "zodiac_gift" ? `подарък за ${seed.gender}, зодия ${zodiac.name}` : null),
       rationale: s?.why ?? null,
-      status: "planned",
-    };
+    });
   });
   const { error: slotErr } = await sb.from("content_plan_slots").insert(rows as never);
   if (slotErr) return { ok: false, planId, month, slots: 0, productsConsidered: products.length, error: slotErr.message };

@@ -77,3 +77,6 @@ next-env.d.ts
 
 # generated showcase PDFs
 DrinkBring-*.pdf
+
+# one-off repair backups (scripts/blog-repair-published.mts) — local only
+.repair-backups/

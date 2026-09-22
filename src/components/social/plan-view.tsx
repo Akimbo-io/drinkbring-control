@@ -11,6 +11,15 @@ import { Icons } from "@/components/ui/icons";
 import { useJob } from "@/hooks/use-job";
 import { cn } from "@/lib/cn";
 import type { ContentPlan, PlanSlot } from "@/lib/social-plan";
+import {
+  slotTemplate,
+  TEMPLATE_LABEL,
+  WEEK_TITLE,
+  ZODIAC,
+  ZODIAC_DEFAULT_NOTES,
+  type Zodiac,
+  type ZodiacKey,
+} from "@/lib/social-plan-template";
 
 type Props = {
   month: string;
@@ -20,6 +29,9 @@ type Props = {
   plan: ContentPlan | null;
   knownMonths: string[];
   events: Array<{ day: number; name: string; angle: string }>;
+  /** The sign week 2 is written for, and the notes it is written from. */
+  zodiac: Zodiac;
+  zodiacNotes: Partial<Record<ZodiacKey, string>>;
 };
 
 const CHANNEL_LABEL: Record<string, string> = { facebook: "Facebook", instagram: "Instagram", tiktok: "TikTok" };
@@ -30,7 +42,7 @@ function fmtSlot(iso: string): string {
     ", " + new Date(iso).toLocaleTimeString("bg-BG", { timeZone: "Europe/Sofia", hour: "2-digit", minute: "2-digit" });
 }
 
-export function PlanView({ month, prevMonth, nextMonth, monthLabel, plan, knownMonths, events }: Props) {
+export function PlanView({ month, prevMonth, nextMonth, monthLabel, plan, knownMonths, events, zodiac, zodiacNotes }: Props) {
   const router = useRouter();
   const [running, setRunning] = React.useState(false);
   const [jobId, setJobId] = React.useState<string | null>(null);
@@ -63,13 +75,19 @@ export function PlanView({ month, prevMonth, nextMonth, monthLabel, plan, knownM
     }
   }
 
+  // Group by the template's week number (weeks start at the first Monday),
+  // falling back to the calendar week for slots outside the template.
   const byWeek = React.useMemo(() => {
     const map = new Map<number, PlanSlot[]>();
     (plan?.slots ?? []).forEach((s) => {
-      const d = new Date(s.slot_at);
-      const first = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1));
-      const offset = (first.getUTCDay() + 6) % 7; // Monday = 0
-      const week = Math.floor((d.getUTCDate() + offset - 1) / 7) + 1;
+      const seed = slotTemplate(s.slot_at);
+      let week = seed?.week;
+      if (week == null) {
+        const d = new Date(s.slot_at);
+        const first = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1));
+        const offset = (first.getUTCDay() + 6) % 7; // Monday = 0
+        week = Math.floor((d.getUTCDate() + offset - 1) / 7) + 1;
+      }
       map.set(week, [...(map.get(week) ?? []), s]);
     });
     return [...map.entries()].sort((a, b) => a[0] - b[0]);
@@ -105,13 +123,15 @@ export function PlanView({ month, prevMonth, nextMonth, monthLabel, plan, knownM
         </div>
       ) : null}
 
+      <ZodiacNotesCard zodiac={zodiac} notes={zodiacNotes} />
+
       {!plan ? (
         <Card>
           <CardContent>
             <EmptyState
               icon={Icons.calendar}
               title={`Още няма план за ${monthLabel}`}
-              description="Натисни „Направи план“. Отнема около минута: агентът минава през наличностите, цените спрямо пазара и поводите през месеца и предлага две публикации на седмица."
+              description="Натисни „Направи план“. Отнема около минута: седмица 1 са най-новите продукти и една новина, седмица 2 подаръци по зодия (жена и мъж през ден, повторения в неделя), седмица 3 двойни оферти, коктейл и видео история. Двойните оферти се попълват от екипа."
             />
           </CardContent>
         </Card>
@@ -131,27 +151,104 @@ export function PlanView({ month, prevMonth, nextMonth, monthLabel, plan, knownM
 
           {byWeek.map(([week, slots]) => {
             const t = themeFor(week);
+            const title = WEEK_TITLE[week] ?? `Седмица ${week}`;
             return (
               <section key={week} className="flex flex-col gap-2">
                 <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                  <h2 className="text-[15px] font-semibold">Седмица {week}{t?.theme ? `: ${t.theme}` : ""}</h2>
+                  <h2 className="text-[15px] font-semibold">Седмица {week}: {week === 2 ? `${title} (${zodiac.name})` : title}</h2>
                   {t?.why ? <span className="text-[12px] text-cream-faint">{t.why}</span> : null}
                 </div>
                 <div className="grid gap-3 md:grid-cols-2">
-                  {slots.map((s) => <SlotCard key={s.id} slot={s} onDrafted={() => router.refresh()} />)}
+                  {slots.map((s) => <SlotCard key={s.id} slot={s} onChanged={() => router.refresh()} />)}
                 </div>
               </section>
             );
           })}
+
+          <p className="text-[11.5px] text-cream-faint">
+            Седмица 4 остава празна, докато Фрина каже какво да се пуска там. За ноември и декември офертите за Черен петък и Коледа идват от имейл кампанията и се добавят на ръка.
+          </p>
         </>
       )}
     </div>
   );
 }
 
-function SlotCard({ slot, onDrafted }: { slot: PlanSlot; onDrafted: () => void }) {
+/** The week-2 sign and the flavour notes it is written from (Aleksandra's list overrides the defaults). */
+function ZodiacNotesCard({ zodiac, notes }: { zodiac: Zodiac; notes: Partial<Record<ZodiacKey, string>> }) {
+  const [open, setOpen] = React.useState(false);
+  const [draft, setDraft] = React.useState<Partial<Record<ZodiacKey, string>>>(notes);
+  const [busy, setBusy] = React.useState(false);
+  const [msg, setMsg] = React.useState<string | null>(null);
+  const current = notes[zodiac.key]?.trim() || ZODIAC_DEFAULT_NOTES[zodiac.key];
+  const isDefault = !notes[zodiac.key]?.trim();
+
+  async function save() {
+    if (busy) return;
+    setBusy(true); setMsg(null);
+    try {
+      const res = await fetch("/api/social/plan/zodiac", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ notes: draft }),
+      });
+      const json = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      if (!res.ok || !json.ok) { setMsg(json.error ?? "Не се записа. Опитай пак."); setBusy(false); return; }
+      setMsg("Записано. Следващият план ще ползва новите бележки.");
+    } catch {
+      setMsg("Не се записа. Провери връзката.");
+    }
+    setBusy(false);
+  }
+
+  return (
+    <Card>
+      <CardContent className="flex flex-col gap-2 py-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-[13px]">
+            <span className="font-semibold">Седмица 2, зодия {zodiac.name}:</span>{" "}
+            <span className="text-cream-muted">{current}</span>
+            {isDefault ? <span className="ml-1.5 text-[11px] text-cream-faint">(по подразбиране, чака списъка на Александра)</span> : null}
+          </p>
+          <Button size="sm" variant="secondary" onClick={() => setOpen((o) => !o)}>
+            <Icons.pen /> {open ? "Скрий" : "Бележки за зодиите"}
+          </Button>
+        </div>
+        {open ? (
+          <div className="grid gap-2 md:grid-cols-2">
+            {ZODIAC.map((z) => (
+              <label key={z.key} className="flex flex-col gap-1 text-[12px]">
+                <span className={cn("font-semibold", z.key === zodiac.key && "text-brass")}>{z.name}</span>
+                <textarea
+                  rows={2}
+                  value={draft[z.key] ?? ""}
+                  placeholder={ZODIAC_DEFAULT_NOTES[z.key]}
+                  onChange={(e) => setDraft((d) => ({ ...d, [z.key]: e.target.value }))}
+                  className="rounded-md border border-line bg-surface px-2 py-1.5 text-[12px] text-cream"
+                />
+              </label>
+            ))}
+            <div className="flex items-center gap-2 md:col-span-2">
+              <Button size="sm" onClick={save} disabled={busy}>{busy ? <Icons.loader className="animate-spin" /> : <Icons.check />} Запази бележките</Button>
+              {msg ? <span className="text-[11.5px] text-cream-faint">{msg}</span> : null}
+            </div>
+          </div>
+        ) : null}
+      </CardContent>
+    </Card>
+  );
+}
+
+function SlotCard({ slot, onChanged }: { slot: PlanSlot; onChanged: () => void }) {
   const [busy, setBusy] = React.useState(false);
   const [err, setErr] = React.useState<string | null>(null);
+  const [editing, setEditing] = React.useState(false);
+  const [caption, setCaption] = React.useState(slot.caption ?? "");
+  const [productName, setProductName] = React.useState(slot.product_name ?? "");
+  const seed = slotTemplate(slot.slot_at);
+  const template = seed?.template ?? null;
+  const drafted = slot.status === "drafted";
+  const needsText = !slot.caption;
 
   async function draft() {
     if (busy) return;
@@ -163,35 +260,80 @@ function SlotCard({ slot, onDrafted }: { slot: PlanSlot; onDrafted: () => void }
         body: JSON.stringify({ slot_id: slot.id }),
       });
       if (!res.ok) { setErr(res.status === 409 ? "Вече има чернова." : "Не се получи. Опитай пак."); setBusy(false); return; }
-      onDrafted();
+      onChanged();
     } catch {
       setErr("Не се получи. Провери връзката.");
     }
     setBusy(false);
   }
 
-  const drafted = slot.status === "drafted";
+  async function saveEdit() {
+    if (busy) return;
+    setBusy(true); setErr(null);
+    try {
+      const res = await fetch(`/api/social/plan/slot/${slot.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ caption, product_name: productName }),
+      });
+      const json = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      if (!res.ok || !json.ok) { setErr(json.error ?? "Не се записа. Опитай пак."); setBusy(false); return; }
+      setEditing(false);
+      onChanged();
+    } catch {
+      setErr("Не се записа. Провери връзката.");
+    }
+    setBusy(false);
+  }
+
   return (
-    <Card className={cn(drafted && "border-success/40")}>
+    <Card className={cn(drafted && "border-success/40", needsText && !drafted && "border-warning/40")}>
       <CardContent className="flex flex-col gap-3 py-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
+            {template ? <Badge tone="brass">{TEMPLATE_LABEL[template]}{seed?.gender ? ` · ${seed.gender}` : ""}{seed?.deal ? ` · ${seed.deal}` : ""}</Badge> : null}
             <Badge tone={slot.kind === "video" ? "info" : "neutral"}>{KIND_LABEL[slot.kind] ?? slot.kind}</Badge>
             {slot.channels.map((c) => <Badge key={c} tone="neutral">{CHANNEL_LABEL[c] ?? c}</Badge>)}
           </div>
           <span className="text-[11.5px] text-cream-faint">{fmtSlot(slot.slot_at)}</span>
         </div>
-        <div>
-          <p className="text-[14px] font-semibold">{slot.product_name ?? "Продукт по избор"}</p>
-          {slot.audience ? <p className="text-[11.5px] text-cream-faint">За: {slot.audience}</p> : null}
-        </div>
-        {slot.caption ? <p className="whitespace-pre-line text-[13px] leading-relaxed text-cream-muted">{slot.caption}</p> : null}
-        {slot.visual_brief ? (
-          <p className="text-[12px] text-cream-muted"><span className="font-semibold text-cream">Визия:</span> {slot.visual_brief}</p>
-        ) : null}
-        {slot.rationale ? (
-          <p className="text-[12px] text-cream-faint"><span className="font-semibold">Защо:</span> {slot.rationale}</p>
-        ) : null}
+
+        {editing ? (
+          <div className="flex flex-col gap-2">
+            <input
+              value={productName}
+              onChange={(e) => setProductName(e.target.value)}
+              placeholder="Продукт (напр. Две бутилки Château X, 2 × 0.75 л)"
+              className="rounded-md border border-line bg-surface px-2 py-1.5 text-[13px] text-cream"
+            />
+            <textarea
+              rows={4}
+              value={caption}
+              onChange={(e) => setCaption(e.target.value)}
+              placeholder="Текст на публикацията, завършва с „Консумирай отговорно“."
+              className="rounded-md border border-line bg-surface px-2 py-1.5 text-[13px] text-cream"
+            />
+          </div>
+        ) : (
+          <>
+            <div>
+              <p className="text-[14px] font-semibold">{slot.product_name ?? "Продукт по избор"}</p>
+              {slot.audience ? <p className="text-[11.5px] text-cream-faint">За: {slot.audience}</p> : null}
+            </div>
+            {slot.caption ? (
+              <p className="whitespace-pre-line text-[13px] leading-relaxed text-cream-muted">{slot.caption}</p>
+            ) : (
+              <p className="text-[12.5px] text-warning">Няма текст още: попълни го от „Редактирай“.</p>
+            )}
+            {slot.visual_brief ? (
+              <p className="text-[12px] text-cream-muted"><span className="font-semibold text-cream">Визия:</span> {slot.visual_brief}</p>
+            ) : null}
+            {slot.rationale ? (
+              <p className="text-[12px] text-cream-faint"><span className="font-semibold">Защо:</span> {slot.rationale}</p>
+            ) : null}
+          </>
+        )}
+
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
           {drafted ? (
             <span className="inline-flex items-center gap-1.5 text-[12px] text-success"><Icons.check className="size-3.5" /> Чернова в опашката</span>
@@ -202,10 +344,18 @@ function SlotCard({ slot, onDrafted }: { slot: PlanSlot; onDrafted: () => void }
             {err ? <span className="text-[11px] text-danger">{err}</span> : null}
             {drafted ? (
               <Button size="sm" variant="secondary" asChild><Link href="/social">Отвори опашката</Link></Button>
+            ) : editing ? (
+              <>
+                <Button size="sm" variant="ghost" onClick={() => { setEditing(false); setCaption(slot.caption ?? ""); setProductName(slot.product_name ?? ""); }} disabled={busy}>Отказ</Button>
+                <Button size="sm" onClick={saveEdit} disabled={busy}>{busy ? <Icons.loader className="animate-spin" /> : <Icons.check />} Запази</Button>
+              </>
             ) : (
-              <Button size="sm" onClick={draft} disabled={busy || !slot.caption}>
-                {busy ? <Icons.loader className="animate-spin" /> : <Icons.pen />} Направи чернова
-              </Button>
+              <>
+                <Button size="sm" variant="secondary" onClick={() => setEditing(true)} disabled={busy}><Icons.pen /> Редактирай</Button>
+                <Button size="sm" onClick={draft} disabled={busy || !slot.caption}>
+                  {busy ? <Icons.loader className="animate-spin" /> : <Icons.pen />} Направи чернова
+                </Button>
+              </>
             )}
           </div>
         </div>

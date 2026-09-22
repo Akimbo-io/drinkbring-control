@@ -223,6 +223,24 @@ export type ProofreadResult = {
 export async function proofreadDoc(doc: BlogDoc): Promise<ProofreadResult> {
   const before = collectTextFields(doc);
   if (Object.keys(before).length === 0) return { doc, changed: 0, rejected: [] };
+  const r = await proofreadTextMap(before);
+  return {
+    doc: applyTextFields(doc, r.accepted),
+    changed: Object.keys(r.accepted).length,
+    rejected: r.rejected,
+    ...(r.error ? { error: r.error } : {}),
+  };
+}
+
+/**
+ * The proofreader over any `path → text` map (a doc's fields, or the text
+ * segments of an already-rendered article). Returns only the accepted
+ * changes; on a failed call `accepted` is empty and `error` says why.
+ */
+export async function proofreadTextMap(
+  before: TextMap,
+): Promise<{ accepted: TextMap; rejected: string[]; error?: string }> {
+  if (Object.keys(before).length === 0) return { accepted: {}, rejected: [] };
   try {
     const raw = await callClaude({
       system: PROOF_SYSTEM,
@@ -231,14 +249,9 @@ export async function proofreadDoc(doc: BlogDoc): Promise<ProofreadResult> {
       maxTokens: 16_000,
     });
     const after = extractJsonObject<Record<string, unknown>>(raw);
-    const { accepted, rejected } = acceptProofread(before, after);
-    return {
-      doc: applyTextFields(doc, accepted),
-      changed: Object.keys(accepted).length,
-      rejected,
-    };
+    return acceptProofread(before, after);
   } catch (e) {
-    return { doc, changed: 0, rejected: [], error: (e as Error).message };
+    return { accepted: {}, rejected: [], error: (e as Error).message };
   }
 }
 

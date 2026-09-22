@@ -15,17 +15,12 @@ test("parseMonth accepts YYYY-MM and YYYY-MM-DD, rejects junk", () => {
   assert.equal(plan.parseMonth(undefined), null);
 });
 
-test("monthSlots: a Monday photo and a Thursday video every week, 19:00 Sofia", () => {
+test("monthSlots follows Frina's template (details in _social-plan-template.test.mts)", () => {
   const slots = plan.monthSlots("2026-11-01");
-  const mondays = slots.filter((s) => s.kind === "photo").length;
-  const thursdays = slots.filter((s) => s.kind === "video").length;
-  assert.equal(mondays, 5);   // Nov 2026: 2, 9, 16, 23, 30
-  assert.equal(thursdays, 4); // 5, 12, 19, 26
-  for (const s of slots) {
-    const d = new Date(s.slot_at);
-    const local = d.toLocaleString("en-GB", { timeZone: "Europe/Sofia", hour12: false });
-    assert.ok(local.includes("19:00"), `${s.slot_at} -> ${local}`);
-  }
+  assert.equal(slots.filter((s) => s.template === "new_product").length, 7);
+  assert.equal(slots.filter((s) => s.template === "zodiac_gift").length, 6);
+  assert.equal(slots.filter((s) => s.template === "bundle_deal").length, 3);
+  assert.equal(slots.filter((s) => s.kind === "video").length, 1);
 });
 
 test("sofiaToIso respects summer and winter time", () => {
@@ -61,7 +56,7 @@ test("channelsForKind: videos go everywhere, photos to Facebook and Instagram", 
   assert.deepEqual(plan.channelsForKind("photo"), ["facebook", "instagram"]);
 });
 
-test("prompt lists every slot and every product once", () => {
+test("prompt: model slots only, new products fixed, deals and reposts left to code", () => {
   const seeds = plan.monthSlots("2026-11-01");
   const user = plan.planUserPrompt({
     month: "2026-11-01",
@@ -69,7 +64,16 @@ test("prompt lists every slot and every product once", () => {
     events: plan.seasonalEvents("2026-11-01"),
     products: [{ id: 1, name: "Тест 700 ml", category: "Уиски", price: 20, discount_price: null, stock_qty: 5, image: null }],
     edges: [{ name: "Тест 700 ml", ourPrice: 20, marketAvg: 22, rank: 1, shops: 5 }],
+    newest: [{ id: 1, name: "Тест 700 ml", category: "Уиски", price: 20, discount_price: null, stock_qty: 5, image: null }],
+    zodiac: { name: "Скорпион", notes: "торфено уиски" },
+    news: ["Нова дестилерия в Шотландия (VinePair)"],
   });
-  assert.ok(user.includes("9. понеделник") && user.includes("#1 | Тест 700 ml"));
-  assert.ok(user.includes("Черен петък"));
+  assert.ok(user.includes("НОВ ПРОДУКТ: #1 Тест 700 ml"));
+  assert.ok(user.includes("ПОДАРЪК ПО ЗОДИЯ СКОРПИОН за ЖЕНА"));
+  assert.ok(user.includes("Черен петък") && user.includes("Нова дестилерия"));
+  // the deals and the Sunday reposts are not asked of the model
+  assert.ok(!user.includes("Двойна оферта:") || !/^\d+\..*Двойна оферта/m.test(user));
+  const modelIdx = plan.modelSlotIndexes(seeds);
+  assert.equal(modelIdx.length, seeds.length - 3 - 2);
+  for (const i of modelIdx) assert.ok(user.includes(`${i + 1}. `), `slot ${i + 1} listed`);
 });
