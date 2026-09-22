@@ -1,10 +1,48 @@
-# CONTINUE HERE — DrinkBring session handoff (2026-07-30)
+# CONTINUE HERE — DrinkBring session handoff (2026-09-22)
 
 Cross-machine handoff so a fresh Claude session (e.g. on the MacBook) can continue
 seamlessly. The detailed per-session memory lives in the Windows Claude auto-memory
 (`~/.claude/projects/.../memory/`) which does NOT sync across machines — this file +
 the Obsidian vault note (`ObsidianVault/drinkbring/index.md`) are the transferable
 summary. Repo: `Akimbo-io/drinkbring-control` (gh: Timscore25).
+
+## 2026-09-22 — Frina's September asks (branch `frina-asks`, NOT pushed)
+
+Spec: `docs/superpowers/specs/2026-09-22-frina-asks-design.md`. API probe log:
+`docs/cloudcart.md` → "Probed 2026-09-22". Vault:
+`ObsidianVault/drinkbring/cloudcart-api-limits-photos-tags-search.md`.
+
+Done on the branch (typecheck, lint and 3 test suites green):
+- **Blog**: FAQ answers + snippet box keep inline bold (the raw `<strong>` on six live
+  articles came from `esc()`); `src/lib/blog-polish.ts` = proofread (Claude, delimited
+  text blocks, per-field acceptance gate) + glossary + Frina's dash rule (" - "), run on
+  generate/regenerate/revise and on demand (`proofreadPost`, POST `/api/blog/[id]/proofread`,
+  priced `blog.proofread`); placeholder detection covers "(Данни: …)"; leva prices warn.
+  Published posts are editable (SEO, „Пренапиши с AI", „Провери правописа") and synced to
+  the shop via `updateBlogPost` → `PATCH /posts/{id}` (`syncPublishedPost`, live-mode gated).
+- **One-off repair of the 6 live articles**: `npx tsx scripts/blog-repair-published.mts`
+  (dry run) / `--commit` / `--restore <backup>`. Backups in `.repair-backups/` (gitignored).
+  Frina's two wrong corrections were skipped on purpose („коригира", „придават" are correct);
+  the unfilled `[ДАННИ: година на основаване]` in post 3 became "1769 г." (Gordon's).
+- **Calendar**: `/social/plan` follows her template (`src/lib/social-plan-template.ts`,
+  pure; `slotTemplate(slot_at)` recovers a slot's role from its time, no new column).
+  Deals are operator-filled placeholders (PATCH `/api/social/plan/slot/[id]`); zodiac notes
+  in `app_settings.zodiac_notes` (PUT `/api/social/plan/zodiac`). ⚠️ **db/055 is not applied
+  in the live Supabase** (`content_plans` → 404): apply it before showing the page.
+- **Cigars**: cigar-sommelier prompt + in-store/18+ notice (`CIGAR_NOTICE_BG`), no delivery
+  CTA; cigar-aware blog; her sheets parse (`Downloads/DrinkBring_Cigars_30.xlsx`,
+  `налични пури.xlsx`). ⚠️ No „Пури" category in the shop (create in admin, set
+  `CLOUDCART_CIGAR_CATEGORY_ID`); the sheets carry no photos.
+- **approve-product** warns that the photo shows only after one Save in CloudCart admin.
+
+Measured facts that shape what is left:
+- Product photo after upload: only an admin Save makes the storefront use it; no API path
+  (n=40, four experiments). Frina's video (Downloads, 2026-09-21) shows exactly this.
+- Product tags: not in the v2 API at all. The storefront search (`?query=`, never `?q=`)
+  matches words in the long and short description, so a keywords line in the description is
+  the substitute — Frina/Tim to decide the wording; bulk write = separate approved run.
+
+Live changes made from this branch: see the table at the end of the spec.
 
 ## Current state (all shipped + live)
 
