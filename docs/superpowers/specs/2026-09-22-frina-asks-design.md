@@ -56,23 +56,28 @@ engagement guardrail (no client-facing writes without the operator) applies.
    rerender, sync, then re-read the shop copy and assert 0 escaped tags and 0 listed typos.
    `--dry-run` prints the diff summary first.
 
-## Round 2 — product photo
+## Round 2 — product photo (OUTCOME: no API fix exists)
 
-After `attachProductImages`, `approve-product` re-saves the product (`PATCH /products/{id}`
-with `image_id` = the first attached image). Verified first on one already-broken product
-(8614, Водка 9 Mile); if the storefront primary image then references the photo, the fix is
-in. If not, the fallback experiment is a PATCH of a no-op attribute (`active: "yes"`).
+Tried on the already-broken product 8614: PATCH `image_id` (422 read-only), no-op PATCH of
+`active` / `name` / variant `sku`, PATCH `/products/{id}/relationships/image` (204, no
+effect), a real change (`new` toggled and restored, `date_modified` bumped), PATCH
+`/images/{id}` (405). The storefront primary image stayed the logo every time. Only a save
+in CloudCart admin makes the photo render. `approve-product` now warns the reviewer; the
+permanent fix needs CloudCart support or admin-UI automation (admin login not in the repo).
 
 ## Round 3 — new work
 
 - **Calendar**: `monthSlots()` and the plan prompt follow Frina's template (see
-  `docs/social/content-plan.md` after the change). Slot `template` column (db/058) names the
-  slot type: `new_product`, `news`, `zodiac_gift`, `bundle_deal`, `cocktail`, `story_video`,
-  `repost`. Week 4 empty until Frina answers. Zodiac flavour notes live in `app_settings`
+  `docs/social/content-plan.md`). No new column: a slot's role (`new_product`, `news`,
+  `zodiac_gift`, `bundle_deal`, `cocktail`, `story_video`, `repost`) is recovered from its
+  time with `slotTemplate(slot_at)`. Week 4 empty until Frina answers. ⚠️ db/055 (the plan
+  tables) is not applied in the live Supabase. Zodiac flavour notes live in `app_settings`
   (`zodiac_notes`), editable, default generic until Aleksandra's list arrives.
-- **Cigars**: cherry-pick d848ed7 + 4a2df59, add the „информативно, покупка само в
-  магазина, 18+" note to the cigar copy persona, upload the 30-row sheet through the queue.
-- **Tags**: browser test whether the shop search reads descriptions. Decision after the test.
+- **Cigars**: the two cigar commits were ported by hand (main had moved), the in-store/18+
+  note is appended by code, her sheets parse. Upload blocked on: no „Пури" category in the
+  shop, no photos in the sheets.
+- **Tags**: DONE test — the storefront search (`?query=`) matches words in the long and short
+  description. Substitute = a keywords line in the description; wording is Frina's call.
 - **Medals / Collalto**: phase 2, not in this branch.
 
 ## Live-shop changes made from this branch (keep current)
