@@ -283,6 +283,25 @@ export async function POST(req: Request) {
       }
 
       const warns: string[] = [];
+      // Attach the generated slides as product photos BEFORE the price record:
+      // the shop locks in a product's main photo when its first variant is
+      // created (or when a draft is published). Measured 2026-09-22 with three
+      // throwaway products: photo→variant renders the photo, variant→photo
+      // renders the shop logo until someone saves the product in admin. Clean
+      // studio shot first, then scene, then brand. Fail-soft: partial image
+      // trouble is surfaced as a warn, never a failed create.
+      const images = Array.isArray(p.images)
+        ? p.images.filter((u): u is string => typeof u === "string" && u.length > 0)
+        : [];
+      if (images.length > 0) {
+        const att = await attachProductImages(result.productId, images);
+        if (att.attached < att.total) {
+          warns.push(
+            `снимки ${att.attached}/${att.total}${att.errors[0] ? ` (${att.errors[0]})` : ""}`,
+          );
+        }
+      }
+
       if (p.price != null || p.sku || p.quantity != null) {
         const variant = await createVariant({
           productId: result.productId,
@@ -304,29 +323,6 @@ export async function POST(req: Request) {
         }
       }
 
-      // Attach the generated slides as product photos — clean studio shot first
-      // so it becomes the main image, then scene, then brand. Fail-soft: partial
-      // image trouble is surfaced as a warn, never a failed create.
-      const images = Array.isArray(p.images)
-        ? p.images.filter((u): u is string => typeof u === "string" && u.length > 0)
-        : [];
-      if (images.length > 0) {
-        const att = await attachProductImages(result.productId, images);
-        if (att.attached < att.total) {
-          warns.push(
-            `снимки ${att.attached}/${att.total}${att.errors[0] ? ` (${att.errors[0]})` : ""}`,
-          );
-        }
-        // Measured 2026-09-22 on the 40 newest products: a product created
-        // through the API shows the shop's logo instead of its photo until
-        // someone opens it in CloudCart admin and saves it once. The API has
-        // no way to trigger that (image_id is read-only, relationship PATCH,
-        // no-op PATCH and a real PATCH all leave the storefront unchanged),
-        // so the reviewer is told instead of finding out from the site.
-        if (att.attached > 0) {
-          warns.push("снимката се показва в сайта след едно „Запази“ на продукта в администрацията на CloudCart");
-        }
-      }
 
       // Same-brand cross-links (the storefront „може да ви хареса" block) plus
       // the vendor the group belongs to. Both are FAIL-SOFT: the product already
