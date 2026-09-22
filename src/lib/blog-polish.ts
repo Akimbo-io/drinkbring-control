@@ -172,7 +172,13 @@ export function acceptProofread(
     const origCore = orig.trim();
     if (core === origCore) continue; // whitespace-only differences are not edits
     const slack = Math.max(20, Math.round(origCore.length * 0.35));
+    // A first letter that changes case is never a spelling fix: in rendered
+    // articles the first letter often lives in its own drop-cap <span>, so
+    // "етните" → "Етните" would show as "ЛЕтните" on the page.
+    const caseFlip =
+      core[0] !== origCore[0] && core[0]?.toLowerCase() === origCore[0]?.toLowerCase();
     const ok =
+      !caseFlip &&
       count(core, "<") === count(origCore, "<") &&
       count(core, ">") === count(origCore, ">") &&
       count(core, "&") === count(origCore, "&") &&

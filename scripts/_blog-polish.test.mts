@@ -123,3 +123,10 @@ test("acceptProofread keeps the original's surrounding whitespace and rejects en
   const r3 = polish.acceptProofread({ a: "  same text  " }, { a: "same text" });
   assert.deepEqual(r3, { accepted: {}, rejected: [] });
 });
+
+test("acceptProofread refuses a first-letter case flip (drop-cap continuation)", () => {
+  const r = polish.acceptProofread({ a: "етните коктейли не се раждат" }, { a: "Етните коктейли не се раждат" });
+  assert.deepEqual(r, { accepted: {}, rejected: ["a"] });
+  const r2 = polish.acceptProofread({ a: "Наредди резените" }, { a: "Нареди резените" });
+  assert.equal(r2.accepted.a, "Нареди резените");
+});
