@@ -77,7 +77,11 @@ in. If not, the fallback experiment is a PATCH of a no-op attribute (`active: "y
 
 ## Live-shop changes made from this branch (keep current)
 
-| When | What | Undo |
-|---|---|---|
-| (pending) | PATCH product 8614 `image_id` | none needed (sets the value it already has) |
-| (pending) | PATCH posts 9,12,15,18,21,22 content/seo | previous HTML kept in `blog_posts.body_html_before_repair` (script writes it) |
+| When (UTC) | What | Effect | Undo |
+|---|---|---|---|
+| 2026-09-22 11:4x | Product 8614 (Водка 9 Mile): PATCH `image_id` (refused 422), PATCH `active` and `name` with their current values, PATCH variant 10665 `sku` with its current value, PATCH `/relationships/image` (204) | none visible; storefront unchanged | nothing to undo |
+| 2026-09-22 11:51 | Product 8614: `new` toggled yes → restored to no within 5 s | the „Ново" badge could have flashed for 5 s | already restored (`new: "no"`, verified) |
+| 2026-09-22 11:5x | Product 8614: PATCH `/images/13647` → 405 | none | nothing to undo |
+| (pending) | PATCH posts 9, 12, 15, 18, 21, 22 (the six live articles): content, name, seo_title, seo_description | the repaired articles go live | `npx tsx scripts/blog-repair-published.mts --restore .repair-backups/blog-<id>-<stamp>.json` (restores Supabase + the shop's previous copy) |
+
+Not live: nothing was pushed to GitHub or Vercel; db/055 was not applied; no category was created.
