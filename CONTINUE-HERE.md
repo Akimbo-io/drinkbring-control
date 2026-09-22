@@ -33,11 +33,15 @@ Done on the branch (typecheck, lint and 3 test suites green):
   CTA; cigar-aware blog; her sheets parse (`Downloads/DrinkBring_Cigars_30.xlsx`,
   `налични пури.xlsx`). ⚠️ No „Пури" category in the shop (create in admin, set
   `CLOUDCART_CIGAR_CATEGORY_ID`); the sheets carry no photos.
-- **approve-product** warns that the photo shows only after one Save in CloudCart admin.
+- **approve-product** now attaches photos BEFORE creating the variant: that is what makes
+  the shop keep the main photo (measured with three throwaway products). Existing broken
+  products were fixed live with a `draft` yes→no flip.
 
 Measured facts that shape what is left:
-- Product photo after upload: only an admin Save makes the storefront use it; no API path
-  (n=40, four experiments). Frina's video (Downloads, 2026-09-21) shows exactly this.
+- Product photo after upload: the shop locks the main photo when the first variant is
+  created or a draft is published, so photos must be attached before the variant (fixed).
+  A `draft` yes→no flip repairs an existing product; the storefront page cache
+  (`x-cache: HIT`) can lag. Frina's video (Downloads, 2026-09-21) showed the symptom.
 - Product tags: not in the v2 API at all. The storefront search (`?query=`, never `?q=`)
   matches words in the long and short description, so a keywords line in the description is
   the substitute — Frina/Tim to decide the wording; bulk write = separate approved run.

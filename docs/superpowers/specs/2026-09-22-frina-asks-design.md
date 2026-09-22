@@ -56,14 +56,16 @@ engagement guardrail (no client-facing writes without the operator) applies.
    rerender, sync, then re-read the shop copy and assert 0 escaped tags and 0 listed typos.
    `--dry-run` prints the diff summary first.
 
-## Round 2 — product photo (OUTCOME: no API fix exists)
+## Round 2 — product photo (OUTCOME: fixed by ordering)
 
-Tried on the already-broken product 8614: PATCH `image_id` (422 read-only), no-op PATCH of
-`active` / `name` / variant `sku`, PATCH `/products/{id}/relationships/image` (204, no
-effect), a real change (`new` toggled and restored, `date_modified` bumped), PATCH
-`/images/{id}` (405). The storefront primary image stayed the logo every time. Only a save
-in CloudCart admin makes the photo render. `approve-product` now warns the reviewer; the
-permanent fix needs CloudCart support or admin-UI automation (admin login not in the repo).
+Field-level attempts on 8614 all failed (PATCH `image_id` 422 read-only; no-op and real
+PATCHes; relationship PATCH 204 no effect; `PATCH /images` 405). The decisive experiment was
+three throwaway hidden products: **photo → variant renders the photo; variant → photo (the
+old upload order) renders the logo; draft → variant → photo → publish renders the photo.**
+The shop locks in the main photo when the first variant is created or a draft is published.
+Fix: `approve-product` attaches the photos before creating the variant. Existing broken
+products: `PATCH draft:"yes"` then `"no"` (done live for 8614, 8617, 8613, 8610); the
+storefront's own page cache (`x-cache: HIT`) delays the visible change.
 
 ## Round 3 — new work
 
@@ -87,6 +89,8 @@ permanent fix needs CloudCart support or admin-UI automation (admin login not in
 | 2026-09-22 11:4x | Product 8614 (Водка 9 Mile): PATCH `image_id` (refused 422), PATCH `active` and `name` with their current values, PATCH variant 10665 `sku` with its current value, PATCH `/relationships/image` (204) | none visible; storefront unchanged | nothing to undo |
 | 2026-09-22 11:51 | Product 8614: `new` toggled yes → restored to no within 5 s | the „Ново" badge could have flashed for 5 s | already restored (`new: "no"`, verified) |
 | 2026-09-22 11:5x | Product 8614: PATCH `/images/13647` → 405 | none | nothing to undo |
+| 2026-09-22 12:5x | Three hidden throwaway products created (ТЕСТ снимка T1/T2/T3, category 502, price 1.00, qty 0) and deleted within a minute (204 ×3) | none; they were hidden and are gone | nothing to undo |
+| 2026-09-22 12:5x–13:0x | Products 8614, 8617, 8613, 8610: `draft` flipped yes → no within 1 s each | re-locks the main photo; each product was a draft for under a second | already back to `draft: "no"`, verified |
 | 2026-09-22 12:23–12:34 | PATCH posts 9, 12, 15, 18, 21, 22 (the six live articles): content, name, seo_title, seo_description | the repaired articles are live; shop copies re-read: 0 escaped tags, 0 listed typos, no placeholder, no leva, no long dashes | `npx tsx scripts/blog-repair-published.mts --restore .repair-backups/blog-<id>-2026-09-22T12-23-13-833Z.json` (restores Supabase + the shop's previous copy) |
 
 Not live: nothing was pushed to GitHub or Vercel; db/055 was not applied; no category was created.
