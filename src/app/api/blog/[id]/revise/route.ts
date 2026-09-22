@@ -5,12 +5,14 @@
  * the post changed („по-кратко", „добави абзац за сервиране", „по-топъл тон") and
  * the model revises the CURRENT article IN PLACE (same id/slug/cover) instead of
  * writing a brand-new one. Product cards stay honest (rebuilt from the catalog),
- * the cover is kept. Published posts are refused (their URL is live).
+ * the cover is kept. Published posts are allowed: the address never changes and
+ * the rewritten body is synced into the shop (live mode gated).
  *
  * Costs the same as a fresh generation — gated on credits before the Claude call.
  */
 import { NextResponse } from "next/server";
 import { reviseBlogPost } from "@/lib/blog-generate";
+import { syncPublishedPost } from "@/lib/blog-publish";
 import { getAuthUser, unauthorized } from "@/lib/auth";
 import { logActivity } from "@/lib/activity-log";
 import { canAfford, insufficientCredits, recordUsage } from "@/lib/credits";
@@ -78,8 +80,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       entityLabel: result.title ?? `статия ${postId}`,
       metadata: { revised: true, words: result.wordCount },
     });
-  } else if (result.error?.includes("публикувана")) {
-    return NextResponse.json(result, { status: 409 });
+    const sync = await syncPublishedPost(postId, { reason: "пренаписана с AI" });
+    return NextResponse.json({ ...result, sync }, { status: 200 });
   }
-  return NextResponse.json(result, { status: result.ok ? 200 : 500 });
+  return NextResponse.json(result, { status: 500 });
 }

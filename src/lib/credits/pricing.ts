@@ -33,6 +33,7 @@ export const CREDIT_VALUE_EUR = 0.01;
 export type MeteredAction =
   | "blog.generate"
   | "blog.image"
+  | "blog.proofread"
   | "video.generate"
   | "news.digest"
   | "social.image"
@@ -51,6 +52,7 @@ export type MeteredAction =
 export const RAW_USD: Record<MeteredAction, number> = {
   "blog.generate": 0.09, // measured median $0.079 (range $0.076-0.097, n=3), claude-sonnet-4-6
   "blog.image": 0.43, // 2× gpt-image-2 ($0.165/img verified) + ref input + extract
+  "blog.proofread": 0.05, // estimate: the article's prose in (~8k) and back out (~8k), claude-sonnet-4-6; measure after first runs
   "video.generate": 0.31, // storyboard ~$0.010 + 6× kie.ai GPT Image 2 2K @ $0.05 verified (TTS free)
   "news.digest": 0.03, // measured ~$0.030 (7.2k in / 0.5k out)
   "social.image": 0.03, // 1 kie.ai gpt4o-image (VERIFIED: 6 credits × $0.005)
@@ -124,6 +126,7 @@ export function formatEur(cents: number): string {
 export const ACTION_LABELS_BG: Record<string, string> = {
   "blog.generate": "Генериране на статия",
   "blog.image": "Изображения за статия",
+  "blog.proofread": "Правописна проверка на статия",
   "video.generate": "Видео клип",
   "news.digest": "Новинарски дайджест",
   "social.image": "Изображение за пост",

@@ -1,0 +1,269 @@
+/**
+ * Blog polish pass — what runs over a generated article's structured doc
+ * BEFORE it is rendered, and on demand over a stored doc („Провери правописа").
+ *
+ * Why it exists (Frina's review of the six live articles, 2026-09):
+ *   1. The model repeats the same Bulgarian slips (летно → лятно, наряжи →
+ *      нарежи, яйчени → яйчни, свинско врат → свински врат). Product copy has
+ *      had a proofreading pass since July (copy-polish.ts); the blog had none.
+ *   2. Her dash rule for the blog is space, short dash, space. The blog ran no
+ *      dash cleanup at all, and the product-copy rule (dash → comma) is not
+ *      what she asked for.
+ *   3. Prices in leva slipped through („до 50 лева“) — the shop is in euro.
+ *
+ * Three layers, applied in this order by `polishDoc`:
+ *   - `proofreadDoc`   one Claude call over the doc's prose fields (fail-soft:
+ *                      a field is applied only if it passes `acceptProofread`).
+ *   - glossary         the deterministic foreign-word swaps from copy-polish.
+ *   - dashes           `normalizeBlogDashes`, last so nothing reintroduces one.
+ *
+ * The structural parts of the doc (product ids, block order, slug, tags,
+ * category) are never touched: only the prose strings listed by
+ * `collectTextFields` go in and come back.
+ */
+import sanitizeHtmlLib from "sanitize-html";
+import { callClaude } from "@/lib/anthropic";
+import { fixBulgarianGlossary } from "@/lib/copy-polish";
+import { extractJsonObject } from "@/lib/json-repair";
+import type { BlogDoc } from "@/lib/blog-generate";
+
+const MODEL = "claude-sonnet-4-6";
+
+// ---------------------------------------------------------------------------
+// Deterministic helpers (unit-tested in scripts/_blog-polish.test.mts)
+// ---------------------------------------------------------------------------
+
+const H = "[^\\S\\r\\n]"; // horizontal whitespace only — never merges lines
+
+/**
+ * Frina's rule for the blog: „спейс, късо тире, спейс“. Em dash (—),
+ * horizontal bar (―) and the en dash (–) all become a spaced hyphen; a dash
+ * between two digits is a range and gets a bare hyphen (40-43%).
+ */
+export function normalizeBlogDashes(input: string | null | undefined): string {
+  if (!input) return "";
+  return input
+    .replace(new RegExp(`(\\d)${H}*[–—―]${H}*(\\d)`, "g"), "$1-$2")
+    .replace(new RegExp(`${H}*[—―]${H}*`, "g"), " - ")
+    .replace(new RegExp(`${H}*–${H}*`, "g"), " - ")
+    .replace(new RegExp(`${H}{2,}`, "g"), " ");
+}
+
+/** A price still written in leva („50 лева“, „30 лв.“, „45лв“). */
+export function levaMentions(text: string | null | undefined): number {
+  if (!text) return 0;
+  const re = /\d[\d\s.,]*\s*(?:лева|лв\.?)(?![\p{L}])/giu;
+  return (text.match(re) ?? []).length;
+}
+
+/**
+ * Inline-only HTML for the fields the model is allowed to bold inside
+ * (FAQ answers, the snippet box). Anything block-level or scripty is dropped,
+ * its text kept — so a `<strong>` renders as bold instead of as raw code.
+ */
+export function inlineHtml(input: string | null | undefined): string {
+  if (!input) return "";
+  return sanitizeHtmlLib(input, {
+    allowedTags: ["strong", "b", "em", "i", "a", "br"],
+    allowedAttributes: { a: ["href", "title", "target", "rel"] },
+    allowedSchemes: ["http", "https", "mailto", "tel"],
+    allowProtocolRelative: false,
+    nonTextTags: ["style", "script", "textarea", "option", "noscript"],
+  }).trim();
+}
+
+/** Plain text for headings and card fields: every tag gone, words kept. */
+export function stripTags(input: string | null | undefined): string {
+  if (!input) return "";
+  return input.replace(/<[^>]+>/g, "").replace(/[ \t]{2,}/g, " ").trim();
+}
+
+// ---------------------------------------------------------------------------
+// Doc ⇄ flat text map
+// ---------------------------------------------------------------------------
+
+type TextMap = Record<string, string>;
+
+/** Every prose field of a doc as `path → text` (only non-empty strings). */
+export function collectTextFields(doc: BlogDoc): TextMap {
+  const out: TextMap = {};
+  const put = (path: string, v: unknown) => {
+    if (typeof v === "string" && v.trim()) out[path] = v;
+  };
+  put("title", doc.title);
+  put("meta_title", doc.meta_title);
+  put("meta_description", doc.meta_description);
+  put("snippet_answer", doc.snippet_answer);
+  put("intro_html", doc.intro_html);
+  put("closing_html", doc.closing_html);
+  (doc.blocks ?? []).forEach((b, i) => {
+    if (b.type === "section") {
+      put(`blocks.${i}.heading`, b.heading);
+      put(`blocks.${i}.html`, b.html);
+    } else if (b.type === "product") {
+      put(`blocks.${i}.best_for`, b.best_for);
+      put(`blocks.${i}.intro_html`, b.intro_html);
+    } else if (b.type === "recipe") {
+      put(`blocks.${i}.name`, b.name);
+      put(`blocks.${i}.ingredients`, b.ingredients);
+      put(`blocks.${i}.glass`, b.glass);
+      (b.steps ?? []).forEach((s, j) => put(`blocks.${i}.steps.${j}`, s));
+    }
+  });
+  (doc.faq ?? []).forEach((qa, i) => {
+    put(`faq.${i}.q`, qa.q);
+    put(`faq.${i}.a`, qa.a);
+  });
+  return out;
+}
+
+/** A deep copy of `doc` with the given `path → text` values written back. */
+export function applyTextFields(doc: BlogDoc, fields: TextMap): BlogDoc {
+  const copy = JSON.parse(JSON.stringify(doc)) as BlogDoc;
+  for (const [path, value] of Object.entries(fields)) {
+    const parts = path.split(".");
+    let cur: unknown = copy;
+    for (let i = 0; i < parts.length - 1; i++) {
+      if (cur === null || typeof cur !== "object") {
+        cur = null;
+        break;
+      }
+      cur = (cur as Record<string, unknown>)[parts[i]];
+    }
+    if (cur && typeof cur === "object") {
+      (cur as Record<string, unknown>)[parts[parts.length - 1]] = value;
+    }
+  }
+  return copy;
+}
+
+/** Apply `fn` to every prose field. */
+function mapTextFields(doc: BlogDoc, fn: (s: string) => string): BlogDoc {
+  const fields = collectTextFields(doc);
+  const next: TextMap = {};
+  for (const [k, v] of Object.entries(fields)) next[k] = fn(v);
+  return applyTextFields(doc, next);
+}
+
+// ---------------------------------------------------------------------------
+// Proofread (Claude) with a strict acceptance gate
+// ---------------------------------------------------------------------------
+
+const PLACEHOLDER_TOKEN_RE = /[\[(]\s*данни\s*:[^\])]*[\])]/giu;
+
+/**
+ * Which proofread fields are safe to apply. A field is accepted only when the
+ * reply is a string, keeps exactly the same `<` / `>` counts (no tag added or
+ * lost), keeps every [ДАННИ: …] token verbatim, and stays within ±35 % of the
+ * original length (or ±20 chars for short fields). Everything else is rejected
+ * and the original text stays.
+ */
+export function acceptProofread(
+  before: TextMap,
+  after: Record<string, unknown>,
+): { accepted: TextMap; rejected: string[] } {
+  const accepted: TextMap = {};
+  const rejected: string[] = [];
+  for (const [path, orig] of Object.entries(before)) {
+    const v = after[path];
+    if (typeof v !== "string" || !v.trim()) continue; // missing → keep original silently
+    if (v === orig) continue;
+    const lt = (s: string) => (s.match(/</g) ?? []).length;
+    const gt = (s: string) => (s.match(/>/g) ?? []).length;
+    const tokens = (s: string) => (s.match(PLACEHOLDER_TOKEN_RE) ?? []).sort().join("|");
+    const slack = Math.max(20, Math.round(orig.length * 0.35));
+    const ok =
+      lt(v) === lt(orig) &&
+      gt(v) === gt(orig) &&
+      tokens(v) === tokens(orig) &&
+      Math.abs(v.length - orig.length) <= slack;
+    if (ok) accepted[path] = v;
+    else rejected.push(path);
+  }
+  return { accepted, rejected };
+}
+
+const PROOF_SYSTEM = `Ти си коректор на български език за блога на онлайн магазин за алкохол, вино и шоколад.
+Получаваш JSON обект: ключ → текст (част от статия, понякога с HTML тагове). Поправяш САМО езиковите грешки във всеки текст и връщаш JSON със СЪЩИТЕ ключове и поправените стойности.
+
+ПОПРАВИ:
+- правописни и печатни грешки (напр. „летно парти“ → „лятно парти“, „наряжи“ → „нарежи“, „яйчени“ → „яйчни“, „свинско врат“ → „свински врат“, „пресаляват“ → „пресоляват“, „изключително напитка“ → „изключителна напитка“, „джинджифилово бира“ → „джинджифилова бира“)
+- граматика и съгласуване по род, число и член
+- чуждици и калки от руски или английски, заменени с книжовната българска дума („рум“ → „ром“, „виски“ → „уиски“)
+- пунктуация и двойни интервали
+
+НЕ ПРАВИ:
+- не пренаписвай изречения, които са правилни
+- не променяй факти: числа, години, проценти, цени, имена на продукти, марки и линкове
+- не сменяй тона, стила или дължината
+- не махай, не добавяй и не променяй HTML тагове и атрибути (<p>, <strong>, <a href="…">, <ul>, <li> остават точно както са)
+- не махай и не добавяй абзаци или изречения
+- не пипай текст в скоби от вида [ДАННИ: …] — той остава дословно
+- не превеждай латински имена на продукти и марки
+
+Правопис по официалния правописен речник на БАН: „коригирам“ (не „корегирам“), „придавам аромат“ (не „предавам“).
+Ако в даден текст няма грешки, върни го непроменен.
+Върни САМО валиден JSON без markdown ограждане. Вътре в стойностите използвай само български кавички „…“ и никога гол знак ".`;
+
+export type ProofreadResult = {
+  doc: BlogDoc;
+  /** Prose fields the proofreader changed and the gate accepted. */
+  changed: number;
+  /** Fields the proofreader changed but the gate refused (kept original). */
+  rejected: string[];
+  /** Set when the call failed outright — the doc is returned unchanged. */
+  error?: string;
+};
+
+/**
+ * One Claude call over the doc's prose. Fail-soft: any failure (network,
+ * malformed JSON) returns the doc unchanged with `error` set; individual
+ * fields that fail the acceptance gate keep their original text.
+ */
+export async function proofreadDoc(doc: BlogDoc): Promise<ProofreadResult> {
+  const before = collectTextFields(doc);
+  if (Object.keys(before).length === 0) return { doc, changed: 0, rejected: [] };
+  try {
+    const raw = await callClaude({
+      system: PROOF_SYSTEM,
+      user: JSON.stringify(before, null, 1),
+      model: MODEL,
+      maxTokens: 16_000,
+    });
+    const after = extractJsonObject<Record<string, unknown>>(raw);
+    const { accepted, rejected } = acceptProofread(before, after);
+    return {
+      doc: applyTextFields(doc, accepted),
+      changed: Object.keys(accepted).length,
+      rejected,
+    };
+  } catch (e) {
+    return { doc, changed: 0, rejected: [], error: (e as Error).message };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The pass
+// ---------------------------------------------------------------------------
+
+export type PolishResult = { doc: BlogDoc; notes: string[] };
+
+/**
+ * Proofread (optional) → glossary → dashes. `notes` are Bulgarian one-liners
+ * for the article's warnings list when something did not fully work.
+ */
+export async function polishDoc(
+  doc: BlogDoc,
+  opts: { proofread?: boolean } = {},
+): Promise<PolishResult> {
+  const notes: string[] = [];
+  let next = doc;
+  if (opts.proofread !== false) {
+    const pr = await proofreadDoc(next);
+    next = pr.doc;
+    if (pr.error) notes.push(`правописната проверка не мина (${pr.error.slice(0, 80)})`);
+    if (pr.rejected.length) notes.push(`правопис: ${pr.rejected.length} полета оставени без промяна (несигурна поправка)`);
+  }
+  next = mapTextFields(next, (s) => normalizeBlogDashes(fixBulgarianGlossary(s)));
+  return { doc: next, notes };
+}

@@ -18,10 +18,11 @@
  * (fail-soft), marks the row published, and logs a blog.publish activity event
  * (mode "на живо"; metadata.autonomous flags the unattended path).
  */
-import { createBlogPost } from "@/lib/cloudcart";
+import { createBlogPost, updateBlogPost } from "@/lib/cloudcart";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { logActivity } from "@/lib/activity-log";
 import { isLiveMode } from "@/lib/app-settings";
+import { hasPlaceholder } from "@/lib/blog";
 
 export type PublishPlan = {
   post_id: number;
@@ -101,7 +102,7 @@ export async function publishBlogPost(
   }
   // The same gate the UI shows, enforced on the CURRENT stored body: a draft
   // with an unfilled [ДАННИ: …] placeholder never reaches the shop (or a dry run).
-  if (post.body_html.includes("[ДАННИ:")) {
+  if (hasPlaceholder(post.body_html)) {
     return {
       ok: false,
       error:
@@ -222,4 +223,83 @@ export async function publishBlogPost(
   });
 
   return { ok: true, dry_run: false, cloudcart_post_id: ccPostId, plan, status: 200 };
+}
+
+// ---------------------------------------------------------------------------
+// Sync an already-published post's edits into the shop
+// ---------------------------------------------------------------------------
+
+export type SyncResult =
+  | { ok: true; synced: true; cloudcart_post_id: number }
+  | { ok: true; synced: false; reason: string }
+  | { ok: false; error: string; status: number };
+
+/**
+ * Push the CURRENT stored title / SEO / body of a published post into its
+ * CloudCart article. Called after any edit of a published row (inline save,
+ * „Пренапиши с AI", „Провери правописа"). Same master switch as publish: with
+ * live mode off it reports `synced: false` and writes nothing. The article's
+ * address (url_handle) is never sent — a live URL must not move.
+ *
+ * Fail-soft for the caller: the dashboard row is already updated; a failed
+ * sync is reported (and logged) so the operator can retry, never thrown.
+ */
+export async function syncPublishedPost(
+  postId: number,
+  opts: { reason?: string } = {},
+): Promise<SyncResult> {
+  const sb = getSupabaseAdminClient();
+  if (!sb) return { ok: false, error: "needs SUPABASE_SERVICE_ROLE_KEY configured", status: 503 };
+
+  const { data, error } = await sb
+    .from("blog_posts")
+    .select("id, title, meta_title, meta_description, body_html, status, cloudcart_post_id")
+    .eq("id", postId)
+    .maybeSingle();
+  if (error || !data) {
+    return { ok: false, error: error?.message ?? "статията не е намерена", status: 404 };
+  }
+  const post = data as Pick<
+    PostRow,
+    "id" | "title" | "meta_title" | "meta_description" | "body_html" | "status" | "cloudcart_post_id"
+  >;
+  if (post.status !== "published" || !post.cloudcart_post_id) {
+    return { ok: true, synced: false, reason: "не е публикувана" };
+  }
+  if (!(await isLiveMode())) {
+    return { ok: true, synced: false, reason: "тренировъчен режим (live_mode off)" };
+  }
+  if (hasPlaceholder(post.body_html)) {
+    return { ok: false, error: "Статията съдържа непопълнено поле [ДАННИ] — не се изпраща в магазина.", status: 422 };
+  }
+
+  try {
+    const res = await updateBlogPost(post.cloudcart_post_id, {
+      name: post.title,
+      seo_title: post.meta_title ?? post.title,
+      seo_description: post.meta_description ?? "",
+      content: post.body_html,
+    });
+    if (res.status >= 300) {
+      const detail =
+        (res.body as { errors?: Array<{ detail?: string; title?: string }> })?.errors?.[0]?.detail ??
+        (res.body as { errors?: Array<{ detail?: string; title?: string }> })?.errors?.[0]?.title ??
+        "";
+      return { ok: false, error: `CloudCart отговори ${res.status}${detail ? `: ${detail}` : ""}`, status: 502 };
+    }
+  } catch (e) {
+    return { ok: false, error: (e as Error).message, status: 502 };
+  }
+
+  await logActivity({
+    action: "blog.update",
+    entityType: "blog_post",
+    entityId: post.id,
+    entityLabel: post.title,
+    mode: "на живо",
+    status: "updated",
+    summary: opts.reason ? `Обновена в магазина: ${opts.reason}` : "Обновена в магазина",
+    metadata: { cloudcart_post_id: post.cloudcart_post_id, bytes: post.body_html.length },
+  });
+  return { ok: true, synced: true, cloudcart_post_id: post.cloudcart_post_id };
 }

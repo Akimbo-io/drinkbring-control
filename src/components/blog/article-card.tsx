@@ -35,6 +35,17 @@ import {
 } from "@/lib/blog-standard";
 import type { BlogPostRow } from "@/lib/blog";
 
+/** What the server says about pushing an edit into the shop (published posts). */
+type SyncInfo = { ok: boolean; synced?: boolean; reason?: string; error?: string };
+
+/** One sentence for the operator: did the edit reach the shop? */
+function syncNote(sync: SyncInfo | null | undefined, base: string): string {
+  if (!sync) return base;
+  if (sync.ok && sync.synced) return `${base} Обновена и в магазина.`;
+  if (sync.ok) return `${base} Магазинът не е обновен (${sync.reason ?? "тренировъчен режим"}).`;
+  return `${base} Магазинът не се обнови: ${sync.error ?? "грешка"}.`;
+}
+
 const STATUS_META: Record<BlogPostRow["status"], { label: string; tone: "neutral" | "warning" | "success" }> = {
   draft: { label: "чернова", tone: "neutral" },
   in_review: { label: "за преглед", tone: "warning" },
@@ -240,10 +251,13 @@ export function ArticleCard({
 
   const status = STATUS_META[post.status];
   const warnings = post.warnings ?? [];
-  const editable = post.status !== "published";
-  // Unfilled "[ДАННИ: …]" placeholder = the draft is incomplete; publishing
-  // is blocked entirely until it is filled in via the fill-in forms below.
-  const hasUnfilledPlaceholder = post.body_html.includes("[ДАННИ:");
+  // Published posts are editable since 2026-09: SEO fields, „Пренапиши с AI"
+  // and „Провери правописа" all sync into the shop. Only the brief/regenerate
+  // path stays draft-only (it swaps products and the cover).
+  const isPublished = post.status === "published";
+  // Unfilled "[ДАННИ: …]" / "(Данни: …)" placeholder = the draft is incomplete;
+  // publishing is blocked entirely until it is filled in via the forms below.
+  const hasUnfilledPlaceholder = /[\[(]\s*данни\s*:/iu.test(post.body_html);
 
   // Unique unfilled tokens in the CURRENT draft → one mini-form each.
   const danniTokens = React.useMemo(() => {
@@ -318,7 +332,7 @@ export function ArticleCard({
   const afterSave = (data: Record<string, unknown>, fallbackBody: string) => {
     const saved = data.post as { body_html?: unknown } | undefined;
     setBodyDraft(typeof saved?.body_html === "string" ? saved.body_html : fallbackBody);
-    setNotice("Запазено.");
+    setNotice(syncNote(data.sync as SyncInfo | null | undefined, "Запазено."));
     router.refresh();
   };
 
@@ -428,16 +442,51 @@ export function ArticleCard({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ instructions }),
       });
-      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        sync?: SyncInfo | null;
+      };
       if (!res.ok || !data.ok) {
         throw new Error(data.error ?? "Пренаписването не мина. Опитай пак след малко.");
       }
       setRewrite("");
       router.refresh();
-      toast.success("Готово — статията е пренаписана по указанията.", { id: tid });
+      toast.success(syncNote(data.sync, "Готово, статията е пренаписана по указанията."), { id: tid });
     } catch (e) {
       toast.error(
         humanizeError((e as Error).message, "Пренаписването не мина. Опитай пак след малко."),
+        { id: tid },
+      );
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  /** „Провери правописа" — proofread + dash rule over the stored article, in
+   *  place. Same toast pattern as revise; the server syncs a published post. */
+  const proofread = async () => {
+    if (busy) return;
+    setBusy("proofread");
+    setError(null);
+    setNotice(null);
+    const tid = toast.loading("Проверявам правописа… (около минута)");
+    try {
+      const res = await fetch(`/api/blog/${post.id}/proofread`, { method: "POST" });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        changed?: number;
+        sync?: SyncInfo | null;
+      };
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error ?? "Проверката не мина. Опитай пак след малко.");
+      }
+      router.refresh();
+      toast.success(syncNote(data.sync, `Готово, поправени ${data.changed ?? 0} места.`), { id: tid });
+    } catch (e) {
+      toast.error(
+        humanizeError((e as Error).message, "Проверката не мина. Опитай пак след малко."),
         { id: tid },
       );
     } finally {
@@ -659,9 +708,10 @@ export function ArticleCard({
                   so they sit as two columns whenever the rail is wide enough and
                   both stay visible without scrolling; they stack on narrow/mobile). */}
               <div className="@container w-full shrink-0 border-b border-line bg-ink p-4 lg:w-[56%] lg:max-w-[680px] lg:overflow-y-auto lg:border-b-0 lg:border-r">
-                {editable ? (
-                  <div className="grid grid-cols-1 gap-4 @xl:grid-cols-2">
-                    {/* Бриф card — the regeneration inputs */}
+                <div className="grid grid-cols-1 gap-4 @xl:grid-cols-2">
+                    {/* Бриф card — the regeneration inputs (drafts only: it swaps
+                        products and the cover, which a live article must not) */}
+                    {!isPublished ? (
                     <section className="space-y-3 self-start rounded-xl border border-line bg-surface p-4 shadow-[0_1px_2px_rgba(40,30,20,0.04)]">
                       <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-brass">
                         Бриф
@@ -769,6 +819,21 @@ export function ArticleCard({
                           : "Промени нещо в брифа, за да отключиш регенерирането."}
                       </p>
                     </section>
+                    ) : (
+                    <section className="space-y-2 self-start rounded-xl border border-line bg-surface p-4 text-[11px]">
+                      <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-brass">
+                        В магазина
+                      </p>
+                      <Field label="Уеб адрес" value={post.slug} />
+                      {post.cloudcart_post_id ? (
+                        <Field label="Статия в CloudCart" value={`№${post.cloudcart_post_id}`} />
+                      ) : null}
+                      <p className="pt-1 leading-relaxed text-cream-faint">
+                        Статията е публикувана. Всяка промяна тук (SEO, пренаписване, правопис)
+                        се изпраща и в магазина; адресът ѝ не се променя.
+                      </p>
+                    </section>
+                    )}
 
                     {/* SEO card — instant save, no regeneration */}
                     <section className="space-y-3 self-start rounded-xl border border-line bg-surface p-4 shadow-[0_1px_2px_rgba(40,30,20,0.04)]">
@@ -847,21 +912,6 @@ export function ArticleCard({
                       </Button>
                     </section>
                   </div>
-                ) : (
-                  <section className="space-y-2 rounded-xl border border-line bg-surface p-4 text-[11px]">
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-brass">
-                      Детайли
-                    </p>
-                    <Field label="Уеб адрес" value={post.slug} />
-                    <Field label="Категория" value={post.category ?? "—"} />
-                    <Field label="SEO заглавие" value={post.meta_title ?? "—"} />
-                    <Field label="SEO описание" value={post.meta_description ?? "—"} />
-                    <Field label="Тагове" value={(post.tags ?? []).join(", ") || "—"} />
-                    {post.cloudcart_post_id ? (
-                      <Field label="Статия в CloudCart" value={`№${post.cloudcart_post_id}`} />
-                    ) : null}
-                  </section>
-                )}
               </div>
 
               {/* RIGHT — review state, preview, advanced HTML */}
@@ -884,7 +934,7 @@ export function ArticleCard({
                   </div>
                 )}
 
-                {editable && danniTokens.length > 0 ? (
+                {danniTokens.length > 0 ? (
                   <div className="space-y-3 rounded-md border border-warning/40 bg-warning/5 p-3">
                     <p className="text-[11px] leading-relaxed text-cream">
                       Непопълнени данни в текста ({danniTokens.length}). Агентът не измисля
@@ -912,7 +962,6 @@ export function ArticleCard({
                     plain words how to change the post; it rewrites the article in
                     place (keeping the cover + product cards). Replaces the old raw
                     HTML editor — the operator never touches markup. */}
-                {editable ? (
                   <section className="rounded-xl border border-brass/35 bg-brass/[0.06] p-4">
                     <div className="mb-1.5 flex items-center gap-2">
                       <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-brass/15 text-brass">
@@ -968,8 +1017,21 @@ export function ArticleCard({
                       Запазва заглавното изображение и продуктите, освен ако не поискаш друго
                       (1–3 мин, нов разход).
                     </p>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={proofread}
+                      disabled={!!busy}
+                      className="mt-3 w-full"
+                    >
+                      {busy === "proofread" ? <Icons.loader className="animate-spin" /> : <Icons.check />}
+                      Провери правописа
+                    </Button>
+                    <p className="mt-1.5 text-[10px] leading-relaxed text-cream-faint">
+                      Поправя правописни грешки и тиретата, без да променя съдържанието
+                      {isPublished ? "; поправката отива и в магазина" : ""} (около минута, малък разход).
+                    </p>
                   </section>
-                ) : null}
 
                 {notice ? (
                   <div

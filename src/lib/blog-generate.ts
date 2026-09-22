@@ -19,6 +19,9 @@
  *   - hero images come from kie.ai (same engine as /social) in a second step
  */
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
+import { hasPlaceholder } from "@/lib/blog";
+import { extractJsonObject } from "@/lib/json-repair";
+import { collectTextFields, inlineHtml, levaMentions, polishDoc, stripTags } from "@/lib/blog-polish";
 import {
   BANNED_PHRASES,
   POST_TYPES,
@@ -179,81 +182,9 @@ export async function shortlist(typeGroups: string[]): Promise<ShortlistProduct[
 /** Hit max_tokens — a retry at the same cap would truncate again. */
 class TruncatedError extends Error {}
 
-/**
- * Models writing long HTML-in-JSON occasionally emit, INSIDE string values:
- *   - literal control chars (raw newlines/tabs) — legal between tokens,
- *     fatal inside strings;
- *   - unescaped ASCII quotes (closing a Bulgarian „…“ pair with " instead
- *     of “) — terminates the string early.
- * Walk the text tracking in-string state. A '"' inside a string only counts
- * as the terminator when the next non-whitespace char is structural
- * (, : } ] or end-of-text) — otherwise it must be content, so escape it.
- */
-function repairJsonStrings(s: string): string {
-  let out = "";
-  let inString = false;
-  let escaped = false;
-  const chars = [...s];
-  for (let i = 0; i < chars.length; i++) {
-    const ch = chars[i];
-    if (inString) {
-      if (escaped) {
-        out += ch;
-        escaped = false;
-        continue;
-      }
-      if (ch === "\\") {
-        out += ch;
-        escaped = true;
-        continue;
-      }
-      if (ch === '"') {
-        let j = i + 1;
-        while (j < chars.length && /\s/.test(chars[j])) j++;
-        const next = j < chars.length ? chars[j] : "";
-        if (next === "" || next === "," || next === ":" || next === "}" || next === "]") {
-          inString = false;
-          out += ch;
-        } else {
-          out += '\\"'; // content quote, not a terminator
-        }
-        continue;
-      }
-      const code = ch.charCodeAt(0);
-      if (code < 0x20) {
-        out += ch === "\n" ? "\\n" : ch === "\t" ? "\\t" : ch === "\r" ? "" : " ";
-        continue;
-      }
-      out += ch;
-    } else {
-      if (ch === '"') inString = true;
-      out += ch;
-    }
-  }
-  return out;
-}
-
+/** The first {...} in the reply, repaired for the known string faults (json-repair.ts). */
 function extractJson(text: string): BlogDoc {
-  const start = text.indexOf("{");
-  const end = text.lastIndexOf("}");
-  if (start < 0 || end <= start) {
-    throw new Error(`model response has no JSON object: ${text.slice(0, 160)}`);
-  }
-  const slice = text.slice(start, end + 1);
-  let parsed: BlogDoc;
-  try {
-    parsed = JSON.parse(slice) as BlogDoc;
-  } catch {
-    try {
-      parsed = JSON.parse(repairJsonStrings(slice)) as BlogDoc;
-    } catch (e2) {
-      // Show WHERE it breaks, not just that it broke.
-      const m = /position (\d+)/.exec((e2 as Error).message);
-      const pos = m ? Number(m[1]) : -1;
-      const ctx = pos >= 0 ? slice.slice(Math.max(0, pos - 80), pos + 80) : slice.slice(0, 160);
-      throw new Error(`model response is not JSON (${(e2 as Error).message.slice(0, 80)}): …${ctx}…`);
-    }
-  }
+  const parsed = extractJsonObject<BlogDoc>(text);
   if (typeof parsed.title !== "string" || !Array.isArray(parsed.blocks)) {
     throw new Error("model JSON missing title/blocks");
   }
@@ -638,9 +569,12 @@ export function renderArticle(
     );
   }
   parts.push("  " + styleProse(styleIntro((doc.intro_html ?? "").trim())));
+  // The snippet box and the FAQ answers are prose the model may bold inside:
+  // inline tags pass through (sanitised), everything else is text. Escaping
+  // them wholesale is what put literal „<strong>“ on six live articles.
   if (doc.snippet_answer) {
     parts.push(
-      `  <p style="background:${LIGHT_BG};border-left:3px solid ${ACCENT};padding:14px 18px;border-radius:0 8px 8px 0;">${esc(doc.snippet_answer)}</p>`,
+      `  <p style="background:${LIGHT_BG};border-left:3px solid ${ACCENT};padding:14px 18px;border-radius:0 8px 8px 0;">${inlineHtml(doc.snippet_answer)}</p>`,
     );
   }
 
@@ -660,7 +594,14 @@ export function renderArticle(
       if (b.heading) parts.push(h2(b.heading, headingId(b.heading)));
       parts.push("  " + styleProse((b.html ?? "").trim()));
     } else if (b.type === "recipe") {
-      parts.push(recipeCard(b.name ?? "", b.ingredients ?? "", b.glass ?? "", b.steps ?? []));
+      parts.push(
+        recipeCard(
+          stripTags(b.name),
+          stripTags(b.ingredients),
+          stripTags(b.glass),
+          (b.steps ?? []).map((s) => stripTags(s)),
+        ),
+      );
     } else if (b.type === "product") {
       const p = productsById.get(Number(b.id));
       if (!p) {
@@ -668,7 +609,7 @@ export function renderArticle(
         continue;
       }
       if (b.intro_html) parts.push("  " + styleProse(b.intro_html.trim()));
-      parts.push(productCard(p, b.best_for ?? "", productsUsed + 1));
+      parts.push(productCard(p, stripTags(b.best_for), productsUsed + 1));
       productsUsed++;
     }
   }
@@ -677,8 +618,8 @@ export function renderArticle(
   if (faq.length > 0) {
     parts.push("", h2("Често задавани въпроси", headingId("Често задавани въпроси")));
     for (const qa of faq) {
-      parts.push(`  <h3 style="font-family:${SERIF};font-size:20px;font-weight:700;color:#1a1a1a;margin:26px 0 8px;">${esc(qa.q ?? "")}</h3>`);
-      parts.push("  " + styleProse(`<p>${esc(qa.a ?? "")}</p>`));
+      parts.push(`  <h3 style="font-family:${SERIF};font-size:20px;font-weight:700;color:#1a1a1a;margin:26px 0 8px;">${esc(stripTags(qa.q))}</h3>`);
+      parts.push("  " + styleProse(`<p>${inlineHtml(qa.a)}</p>`));
     }
   }
   parts.push("", trustBlock());
@@ -708,9 +649,14 @@ export function renderArticle(
   for (const bad of BANNED_PHRASES) {
     if (low.includes(bad)) warnings.push(`забранена фраза: „${bad}“`);
   }
-  if (html.includes("[ДАННИ:")) {
+  if (hasPlaceholder(html)) {
     warnings.push("остана [ДАННИ: …] placeholder — попълни с реално число преди публикуване");
   }
+  // The shop sells in euro; a price the model wrote in leva is a fact error.
+  // Checked on the doc's prose only — the product cards legitimately show the
+  // statutory dual price in лв.
+  const leva = levaMentions(Object.values(collectTextFields(doc)).join("\n"));
+  if (leva > 0) warnings.push(`цена в лева (${leva}): магазинът е в евро, пиши „евро“ или „€“`);
   const mt = doc.meta_title ?? "";
   if (mt.length > 60) warnings.push(`SEO заглавието е ${mt.length} знака (макс 60)`);
   const md = doc.meta_description ?? "";
@@ -764,6 +710,8 @@ export async function generateBlogPost(brief: BlogBrief): Promise<GenerateResult
       console.warn("blog generate: first attempt failed, retrying:", (e as Error).message);
       doc = await callClaude(system, user);
     }
+    const polished = await polishDoc(doc);
+    doc = polished.doc;
 
     const slug = await uniqueSlug(slugify(doc.slug || doc.title));
     doc.slug = slug;
@@ -774,6 +722,7 @@ export async function generateBlogPost(brief: BlogBrief): Promise<GenerateResult
       author: brief.author ?? "DrinkBring",
       postType: brief.type,
     });
+    warnings.push(...polished.notes);
 
     const sb = getSupabaseAdminClient();
     if (!sb) return { ok: false, ...empty, error: "needs SUPABASE_SERVICE_ROLE_KEY configured" };
@@ -896,6 +845,84 @@ export async function rerenderPost(
   return { ok: true, warnings };
 }
 
+export type ProofreadPostResult = {
+  ok: boolean;
+  id: number;
+  title?: string;
+  slug?: string;
+  /** Prose fields the proofreader changed. */
+  changed: number;
+  warnings: string[];
+  error?: string;
+};
+
+/**
+ * „Провери правописа" — run the polish pass (proofread + glossary + dashes)
+ * over a STORED doc and re-render the body in place. Works on drafts and on
+ * published posts alike: id, slug, cover and product ids never change. The
+ * route that calls this syncs a published post's new body into the shop.
+ */
+export async function proofreadPost(postId: number): Promise<ProofreadPostResult> {
+  const sb = getSupabaseAdminClient();
+  if (!sb) return { ok: false, id: postId, changed: 0, warnings: [], error: "needs SUPABASE_SERVICE_ROLE_KEY configured" };
+
+  const { data, error } = await sb
+    .from("blog_posts")
+    .select("id, slug, doc, cluster, author, post_type, cover_image_url, created_at")
+    .eq("id", postId)
+    .maybeSingle();
+  if (error || !data) {
+    return { ok: false, id: postId, changed: 0, warnings: [], error: error?.message ?? "статията не е намерена" };
+  }
+  const row = data as {
+    slug: string;
+    doc: BlogDoc | null;
+    cluster: string | null;
+    author: string;
+    post_type: string;
+    cover_image_url: string | null;
+    created_at: string;
+  };
+  if (!row.doc || !Array.isArray(row.doc.blocks)) {
+    return { ok: false, id: postId, changed: 0, warnings: [], error: "липсва запазена структура на статията — регенерирай я първо" };
+  }
+
+  const before = collectTextFields(row.doc);
+  const polished = await polishDoc(row.doc);
+  const doc = polished.doc;
+  doc.slug = row.slug;
+  const changed = Object.entries(collectTextFields(doc)).filter(([k, v]) => before[k] !== v).length;
+
+  const ids = (doc.blocks ?? [])
+    .filter((b): b is Extract<DocBlock, { type: "product" }> => b.type === "product")
+    .map((b) => Number(b.id));
+  const products = await fetchProducts(sb, ids);
+  const byId = new Map(products.map((p) => [p.id, p]));
+  const { html, warnings, words } = renderArticle(doc, byId, {
+    heroUrl: row.cover_image_url,
+    cluster: row.cluster,
+    author: row.author,
+    postType: row.post_type,
+    pubDate: String(row.created_at).slice(0, 10),
+  });
+  warnings.push(...polished.notes);
+
+  const { error: updErr } = await sb
+    .from("blog_posts")
+    .update({
+      title: doc.title,
+      meta_title: doc.meta_title ?? null,
+      meta_description: doc.meta_description ?? null,
+      doc,
+      body_html: html,
+      warnings,
+      word_count: words,
+    } as never)
+    .eq("id", postId);
+  if (updErr) return { ok: false, id: postId, changed, warnings, error: `update failed: ${updErr.message}` };
+  return { ok: true, id: postId, title: doc.title, slug: row.slug, changed, warnings };
+}
+
 /**
  * Regenerate an EXISTING draft from an edited brief — the „Регенерирай" action
  * in the edit modal. Same pipeline as generateBlogPost, but it UPDATES the row
@@ -950,6 +977,9 @@ export async function regenerateBlogPost(
       doc = await callClaude(system, user);
     }
 
+    const polished = await polishDoc(doc);
+    doc = polished.doc;
+
     // Keep the existing slug — the post's identity/URL stays stable.
     doc.slug = r.slug;
     const byId = new Map(cands.map((p) => [p.id, p]));
@@ -959,6 +989,7 @@ export async function regenerateBlogPost(
       postType: brief.type,
       pubDate: String(r.created_at).slice(0, 10),
     });
+    warnings.push(...polished.notes);
 
     const { error: updErr } = await sb
       .from("blog_posts")
@@ -1099,9 +1130,8 @@ export async function reviseBlogPost(
       created_at: string;
       cover_image_url: string | null;
     };
-    if (r.status === "published") {
-      return { ok: false, ...empty, error: "публикувана статия не може да се пренапише" };
-    }
+    // Published posts are allowed since 2026-09: the slug never changes below,
+    // and the route that calls this syncs the new body into the shop.
     if (!r.doc || !Array.isArray(r.doc.blocks)) {
       return { ok: false, ...empty, error: "липсва запазена структура на статията — регенерирай я първо" };
     }
@@ -1144,6 +1174,9 @@ export async function reviseBlogPost(
       doc = await callClaude(system, user);
     }
 
+    const polished = await polishDoc(doc);
+    doc = polished.doc;
+
     // Identity/URL stays stable; the cover is kept (heroUrl → re-rendered in body).
     doc.slug = r.slug;
     const byId = new Map(pool.map((p) => [p.id, p]));
@@ -1154,6 +1187,7 @@ export async function reviseBlogPost(
       postType: type,
       pubDate: String(r.created_at).slice(0, 10),
     });
+    warnings.push(...polished.notes);
 
     const { error: updErr } = await sb
       .from("blog_posts")

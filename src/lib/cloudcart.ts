@@ -963,6 +963,43 @@ export async function createBlogPost(
   throw new Error("CloudCart posts POST: exhausted 429 retries");
 }
 
+/** The fields an edit may change on a LIVE article. `url_handle` is deliberately
+ *  absent: the address of a published article never changes from here. */
+export type CcBlogPostUpdate = Partial<
+  Pick<CcBlogPostAttrs, "name" | "seo_title" | "seo_description" | "content" | "active">
+>;
+
+/**
+ * Update a live blog article in place (Marketing → Blog → Articles → edit).
+ * `PATCH /posts/{id}` per developers.cloudcart.com/2.0/blog-posts-update. Used
+ * by the sync that follows any edit of a published post in the dashboard, so
+ * a typo fix reaches the shop without touching CloudCart admin.
+ */
+export async function updateBlogPost(
+  postId: number,
+  attrs: CcBlogPostUpdate,
+): Promise<{ status: number; body: unknown }> {
+  const e = env();
+  const payload = { data: { type: "posts", id: String(postId), attributes: attrs } };
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    await awaitSlot();
+    const res = await fetch(`${e.base}/posts/${postId}`, {
+      method: "PATCH",
+      headers: authHeaders(e.key),
+      body: JSON.stringify(payload),
+    });
+    parseHeaders(res.headers);
+    if (res.status === 429 && attempt < 3) {
+      const wait = Number(res.headers.get("retry-after") ?? "30");
+      await sleep((wait + 1) * 1000);
+      continue;
+    }
+    const body: unknown = await res.json().catch(() => ({}));
+    return { status: res.status, body };
+  }
+  throw new Error("CloudCart posts PATCH: exhausted 429 retries");
+}
+
 /** Delete a blog article by CloudCart post ID. Returns 204 on success. */
 export async function deleteBlogPost(postId: number): Promise<{ status: number }> {
   const e = env();

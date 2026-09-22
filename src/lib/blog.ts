@@ -39,6 +39,17 @@ export type BlogPostRow = {
   } | null;
 };
 
+/**
+ * An unfilled editor placeholder the model left in the text. Both bracket
+ * styles and any case: the standard asks for „[ДАННИ: …]“ but a live article
+ * shipped with „(Данни: година на основаване)“ (post 3, 2026-09 review).
+ * Used by the renderer's warnings, the publish gate and the editor's PATCH.
+ */
+export const PLACEHOLDER_RE = /[\[(]\s*данни\s*:/iu;
+export function hasPlaceholder(html: string | null | undefined): boolean {
+  return !!html && PLACEHOLDER_RE.test(html);
+}
+
 const LIST_COLUMNS =
   "id, slug, title, keyword, post_type, cluster, category, tags, author, meta_title, meta_description, body_html, cover_image_url, status, warnings, word_count, cloudcart_post_id, published_at, created_at, updated_at, brief";
 
