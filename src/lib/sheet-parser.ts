@@ -33,7 +33,8 @@ export type SheetRow = {
 };
 
 // Header keyword lists — partial match, case-insensitive
-const NAME_KEYS = ["наименование", "продукт", "стока", "артикул", "name", "product", "title"];
+// „име“: the header Frina's cigar stock sheet uses (налични пури.xlsx, 2026-07).
+const NAME_KEYS = ["наименование", "име", "продукт", "стока", "артикул", "name", "product", "title"];
 const SKU_KEYS = ["sku", "баркод", "barcode", "код", "арт", "ref"];
 // "вид"/"тип" added so a wine offer's type column (Бяло / Червено / Розе /
 // Спуманте…) is read as the category, which drives the wine-aware resolver.
@@ -63,6 +64,9 @@ const FORMAT_KEYS = ["формат", "витола", "vitola", "format"];
 const WRAPPER_KEYS = ["обвивка", "wrapper"];
 const STRENGTH_KEYS = ["сила", "интензитет", "strength", "тяло"];
 const PACK_KEYS = ["опаковка", "pack"];
+/** Cigar vitolas and wrappers a sheet may put in a „вид“ column (Latin or Cyrillic). */
+const CIGAR_VITOLA_RE =
+  /^(torpedo|toro|robusto|corona|half corona|petit corona|churchill|gordo|lancero|perfecto|belicoso|piramide|medio|maduro|corojo|habano|claro|oscuro|торпедо|торо|робусто|корона|чърчил|мадуро|корохо)$/i;
 
 const ALL_KEYS = [
   ...NAME_KEYS, ...SKU_KEYS, ...CATEGORY_KEYS, ...BRAND_KEYS, ...PRICE_KEYS, ...DESC_KEYS, ...QTY_KEYS,
@@ -223,12 +227,20 @@ export function parseSheetBuffer(buf: Buffer): ParseResult {
       ["Сила", cell(r, strengthCol)],
       ["Опаковка", cell(r, packCol)],
     ];
+    // Frina's cigar stock sheet has no category column; its „ВИД“ column holds
+    // the vitola or wrapper (Toro, Robusto, Maduro…). That is a format, not a
+    // category: the row is a cigar and the value travels as a spec.
+    let category = categoryCol ? cell(r, categoryCol) || null : null;
+    if (category && CIGAR_VITOLA_RE.test(category)) {
+      specPairs.push(["Вид", category]);
+      category = "Пури";
+    }
     const specs = specPairs.filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join(" · ") || null;
 
     rows.push({
       name,
       sku: skuCol ? cell(r, skuCol) || null : null,
-      category: categoryCol ? cell(r, categoryCol) || null : null,
+      category,
       brand: brandCol ? cell(r, brandCol) || null : null,
       price: priceCol ? parsePrice(r[priceCol]) : null,
       quantity: qtyCol ? parseQty(r[qtyCol]) : null,
