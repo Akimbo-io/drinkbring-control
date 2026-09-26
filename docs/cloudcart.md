@@ -351,3 +351,11 @@ CloudCart row.
 | What does the storefront search read? | Name, **short_description and the long description**. The real parameter is `?query=` (`?q=` serves a cached listing). | Search typed in the site's own box: „нарежда“ (a word only in product 8617's description) → exactly that product; „Сингълтън“ (only in a short_description) → the two Singleton whiskies. |
 | Can a published blog article be edited? | **Yes.** `PATCH /posts/{id}` with `content`, `name`, `seo_title`, `seo_description` (developers.cloudcart.com/2.0/blog-posts-update). `url_handle` is never sent. | Used by `updateBlogPost` / `syncPublishedPost`. |
 | Is there a cigars category? | **No** (GET /categories/477 → 404, nothing named „пур…“). Create it in admin, then set `CLOUDCART_CIGAR_CATEGORY_ID`. | API probe. |
+
+## Probed 2026-09-26 (stock)
+
+| Question | Answer | How it was measured |
+|---|---|---|
+| Why does the admin list a product's quantity as ∞? | The product has `tracking:"no"`. The variant's `quantity` is stored and returned by the API regardless; ∞ is the display for "not tracked", not a missing number. `PATCH /products/{id}` `tracking:"yes"` makes the count appear at once. | The 6 products in the team's screenshot all had `tracking:"no"` and stored counts of 1–2; after the PATCH the API reads `"yes"`. |
+| What is the shop's norm, tracked or not? | **Tracked.** 2,937 of 2,947 products have `tracking:"yes"`; the 10 with `"no"` were all created by this dashboard since July 2026 (the create path's old default). | Every products page (30 × 100, `sort=id`, `fields[products]=tracking`), 2026-09-26. |
+| Can a variant's stock be written? | **Yes**: `PATCH /variants/{id}` with `attributes.quantity` → 200 (`patchVariantQuantity`). The update-in-place path did not send it until 2026-09-26. | No-op PATCH of variant 8933 (Au Vodka) with its current 0. |

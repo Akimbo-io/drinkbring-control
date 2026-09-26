@@ -82,6 +82,26 @@ storefront's own page cache (`x-cache: HIT`) delays the visible change.
   description. Substitute = a keywords line in the description; wording is Frina's call.
 - **Medals / Collalto**: phase 2, not in this branch.
 
+## Round 4 — stock numbers (2026-09-26, from the team's chat of 2026-09-25)
+
+Two complaints, both ours:
+
+1. **Au Vodka (code 22262) „обновен“ but stock still 0.** The update-in-place path
+   wrote price + text and never the stock. Fix: `patchVariantQuantity` (PATCH
+   `/variants/{id}` `quantity`, verified 200) called from the update path when the
+   sheet's count differs from the live variant; `stockUpdated` in the activity log;
+   a failed write surfaces as „наличността не се обнови“.
+2. **New products listed as ∞.** Every dashboard-created product had `tracking:"no"`
+   (the July default, on the belief that untracked was the shop's norm). Counted
+   2026-09-26: 2,947 products, 2,937 track stock; the 10 untracked were all ours.
+   With tracking off the admin shows ∞ whatever the stored count (the counts were
+   there: 1–3 bottles each). Fix: default flipped to tracked (server + drawer
+   checkbox, relabelled „Брои наличността“); the nine live ones with a count were
+   switched on (table below); 8581 Lorusso (hidden, no count) left for the team.
+
+Not done: Au Vodka's real count is unknown to us — the team re-runs the update (or
+types it in admin). The requested 20–30 min recorded walkthrough is Tim's to schedule.
+
 ## Live-shop changes made from this branch (keep current)
 
 | When (UTC) | What | Effect | Undo |
@@ -92,5 +112,7 @@ storefront's own page cache (`x-cache: HIT`) delays the visible change.
 | 2026-09-22 12:5x | Three hidden throwaway products created (ТЕСТ снимка T1/T2/T3, category 502, price 1.00, qty 0) and deleted within a minute (204 ×3) | none; they were hidden and are gone | nothing to undo |
 | 2026-09-22 12:5x–13:0x | Products 8614, 8617, 8613, 8610: `draft` flipped yes → no within 1 s each | re-locks the main photo; each product was a draft for under a second | already back to `draft: "no"`, verified |
 | 2026-09-22 12:23–12:34 | PATCH posts 9, 12, 15, 18, 21, 22 (the six live articles): content, name, seo_title, seo_description | the repaired articles are live; shop copies re-read: 0 escaped tags, 0 listed typos, no placeholder, no leva, no long dashes | `npx tsx scripts/blog-repair-published.mts --restore .repair-backups/blog-<id>-2026-09-22T12-23-13-833Z.json` (restores Supabase + the shop's previous copy) |
+| 2026-09-26 08:3x | Variant 8933 (Au Vodka, code 22262): PATCH `quantity: 0` with its current value | none (probe that stock is writable → 200) | nothing to undo |
+| 2026-09-26 08:43:37–08:43:46 | Products 8610, 8617, 8626, 8628, 8631, 8633, 8634, 8636, 8638: `tracking` no → yes (9 PATCHes, all 200; re-read, all `"yes"`) | the admin's quantity column shows the stored count (1–3 each) instead of ∞, and the shop blocks the sale at 0, like the other 2,937 tracked products. 8581 (Lorusso, `active:"no"`, no count) left untracked | `PATCH /products/{id}` `tracking:"no"` for each of the nine |
 
 Not live: nothing was pushed to GitHub or Vercel; db/055 was not applied; no category was created.

@@ -66,9 +66,10 @@ export type ReviewRow = {
   /** Showroom stock from the sheet's „Количество" column, when it had one.
    *  Used only to tell „изчерпан онлайн, но го имам" apart from a genuine zero. */
   quantity?: number | null;
-  /** When true, the created product TRACKS stock and goes out-of-stock at 0 (the
-   *  shop blocks the sale). Default / false = always buyable, fulfilled manually
-   *  (the shop's long-standing behaviour). Set per-product in the review drawer. */
+  /** Stock tracking for the created product. Default / true = tracked: the admin
+   *  shows the count and the shop blocks the sale at 0, like 2,937 of the shop's
+   *  2,947 products (counted 2026-09-26). false = untracked, always buyable, and
+   *  the admin lists it as ∞. Set per-product in the review drawer. */
   trackStock?: boolean;
   /** Live shop price/stock for this Код (see LiveMatch). Absent = not checked;
    *  null = checked, not in the shop; object = already in the shop. */

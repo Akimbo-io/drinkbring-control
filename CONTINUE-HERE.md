@@ -1,10 +1,27 @@
-# CONTINUE HERE — DrinkBring session handoff (2026-09-22)
+# CONTINUE HERE — DrinkBring session handoff (2026-09-26)
 
 Cross-machine handoff so a fresh Claude session (e.g. on the MacBook) can continue
 seamlessly. The detailed per-session memory lives in the Windows Claude auto-memory
 (`~/.claude/projects/.../memory/`) which does NOT sync across machines — this file +
 the Obsidian vault note (`ObsidianVault/drinkbring/index.md`) are the transferable
 summary. Repo: `Akimbo-io/drinkbring-control` (gh: Timscore25).
+
+## 2026-09-26 — stock numbers (same branch `frina-asks`, still NOT pushed)
+
+The team's chat (2026-09-25) reported two stock problems; both were the dashboard's:
+- **Update-in-place never wrote stock** (Au Vodka, code 22262: „обновен #7470“, shop
+  still 0). `approve-product` `action:"update"` now calls `patchVariantQuantity` when the
+  sheet count differs from the live variant (`findVariantsBySku` already returned it).
+  Au Vodka's real count is unknown to us — the team re-runs the update or types it in admin.
+- **New products showed ∞**: created with `tracking:"no"` (the July default assumed
+  untracked was the shop's norm; counted 2026-09-26: 2,937 of 2,947 track stock, the 10
+  untracked were all ours). Default flipped to tracked (server `p.trackStock === false ?
+  "no" : "yes"`, drawer checkbox default on, relabelled „Брои наличността“). Nine live
+  products switched to `tracking:"yes"` (spec table); 8581 Lorusso (hidden, no count) left.
+- `scripts/_image-gate.test.mts` is red on the untouched tree too (file-level "test
+  failed", imports only `image-search`) — pre-existing, not from this work; 90/91 pass.
+- Open: the team wants a 20–30 min recorded walkthrough of the upload flow (Tim schedules);
+  deploy needs Nikola's merge first.
 
 ## 2026-09-22 — Frina's September asks (branch `frina-asks`, NOT pushed)
 

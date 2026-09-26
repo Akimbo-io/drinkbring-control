@@ -27,6 +27,7 @@ import {
   setProductVendor,
   findVariantsBySku,
   patchVariantPrice,
+  patchVariantQuantity,
   patchProductDescription,
 } from "@/lib/cloudcart";
 import { toMetaDescription } from "@/lib/seo-text";
@@ -93,8 +94,9 @@ type ProductPayload = {
    *  column and is editable in the review drawer. Was previously hardcoded to 0
    *  on create, which is why new products landed in the shop showing no stock. */
   quantity?: number | null;
-  /** When true, create the product with stock tracking on so it goes out-of-stock
-   *  at 0. Default / false = tracking off (always buyable, fulfilled manually). */
+  /** Stock tracking for a created product. Default / true = tracked (the admin
+   *  shows the count, out-of-stock at 0, like the rest of the shop). Only an
+   *  explicit false creates an untracked, always-buyable product. */
   trackStock?: boolean;
   description?: string | null;
   /** Storefront subheading (CloudCart short_description) — plain text, shop
@@ -179,11 +181,11 @@ export async function POST(req: Request) {
 
   if (action === "update") {
     // Update an EXISTING product in place, matched by its Код (SKU), instead of
-    // creating a duplicate. Scope: price + reviewed text (description / subheading
-    // / SEO). Photos and related-product links are left as they are — the product
-    // already has them, and re-pushing would stack or clobber. No credit charge:
-    // these are plain CloudCart PATCHes (any AI spend already happened at
-    // "describe" time).
+    // creating a duplicate. Scope: price + stock + reviewed text (description /
+    // subheading / SEO). Photos and related-product links are left as they are —
+    // the product already has them, and re-pushing would stack or clobber. No
+    // credit charge: these are plain CloudCart PATCHes (any AI spend already
+    // happened at "describe" time).
     const code = p.sku?.trim();
     if (!code) return json({ error: "Липсва код за обновяване." }, 400);
 
@@ -222,6 +224,24 @@ export async function POST(req: Request) {
       }
     }
 
+    // Stock — the sheet's „Количество", only when it differs from the live
+    // variant. Until 2026-09-26 the update path skipped stock entirely, so a row
+    // whose only change was the count came back „обновен" while the shop kept
+    // the old number (Frina's Au Vodka, 2026-09-25: dashboard said updated,
+    // shop still 0).
+    let stockUpdated = false;
+    if (p.quantity != null && Number.isFinite(Number(p.quantity))) {
+      const qty = Math.max(0, Math.round(Number(p.quantity)));
+      if (qty !== matches[0].quantity) {
+        const res = await patchVariantQuantity(variantId, qty).catch((e: Error) => ({
+          status: 0,
+          body: e.message,
+        }));
+        if (res.status >= 200 && res.status < 300) stockUpdated = true;
+        else warns.push(`наличността не се обнови (${ccErrorMessage(res.body, res.status)})`);
+      }
+    }
+
     // Text — only when the reviewer actually has a description to write (a row
     // she only fixed the price on carries none, and we must not blank the shop's
     // existing copy). Subheading + SEO ride along, same as the copy-commit path.
@@ -243,7 +263,7 @@ export async function POST(req: Request) {
       entityId: productId ?? undefined,
       entityLabel: p.name,
       status: "updated",
-      metadata: { warn: warn ?? null, code, textUpdated },
+      metadata: { warn: warn ?? null, code, textUpdated, stockUpdated },
     });
     return json({ productId, updated: true, warn });
   }
@@ -266,11 +286,14 @@ export async function POST(req: Request) {
           // Publish straight to the storefront (not a hidden draft) — reviewed
           // rows are ready to sell once created.
           draft: "no",
-          // Stock tracking off by default: the product is buyable immediately and
-          // never shows out-of-stock (fulfilled manually) — the shop's standing
-          // behaviour. The reviewer can opt a product INTO tracking, so it goes
-          // out-of-stock at 0 and the shop blocks the sale.
-          tracking: p.trackStock ? "yes" : "no",
+          // Stock tracking ON by default, like the rest of the shop: the admin
+          // shows the real count and the product goes out-of-stock at 0. The
+          // July default was "no" on the belief that untracked was the shop's
+          // norm; counted 2026-09-26, 2,937 of 2,947 products track stock and
+          // the 10 that didn't were all ours (the admin listed them as ∞ —
+          // Frina's complaint 2026-09-25). The reviewer can still untick a
+          // product that is sold without counting.
+          tracking: p.trackStock === false ? "no" : "yes",
           // Every product in the shop is shippable; without this CloudCart
           // defaults a new product to shipping:"no" (not-shippable bottle).
           shipping: "yes",

@@ -400,8 +400,8 @@ export async function findVariantsBySku(sku: string): Promise<VariantBySku[]> {
 
 /**
  * PATCH one variant's price (in stotinki). Only ever called from the price
- * approval modal — same posture as patchProductDescription: never bulk,
- * one variant per call.
+ * approval modal and the update-in-place path — same posture as
+ * patchProductDescription: never bulk, one variant per call.
  */
 export async function patchVariantPrice(
   variantId: string | number,
@@ -410,6 +410,31 @@ export async function patchVariantPrice(
   if (!Number.isInteger(priceCents) || priceCents <= 0) {
     throw new Error(`invalid price in stotinki: ${priceCents}`);
   }
+  return patchVariant(variantId, { price: priceCents });
+}
+
+/**
+ * PATCH one variant's stock count. Used by the update-in-place path so a sheet
+ * row whose only change is the „Количество" column actually reaches the shop
+ * (until 2026-09-26 the update path wrote price + text and silently kept the
+ * old stock). Whether the storefront SHOWS the number is the product's
+ * `tracking` flag, not this — with tracking "no" the admin lists ∞ regardless.
+ * Verified 2026-09-26: `PATCH /variants/{id}` with `quantity` → 200.
+ */
+export async function patchVariantQuantity(
+  variantId: string | number,
+  quantity: number,
+): Promise<{ status: number; body: unknown }> {
+  if (!Number.isInteger(quantity) || quantity < 0) {
+    throw new Error(`invalid stock quantity: ${quantity}`);
+  }
+  return patchVariant(variantId, { quantity });
+}
+
+async function patchVariant(
+  variantId: string | number,
+  attributes: Record<string, number>,
+): Promise<{ status: number; body: unknown }> {
   const e = env();
   for (let attempt = 1; attempt <= 3; attempt++) {
     await awaitSlot();
@@ -420,7 +445,7 @@ export async function patchVariantPrice(
         data: {
           type: "variants",
           id: String(variantId),
-          attributes: { price: priceCents },
+          attributes,
         },
       }),
     });

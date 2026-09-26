@@ -601,7 +601,7 @@ export function ReviewSheet({
       }
       // Already in the shop (matched by Код)? Update it in place instead of
       // creating a duplicate. The server matches the code fresh, refuses an
-      // ambiguous (reused) code, and patches price + reviewed text only —
+      // ambiguous (reused) code, and patches price + stock + reviewed text only —
       // photos and links on the existing product are left alone.
       const isUpdate = row.live != null;
       try {
@@ -617,7 +617,7 @@ export function ReviewSheet({
               category: row.category,
               price: row.price,
               quantity: row.quantity ?? null,
-              trackStock: row.trackStock ?? false,
+              trackStock: row.trackStock ?? true,
               description: row.description,
               subheading: row.subheading || null,
               // Omitted when the operator never overrode it — the server then
@@ -1885,15 +1885,15 @@ function ProductPanel({
               <label className="mt-1 flex cursor-pointer select-none items-start gap-2.5 text-[12.5px] text-cream-muted">
                 <input
                   type="checkbox"
-                  checked={row.trackStock ?? false}
+                  checked={row.trackStock ?? true}
                   disabled={busy}
                   onChange={(e) => onPatch({ trackStock: e.target.checked })}
                   className="mt-0.5 size-4 shrink-0 accent-brass"
                 />
                 <span>
-                  Спри продажбата при 0 наличност
+                  Брои наличността (спира продажбата при 0)
                   <span className="text-cream-faint">
-                    {" "}· по подразбиране продуктът остава за продажба (изпълняваш ръчно)
+                    {" "}· както при останалите продукти в магазина; без отметка магазинът показва ∞
                   </span>
                 </span>
               </label>
