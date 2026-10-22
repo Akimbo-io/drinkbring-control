@@ -675,9 +675,11 @@ const UNUSABLE_HOSTS = [
   "istockphoto.com", "gettyimages.com", "123rf.com", "depositphotos.com",
   "stock.adobe.com", "vectorstock.com", "canstockphoto.com",
   "cgtrader.com", "turbosquid.com", "sketchfab.com",
-  // Our OWN storefront CDN + shop — its product images are already stamped with
-  // the DrinkBring badge, so re-composing one bakes a SECOND badge onto the slide.
-  "cdncloudcart.com", "drinkbring.com",
+  // Our OWN shop — its product images are already stamped with the DrinkBring
+  // badge, so re-composing one bakes a SECOND badge onto the slide. Our images on
+  // the shared CloudCart CDN are blocked by store path in isUnusableSource; other
+  // CloudCart shops on that CDN are competitors whose photos we want.
+  "drinkbring.com",
   // Adobe-Stock CDN — same watermarked-comp problem as stock.adobe.com, and the
   // "bottle" is often a generic stand-in, not the real product.
   "ftcdn.net",
@@ -694,7 +696,23 @@ export function isUnusableSource(url: string): boolean {
   } catch {
     return false;
   }
-  return UNUSABLE_HOSTS.some((h) => host === h || host.endsWith(`.${h}`));
+  if (UNUSABLE_HOSTS.some((h) => host === h || host.endsWith(`.${h}`))) return true;
+  return isOwnCloudCartImage(url);
+}
+
+/** DrinkBring's store id on CloudCart; its CDN serves every store under /<id>/. */
+const OWN_CLOUDCART_STORE_ID = process.env.CLOUDCART_STORE_ID ?? "15618";
+
+/** True for DrinkBring's own images on the shared CloudCart CDN. */
+export function isOwnCloudCartImage(url: string): boolean {
+  try {
+    const u = new URL(url);
+    const host = u.hostname.toLowerCase();
+    if (host !== "cdncloudcart.com" && !host.endsWith(".cdncloudcart.com")) return false;
+    return u.pathname.split("/")[1] === OWN_CLOUDCART_STORE_ID;
+  } catch {
+    return false;
+  }
 }
 
 /** Split a URL (or name) into lowercase alphanumeric tokens. Hyphens, dots and
