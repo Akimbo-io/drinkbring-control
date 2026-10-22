@@ -94,3 +94,30 @@ test("cleanBlogDoc: plain fields lose markup, HTML fields keep real bold, slug u
   assert.deepEqual(doc.faq, [{ q: "Кое е най-доброто?", a: "Зависи – от повода." }]);
   assert.deepEqual(doc.blocks, [{ type: "product", id: 7, best_for: "Подарък" }]);
 });
+
+test("proofread fixes land in visible text, JSON-LD and SEO fields, never in markup", async () => {
+  const pr = await import("../src/lib/blog-proofread");
+  const article = {
+    title: "Летни коктейли",
+    meta_title: null,
+    meta_description: "Зряла банан и ром.",
+    body_html:
+      `<p class="зряла банан">Зряла банан и <a href="/зряла банан">зряла банан</a>.</p>` +
+      `<script type="application/ld+json">{"text":"Зряла банан"}</script>`,
+  };
+  const { article: out, applied } = pr.applyCorrections(article, [
+    { wrong: "Зряла банан", right: "Зрял банан" },
+    { wrong: "зряла банан", right: "зрял банан" },
+  ]);
+  assert.equal(applied.length, 2);
+  assert.equal(out.meta_description, "Зрял банан и ром.");
+  assert.ok(out.body_html.includes(`class="зряла банан"`), "attribute untouched");
+  assert.ok(out.body_html.includes(`href="/зряла банан"`), "link untouched");
+  assert.ok(out.body_html.includes(`>Зрял банан и <a`));
+  assert.ok(out.body_html.includes(`>зрял банан</a>`));
+  assert.ok(out.body_html.includes(`"text": "Зрял банан"`));
+  assert.equal(out.title, article.title);
+  const fp = pr.articleFingerprint(out);
+  assert.equal(fp, pr.articleFingerprint({ ...out }), "fingerprint is stable");
+  assert.notEqual(fp, pr.articleFingerprint(article));
+});
