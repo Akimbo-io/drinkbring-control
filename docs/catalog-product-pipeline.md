@@ -17,9 +17,22 @@ Every product gets exactly three slides, in this order. Slide 1 is the hero.
 
 | # | Slide | What it is | Built by | House-style knobs |
 |---|-------|------------|----------|-------------------|
-| 1 | **СТУДИО** | The real bottle, clean, on a white studio plate with a short contact mirror + soft contact shadow so clear glass doesn't dissolve into the background | **Live path:** `generateProductImages` → `composeStudioNoKey` (`src/lib/studio-nokey.ts`) first — keeps clear glass, adds the contact shadow; its base line comes from `detectBaseLine` (`src/lib/studio-base.ts`), which strips a baked-in reflection or shadow puddle from the source so the bottle stands on its real bottom (test: `npx tsx --test scripts/_studio-base.test.mts`, local render: `scripts/_render-nokey.mts`); falls back to `composeCleanStudio` (`catalog-images.ts`) then an AI render. Both self-reject non-white sources via the same corner guard. | `CATALOG_STUDIO_MAXW`/`_TOP`/`_BASE` (geometry), `CATALOG_STUDIO_SHADOW` (contact shadow, default ON), `CATALOG_STUDIO_BADGE_DODGE` |
+| 1 | **СТУДИО** | The real bottle, clean, on a white studio plate with a short contact mirror + soft contact shadow so clear glass doesn't dissolve into the background | **Live path:** `generateProductImages` → `composeStudioNoKey` (`src/lib/studio-nokey.ts`) first — keeps clear glass, adds the contact shadow; its base line comes from `detectBaseLine` (`src/lib/studio-base.ts`), which strips a baked-in reflection or shadow puddle from the source so the bottle stands on its real bottom (test: `npx tsx --test scripts/_studio-base.test.mts`, local render: `scripts/_render-nokey.mts`); falls back to `composeCleanStudio` (`catalog-images.ts`) then an AI render. Both self-reject non-white sources via the same corner guard. | `CATALOG_STUDIO_MAXW`/`_TOP`/`_BASE` (tall-bottle geometry), `CATALOG_STUDIO_WIDE_FROM`/`_FULL` (aspect range where sets blend to the wide layout, default 0.58 to 0.85), `CATALOG_STUDIO_WIDE_MAXW`/`_TOP`/`_BASE`/`_SETTLE` (wide geometry), `CATALOG_STUDIO_MAX_PX`/`_MIN_PX` (output canvas, 1254 to 2000), `CATALOG_STUDIO_SHADOW` (contact shadow, default ON), `CATALOG_STUDIO_BADGE_DODGE` / `CATALOG_SCENE_BADGE_DODGE` (default OFF: badge pinned) |
 | 2 | **МАРКА** | The brand logo on an **always-white** plate. Cached once per brand at `catalog/brands/<slug>` (keyed on `extractBrandName`) so a brand renders one time | `composeBrandSlide` (real logo) or `generateBrandSlide` (tier-2 AI label-lift) | Opaque logo files are refused → fall to AI lift. One render per brand |
 | 3 | **СЦЕНА** | A lifestyle pour shot — the bottle slightly right of centre, a poured glass of its serve to the left, ambiance chosen by category. **Badge-free** (the studio slide already carries the mark) | `submitCatalogScene` + `pollCatalogScene` with `buildScenePrompt` (`catalog-images.ts`); category ambiance from the `SCENES` map, uncovered categories → `DEFAULT_SCENE` | Composition „E" (intimate pour close-up). `pollCatalogScene` no longer stamps the badge |
+
+**Wide products and the logo (Frina, Oct 2026).** Layout is shared by both studio
+composers in `src/lib/studio-layout.ts` (test: `npx tsx --test scripts/_studio-layout.test.mts`):
+- The trimmed subject's aspect ratio (w/h) decides the layout. Tall bottles (below
+  ~0.58) keep the old guides exactly; gift sets, boxes and bottle + glasses (from ~0.85)
+  fill the frame (up to 92% wide, 6% to 87% tall); in between blends smoothly.
+- The DrinkBring badge is always the same size in the same bottom-right place, also
+  when a set reaches under it. Corner dodging is off on every slide (env opt-in only).
+- Every studio slide, sets included, gets the same soft fading contact shadow plus the
+  short mirror, whichever composer drew it.
+- Quality: the canvas grows with the source (1254 to 2000px) instead of squeezing every
+  bottle to ~800px, and all resampling (product, mirror, badge) uses the high-quality
+  filter (`@napi-rs/canvas` defaults to "low").
 
 **Why these choices:** the studio slide is the trustworthy product truth; the brand
 slide is the recognisable label; the scene is the aspirational lifestyle. The scene
