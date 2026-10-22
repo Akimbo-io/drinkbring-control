@@ -631,6 +631,8 @@ export function ReviewSheet({
               vendorId: row.vendorId ?? null,
               brand: row.brand ?? null,
               categoryName: categories.find((c) => c.id === row.categoryId)?.name ?? null,
+              // Fact line (region, vintage, volume…) feeds the search-tag rules.
+              specs: row.specs ?? null,
             },
           }),
         });

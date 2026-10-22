@@ -81,3 +81,25 @@ clobbering Frina's edits).
 resumable foreground `timeout 480` chunks. kie throughput ≈ 15–18 renders per
 8-minute chunk regardless of client concurrency. Validate JSON key counts with a
 real `JSON.parse`, not `grep -c`.
+
+## 4. Search tags (site search)
+
+Every product gets CloudCart search tags (the storefront `/tags/<slug>` links),
+generated deterministically by `generateProductTags` (`src/lib/product-tags.ts`,
+no AI): brand Latin + curated Cyrillic spelling (from `brand-aliases.mjs`), type
+BG + EN, category + its English pair („руска водка" / „russian vodka"), region,
+age, notable variants (cask strength, XO, gift box…), volume („700ml", „0.7л").
+Lowercase, deduped, max 15 generated.
+
+- **Create:** `/api/catalog/approve-product` sets them right after the product is
+  created (fail-soft warn).
+- **Update by Код:** merged into the product's current tags; skipped with a warn
+  if the current tags can't be read. Manual tags are never removed.
+- **Backfill all products:** `scripts/backfill-product-tags.mts` (dry-run by
+  default, `--apply` to write, verifies the first writes and aborts if they
+  didn't stick). Test: `npx tsx --test scripts/_product-tags.test.mts`.
+
+NB: CloudCart's public v2 docs don't document product tags. We write
+`attributes.tags` (string array, full merged list) and read existing tags from
+the API attribute or, failing that, the public product page. Confirm on the
+first live run (`TAGS_ATTRIBUTE` in `src/lib/cloudcart.ts`).
