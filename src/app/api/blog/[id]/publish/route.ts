@@ -10,7 +10,7 @@
  *
  * The shared core enforces the rest: the BLOG_PUBLISH_ENABLED env master switch
  * (dry-run when off), the already-published 409, and the [ДАННИ] / empty-body
- * guards. The article lands ACTIVE (visible on the site the instant it lands);
+ * guards, plus the text gate (dash/<strong> polish + Bulgarian proofread). The article lands ACTIVE (visible on the site the instant it lands);
  * pass activate:false only to stage it hidden for a manual flip in CloudCart.
  * Никога не auto-publish тук — човек преглежда и решава (the autonomous loop is
  * the separate, opt-in path).
@@ -21,7 +21,7 @@ import { publishBlogPost } from "@/lib/blog-publish";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+export const maxDuration = 300; // proofread (one Claude call) runs before the CloudCart POST
 
 type Body = { confirmed?: boolean; dry_run?: boolean; activate?: boolean };
 

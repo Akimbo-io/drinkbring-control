@@ -31,6 +31,7 @@ import {
   type PostType,
   type ShortlistProduct,
 } from "@/lib/blog-standard";
+import { cleanBlogDoc, polishBlogHtml } from "@/lib/blog-text";
 
 const MODEL = "claude-sonnet-4-6";
 const ANTHROPIC_VERSION = "2023-06-01";
@@ -257,7 +258,9 @@ function extractJson(text: string): BlogDoc {
   if (typeof parsed.title !== "string" || !Array.isArray(parsed.blocks)) {
     throw new Error("model JSON missing title/blocks");
   }
-  return parsed;
+  // Frina's rules before anything renders or is stored: „ – “ dashes, no
+  // <strong> markup in the plain-text fields the renderer escapes (FAQ, snippet).
+  return cleanBlogDoc(parsed);
 }
 
 async function callClaude(system: string, user: string): Promise<BlogDoc> {
@@ -696,7 +699,9 @@ export function renderArticle(
       pubDate: opts.pubDate ?? new Date().toISOString().slice(0, 10),
     }),
   );
-  const html = parts.join("\n");
+  // Final deterministic pass over the whole body (dashes, stray <strong>, the
+  // known spelling slips) — also covers docs stored before this pass existed.
+  const html = polishBlogHtml(parts.join("\n"));
 
   // --- review gate (the standard's checklist) -----------------------------
   const words = wordCount(html);
@@ -1069,7 +1074,8 @@ meta_description, category, tags, intro_html, snippet_answer, blocks, faq, closi
  * Rewrite an existing DRAFT from free-text instructions — the „Пренапиши с AI"
  * action in the edit modal. Same render/update path as regenerate, but the model
  * revises the CURRENT doc instead of writing a new one, and the cover is KEPT
- * (a wording tweak shouldn't burn a fresh image). Published posts are refused.
+ * (a wording tweak shouldn't burn a fresh image). Published posts are allowed:
+ * the slug stays, and the live shop changes only through the update gate.
  */
 export async function reviseBlogPost(
   postId: number,
@@ -1099,9 +1105,8 @@ export async function reviseBlogPost(
       created_at: string;
       cover_image_url: string | null;
     };
-    if (r.status === "published") {
-      return { ok: false, ...empty, error: "публикувана статия не може да се пренапише" };
-    }
+    // Published posts may be revised too (slug and cover are kept): the new
+    // text stays in the panel until „Обнови на сайта“ (/api/blog/[id]/update).
     if (!r.doc || !Array.isArray(r.doc.blocks)) {
       return { ok: false, ...empty, error: "липсва запазена структура на статията — регенерирай я първо" };
     }

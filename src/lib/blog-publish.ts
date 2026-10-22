@@ -9,19 +9,36 @@
  * Gates, in order:
  *   1. Post must exist, have body content, and no unfilled [ДАННИ:] placeholder.
  *   2. Already-published posts (cloudcart_post_id set) are rejected — 409.
+ *      Changing a live article goes through updatePublishedBlogPost below.
  *   3. Master switch live mode (app_settings.live_mode, db/042) must be ON for a
  *      live POST; otherwise (or with dryRun) it returns the plan it WOULD send
  *      and writes nothing to CloudCart. This is what keeps autonomous mode a
  *      SIMULATION until an owner flips the dashboard to live from Настройки.
+ *   4. Live only: the text gate (prepareForShop) — deterministic polish („ – “
+ *      dashes, no stray <strong>) + the Bulgarian AI proofread. If the proofread
+ *      can't run, NOTHING is sent (fail-closed). Its fixes are saved to the row
+ *      first, so the panel always shows exactly what went live.
  *
  * On a live publish it pushes to CloudCart, PATCHes the cover thumbnail
  * (fail-soft), marks the row published, and logs a blog.publish activity event
  * (mode "на живо"; metadata.autonomous flags the unattended path).
  */
-import { createBlogPost } from "@/lib/cloudcart";
+import { createBlogPost, updateBlogPost } from "@/lib/cloudcart";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { logActivity } from "@/lib/activity-log";
 import { isLiveMode } from "@/lib/app-settings";
+import { wordCount } from "@/lib/blog-generate";
+import { cleanBlogDoc } from "@/lib/blog-text";
+import {
+  applyCorrections,
+  applyCorrectionsToDoc,
+  articleFingerprint,
+  findCorrections,
+  polishArticle,
+  proofreadModel,
+  type ArticleText,
+  type Correction,
+} from "@/lib/blog-proofread";
 
 export type PublishPlan = {
   post_id: number;
@@ -36,7 +53,15 @@ export type PublishPlan = {
 
 export type PublishResult =
   | { ok: true; dry_run: true; reason: string; plan: PublishPlan; status: 200 }
-  | { ok: true; dry_run: false; cloudcart_post_id: number; plan: PublishPlan; status: 200 }
+  | {
+      ok: true;
+      dry_run: false;
+      cloudcart_post_id: number;
+      plan: PublishPlan;
+      /** Spelling fixes the proofread applied before sending (empty = clean). */
+      proofread_fixes: Correction[];
+      status: 200;
+    }
   | {
       ok: false;
       error: string;
@@ -66,7 +91,80 @@ type PostRow = {
   warnings: string[];
   cloudcart_post_id: number | null;
   cover_image_url: string | null;
+  doc: Record<string, unknown> | null;
 };
+
+const POST_COLUMNS =
+  "id, slug, title, meta_title, meta_description, body_html, status, warnings, cloudcart_post_id, cover_image_url, doc";
+
+type Sb = NonNullable<ReturnType<typeof getSupabaseAdminClient>>;
+
+type ShopReady =
+  | { ok: true; article: ArticleText; fixes: Correction[] }
+  | { ok: false; error: string; status: number };
+
+/**
+ * The text gate every shop-bound article passes (first publish AND update):
+ *   1. deterministic polish of title/SEO/body (blog-text.ts);
+ *   2. Bulgarian AI proofread (blog-proofread.ts), skipped only when the doc
+ *      carries a proofread fingerprint of exactly this text (no double spend
+ *      on a retry after a CloudCart error);
+ *   3. the result is saved to the row BEFORE CloudCart is called.
+ * Fail-closed: no proofread, no publish.
+ */
+async function prepareForShop(sb: Sb, post: PostRow): Promise<ShopReady> {
+  const polished = polishArticle({
+    title: post.title,
+    meta_title: post.meta_title,
+    meta_description: post.meta_description,
+    body_html: post.body_html,
+  });
+  const marker = (post.doc?.proofread ?? null) as { fingerprint?: string } | null;
+  if (marker?.fingerprint && marker.fingerprint === articleFingerprint(polished)) {
+    return { ok: true, article: polished, fixes: [] };
+  }
+
+  let fixes: Correction[];
+  try {
+    fixes = await findCorrections(polished);
+  } catch (e) {
+    console.error("blog proofread failed:", (e as Error).message);
+    return {
+      ok: false,
+      error:
+        "Правописната проверка не мина, затова статията НЕ е изпратена към магазина. Опитай пак след малко.",
+      status: 502,
+    };
+  }
+  const { article, applied } = applyCorrections(polished, fixes);
+
+  // Keep the generator doc in step (a later re-render must not undo fixes) and
+  // stamp it so an unchanged article is not proofread (and paid for) twice.
+  // Only docs with real structure are touched: rerenderPost renders from them.
+  const update: Record<string, unknown> = {
+    title: article.title,
+    meta_title: article.meta_title,
+    meta_description: article.meta_description,
+    body_html: article.body_html,
+    word_count: wordCount(article.body_html),
+  };
+  if (post.doc && Array.isArray(post.doc.blocks)) {
+    update.doc = {
+      ...applyCorrectionsToDoc(cleanBlogDoc(post.doc as { title: string }), applied),
+      proofread: {
+        fingerprint: articleFingerprint(article),
+        at: new Date().toISOString(),
+        model: proofreadModel(),
+        fixes: applied.length,
+      },
+    };
+  }
+  const { error } = await sb.from("blog_posts").update(update as never).eq("id", post.id);
+  if (error) {
+    return { ok: false, error: `проверената версия не се запази: ${error.message}`, status: 500 };
+  }
+  return { ok: true, article, fixes: applied };
+}
 
 export async function publishBlogPost(
   postId: number,
@@ -79,9 +177,7 @@ export async function publishBlogPost(
 
   const { data, error } = await sb
     .from("blog_posts")
-    .select(
-      "id, slug, title, meta_title, meta_description, body_html, status, warnings, cloudcart_post_id, cover_image_url",
-    )
+    .select(POST_COLUMNS)
     .eq("id", postId)
     .maybeSingle();
   if (error || !data) {
@@ -149,6 +245,15 @@ export async function publishBlogPost(
       status: 200,
     };
   }
+
+  const ready = await prepareForShop(sb, post);
+  if (!ready.ok) return { ok: false, error: ready.error, status: ready.status, plan };
+  attrs.name = ready.article.title;
+  attrs.seo_title = ready.article.meta_title ?? ready.article.title;
+  attrs.seo_description = ready.article.meta_description ?? "";
+  attrs.content = ready.article.body_html;
+  plan.title = ready.article.title;
+  plan.content_bytes = ready.article.body_html.length;
 
   let ccPostId: number | null = null;
   try {
@@ -218,8 +323,128 @@ export async function publishBlogPost(
     url: `https://drinkbring.com/article/${post.slug}`,
     mode: "на живо",
     status: "published",
-    metadata: { cloudcart_post_id: ccPostId, autonomous: opts.autonomous === true },
+    metadata: {
+      cloudcart_post_id: ccPostId,
+      autonomous: opts.autonomous === true,
+      proofread_fixes: ready.fixes.length,
+    },
   });
 
-  return { ok: true, dry_run: false, cloudcart_post_id: ccPostId, plan, status: 200 };
+  return {
+    ok: true,
+    dry_run: false,
+    cloudcart_post_id: ccPostId,
+    plan,
+    proofread_fixes: ready.fixes,
+    status: 200,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Update an article that is already live
+// ---------------------------------------------------------------------------
+
+export type UpdatePlan = {
+  post_id: number;
+  cloudcart_post_id: number;
+  title: string;
+  content_bytes: number;
+};
+
+export type UpdateResult =
+  | { ok: true; dry_run: true; reason: string; plan: UpdatePlan; status: 200 }
+  | { ok: true; dry_run: false; plan: UpdatePlan; proofread_fixes: Correction[]; status: 200 }
+  | { ok: false; error: string; status: number; plan?: UpdatePlan };
+
+/**
+ * Push the CURRENT stored version of a published article (edited in the
+ * dashboard: SEO fields, AI rewrite, [ДАННИ] fills) to the live CloudCart post.
+ * Same gates as a first publish (body/placeholder checks, live mode, the text
+ * gate: polish + proofread), then a PATCH of name/SEO/content. The URL handle
+ * and the active flag are never changed here.
+ */
+export async function updatePublishedBlogPost(
+  postId: number,
+  opts: { dryRun?: boolean } = {},
+): Promise<UpdateResult> {
+  const sb = getSupabaseAdminClient();
+  if (!sb) {
+    return { ok: false, error: "needs SUPABASE_SERVICE_ROLE_KEY configured", status: 503 };
+  }
+  const { data, error } = await sb.from("blog_posts").select(POST_COLUMNS).eq("id", postId).maybeSingle();
+  if (error || !data) {
+    return { ok: false, error: error?.message ?? "статията не е намерена", status: 404 };
+  }
+  const post = data as PostRow;
+  if (!post.cloudcart_post_id) {
+    return {
+      ok: false,
+      error: "Статията още не е публикувана в магазина. Използвай „Публикувай“.",
+      status: 409,
+    };
+  }
+  if (!post.body_html?.trim()) {
+    return { ok: false, error: "статията няма съдържание", status: 422 };
+  }
+  if (post.body_html.includes("[ДАННИ:")) {
+    return {
+      ok: false,
+      error: "Статията съдържа непопълнено поле [ДАННИ]. Попълни го преди да обновиш сайта.",
+      status: 422,
+    };
+  }
+
+  const plan: UpdatePlan = {
+    post_id: post.id,
+    cloudcart_post_id: post.cloudcart_post_id,
+    title: post.title,
+    content_bytes: post.body_html.length,
+  };
+  if (opts.dryRun === true || !(await isLiveMode())) {
+    return {
+      ok: true,
+      dry_run: true,
+      reason: opts.dryRun === true ? "requested" : "тренировъчен режим (live_mode off)",
+      plan,
+      status: 200,
+    };
+  }
+
+  const ready = await prepareForShop(sb, post);
+  if (!ready.ok) return { ok: false, error: ready.error, status: ready.status, plan };
+  plan.title = ready.article.title;
+  plan.content_bytes = ready.article.body_html.length;
+
+  try {
+    const res = await updateBlogPost(post.cloudcart_post_id, {
+      name: ready.article.title,
+      seo_title: ready.article.meta_title ?? ready.article.title,
+      seo_description: ready.article.meta_description ?? "",
+      content: ready.article.body_html,
+    });
+    if (res.status >= 300) {
+      return {
+        ok: false,
+        error: `CloudCart отговори ${res.status}: промените са запазени в панела, но не са на сайта. Опитай пак по-късно.`,
+        status: 502,
+        plan,
+      };
+    }
+  } catch (e) {
+    return { ok: false, error: (e as Error).message, status: 502, plan };
+  }
+
+  await logActivity({
+    action: "blog.update",
+    entityType: "blog_post",
+    entityId: post.id,
+    entityLabel: ready.article.title,
+    url: `https://drinkbring.com/article/${post.slug}`,
+    mode: "на живо",
+    status: "updated",
+    summary: "Публикуваната статия е обновена на сайта",
+    metadata: { cloudcart_post_id: post.cloudcart_post_id, proofread_fixes: ready.fixes.length },
+  });
+
+  return { ok: true, dry_run: false, plan, proofread_fixes: ready.fixes, status: 200 };
 }
