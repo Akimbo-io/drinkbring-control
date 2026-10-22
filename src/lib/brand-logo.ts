@@ -18,6 +18,7 @@ import fs from "node:fs";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { findLogoImage } from "@/lib/image-search";
 import { generateImageFromRef } from "@/lib/social-image";
+import { askVisionYesNo, visionCheckConfigured } from "@/lib/vision-check";
 import { sanitizePngForCanvas } from "@/lib/png-sanitize";
 
 const BRANDFETCH_CDN = "https://cdn.brandfetch.io";
@@ -557,65 +558,38 @@ function sniffMime(buf: Buffer): string {
 /**
  * Vision gate for a found "logo": image search (now that SerpAPI is keyed,
  * especially) returns junk for obscure brands — a movie poster came back for
- * "Domaine Guillaman". Ask gpt-4o-mini whether it's actually a logo/wordmark and
- * not a poster, photo, chart, or a clearly different company. Rejecting sends the
+ * "Domaine Guillaman". Ask a cheap vision model (gpt-4o-mini, falling back to
+ * Claude, see vision-check.ts) whether it's actually a logo/wordmark and not a
+ * poster, photo, chart, or a clearly different company. Rejecting sends the
  * slide to the typographic brand card instead.
  *
- * FAILS CLOSED with no gate (no OPENAI_API_KEY): an un-vetted scraped image is
- * exactly how an Xbox logo got cached as „Belvedere" — the search returns a wrong
- * image and, with the gate disabled, nothing catches it before it's written to
- * the per-brand cache and shown on every product of that brand. A keyless env
- * (e.g. a preview deploy where OPENAI_API_KEY is Production-scoped) therefore
- * gets the typographic card, which is always correct. Only a non-raster SVG still
- * passes ungated — it's usually a genuine vector logo and vision can't read it
- * anyway. A configured gate that ERRORS also falls closed. ~$0.001 / ~1-2s.
+ * FAILS CLOSED with no gate (neither OPENAI_API_KEY nor ANTHROPIC_API_KEY): an
+ * un-vetted scraped image is exactly how an Xbox logo got cached as „Belvedere" —
+ * the search returns a wrong image and, with the gate disabled, nothing catches
+ * it before it's written to the per-brand cache and shown on every product of
+ * that brand. A keyless env (e.g. a preview deploy where the keys are
+ * Production-scoped) therefore gets the typographic card, which is always
+ * correct. Only a non-raster SVG still passes ungated — it's usually a genuine
+ * vector logo and vision can't read it anyway. A configured gate where every
+ * provider ERRORS also falls closed. ~$0.001 / ~1-2s.
  */
 async function isUsableLogo(buf: Buffer, brand: string): Promise<boolean> {
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) return false;
+  if (!visionCheckConfigured()) return false;
   const mime = sniffMime(buf);
   if (mime !== "image/png" && mime !== "image/jpeg" && mime !== "image/webp" && mime !== "image/gif") {
     return true; // SVG/unknown — pass through (typically a real vector logo)
   }
-  const dataUrl = `data:${mime};base64,${buf.toString("base64")}`;
-  try {
-    const res = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: "gpt-4o-mini",
-        max_tokens: 3,
-        temperature: 0,
-        messages: [
-          {
-            role: "user",
-            content: [
-              {
-                type: "text",
-                text:
-                  `This image is supposed to be the official brand logo or wordmark of the drinks brand "${brand}". ` +
-                  `Answer "yes" ONLY if the brand name / wordmark visible in the image clearly reads as "${brand}" — ` +
-                  `its own logo, emblem, or wordmark on a plain background. ` +
-                  `Answer "no" if the visible wordmark is a DIFFERENT name or a different company (even a similar-sounding one), ` +
-                  `or if it is a movie/product poster, a photograph of people/scenery/a bottle, a screenshot, or a chart. ` +
-                  `When in doubt, answer "no". Reply with ONLY "yes" or "no".`,
-              },
-              { type: "image_url", image_url: { url: dataUrl, detail: "low" } },
-            ],
-          },
-        ],
-      }),
-    });
-    if (!res.ok) {
-      console.warn(`logo gate: OpenAI answered ${res.status} — falling back to the brand card`);
-      return false; // configured but broken → never pass an unchecked image through
-    }
-    const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
-    const ans = (data?.choices?.[0]?.message?.content ?? "").trim().toLowerCase();
-    return !ans.startsWith("n"); // only a clear "no" rejects
-  } catch {
-    return false; // ditto — the typographic card beats a wrong image
-  }
+  const prompt =
+    `This image is supposed to be the official brand logo or wordmark of the drinks brand "${brand}". ` +
+    `Answer "yes" ONLY if the brand name / wordmark visible in the image clearly reads as "${brand}" — ` +
+    `its own logo, emblem, or wordmark on a plain background. ` +
+    `Answer "no" if the visible wordmark is a DIFFERENT name or a different company (even a similar-sounding one), ` +
+    `or if it is a movie/product poster, a photograph of people/scenery/a bottle, a screenshot, or a chart. ` +
+    `When in doubt, answer "no". Reply with ONLY "yes" or "no".`;
+  const r = await askVisionYesNo({ prompt, buf, contentType: mime, label: "logo gate" });
+  // Every provider failed → never pass an unchecked image through (brand card).
+  if (!r.answered) return false;
+  return r.verdict !== false; // only a clear "no" rejects
 }
 
 /** `paid` marks a slide that spent an AI render (the gpt-image-2 brand-mark

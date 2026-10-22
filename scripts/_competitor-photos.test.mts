@@ -136,7 +136,9 @@ test("search: competitor photo with a corner logo falls through to the next one"
   };
   const realFetch = globalThis.fetch;
   const realKey = process.env.OPENAI_API_KEY;
+  const realAnthropic = process.env.ANTHROPIC_API_KEY;
   delete process.env.OPENAI_API_KEY;
+  delete process.env.ANTHROPIC_API_KEY; // no photo check at all → falls open
   globalThis.fetch = (async (input: unknown) => {
     const u = String(input);
     const b = imgs[u];
@@ -159,5 +161,6 @@ test("search: competitor photo with a corner logo falls through to the next one"
   } finally {
     globalThis.fetch = realFetch;
     if (realKey) process.env.OPENAI_API_KEY = realKey;
+    if (realAnthropic) process.env.ANTHROPIC_API_KEY = realAnthropic;
   }
 });
