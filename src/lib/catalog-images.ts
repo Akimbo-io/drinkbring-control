@@ -29,6 +29,8 @@ import {
   pollKieJob,
 } from "@/lib/social-image";
 import { findProductSourceImageDetailed } from "@/lib/image-search";
+import { competitorPhotoCandidates, supabaseCompetitorPhotoDb } from "@/lib/competitor-photos";
+import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { composeStudioNoKey } from "@/lib/studio-nokey";
 import { generateBrandSlide } from "@/lib/brand-logo";
 import { sanitizePngForCanvas } from "@/lib/png-sanitize";
@@ -947,9 +949,10 @@ function catalogKeyBase(
  *  none was given. kie's servers must be able to fetch whatever we pass as the
  *  scene reference, or the render fails with "Image fetch failed". */
 async function resolveKieRef(
-  product: { name: string; category?: string | null },
+  product: { name: string; sku?: string | null; category?: string | null },
   sourceRef: string | undefined,
   keyBase: string,
+  productId?: number | null,
 ): Promise<{ externalRef: string; refImageUrl: string } | { error: string }> {
   if (sourceRef) {
     const refImageUrl = isOwnStorageUrl(sourceRef)
@@ -965,7 +968,16 @@ async function resolveKieRef(
   // pool (the „4 роси" flower shops), and it keeps the right product.
   // The detailed variant says WHY nothing was found (search blocked, SerpAPI out
   // of credits, photo check down, ...) so the operator sees an actionable reason.
-  const search = await findProductSourceImageDetailed(product.name.trim(), product.category);
+  // Competitor-shop photos go first: free, the exact product, and reachable
+  // from Vercel. No DB env (local demo) → the step is skipped, web search runs.
+  const admin = getSupabaseAdminClient();
+  const search = await findProductSourceImageDetailed(product.name.trim(), product.category, {
+    firstSource: () =>
+      competitorPhotoCandidates(
+        { name: product.name.trim(), sku: product.sku ?? null, productId: productId ?? null },
+        admin ? supabaseCompetitorPhotoDb(admin) : null,
+      ),
+  });
   const found = search.url;
   if (!found) {
     return { error: search.message ?? "Не намерих снимка. Постави линк към снимка или качи своя." };
@@ -987,7 +999,7 @@ export async function generateProductImages(
   // Source: reuse a ref handed in from an earlier partial call, or find + rehost.
   // The found source is the crisp Bing render (always fetchable); rehosting gives
   // a stable URL we reuse for the code clean-studio AND kie's scene reference.
-  const ref = await resolveKieRef(product, opts.sourceRef, keyBase);
+  const ref = await resolveKieRef(product, opts.sourceRef, keyBase, productId);
   if ("error" in ref) {
     return { ok: false, urls: [], slides: {}, warnings: [], paidSlides: [], error: ref.error };
   }
@@ -1159,7 +1171,7 @@ export async function submitCatalogScene(
   const name = product.name.trim();
   if (!name) return { ok: false, error: "Липсва име на продукт." };
   const keyBase = catalogKeyBase(product, productId);
-  const ref = await resolveKieRef(product, sourceRef, keyBase);
+  const ref = await resolveKieRef(product, sourceRef, keyBase, productId);
   if ("error" in ref) return { ok: false, error: ref.error };
 
   // Glossy scene is deterministic and fast — compose it right here and hand back

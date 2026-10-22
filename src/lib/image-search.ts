@@ -9,7 +9,7 @@
  * scraped from the HTML search page on each call. No auth. Fragile by nature;
  * fail-soft (returns null) so the caller can skip image gen for that row.
  */
-import { loadImage } from "@napi-rs/canvas";
+import { createCanvas, loadImage } from "@napi-rs/canvas";
 
 const UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36";
@@ -77,7 +77,7 @@ function biggerBingThumbnail(url: string, ow?: number, oh?: number): string {
 /** What one search engine did for a query — kept so a "no photo" result can
  *  say WHY (engine blocked, throttled, out of credits) instead of just failing. */
 export type EngineOutcome = {
-  engine: "ddg" | "bing" | "serpapi";
+  engine: "competitor" | "ddg" | "bing" | "serpapi";
   /** ok: answered (maybe with 0 hits) · blocked: refused/throttled/unreachable ·
    *  error: a keyed API answered with an error · skipped: not configured. */
   status: "ok" | "blocked" | "error" | "skipped";
@@ -875,8 +875,67 @@ export type SourceSearchResult = {
   engines: EngineOutcome[];
 };
 
+/**
+ * True when all four corner REGIONS of an RGBA image are background (near-white
+ * or transparent). Stricter than the studio compositor's guard, which samples a
+ * single pixel per corner and accepts 3 of 4: a competitor shop's logo or badge
+ * sits a little INSIDE the corner, so single pixels miss it, and one stamped
+ * corner out of four still passes 3-of-4. Used only for competitor-shop photos,
+ * which are exactly the ones likely to carry another shop's mark; a failure
+ * just moves on to the next candidate.
+ */
+export function cornerRegionsClean(data: Uint8ClampedArray | Uint8Array, w: number, h: number): boolean {
+  const bw = Math.max(4, Math.round(w * 0.14));
+  const bh = Math.max(4, Math.round(h * 0.14));
+  const step = Math.max(1, Math.floor(Math.min(bw, bh) / 24));
+  const origins: Array<[number, number]> = [[0, 0], [w - bw, 0], [0, h - bh], [w - bw, h - bh]];
+  for (const [ox, oy] of origins) {
+    let total = 0;
+    let dirty = 0;
+    for (let y = oy; y < oy + bh; y += step) {
+      for (let x = ox; x < ox + bw; x += step) {
+        const i = (y * w + x) * 4;
+        total += 1;
+        const bg = data[i + 3] < 16 || (data[i] >= 224 && data[i + 1] >= 224 && data[i + 2] >= 224);
+        if (!bg) dirty += 1;
+      }
+    }
+    if (total === 0 || dirty / total > 0.02) return false;
+  }
+  return true;
+}
+
+async function cornersClean(buf: Buffer): Promise<boolean> {
+  try {
+    const img = await loadImage(buf);
+    const c = createCanvas(img.width, img.height);
+    const ctx = c.getContext("2d");
+    ctx.drawImage(img, 0, 0);
+    return cornerRegionsClean(ctx.getImageData(0, 0, img.width, img.height).data, img.width, img.height);
+  } catch {
+    return false;
+  }
+}
+
 /** Turn a failure into the sentence the operator sees in the dashboard. */
-export function sourceFailureMessage(reason: SourceSearchFailure, serp?: EngineOutcome): string {
+export function sourceFailureMessage(
+  reason: SourceSearchFailure,
+  serp?: EngineOutcome,
+  competitor?: EngineOutcome,
+): string {
+  return `${baseFailureMessage(reason, serp)}${competitorNote(competitor)}`;
+}
+
+/** One short sentence on whether competitor-shop photos were tried. */
+function competitorNote(c?: EngineOutcome): string {
+  if (!c) return "";
+  if (c.status === "ok" && c.candidates.length)
+    return ` Пробвах и ${c.candidates.length} снимки от конкурентите, но никоя не става.`;
+  if (c.status === "ok") return " При конкурентите също няма снимка на този продукт.";
+  return " Снимките от конкурентите не бяха достъпни.";
+}
+
+function baseFailureMessage(reason: SourceSearchFailure, serp?: EngineOutcome): string {
   const fix = "Постави линк към снимка или качи своя.";
   const serpWhy = (): string => {
     const st = serp?.httpStatus;
@@ -928,6 +987,11 @@ export async function findProductSourceImage(
 export async function findProductSourceImageDetailed(
   productName: string,
   category?: string | null,
+  opts: {
+    /** A FREE first source tried before any web search (the catalog passes
+     *  competitor-shop photos, see competitor-photos.ts). Same guards apply. */
+    firstSource?: () => Promise<EngineOutcome>;
+  } = {},
 ): Promise<SourceSearchResult> {
   const name = productName.trim();
   const query = sourceSearchQuery(name, category);
@@ -949,6 +1013,7 @@ export async function findProductSourceImageDetailed(
   let anyFetched = false;
 
   const runs: Array<[EngineOutcome["engine"], (q: string) => Promise<EngineOutcome>]> = [
+    ...(opts.firstSource ? [["competitor", () => opts.firstSource!()] as [EngineOutcome["engine"], (q: string) => Promise<EngineOutcome>]] : []),
     ["ddg", ddgProductCandidates],
     ["bing", bingCandidates],
     ["serpapi", serpApiCandidates],
@@ -985,6 +1050,9 @@ export async function findProductSourceImageDetailed(
       const img = await fetchImageBytes(url);
       if (!img) continue;
       anyFetched = true;
+      // Another shop's photo may carry its logo/badge in a corner; skip it and
+      // try the next one rather than shipping their mark (or ending the search).
+      if (outcome.engine === "competitor" && !(await cornersClean(img.buf))) continue;
       if (!firstFetchable) firstFetchable = url;
       let score = 0;
       try {
@@ -1035,7 +1103,7 @@ export async function findProductSourceImageDetailed(
 
   const serp = engines.find((e) => e.engine === "serpapi");
   const anyCandidates = engines.some((e) => e.candidates.length > 0);
-  const freeBlocked = engines.some((e) => e.engine !== "serpapi" && e.status === "blocked");
+  const freeBlocked = engines.some((e) => (e.engine === "ddg" || e.engine === "bing") && e.status === "blocked");
   let reason: SourceSearchFailure;
   if (gateRejected) reason = "gate_rejected";
   else if (gateSilent) reason = "gate_unavailable";
@@ -1051,7 +1119,8 @@ export async function findProductSourceImageDetailed(
         .map((e) => `${e.engine}=${e.status}/${e.candidates.length}${e.detail ? ` (${e.detail})` : ""}`)
         .join("; "),
   );
-  return { url: null, query, engines, reason, message: sourceFailureMessage(reason, serp) };
+  const competitor = engines.find((e) => e.engine === "competitor");
+  return { url: null, query, engines, reason, message: sourceFailureMessage(reason, serp, competitor) };
 }
 
 // Words that appear in logo-search captions but carry no brand meaning, so they
