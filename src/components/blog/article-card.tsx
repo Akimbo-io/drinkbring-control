@@ -346,7 +346,10 @@ export function ArticleCard({
         meta_description: metaDescription.trim() || null,
         category: category.trim() || null,
         tags: tagsText.split(",").map((t) => t.trim()).filter(Boolean),
-        body_html: bodyDraft,
+        // Only when it changed: the editor sanitiser drops <nav>/<link>/<svg>
+        // (TOC wrapper, web font, recipe icon), so an SEO-only save must not
+        // round-trip the rendered body (and then push it live on an update).
+        ...(bodyDraft !== post.body_html ? { body_html: bodyDraft } : {}),
       },
     });
     if (data?.ok) afterSave(data, bodyDraft);
