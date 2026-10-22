@@ -1,8 +1,9 @@
 /**
  * POST /api/cron/social-sync
  *
- * Publish-state sync for posts handed to Buffer. Caller: Supabase pg_cron via
- * pg_net.http_post every 30 minutes (db/054). Auth: X-Cron-Secret header
+ * Publish-state sync for posts handed to Buffer, plus the direct Instagram
+ * queue (start due posts, finish processing reels: instagram-queue.ts).
+ * Caller: Supabase pg_cron via pg_net.http_post (db/054). Auth: X-Cron-Secret header
  * matched constant-time against env.CRON_SECRET, like the other cron routes.
  *
  *   curl -X POST https://drinkbring-dashboard.vercel.app/api/cron/social-sync \
@@ -15,6 +16,7 @@
 import { NextResponse } from "next/server";
 import { timingSafeEqual } from "node:crypto";
 import { syncScheduledPosts } from "@/lib/social-sync";
+import { runInstagramQueue, type IgQueueSummary } from "@/lib/instagram-queue";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -44,7 +46,13 @@ export async function POST(req: Request) {
   } catch (e) {
     summary = { ok: false, checked: 0, published: 0, failed: 0, missing: 0, unchanged: 0, errors: [(e as Error).message] };
   }
-  return NextResponse.json({ startedAt, finishedAt: new Date().toISOString(), ...summary }, { status: 200 });
+  let instagram: IgQueueSummary | { error: string };
+  try {
+    instagram = await runInstagramQueue();
+  } catch (e) {
+    instagram = { error: (e as Error).message };
+  }
+  return NextResponse.json({ startedAt, finishedAt: new Date().toISOString(), ...summary, instagram }, { status: 200 });
 }
 
 export async function GET() {

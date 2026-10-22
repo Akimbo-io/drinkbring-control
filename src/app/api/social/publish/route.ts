@@ -12,6 +12,9 @@
  *      exactly what WOULD be sent.
  *   4. The post's channel must resolve to a connected Buffer channel.
  *
+ * Instagram goes DIRECT to Meta when INSTAGRAM_* is configured (no Buffer):
+ * see instagram.ts / instagram-queue.ts. Other channels still use Buffer.
+ *
  * On success the row gets status='scheduled' + platform_post_id (Buffer post
  * id). With scheduled_at in the future Buffer publishes at that exact time;
  * without it the post joins the channel's Buffer queue. Never bulk — one
@@ -19,6 +22,8 @@
  */
 import { NextResponse } from "next/server";
 import { isBufferConfigured, listChannels, createPost } from "@/lib/buffer";
+import { isInstagramConfigured } from "@/lib/instagram";
+import { IG_QUEUED, isVideoUrl, startInstagramPost } from "@/lib/instagram-queue";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getAuthUser, unauthorized } from "@/lib/auth";
 import { logActivity } from "@/lib/activity-log";
@@ -26,6 +31,7 @@ import { isLiveMode } from "@/lib/app-settings";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 60; // Instagram: a reel may be polled ~20s before the cron takes over
 
 const VIDEO_EXT = /\.(mp4|mov|m4v|webm)(\?|$)/i;
 
@@ -82,7 +88,7 @@ export async function POST(req: Request) {
 
   if (post.platform_post_id) {
     return NextResponse.json(
-      { error: `вече предаден към Buffer (post ${post.platform_post_id})` },
+      { error: `вече е предаден за публикуване (${post.platform_post_id})` },
       { status: 409 },
     );
   }
@@ -95,6 +101,10 @@ export async function POST(req: Request) {
       { error: "Viber не се поддържа от Buffer — публикувай ръчно" },
       { status: 422 },
     );
+  }
+
+  if (post.channel === "instagram" && isInstagramConfigured()) {
+    return publishToInstagram(sb, post, caption, body.dry_run === true);
   }
 
   if (!isBufferConfigured()) {
@@ -244,4 +254,96 @@ export async function POST(req: Request) {
   });
 
   return NextResponse.json({ ok: true, dry_run: false, buffer_post_id: bufferPostId, plan });
+}
+
+/* ── Instagram, direct to Meta ─────────────────────────────────────────── */
+
+type PostRow = {
+  id: number;
+  channel: string;
+  caption: string | null;
+  asset_url: string | null;
+  scheduled_at: string | null;
+  platform_post_id: string | null;
+  studio_job: string | null;
+};
+
+async function publishToInstagram(
+  sb: NonNullable<ReturnType<typeof getSupabaseAdminClient>>,
+  post: PostRow,
+  caption: string,
+  dryRun: boolean,
+) {
+  if (!post.asset_url) {
+    return NextResponse.json(
+      { error: "Instagram изисква снимка или видео: добави визия към поста" },
+      { status: 422 },
+    );
+  }
+  const later =
+    post.scheduled_at && new Date(post.scheduled_at).getTime() > Date.now()
+      ? new Date(post.scheduled_at).toISOString()
+      : null;
+  const plan = {
+    post_id: post.id,
+    channel: "Instagram (директно)",
+    text_preview: caption.slice(0, 140),
+    asset: isVideoUrl(post.asset_url) ? "video" : "image",
+    when: later ?? "веднага",
+    warning: null,
+  };
+
+  const liveEnabled = await isLiveMode();
+  if (dryRun || !liveEnabled) {
+    await logActivity({
+      action: "social.publish",
+      entityType: "social_post",
+      entityId: post.id,
+      entityLabel: "Публикация в Instagram",
+      after: caption.slice(0, 140),
+      mode: "проба",
+      status: "dry_run",
+      metadata: { channel: "instagram" },
+    });
+    return NextResponse.json({
+      ok: true,
+      dry_run: true,
+      reason: dryRun ? "requested" : "тренировъчен режим (live_mode off)",
+      plan,
+    });
+  }
+
+  await logActivity({
+    action: "social.publish",
+    entityType: "social_post",
+    entityId: post.id,
+    entityLabel: "Публикация в Instagram",
+    after: caption.slice(0, 140),
+    mode: "на живо",
+    status: later ? "scheduled" : "published",
+    metadata: { channel: "instagram", scheduled_at: later },
+  });
+
+  // Instagram's API cannot schedule: park the row and let the cron start it
+  // on the first tick after scheduled_at.
+  if (later) {
+    const { error } = await sb
+      .from("social_posts")
+      .update({ status: "scheduled", platform_post_id: IG_QUEUED } as never)
+      .eq("id", post.id);
+    if (error) return NextResponse.json({ ok: false, error: error.message, plan }, { status: 500 });
+    return NextResponse.json({ ok: true, dry_run: false, instagram: "queued", plan });
+  }
+
+  const r = await startInstagramPost(sb, { ...post, caption });
+  if (r.kind === "failed") {
+    return NextResponse.json({ ok: false, error: r.reason, plan }, { status: 502 });
+  }
+  return NextResponse.json({
+    ok: true,
+    dry_run: false,
+    instagram: r.kind, // "published" or "processing" (a reel: the cron finishes it)
+    permalink: r.kind === "published" ? r.permalink : null,
+    plan,
+  });
 }

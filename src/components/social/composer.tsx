@@ -220,7 +220,7 @@ const BG_DATETIME = new Intl.DateTimeFormat("bg-BG", {
   minute: "2-digit",
 });
 function scheduleSummary(s: string): string {
-  if (!s) return "в следващия свободен слот (опашката на Buffer)";
+  if (!s) return "веднага след одобрение (Instagram) или в следващия свободен слот (Buffer)";
   const d = new Date(s);
   if (Number.isNaN(d.getTime())) return "няма избран час";
   return BG_DATETIME.format(d);
@@ -783,7 +783,7 @@ export function Composer({ live }: { live: boolean }) {
             })}
           </div>
           <p className="mt-2 text-[11px] text-cream-faint">
-            Постът отива само в канал, който е свързан в Buffer.
+            Instagram излиза директно в профила. Другите канали минават през Buffer.
           </p>
         </div>
 

@@ -9,7 +9,7 @@
  * are split by what they need from you —
  *
  *   За одобрение  draft + failed   — the only ones that need an action
- *   Насрочени     scheduled        — already handed to Buffer, read-only
+ *   Насрочени     scheduled        — already handed to Buffer / Instagram, read-only
  *   Публикувани   published        — history, read-only
  *
  * — and each row says where it came from. That last part matters: Студио's
@@ -518,7 +518,7 @@ function QueueRow({ post, live }: { post: QueuePost; live: boolean }) {
           live={live}
           creativeUrl={creativeUrl}
           busy={publishing}
-          // Only draft/failed can be pushed; scheduled already belongs to Buffer.
+          // Only draft/failed can be pushed; scheduled already belongs to Buffer / Instagram.
           onConfirm={
             actionable
               ? async () => {
