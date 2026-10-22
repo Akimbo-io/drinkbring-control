@@ -29,6 +29,7 @@ export type ActivityAction =
   | "price.dismiss"
   | "price.restore"
   | "blog.publish"
+  | "blog.update"
   | "social.publish"
   | "competitor.refresh"
   | "catalog.resync"
