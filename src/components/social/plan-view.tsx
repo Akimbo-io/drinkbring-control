@@ -10,7 +10,9 @@ import { EmptyState } from "@/components/ui/empty";
 import { Icons } from "@/components/ui/icons";
 import { useJob } from "@/hooks/use-job";
 import { cn } from "@/lib/cn";
+import { Input, Textarea } from "@/components/ui/input";
 import type { ContentPlan, PlanSlot } from "@/lib/social-plan";
+import { sofiaDate, weekOfDate, type CalendarSeed, type MonthCalendar, type MonthInputs } from "@/lib/social-calendar";
 
 type Props = {
   month: string;
@@ -20,17 +22,25 @@ type Props = {
   plan: ContentPlan | null;
   knownMonths: string[];
   events: Array<{ day: number; name: string; angle: string }>;
+  calendar: MonthCalendar;
+  inputs: MonthInputs;
+  zodiacText: string;
 };
 
 const CHANNEL_LABEL: Record<string, string> = { facebook: "Facebook", instagram: "Instagram", tiktok: "TikTok" };
 const KIND_LABEL: Record<string, string> = { photo: "Снимка", video: "Видео (Reel)", carousel: "Карусел" };
+
+function fmtRange(from: string, to: string): string {
+  const f = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("bg-BG", { timeZone: "UTC", day: "numeric", month: "long" });
+  return `${f(from)} до ${f(to)}`;
+}
 
 function fmtSlot(iso: string): string {
   return new Date(iso).toLocaleDateString("bg-BG", { timeZone: "Europe/Sofia", weekday: "long", day: "numeric", month: "long" }) +
     ", " + new Date(iso).toLocaleTimeString("bg-BG", { timeZone: "Europe/Sofia", hour: "2-digit", minute: "2-digit" });
 }
 
-export function PlanView({ month, prevMonth, nextMonth, monthLabel, plan, knownMonths, events }: Props) {
+export function PlanView({ month, prevMonth, nextMonth, monthLabel, plan, knownMonths, events, calendar, inputs, zodiacText }: Props) {
   const router = useRouter();
   const [running, setRunning] = React.useState(false);
   const [jobId, setJobId] = React.useState<string | null>(null);
@@ -63,18 +73,18 @@ export function PlanView({ month, prevMonth, nextMonth, monthLabel, plan, knownM
     }
   }
 
+  // Slots grouped by the calendar's Monday-to-Sunday weeks; every week of the
+  // scheme is shown, including the ones still waiting for DrinkBring.
   const byWeek = React.useMemo(() => {
     const map = new Map<number, PlanSlot[]>();
     (plan?.slots ?? []).forEach((s) => {
-      const d = new Date(s.slot_at);
-      const first = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1));
-      const offset = (first.getUTCDay() + 6) % 7; // Monday = 0
-      const week = Math.floor((d.getUTCDate() + offset - 1) / 7) + 1;
+      const week = weekOfDate(calendar, sofiaDate(s.slot_at)) ?? 1;
       map.set(week, [...(map.get(week) ?? []), s]);
     });
-    return [...map.entries()].sort((a, b) => a[0] - b[0]);
-  }, [plan]);
+    return calendar.weeks.map((w) => [w, map.get(w.week) ?? []] as const);
+  }, [plan, calendar]);
 
+  const seedAt = React.useMemo(() => new Map(calendar.seeds.map((s) => [new Date(s.slot_at).toISOString(), s])), [calendar]);
   const themeFor = (week: number) => plan?.themes?.find((t) => t.week === week);
   const drafted = plan?.slots.filter((s) => s.status === "drafted").length ?? 0;
 
@@ -105,13 +115,15 @@ export function PlanView({ month, prevMonth, nextMonth, monthLabel, plan, knownM
         </div>
       ) : null}
 
+      <InputsPanel key={month} month={month} calendar={calendar} inputs={inputs} zodiacText={zodiacText} onSaved={() => router.refresh()} />
+
       {!plan ? (
         <Card>
           <CardContent>
             <EmptyState
               icon={Icons.calendar}
               title={`Още няма план за ${monthLabel}`}
-              description="Натисни „Направи план“. Отнема около минута: агентът минава през наличностите, цените спрямо пазара и поводите през месеца и предлага две публикации на седмица."
+              description={`Натисни „Направи план“. Отнема около минута: агентът взима седемте най-нови продукта, една новина от дайджеста, подаръци за зодия ${calendar.sign.name} и двойните оферти, които сте попълнили горе, и пише текстовете по схемата.`}
             />
           </CardContent>
         </Card>
@@ -129,17 +141,27 @@ export function PlanView({ month, prevMonth, nextMonth, monthLabel, plan, knownM
             </Card>
           ) : null}
 
-          {byWeek.map(([week, slots]) => {
-            const t = themeFor(week);
+          {byWeek.map(([w, slots]) => {
+            const t = themeFor(w.week);
             return (
-              <section key={week} className="flex flex-col gap-2">
+              <section key={w.week} className="flex flex-col gap-2">
                 <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                  <h2 className="text-[15px] font-semibold">Седмица {week}{t?.theme ? `: ${t.theme}` : ""}</h2>
-                  {t?.why ? <span className="text-[12px] text-cream-faint">{t.why}</span> : null}
+                  <h2 className="text-[15px] font-semibold">Седмица {w.week}: {w.title}</h2>
+                  <span className="text-[12px] text-cream-faint">{fmtRange(w.from, w.to)}</span>
                 </div>
-                <div className="grid gap-3 md:grid-cols-2">
-                  {slots.map((s) => <SlotCard key={s.id} slot={s} onDrafted={() => router.refresh()} />)}
-                </div>
+                <p className="text-[12px] text-cream-muted">{t?.why || w.description}</p>
+                {!w.defined && slots.length === 0 ? (
+                  <Card className="border-dashed">
+                    <CardContent className="py-4 text-[13px] text-cream-muted">
+                      Тази седмица ще се уточни от DrinkBring. Агентът не пуска нищо, докато не кажете какво да има.
+                      {inputs.week4_note ? <span className="mt-1 block text-cream"><span className="font-semibold">Ваша бележка:</span> {inputs.week4_note}</span> : null}
+                    </CardContent>
+                  </Card>
+                ) : (
+                  <div className="grid gap-3 md:grid-cols-2">
+                    {slots.map((s) => <SlotCard key={s.id} slot={s} seed={seedAt.get(new Date(s.slot_at).toISOString())} onDrafted={() => router.refresh()} />)}
+                  </div>
+                )}
               </section>
             );
           })}
@@ -149,7 +171,7 @@ export function PlanView({ month, prevMonth, nextMonth, monthLabel, plan, knownM
   );
 }
 
-function SlotCard({ slot, onDrafted }: { slot: PlanSlot; onDrafted: () => void }) {
+function SlotCard({ slot, seed, onDrafted }: { slot: PlanSlot; seed?: CalendarSeed; onDrafted: () => void }) {
   const [busy, setBusy] = React.useState(false);
   const [err, setErr] = React.useState<string | null>(null);
 
@@ -176,6 +198,7 @@ function SlotCard({ slot, onDrafted }: { slot: PlanSlot; onDrafted: () => void }
       <CardContent className="flex flex-col gap-3 py-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
+            {seed ? <Badge tone="brass">{seed.label}</Badge> : null}
             <Badge tone={slot.kind === "video" ? "info" : "neutral"}>{KIND_LABEL[slot.kind] ?? slot.kind}</Badge>
             {slot.channels.map((c) => <Badge key={c} tone="neutral">{CHANNEL_LABEL[c] ?? c}</Badge>)}
           </div>
@@ -184,6 +207,7 @@ function SlotCard({ slot, onDrafted }: { slot: PlanSlot; onDrafted: () => void }
         <div>
           <p className="text-[14px] font-semibold">{slot.product_name ?? "Продукт по избор"}</p>
           {slot.audience ? <p className="text-[11.5px] text-cream-faint">За: {slot.audience}</p> : null}
+          {seed?.angle ? <p className="text-[11.5px] text-cream-faint">Ъгъл: {seed.angle}</p> : null}
         </div>
         {slot.caption ? <p className="whitespace-pre-line text-[13px] leading-relaxed text-cream-muted">{slot.caption}</p> : null}
         {slot.visual_brief ? (
@@ -210,6 +234,82 @@ function SlotCard({ slot, onDrafted }: { slot: PlanSlot; onDrafted: () => void }
           </div>
         </div>
       </CardContent>
+    </Card>
+  );
+}
+
+/**
+ * What the calendar waits for from DrinkBring: the week 2 zodiac description
+ * (kept per sign), the week 3 double offers and a note for week 4. Saved to
+ * app_settings; the next "Нов план" uses them. Nothing is published here.
+ */
+function InputsPanel({ month, calendar, inputs, zodiacText, onSaved }: { month: string; calendar: MonthCalendar; inputs: MonthInputs; zodiacText: string; onSaved: () => void }) {
+  const [offers, setOffers] = React.useState(inputs.offers);
+  const [note, setNote] = React.useState(inputs.week4_note);
+  const [zodiac, setZodiac] = React.useState(zodiacText);
+  const [state, setState] = React.useState<"idle" | "saving" | "saved" | "error">("idle");
+  const filled = inputs.offers.filter((o) => o.bottles).length;
+  const missing = [
+    !zodiacText ? `описание на зодия ${calendar.sign.name}` : null,
+    filled < inputs.offers.length ? `${inputs.offers.length - filled} от ${inputs.offers.length} двойни оферти` : null,
+  ].filter(Boolean);
+
+  async function save() {
+    setState("saving");
+    try {
+      const res = await fetch("/api/social/plan/inputs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ month: month.slice(0, 7), offers, week4_note: note, zodiac: { key: calendar.sign.key, text: zodiac } }),
+      });
+      if (!res.ok) { setState("error"); return; }
+      setState("saved");
+      onSaved();
+    } catch {
+      setState("error");
+    }
+  }
+
+  return (
+    <Card>
+      <details open={missing.length > 0}>
+        <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 px-5 py-4">
+          <span className="text-[14px] font-semibold">Какво чака от DrinkBring</span>
+          <span className={cn("text-[12px]", missing.length ? "text-warning" : "text-success")}>{missing.length ? `Липсва: ${missing.join(", ")}` : "Всичко е попълнено"}</span>
+        </summary>
+        <CardContent className="flex flex-col gap-5 pb-5">
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="zodiac-text" className="text-[13px] font-semibold">Седмица 2: описание на зодия {calendar.sign.name}</label>
+            <p className="text-[11.5px] text-cream-faint">Пише го Александра. Пази се към зодията и важи и за следващите години. Ако е празно, агентът пише само общи неща за зодията.</p>
+            <Textarea id="zodiac-text" value={zodiac} onChange={(e) => setZodiac(e.target.value)} placeholder={`Какви са хората от зодия ${calendar.sign.name}, какво обичат, какъв подарък им подхожда...`} />
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <span className="text-[13px] font-semibold">Седмица 3: двойни оферти</span>
+            <p className="text-[11.5px] text-cream-faint">Кои две бутилки са в комплекта и на каква цена. Агентът пише поста. Празните остават без пост.</p>
+            {offers.map((o, k) => (
+              <div key={k} className="grid gap-2 sm:grid-cols-[1fr_160px]">
+                <Input aria-label={`Оферта ${k + 1}: бутилки`} value={o.bottles} placeholder={`Оферта ${k + 1}: напр. Jameson 700 ml + Bushmills 700 ml`} onChange={(e) => setOffers(offers.map((x, i) => (i === k ? { ...x, bottles: e.target.value } : x)))} />
+                <Input aria-label={`Оферта ${k + 1}: цена`} value={o.price} placeholder="Цена, напр. 39,90 €" onChange={(e) => setOffers(offers.map((x, i) => (i === k ? { ...x, price: e.target.value } : x)))} />
+              </div>
+            ))}
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="week4-note" className="text-[13px] font-semibold">Седмица 4: какво искате да има</label>
+            <p className="text-[11.5px] text-cream-faint">Още не е решено. Ако имате идея, напишете я тук. Агентът не пуска постове за тази седмица, докато не я включим в схемата.</p>
+            <Textarea id="week4-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Например: седмица на виното или оферти за празниците" />
+          </div>
+
+          <div className="flex flex-wrap items-center justify-end gap-3">
+            {state === "saved" ? <span className="text-[12px] text-success">Запазено. Натисни „Нов план“, за да влезе в текстовете.</span> : null}
+            {state === "error" ? <span role="alert" className="text-[12px] text-danger">Не се запази. Опитай пак.</span> : null}
+            <Button size="sm" onClick={save} disabled={state === "saving"}>
+              {state === "saving" ? <Icons.loader className="animate-spin" /> : <Icons.check />} Запази
+            </Button>
+          </div>
+        </CardContent>
+      </details>
     </Card>
   );
 }
