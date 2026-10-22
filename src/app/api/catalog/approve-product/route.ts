@@ -28,7 +28,10 @@ import {
   findVariantsBySku,
   patchVariantPrice,
   patchProductDescription,
+  patchProductTags,
+  getExistingProductTags,
 } from "@/lib/cloudcart";
+import { generateProductTags, mergeTags, dedupeTags } from "@/lib/product-tags";
 import { toMetaDescription } from "@/lib/seo-text";
 import { getBrandSiblings } from "@/lib/products";
 import { resolveCategoryId } from "@/lib/category-map";
@@ -123,7 +126,24 @@ type ProductPayload = {
   /** CloudCart vendor (= brand) the panel resolved alongside the picks, so the
    *  create path doesn't repeat the lookup just to assign it. */
   vendorId?: string | null;
+  /** Search tags edited by the operator. Absent → generated from name, brand,
+   *  category and specs (src/lib/product-tags.ts). */
+  tags?: string[] | null;
 };
+
+/** The tags this product should get: the operator's list when sent, else the
+ *  deterministic generator. Never throws. */
+function tagsFor(p: ProductPayload): string[] {
+  if (Array.isArray(p.tags) && p.tags.length > 0) {
+    return dedupeTags(p.tags.filter((t): t is string => typeof t === "string"));
+  }
+  return generateProductTags({
+    name: p.name ?? "",
+    category: p.categoryName ?? p.category ?? null,
+    brand: p.brand ?? null,
+    specs: p.specs ?? null,
+  });
+}
 
 export async function POST(req: Request) {
   if (!(await getAuthUser())) return unauthorized();
@@ -236,6 +256,27 @@ export async function POST(req: Request) {
       else warns.push(`текстът не се обнови (${ccErrorMessage(res.body, res.status)})`);
     }
 
+    // Search tags, MERGED into whatever the product already has (manual tags
+    // are never dropped). If the current tags can't be read we skip rather than
+    // risk overwriting ones we couldn't see.
+    let tagsAdded: string[] = [];
+    if (productId != null) {
+      const existing = await getExistingProductTags(productId).catch(() => null);
+      if (!existing) {
+        warns.push("таговете не се обновиха (не можах да прочета текущите)");
+      } else {
+        const { tags, added } = mergeTags(existing.tags, tagsFor(p));
+        if (added.length > 0) {
+          const res = await patchProductTags(productId, tags).catch((e: Error) => ({
+            status: 0,
+            body: e.message,
+          }));
+          if (res.status >= 200 && res.status < 300) tagsAdded = added;
+          else warns.push(`без тагове (${ccErrorMessage(res.body, res.status)})`);
+        }
+      }
+    }
+
     const warn = warns.length ? warns.join(" · ") : undefined;
     await logActivity({
       action: "catalog.update",
@@ -243,9 +284,9 @@ export async function POST(req: Request) {
       entityId: productId ?? undefined,
       entityLabel: p.name,
       status: "updated",
-      metadata: { warn: warn ?? null, code, textUpdated },
+      metadata: { warn: warn ?? null, code, textUpdated, tagsAdded },
     });
-    return json({ productId, updated: true, warn });
+    return json({ productId, updated: true, warn, tagsAdded });
   }
 
   if (action === "create") {
@@ -367,6 +408,20 @@ export async function POST(req: Request) {
         warns.push("марката няма доставчик в магазина — задай я ръчно");
       }
 
+      // Search tags for the site search (Frina, 11 Sep). A brand-new product has
+      // no manual tags yet, so the generated list is the whole list. Fail-soft
+      // like the rest: a tag hiccup is a warn, never a failed create.
+      const tags = tagsFor(p);
+      let tagsSet = false;
+      if (tags.length > 0) {
+        const res = await patchProductTags(result.productId, tags).catch((e: Error) => ({
+          status: 0,
+          body: e.message,
+        }));
+        if (res.status >= 200 && res.status < 300) tagsSet = true;
+        else warns.push(`без тагове (${ccErrorMessage(res.body, res.status)})`);
+      }
+
       const warn = warns.length ? warns.join(" · ") : undefined;
 
       await logActivity({
@@ -375,9 +430,9 @@ export async function POST(req: Request) {
         entityId: result.productId,
         entityLabel: p.name,
         status: "created",
-        metadata: { warn: warn ?? null, images: images.length, linked, vendorSet },
+        metadata: { warn: warn ?? null, images: images.length, linked, vendorSet, tags, tagsSet },
       });
-      return json({ productId: result.productId, warn, linked });
+      return json({ productId: result.productId, warn, linked, tags: tagsSet ? tags : [] });
     } catch (e) {
       return json({ error: (e as Error).message }, 502);
     }

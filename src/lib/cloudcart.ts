@@ -510,6 +510,137 @@ export async function patchProductDescription(
   throw new Error("CloudCart PATCH: exhausted 429 retries");
 }
 
+// --- Product tags (storefront search tags, /tags/<slug>) ----------------------
+//
+// UNVERIFIED API SHAPE. The public v2 docs (developers.cloudcart.com/2.0/products)
+// list no tag field on products, yet the storefront renders product tags
+// (`<div class="_tags">` → links to /tags/<slug>) and third-party CloudCart
+// connectors send product tags as a `tags` string array. So:
+//   - write: PATCH attributes.tags = string[] (the FULL merged list, so whether
+//     CloudCart replaces or appends, no manual tag is lost)
+//   - read: attributes.tags when the API returns it (array or comma string);
+//     otherwise the public storefront page is the fallback source of truth.
+// The backfill verifies the first write by reading it back and aborts if the
+// tags did not stick. Change TAGS_ATTRIBUTE here if the live probe says otherwise.
+const TAGS_ATTRIBUTE = "tags";
+
+/** Tags from a product resource, or null when the API doesn't expose them (so
+ *  "no tags" and "can't tell" are never confused). */
+export function readTagsFromResource(p: { attributes?: unknown } | null | undefined): string[] | null {
+  const raw = (p?.attributes as Record<string, unknown> | undefined)?.[TAGS_ATTRIBUTE];
+  if (raw == null) return null;
+  const list = Array.isArray(raw)
+    ? raw.map((t) =>
+        typeof t === "string"
+          ? t
+          : String((t as { name?: string; tag?: string })?.name ?? (t as { tag?: string })?.tag ?? ""),
+      )
+    : typeof raw === "string"
+      ? raw.split(",")
+      : [];
+  return list.map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean);
+}
+
+/** Decode the few HTML entities CloudCart puts in tag link text. */
+function decodeEntities(s: string): string {
+  return s
+    .replace(/&#0?39;|&apos;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&nbsp;/g, " ");
+}
+
+/**
+ * Tags as the PUBLIC storefront shows them on the product page. Read-only, no
+ * API key, so it also works while the API is blocked. Returns null when the
+ * page can't be read (hidden/draft product, network error) — callers must treat
+ * that as "unknown", never as "no tags".
+ */
+export async function fetchStorefrontTags(urlHandle: string): Promise<string[] | null> {
+  if (!urlHandle) return null;
+  try {
+    const res = await fetch(`https://drinkbring.com/product/${encodeURIComponent(urlHandle)}`, {
+      headers: { "User-Agent": "Mozilla/5.0 (drinkbring-dashboard tag backfill)" },
+      redirect: "follow",
+    });
+    if (!res.ok) return null;
+    const html = await res.text();
+    // A product page always has the product-name markup; without it we got a
+    // redirect to a listing or an error page, not "a product with no tags".
+    if (!/class="_product-details-info"/.test(html)) return null;
+    const at = html.indexOf('class="_tags"');
+    if (at < 0) return [];
+    const block = html.slice(at, at + 4000);
+    const tags: string[] = [];
+    for (const m of block.matchAll(/href="https?:\/\/[^"]*\/tags\/[^"]+"[^>]*>([\s\S]*?)<\/a>/g)) {
+      const text = decodeEntities(m[1].replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim();
+      if (text) tags.push(text);
+    }
+    return tags;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A product's current tags from the best available source: the API attribute
+ * if exposed, else the storefront page. null = unknown (the caller must then
+ * NOT write, or it could overwrite manual tags it couldn't see).
+ */
+export async function getExistingProductTags(
+  productId: number | string,
+  urlHandle?: string | null,
+): Promise<{ tags: string[]; source: "api" | "storefront" } | null> {
+  let handle = urlHandle ?? null;
+  try {
+    const { data } = await getProduct(productId);
+    const fromApi = readTagsFromResource(data);
+    if (fromApi) return { tags: fromApi, source: "api" };
+    handle = handle ?? data.attributes?.url_handle ?? null;
+  } catch {
+    // fall through to the storefront
+  }
+  if (!handle) return null;
+  const fromShop = await fetchStorefrontTags(handle);
+  return fromShop ? { tags: fromShop, source: "storefront" } : null;
+}
+
+/**
+ * PATCH a product's tags. Always send the COMPLETE list (existing + new): we
+ * don't know yet whether CloudCart replaces or appends, and a full list is
+ * correct either way. Same 429 retry posture as the other PATCHes.
+ */
+export async function patchProductTags(
+  productId: number | string,
+  tags: string[],
+): Promise<{ status: number; body: unknown }> {
+  const clean = [...new Set(tags.map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean))];
+  if (clean.length === 0) return { status: 204, body: null };
+  const e = env();
+  const payload = {
+    data: { type: "products", id: String(productId), attributes: { [TAGS_ATTRIBUTE]: clean } },
+  };
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    await awaitSlot();
+    const res = await fetch(`${e.base}/products/${productId}`, {
+      method: "PATCH",
+      headers: authHeaders(e.key),
+      body: JSON.stringify(payload),
+    });
+    parseHeaders(res.headers);
+    if (res.status === 429 && attempt < 3) {
+      const wait = Number(res.headers.get("retry-after") ?? "30");
+      await sleep((wait + 1) * 1000);
+      continue;
+    }
+    const body = await res.json().catch(() => ({}));
+    return { status: res.status, body };
+  }
+  throw new Error("CloudCart tags PATCH: exhausted 429 retries");
+}
+
 /**
  * Assign a product to a CloudCart vendor (= brand). Sent as a JSON:API
  * relationship PATCH on the product (the flat `vendor_id` attribute is
