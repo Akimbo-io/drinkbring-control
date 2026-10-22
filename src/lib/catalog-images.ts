@@ -33,6 +33,7 @@ import { competitorPhotoCandidates, supabaseCompetitorPhotoDb } from "@/lib/comp
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { composeStudioNoKey } from "@/lib/studio-nokey";
 import { generateBrandSlide } from "@/lib/brand-logo";
+import { catalogAiProvider } from "@/lib/catalog-ai-provider";
 import { sanitizePngForCanvas } from "@/lib/png-sanitize";
 import { drawBadge } from "@/lib/badge";
 import {
@@ -49,15 +50,17 @@ import {
  *     back to "ai" automatically when the source isn't a bottle-on-white.
  *   "ai" — the original behaviour: kie.ai img2img cleans + upscales the source.
  * Flip via env CATALOG_CLEAN_STUDIO_MODE=ai (or change the default here) to fully
- * revert to the AI-only studio. The scene slide is always kie.ai.
+ * revert to the AI-only studio. Which AI provider (kie.ai or OpenAI) is chosen by
+ * CATALOG_AI_PROVIDER, see src/lib/catalog-ai-provider.ts.
  */
 const CLEAN_STUDIO_MODE: "code" | "ai" =
   process.env.CATALOG_CLEAN_STUDIO_MODE === "ai" ? "ai" : "code";
 
 /**
  * How the lifestyle scene slide is produced:
- *   "ai" (default) — gpt-image-2 places the product into a category lifestyle
- *     scene. The look the catalog shipped with and that Frina expects.
+ *   "ai" (default) — an AI render places the product into a category lifestyle
+ *     scene. The look the catalog shipped with and that Frina expects. The review
+ *     screen renders it async on kie.ai (submitCatalogScene / pollCatalogScene).
  *   "glossy" — no AI: isolate the product off its white studio background in
  *     code, stand it on a dark reflective floor, and mirror it (bottle + box).
  *     Deterministic and free, but reads as "product on a black background" and
@@ -1065,17 +1068,19 @@ export async function generateProductImages(
     return { label, url: durable };
   };
 
-  // An AI slide: OpenAI gpt-image-2 primary (reliable, keeps the label/box
-  // faithful), kie.ai only as an automatic fallback. Used for the lifestyle scene
-  // AND for the clean studio when the free code white-key can't handle the source.
-  // Both slides used to ride kie's gpt4o-image reseller, which slows to a crawl
-  // and rejects jobs under load ("server busy, queue N") — that's what made the
-  // scene fail AND made the clean fallback time out (~230s) on busy sources.
-  // gpt-image-2 stamps the badge on upload; the kie fallback stamps it via rehost.
+  // An AI slide. Used for the lifestyle scene AND for the clean studio when the
+  // free code white-key can't handle the source. CATALOG_AI_PROVIDER picks the
+  // provider (src/lib/catalog-ai-provider.ts):
+  //   "kie" (default since Oct 2026): straight to kie.ai, no OpenAI attempt. The
+  //     OpenAI account has no credit, so trying it first only burned request time.
+  //   "openai": gpt-image-2 primary (keeps the label/box faithful), kie.ai only as
+  //     an automatic fallback. gpt-image-2 stamps the badge on upload; kie stamps
+  //     it via rehost.
   const aiSlide = async (
     label: Exclude<SlideLabel, "brand">,
     prompt: string,
   ): Promise<SlideResult> => {
+    if (catalogAiProvider() === "kie") return kieSlide(label, prompt);
     const g = await generateImageFromRef(prompt, `${keyBase}-${label}`, refImageUrl, {
       transform: badgeTransform(label),
     });
@@ -1255,8 +1260,12 @@ export async function pollCatalogScene(
   if ("pending" in r) return { ok: true, status: "pending" };
   if ("error" in r) return { ok: false, error: r.error };
   const keyBase = catalogKeyBase(product, productId);
-  // No DrinkBring badge on the scene: it's a clean lifestyle shot and the studio
-  // slide already carries the shop mark, so a sticker here just clutters it.
-  const url = await rehostImage(r.url, `${keyBase}-scene`);
+  // Same badge as the synchronous scene path (aiSlide/kieSlide), so moving the
+  // review screen onto this async path changes nothing visible: the client's rule
+  // since Oct 2026 is the same logo, same size, same bottom-right place on every
+  // slide (corner dodging only with CATALOG_SCENE_BADGE_DODGE=1).
+  const url = await rehostImage(r.url, `${keyBase}-scene`, {
+    transform: (buf: Buffer) => stampDrinkBringBadge(buf, { avoidBusyCorner: SCENE_BADGE_DODGE }),
+  });
   return { ok: true, status: "ready", url, paid: true };
 }
