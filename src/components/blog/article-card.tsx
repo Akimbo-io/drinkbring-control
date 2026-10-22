@@ -240,7 +240,12 @@ export function ArticleCard({
 
   const status = STATUS_META[post.status];
   const warnings = post.warnings ?? [];
-  const editable = post.status !== "published";
+  // Published posts keep their brief (no regenerate: new products/cover would
+  // replace a live article wholesale), but SEO fields and „Пренапиши с AI“ stay
+  // open. Their edits sit in the panel until „Обнови на сайта“ pushes them.
+  const isPublished = post.status === "published";
+  const editable = !isPublished;
+  const [confirmMode, setConfirmMode] = React.useState<"publish" | "update">("publish");
   // Unfilled "[ДАННИ: …]" placeholder = the draft is incomplete; publishing
   // is blocked entirely until it is filled in via the fill-in forms below.
   const hasUnfilledPlaceholder = post.body_html.includes("[ДАННИ:");
@@ -318,8 +323,18 @@ export function ArticleCard({
   const afterSave = (data: Record<string, unknown>, fallbackBody: string) => {
     const saved = data.post as { body_html?: unknown } | undefined;
     setBodyDraft(typeof saved?.body_html === "string" ? saved.body_html : fallbackBody);
-    setNotice("Запазено.");
+    setNotice(
+      isPublished
+        ? "Запазено в панела. На сайта влиза след „Обнови на сайта“."
+        : "Запазено.",
+    );
     router.refresh();
+  };
+
+  /** One line about what the Bulgarian proofread changed before sending. */
+  const proofreadNote = (data: Record<string, unknown>): string => {
+    const n = Array.isArray(data.proofread_fixes) ? data.proofread_fixes.length : 0;
+    return n > 0 ? ` Правописната проверка поправи ${n} ${n === 1 ? "място" : "места"}.` : "";
   };
 
   const saveEdits = async () => {
@@ -455,6 +470,13 @@ export function ArticleCard({
     });
 
   const openPublishDialog = () => {
+    setConfirmMode("publish");
+    setWarningsReviewed(false);
+    setConfirmOpen(true);
+  };
+
+  const openUpdateDialog = () => {
+    setConfirmMode("update");
     setWarningsReviewed(false);
     setConfirmOpen(true);
   };
@@ -472,8 +494,26 @@ export function ArticleCard({
       );
     } else if (data.ok) {
       setNotice(
-        `✓ Статия №${String(data.cloudcart_post_id)} в блога на магазина. Активира се ръчно от CloudCart администрацията.`,
+        `✓ Статия №${String(data.cloudcart_post_id)} в блога на магазина.${proofreadNote(data)}`,
       );
+      router.refresh();
+    }
+  };
+
+  /** „Обнови на сайта“ — push the stored (edited) version of a live article. */
+  const updateLive = async () => {
+    setConfirmOpen(false);
+    const data = await call("update", {
+      url: `/api/blog/${post.id}/update`,
+      body: { confirmed: true },
+    });
+    if (!data) return;
+    if (data.dry_run) {
+      setNotice(
+        "Тестов режим: обновяването на сайта е изключено. Проверката мина успешно, нищо не е изпратено.",
+      );
+    } else if (data.ok) {
+      setNotice(`✓ Статията на сайта е обновена.${proofreadNote(data)}`);
       router.refresh();
     }
   };
@@ -659,9 +699,26 @@ export function ArticleCard({
                   so they sit as two columns whenever the rail is wide enough and
                   both stay visible without scrolling; they stack on narrow/mobile). */}
               <div className="@container w-full shrink-0 border-b border-line bg-ink p-4 lg:w-[56%] lg:max-w-[680px] lg:overflow-y-auto lg:border-b-0 lg:border-r">
-                {editable ? (
-                  <div className="grid grid-cols-1 gap-4 @xl:grid-cols-2">
-                    {/* Бриф card — the regeneration inputs */}
+                <div className="grid grid-cols-1 gap-4 @xl:grid-cols-2">
+                    {/* Published: a details card (the live URL never changes) in
+                        place of the brief, since regenerating would swap products
+                        and cover under a live article. */}
+                    {isPublished ? (
+                      <section className="space-y-2 self-start rounded-xl border border-line bg-surface p-4 text-[11px]">
+                        <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-brass">
+                          Публикувана статия
+                        </p>
+                        <Field label="Уеб адрес" value={post.slug} />
+                        {post.cloudcart_post_id ? (
+                          <Field label="Статия в CloudCart" value={`№${post.cloudcart_post_id}`} />
+                        ) : null}
+                        <p className="pt-1 leading-relaxed text-cream-faint">
+                          Промените в SEO полетата и „Пренапиши с AI“ се пазят тук.
+                          На сайта влизат след „Обнови на сайта“ (с правописна проверка).
+                        </p>
+                      </section>
+                    ) : (
+                    /* Бриф card — the regeneration inputs */
                     <section className="space-y-3 self-start rounded-xl border border-line bg-surface p-4 shadow-[0_1px_2px_rgba(40,30,20,0.04)]">
                       <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-brass">
                         Бриф
@@ -769,6 +826,7 @@ export function ArticleCard({
                           : "Промени нещо в брифа, за да отключиш регенерирането."}
                       </p>
                     </section>
+                    )}
 
                     {/* SEO card — instant save, no regeneration */}
                     <section className="space-y-3 self-start rounded-xl border border-line bg-surface p-4 shadow-[0_1px_2px_rgba(40,30,20,0.04)]">
@@ -846,22 +904,8 @@ export function ArticleCard({
                         Запази промените
                       </Button>
                     </section>
-                  </div>
-                ) : (
-                  <section className="space-y-2 rounded-xl border border-line bg-surface p-4 text-[11px]">
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-brass">
-                      Детайли
-                    </p>
-                    <Field label="Уеб адрес" value={post.slug} />
-                    <Field label="Категория" value={post.category ?? "—"} />
-                    <Field label="SEO заглавие" value={post.meta_title ?? "—"} />
-                    <Field label="SEO описание" value={post.meta_description ?? "—"} />
-                    <Field label="Тагове" value={(post.tags ?? []).join(", ") || "—"} />
-                    {post.cloudcart_post_id ? (
-                      <Field label="Статия в CloudCart" value={`№${post.cloudcart_post_id}`} />
-                    ) : null}
-                  </section>
-                )}
+                </div>
+
               </div>
 
               {/* RIGHT — review state, preview, advanced HTML */}
@@ -912,7 +956,7 @@ export function ArticleCard({
                     plain words how to change the post; it rewrites the article in
                     place (keeping the cover + product cards). Replaces the old raw
                     HTML editor — the operator never touches markup. */}
-                {editable ? (
+                {editable || isPublished ? (
                   <section className="rounded-xl border border-brass/35 bg-brass/[0.06] p-4">
                     <div className="mb-1.5 flex items-center gap-2">
                       <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-brass/15 text-brass">
@@ -1024,7 +1068,17 @@ export function ArticleCard({
                     {busy === "publish" ? <Icons.loader className="animate-spin" /> : <Icons.upload />}
                     {publishLive ? "Публикувай в CloudCart" : "Тестово публикуване"}
                   </Button>
-                ) : null}
+                ) : (
+                  <Button
+                    size="sm"
+                    onClick={openUpdateDialog}
+                    disabled={!!busy || saveDirty}
+                    title={saveDirty ? "Първо запази промените" : undefined}
+                  >
+                    {busy === "update" ? <Icons.loader className="animate-spin" /> : <Icons.upload />}
+                    {publishLive ? "Обнови на сайта" : "Тестово обновяване"}
+                  </Button>
+                )}
               </div>
             </footer>
           </Dialog.Content>
@@ -1038,7 +1092,13 @@ export function ArticleCard({
             <header className="flex items-center justify-between border-b border-line px-5 h-14">
               <Dialog.Title className="flex items-center gap-2 text-sm text-cream">
                 <Icons.upload className="size-4 text-brass" />
-                {publishLive ? "Публикуване в блога" : "Тестово публикуване"}
+                {confirmMode === "update"
+                  ? publishLive
+                    ? "Обновяване на статията на сайта"
+                    : "Тестово обновяване"
+                  : publishLive
+                    ? "Публикуване в блога"
+                    : "Тестово публикуване"}
               </Dialog.Title>
               <Dialog.Close asChild>
                 <button
@@ -1061,11 +1121,24 @@ export function ArticleCard({
                 <>
                   <ModeBanner live={publishLive} />
                   <Dialog.Description className="text-xs text-cream-muted leading-relaxed">
-                    {publishLive ? (
+                    {confirmMode === "update" ? (
+                      publishLive ? (
+                        <>
+                          Запазената тук версия на „{post.title}“ заменя текста
+                          на сайта веднага. Уеб адресът не се променя. Преди
+                          изпращане минава правописна проверка.
+                        </>
+                      ) : (
+                        <>
+                          Тестов режим: сайтът няма да се промени, показва се
+                          само какво би се случило при реално обновяване.
+                        </>
+                      )
+                    ) : publishLive ? (
                       <>
                         „{post.title}“ се публикува в блога на магазина и става
                         активна веднага, видима е на сайта още щом натиснеш
-                        „Публикувай“.
+                        „Публикувай“. Преди изпращане минава правописна проверка.
                       </>
                     ) : (
                       <>
@@ -1119,11 +1192,17 @@ export function ArticleCard({
               {!hasUnfilledPlaceholder ? (
                 <Button
                   size="sm"
-                  onClick={publish}
+                  onClick={confirmMode === "update" ? updateLive : publish}
                   disabled={warnings.length > 0 && !warningsReviewed}
                 >
                   <Icons.upload />
-                  {publishLive ? "Публикувай" : "Тестово публикуване"}
+                  {confirmMode === "update"
+                    ? publishLive
+                      ? "Обнови на сайта"
+                      : "Тестово обновяване"
+                    : publishLive
+                      ? "Публикувай"
+                      : "Тестово публикуване"}
                 </Button>
               ) : null}
             </footer>
