@@ -84,11 +84,12 @@ test("October 2026 follows the client scheme exactly", () => {
     "петък:zodiac_woman", "събота:zodiac_man", "неделя:repost", "неделя:repost",
   ]);
   assert.deepEqual(w2.filter((s) => s.type === "repost").map((s) => s.repostOf), [w2[0].i, w2[1].i]);
-  // week 3: double offers, Friday cocktail, Saturday video; cocktails and videos only here
+  // week 3 (Frina, mid-Sep): Mon wine, Wed vodka, Fri whisky + cocktail, Sat video; Tue/Thu/Sun empty
   const w3 = c.seeds.filter((s) => s.week === 3);
-  assert.equal(w3.find((s) => s.weekday === "петък")!.type, "cocktail");
-  assert.equal(w3.find((s) => s.weekday === "събота")!.type, "video_story");
-  assert.equal(w3.filter((s) => s.type === "double_offer").length, 5);
+  assert.deepEqual(w3.map((s) => `${s.weekday}:${s.type}${s.spirit ? ":" + s.spirit : ""}`), [
+    "понеделник:double_offer:wine", "сряда:double_offer:vodka", "петък:double_offer:whisky", "петък:cocktail", "събота:video_story",
+  ]);
+  assert.ok(!w3.some((s) => ["вторник", "четвъртък", "неделя"].includes(s.weekday)));
   assert.ok(c.seeds.filter((s) => s.type === "cocktail" || s.kind === "video").every((s) => s.week === 3));
   // week 4: nothing invented
   assert.equal(c.seeds.filter((s) => s.week >= 4).length, 0);
@@ -99,7 +100,8 @@ test("assemblePlanRows without data: every slot present, nothing invented, clear
   const rows = plan.assemblePlanRows(c, empty, ctx0);
   assert.equal(rows.length, c.seeds.length);
   assert.ok(rows.every((r) => r.caption === null));
-  assert.ok(rows.find((r) => r.theme.startsWith("Двойна оферта"))!.product_name!.includes("чака бутилките"));
+  assert.equal(rows.find((r) => r.theme === "Двойна оферта: вино")!.product_name, "Оферта вино: чака бутилките и цената");
+  assert.equal(cal.normalizeMonthInputs(null).offers.length, 3);
 });
 
 test("assemblePlanRows: new product gets the link, offer uses the client input, Sunday copies Monday", () => {
@@ -116,7 +118,7 @@ test("assemblePlanRows: new product gets the link, offer uses the client input, 
   const rows = plan.assemblePlanRows(c, model, { ...ctx0, newProducts: [np], catalog: [gift], inputs });
   assert.equal(rows[0].caption, "Нов джин.\n\nhttps://drinkbring.com/product/nov-djin\n\nКонсумирай отговорно.");
   assert.equal(rows[0].kind, "carousel");
-  const offer = rows.find((r) => r.theme.startsWith("Двойна оферта 1"))!;
+  const offer = rows.find((r) => r.theme === "Двойна оферта: вино")!;
   assert.equal(offer.product_name, "Jameson + Bushmills, 39,90 €");
   const sunday = rows.find((r) => r.theme === "Повторение на понеделник")!;
   assert.equal(sunday.product_id, 9);

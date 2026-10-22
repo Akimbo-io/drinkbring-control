@@ -15,10 +15,12 @@
  *   Week 2  gift ideas by the zodiac sign of that week. Mon woman, Tue man,
  *           Wed woman, Thu man, Fri woman, Sat man; Sunday reposts Monday's
  *           and Tuesday's posts. Each post = one gift with its link.
- *   Week 3  "double offers" (two-bottle bundles: DrinkBring fills bottles and
- *           price, the agent writes the post) Mon-Thu and Sun, a cocktail post
- *           on Friday and a video story on Saturday. Cocktails and videos only
- *           in week 3.
+ *   Week 3  "double offers" (two-bottle bundles): Monday wine, Wednesday
+ *           vodka, Friday whisky (Frina, mid-Sep). Alexandra and Adam give the
+ *           bottles and the price each month, DrinkBring launches the promo on
+ *           the site, the agent only writes the post. Friday also carries the
+ *           cocktail post, Saturday the video story. Tue, Thu and Sun stay
+ *           empty. Cocktails and videos only in week 3.
  *   Week 4+ not defined yet by DrinkBring: no posts, a visible placeholder.
  */
 
@@ -49,7 +51,8 @@ export type CalendarSeed = {
   /** A theme idea from the client's rotation list, where the scheme leaves freedom. */
   angle: string | null;
   productIndex?: number; // new_product: 0..6, newest first
-  offerIndex?: number; // double_offer: 0..4
+  offerIndex?: number; // double_offer: index into OFFER_SPIRITS
+  spirit?: OfferSpirit["key"]; // double_offer: which drink the bundle is
   repostOf?: number; // repost: i of the original slot
 };
 
@@ -155,7 +158,14 @@ export function channelsForKind(kind: CalendarSlotKind): string[] {
 }
 
 export const NEW_PRODUCTS_PER_MONTH = 7;
-export const DOUBLE_OFFERS_PER_MONTH = 5;
+/** Week 3 double offers, in calendar order: weekday offset (0 = Monday) + drink. */
+export type OfferSpirit = { key: "wine" | "vodka" | "whisky"; label: string; offset: number; example: string };
+export const OFFER_SPIRITS: OfferSpirit[] = [
+  { key: "wine", label: "вино", offset: 0, example: "напр. Каберне Совиньон + Мерло, 750 ml" },
+  { key: "vodka", label: "водка", offset: 2, example: "напр. Absolut 700 ml + Finlandia 700 ml" },
+  { key: "whisky", label: "уиски", offset: 4, example: "напр. Jameson 700 ml + Bushmills 700 ml" },
+];
+export const DOUBLE_OFFERS_PER_MONTH = OFFER_SPIRITS.length;
 
 export function buildCalendar(month: string): MonthCalendar {
   const [y, m] = month.split("-").map(Number);
@@ -204,17 +214,16 @@ export function buildCalendar(month: string): MonthCalendar {
   add(2, 6, 12, { type: "repost", kind: "photo", label: "Повторение на понеделник", angle: null });
   add(2, 6, 19, { type: "repost", kind: "photo", label: "Повторение на вторник", angle: null });
 
-  // Week 3: double offers Mon-Thu + Sun, cocktail Fri, video story Sat.
+  // Week 3: Mon wine offer, Wed vodka offer, Fri whisky offer (12:00) +
+  // cocktail (19:00), Sat video story. Tue, Thu and Sun stay empty.
   const offer = anglesFor(month, "offer");
   const mood = anglesFor(month, "mood");
   const story = anglesFor(month, "story");
-  let o = 0;
-  for (const offset of [0, 1, 2, 3, 4, 5, 6]) {
-    if (offset === 4) { add(3, 4, 19, { type: "cocktail", kind: "photo", label: "Коктейл", angle: mood[0] ?? null }); continue; }
-    if (offset === 5) { add(3, 5, 19, { type: "video_story", kind: "video", label: "Видео история", angle: story.find((a) => a !== mood[0]) ?? null }); continue; }
-    add(3, offset, 19, { type: "double_offer", kind: "photo", label: `Двойна оферта ${o + 1} от ${DOUBLE_OFFERS_PER_MONTH}`, angle: offer.length ? offer[o % offer.length] : null, offerIndex: o });
-    o++;
-  }
+  OFFER_SPIRITS.forEach((sp, o) => {
+    add(3, sp.offset, sp.offset === 4 ? 12 : 19, { type: "double_offer", kind: "photo", label: `Двойна оферта: ${sp.label}`, angle: offer.length ? offer[o % offer.length] : null, offerIndex: o, spirit: sp.key });
+    if (sp.offset === 4) add(3, 4, 19, { type: "cocktail", kind: "photo", label: "Коктейл", angle: mood[0] ?? null });
+  });
+  add(3, 5, 19, { type: "video_story", kind: "video", label: "Видео история", angle: story.find((a) => a !== mood[0]) ?? null });
 
   const numbered: CalendarSeed[] = seeds.map((s, idx) => ({ ...s, i: idx + 1 }));
   const byDate = (date: string, type: CalendarSlotType) => numbered.find((s) => s.date === date && s.type === type);
@@ -230,7 +239,7 @@ export function buildCalendar(month: string): MonthCalendar {
     const from = ymd(dayOf(w, 0)), to = ymd(dayOf(w, 6));
     if (w === 1) weeks.push({ week: w, from, to, defined: true, title: "Нови продукти и новина", description: "Седемте най-нови продукта в магазина, по един на ден, с трите снимки от сайта, кратко описание и линк. Плюс една новина от света на напитките." });
     else if (w === 2) weeks.push({ week: w, from, to, defined: true, title: `Подаръци по зодия: ${sign.name}`, description: "Понеделник за нея, вторник за него и така до събота. Всеки пост е един подарък с линк. В неделя повтаряме постовете от понеделник и вторник." });
-    else if (w === 3) weeks.push({ week: w, from, to, defined: true, title: "Двойни оферти, коктейл и видео", description: "Две бутилки в комплект: DrinkBring дава бутилките и цената, агентът пише поста. В петък коктейл, в събота видео история." });
+    else if (w === 3) weeks.push({ week: w, from, to, defined: true, title: "Двойни оферти, коктейл и видео", description: "Понеделник оферта вино, сряда оферта водка, петък оферта уиски. Две бутилки в комплект: бутилките и цената дават Александра и Адам, DrinkBring пуска промоцията в сайта, агентът пише само поста. В петък и коктейл, в събота видео история." });
     else weeks.push({ week: w, from, to, defined: false, title: "Ще се уточни от DrinkBring", description: "За тази седмица още няма схема. Агентът не измисля нищо, докато DrinkBring не каже какво да има." });
   }
 

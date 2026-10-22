@@ -28,6 +28,11 @@ for (const raw of months) {
     console.log(`\nСедмица ${w.week} (${w.from} до ${w.to}): ${w.title}`);
     const seeds = c.seeds.filter((s) => s.week === w.week);
     if (seeds.length === 0) { console.log(`  [няма постове] ${themes.find((t) => t.week === w.week)?.why}`); continue; }
+    if (w.week === 3) {
+      const used = new Set(seeds.map((s) => s.weekday));
+      const empty = [...cal.WEEKDAYS_BG.slice(1), cal.WEEKDAYS_BG[0]].filter((d) => !used.has(d));
+      if (empty.length) console.log(`  (без постове: ${empty.join(", ")})`);
+    }
     for (const s of seeds) {
       const r = rows[c.seeds.indexOf(s)];
       const extra = s.type === "repost" ? ` -> копие на слот ${s.repostOf}` : s.type === "double_offer" ? ` -> ${r.product_name}` : "";

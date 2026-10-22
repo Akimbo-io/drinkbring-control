@@ -21,6 +21,7 @@ import { getCompetitorPriceData } from "@/lib/competitors";
 import { getSetting } from "@/lib/app-settings";
 import {
   buildCalendar,
+  OFFER_SPIRITS,
   descriptionExcerpt,
   monthInputsKey,
   normalizeMonthInputs,
@@ -235,8 +236,8 @@ ${news.map((n, k) => `[${k}] ${n.title}. ${n.summary} (${n.source})`).join("\n")
 ${zodiacText ? `Описание на зодията от DrinkBring (ползвай го, не измисляй друго):\n${zodiacText}` : "DrinkBring още не е дал описание на зодията. Ползвай само общоизвестни черти, в едно изречение, и в \"why\" напиши, че чака описанието."}`);
   }
   if (has("double_offer")) {
-    parts.push(`СЕДМИЦА 3, ДВОЙНИ ОФЕРТИ. DrinkBring е избрал бутилките и цената. Напиши поста за комплекта: какво има вътре, за какъв повод е (ъгълът), цената точно както е дадена. "product_id" е id на първата бутилка, ако е в каталога, иначе null.
-${inputs.offers.map((o, k) => (o.bottles ? `Оферта ${k + 1}: ${o.bottles} | цена: ${o.price || "(без цена)"}` : null)).filter(Boolean).join("\n")}`);
+    parts.push(`СЕДМИЦА 3, ДВОЙНИ ОФЕРТИ (понеделник вино, сряда водка, петък уиски). DrinkBring е избрал бутилките и цената и сам пуска промоцията в сайта. Ти само пишеш поста за комплекта: какво има вътре, за какъв повод е (ъгълът), цената точно както е дадена. "product_id" е id на първата бутилка, ако е в каталога, иначе null.
+${inputs.offers.map((o, k) => (o.bottles ? `Оферта ${OFFER_SPIRITS[k]?.label ?? k + 1}: ${o.bottles} | цена: ${o.price || "(без цена)"}` : null)).filter(Boolean).join("\n")}`);
   }
   if (has("cocktail")) parts.push(`КОКТЕЙЛ (петък, седмица 3): избери спирт или ликьор от каталога, дай рецепта с 3 до 5 съставки и стъпки в 2 до 3 изречения.`);
   if (has("video_story")) parts.push(`ВИДЕО ИСТОРИЯ (събота, седмица 3): избери продукт от каталога с интересна история. "caption" е текстът под видеото, "visual" е кратък сценарий в стил „Свежо": бърз монтаж, надписи, бутилката в първите две секунди, до 20 секунди.`);
@@ -372,7 +373,7 @@ export function assemblePlanRows(cal: MonthCalendar, plan: ModelPlan, ctx: {
         const p = resolve(m);
         row = o?.bottles
           ? { ...base, product_id: p?.id ?? null, product_name: `${o.bottles}${o.price ? `, ${o.price}` : ""}`, caption: finalizeCaption(m?.caption, p?.url), visual_brief: m?.visual || "Двете бутилки една до друга, цената ясно отгоре.", audience: m?.audience || null, rationale: m?.why || "Комплект, избран от DrinkBring." }
-          : { ...base, product_id: null, product_name: `Двойна оферта ${(seed.offerIndex ?? 0) + 1}: чака бутилките и цената`, caption: null, visual_brief: null, audience: null, rationale: "DrinkBring избира двете бутилки и цената. Попълни ги в „Какво чака от DrinkBring“ и натисни „Нов план“." };
+          : { ...base, product_id: null, product_name: `Оферта ${OFFER_SPIRITS[seed.offerIndex ?? 0]?.label ?? ""}: чака бутилките и цената`, caption: null, visual_brief: null, audience: null, rationale: "Бутилките и цената дават Александра и Адам. Попълни ги в „Какво чака от DrinkBring“ и натисни „Нов план“. Промоцията в сайта DrinkBring я пуска сам." };
         break;
       }
       default: {

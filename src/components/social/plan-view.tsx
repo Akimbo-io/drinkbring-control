@@ -12,7 +12,7 @@ import { useJob } from "@/hooks/use-job";
 import { cn } from "@/lib/cn";
 import { Input, Textarea } from "@/components/ui/input";
 import type { ContentPlan, PlanSlot } from "@/lib/social-plan";
-import { sofiaDate, weekOfDate, type CalendarSeed, type MonthCalendar, type MonthInputs } from "@/lib/social-calendar";
+import { OFFER_SPIRITS, sofiaDate, weekOfDate, type CalendarSeed, type MonthCalendar, type MonthInputs } from "@/lib/social-calendar";
 
 type Props = {
   month: string;
@@ -248,10 +248,9 @@ function InputsPanel({ month, calendar, inputs, zodiacText, onSaved }: { month: 
   const [note, setNote] = React.useState(inputs.week4_note);
   const [zodiac, setZodiac] = React.useState(zodiacText);
   const [state, setState] = React.useState<"idle" | "saving" | "saved" | "error">("idle");
-  const filled = inputs.offers.filter((o) => o.bottles).length;
   const missing = [
     !zodiacText ? `описание на зодия ${calendar.sign.name}` : null,
-    filled < inputs.offers.length ? `${inputs.offers.length - filled} от ${inputs.offers.length} двойни оферти` : null,
+    ...inputs.offers.map((o, k) => (o.bottles ? null : `оферта ${OFFER_SPIRITS[k]?.label ?? k + 1}`)),
   ].filter(Boolean);
 
   async function save() {
@@ -286,11 +285,11 @@ function InputsPanel({ month, calendar, inputs, zodiacText, onSaved }: { month: 
 
           <div className="flex flex-col gap-2">
             <span className="text-[13px] font-semibold">Седмица 3: двойни оферти</span>
-            <p className="text-[11.5px] text-cream-faint">Кои две бутилки са в комплекта и на каква цена. Агентът пише поста. Празните остават без пост.</p>
+            <p className="text-[11.5px] text-cream-faint">Всеки месец Александра и Адам казват кои две бутилки влизат в комплекта и на каква цена. Промоцията в сайта я пускате вие, агентът само пише поста. Понеделник е вино, сряда водка, петък уиски. Ако някоя оферта е празна, за нея няма пост.</p>
             {offers.map((o, k) => (
               <div key={k} className="grid gap-2 sm:grid-cols-[1fr_160px]">
-                <Input aria-label={`Оферта ${k + 1}: бутилки`} value={o.bottles} placeholder={`Оферта ${k + 1}: напр. Jameson 700 ml + Bushmills 700 ml`} onChange={(e) => setOffers(offers.map((x, i) => (i === k ? { ...x, bottles: e.target.value } : x)))} />
-                <Input aria-label={`Оферта ${k + 1}: цена`} value={o.price} placeholder="Цена, напр. 39,90 €" onChange={(e) => setOffers(offers.map((x, i) => (i === k ? { ...x, price: e.target.value } : x)))} />
+                <Input aria-label={`Оферта ${OFFER_SPIRITS[k]?.label}: бутилки`} value={o.bottles} placeholder={`Оферта ${OFFER_SPIRITS[k]?.label}: ${OFFER_SPIRITS[k]?.example}`} onChange={(e) => setOffers(offers.map((x, i) => (i === k ? { ...x, bottles: e.target.value } : x)))} />
+                <Input aria-label={`Оферта ${OFFER_SPIRITS[k]?.label}: цена`} value={o.price} placeholder="Цена, напр. 39,90 €" onChange={(e) => setOffers(offers.map((x, i) => (i === k ? { ...x, price: e.target.value } : x)))} />
               </div>
             ))}
           </div>
