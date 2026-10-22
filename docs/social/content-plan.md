@@ -1,3 +1,5 @@
+> Note (Oct 2026): the Mon/Thu cadence below is outdated. The current calendar is `buildCalendar()` in `src/lib/social-calendar.ts` (print a month with `npx tsx scripts/_social-plan-print.mts 2026-11`).
+
 # Monthly content plan (/social/plan)
 
 Contract Приложение 1, A.3.1: a monthly plan of recommended posts per channel

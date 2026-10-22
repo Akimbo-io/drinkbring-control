@@ -1,3 +1,5 @@
+> Current guidance: `CLAUDE.md` (for Claude Code) and `docs/START-TUK.md` (for the DrinkBring team). This file is a historical handoff from 2026-07-30.
+
 # CONTINUE HERE — DrinkBring session handoff (2026-07-30)
 
 Cross-machine handoff so a fresh Claude session (e.g. on the MacBook) can continue
