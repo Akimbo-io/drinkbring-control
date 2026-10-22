@@ -28,7 +28,7 @@ import {
   submitKieJob,
   pollKieJob,
 } from "@/lib/social-image";
-import { findProductSourceImage } from "@/lib/image-search";
+import { findProductSourceImageDetailed } from "@/lib/image-search";
 import { composeStudioNoKey } from "@/lib/studio-nokey";
 import { generateBrandSlide } from "@/lib/brand-logo";
 import { sanitizePngForCanvas } from "@/lib/png-sanitize";
@@ -963,8 +963,13 @@ async function resolveKieRef(
   // "Four Roses" pulls US-market variants and ranking lands on Single Barrel.
   // The spirit-aware noun in sourceSearchQuery is what removes the wrong-category
   // pool (the „4 роси" flower shops), and it keeps the right product.
-  const found = await findProductSourceImage(product.name.trim(), product.category);
-  if (!found) return { error: "Не намерих източникова снимка. Опитай с по-точно име." };
+  // The detailed variant says WHY nothing was found (search blocked, SerpAPI out
+  // of credits, photo check down, ...) so the operator sees an actionable reason.
+  const search = await findProductSourceImageDetailed(product.name.trim(), product.category);
+  const found = search.url;
+  if (!found) {
+    return { error: search.message ?? "Не намерих снимка. Постави линк към снимка или качи своя." };
+  }
   return { externalRef: found, refImageUrl: await rehostImage(found, `${keyBase}-ref`) };
 }
 

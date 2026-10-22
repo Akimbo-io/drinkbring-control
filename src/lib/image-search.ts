@@ -74,15 +74,30 @@ function biggerBingThumbnail(url: string, ow?: number, oh?: number): string {
  *  URLs — each hit's original first, then its proxied thumbnail as the fallback
  *  for when the source site hotlink-blocks the original with a 403 — so the
  *  caller can relevance-check each and keep the first that is a real product. */
-async function ddgProductCandidates(query: string): Promise<string[]> {
+/** What one search engine did for a query — kept so a "no photo" result can
+ *  say WHY (engine blocked, throttled, out of credits) instead of just failing. */
+export type EngineOutcome = {
+  engine: "ddg" | "bing" | "serpapi";
+  /** ok: answered (maybe with 0 hits) · blocked: refused/throttled/unreachable ·
+   *  error: a keyed API answered with an error · skipped: not configured. */
+  status: "ok" | "blocked" | "error" | "skipped";
+  candidates: string[];
+  httpStatus?: number;
+  detail?: string;
+};
+
+async function ddgProductCandidates(query: string): Promise<EngineOutcome> {
+  const fail = (detail: string, httpStatus?: number): EngineOutcome => ({
+    engine: "ddg", status: "blocked", candidates: [], detail, httpStatus,
+  });
   try {
     const vqd = await getVqd(query);
-    if (!vqd) return [];
+    if (!vqd) return fail("no vqd token (DuckDuckGo blocks datacenter IPs)");
     const url = `https://duckduckgo.com/i.js?l=us-en&o=json&q=${encodeURIComponent(query)}&vqd=${vqd}&f=,,,&p=1`;
     const res = await fetch(url, {
       headers: { "user-agent": UA, referer: "https://duckduckgo.com/" },
     });
-    if (!res.ok) return [];
+    if (!res.ok) return fail(`i.js HTTP ${res.status}`, res.status);
     const json = (await res.json()) as { results?: DdgImage[] };
     const out: string[] = [];
     let hits = 0;
@@ -112,9 +127,9 @@ async function ddgProductCandidates(query: string): Promise<string[]> {
       hits += 1;
       if (hits >= 10) break;
     }
-    return out;
-  } catch {
-    return [];
+    return { engine: "ddg", status: "ok", candidates: out };
+  } catch (e) {
+    return fail(`fetch failed: ${(e as Error).message}`);
   }
 }
 
@@ -134,7 +149,10 @@ async function serpApiImage(query: string): Promise<string | null> {
     u.searchParams.set("ijn", "0");
     u.searchParams.set("api_key", key);
     const res = await fetch(u);
-    if (!res.ok) return null;
+    if (!res.ok) {
+      console.warn(`logo search: SerpAPI HTTP ${res.status}: ${(await res.text().catch(() => "")).slice(0, 300)}`);
+      return null;
+    }
     const data = (await res.json()) as {
       images_results?: Array<{
         original?: string;
@@ -158,9 +176,9 @@ async function serpApiImage(query: string): Promise<string | null> {
  *  no-op, no cost). Returns an ordered list so the caller can relevance-check
  *  each. Google Images ranks relevance well, so this is the strong fallback when
  *  the free engines only turn up off-topic junk. */
-async function serpApiCandidates(query: string): Promise<string[]> {
+async function serpApiCandidates(query: string): Promise<EngineOutcome> {
   const key = process.env.SERPAPI_API_KEY;
-  if (!key) return [];
+  if (!key) return { engine: "serpapi", status: "skipped", candidates: [], detail: "SERPAPI_API_KEY not set" };
   try {
     const u = new URL("https://serpapi.com/search.json");
     u.searchParams.set("engine", "google_images");
@@ -168,8 +186,15 @@ async function serpApiCandidates(query: string): Promise<string[]> {
     u.searchParams.set("ijn", "0");
     u.searchParams.set("api_key", key);
     const res = await fetch(u);
-    if (!res.ok) return [];
+    if (!res.ok) {
+      // Out of credits (429), bad key (401), etc. Log the status AND body (never
+      // the URL — it carries the key), so the cause is visible in Vercel logs.
+      const body = (await res.text().catch(() => "")).slice(0, 300);
+      console.warn(`source search: SerpAPI HTTP ${res.status}: ${body}`);
+      return { engine: "serpapi", status: "error", candidates: [], httpStatus: res.status, detail: serpErrorText(body) };
+    }
     const data = (await res.json()) as {
+      error?: string;
       images_results?: Array<{
         original?: string;
         thumbnail?: string;
@@ -177,6 +202,11 @@ async function serpApiCandidates(query: string): Promise<string[]> {
         original_height?: number;
       }>;
     };
+    // SerpAPI answers 200 + {error} for "no results", which is not a failure.
+    if (data.error && !/hasn't returned any results/i.test(data.error)) {
+      console.warn(`source search: SerpAPI error: ${data.error}`);
+      return { engine: "serpapi", status: "error", candidates: [], httpStatus: res.status, detail: data.error };
+    }
     const out: string[] = [];
     for (const r of data.images_results ?? []) {
       if ((r.original_width ?? 0) < 300 || (r.original_height ?? 0) < 300) continue;
@@ -184,10 +214,22 @@ async function serpApiCandidates(query: string): Promise<string[]> {
       if (u2 && !out.includes(u2)) out.push(u2);
       if (out.length >= 8) break;
     }
-    return out;
-  } catch {
-    return [];
+    return { engine: "serpapi", status: "ok", candidates: out };
+  } catch (e) {
+    console.warn(`source search: SerpAPI request failed: ${(e as Error).message}`);
+    return { engine: "serpapi", status: "error", candidates: [], detail: (e as Error).message };
   }
+}
+
+/** SerpAPI error bodies are JSON {"error": "..."}; fall back to the raw text. */
+function serpErrorText(body: string): string {
+  try {
+    const j = JSON.parse(body) as { error?: string };
+    if (j.error) return j.error;
+  } catch {
+    /* not JSON */
+  }
+  return body;
 }
 
 const BING_UA =
@@ -209,7 +251,7 @@ function biggerBingTh(url: string): string {
   }
 }
 
-type BingHit = { murl: string; turl: string };
+type BingHit = { murl: string; turl: string; /** page URL + caption, for the relevance check */ text: string };
 
 /** Parse Bing image-result HTML: each hit carries an `m="..."` attribute of
  *  HTML-escaped JSON with the original URL (`murl`) and a Bing-proxied thumbnail
@@ -221,8 +263,10 @@ function parseBingHits(html: string): BingHit[] {
       const j = JSON.parse(m[1].replace(/&quot;/g, '"').replace(/&amp;/g, "&")) as {
         murl?: string;
         turl?: string;
+        purl?: string;
+        t?: string;
       };
-      if (j.murl) hits.push({ murl: j.murl, turl: j.turl ?? "" });
+      if (j.murl) hits.push({ murl: j.murl, turl: j.turl ?? "", text: `${j.purl ?? ""} ${j.t ?? ""}` });
     } catch {
       /* not an image-result attribute */
     }
@@ -241,6 +285,21 @@ function parseBingHits(html: string): BingHit[] {
  * fall back to the search page only if async yields nothing.
  */
 async function bingSearch(query: string): Promise<BingHit[]> {
+  return (await bingSearchOutcome(query)).hits;
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Bing throttles quietly: after a handful of quick requests `/images/async`
+ * answers 200 with an EMPTY body (measured: 35 results -> 0 within 10 requests,
+ * even from a home IP). So async gets one retry after a short backoff, then the
+ * regular search page is tried. Reports how it went so the caller can tell
+ * "Bing had nothing" from "Bing was throttling us".
+ */
+async function bingSearchOutcome(
+  query: string,
+): Promise<{ hits: BingHit[]; status: "ok" | "blocked"; detail: string }> {
   const q = encodeURIComponent(query);
   const headers = {
     "user-agent": BING_UA,
@@ -250,30 +309,72 @@ async function bingSearch(query: string): Promise<BingHit[]> {
     // an English market, so the datacenter gets the real result grid.
     cookie: "SRCHHPGUSR=SRCHLANG=en; _EDGE_S=mkt=en-us; SRCHD=AF=NOFORM; _EDGE_CD=m=en-us",
   };
-  const endpoints = [
-    `https://www.bing.com/images/async?q=${q}&first=1&count=35&mmasync=1&mkt=en-US&adlt=off`,
-    `https://www.bing.com/images/search?q=${q}&form=HDRSC2&first=1&count=35&mkt=en-US`,
+  const asyncUrl = `https://www.bing.com/images/async?q=${q}&first=1&count=35&mmasync=1&mkt=en-US&adlt=off`;
+  const attempts: Array<{ url: string; label: string; waitMs: number }> = [
+    { url: asyncUrl, label: "async", waitMs: 0 },
+    { url: asyncUrl, label: "async-retry", waitMs: 900 },
+    {
+      url: `https://www.bing.com/images/search?q=${q}&form=HDRSC2&first=1&count=35&mkt=en-US`,
+      label: "search",
+      waitMs: 0,
+    },
   ];
-  for (const url of endpoints) {
+  const notes: string[] = [];
+  for (const a of attempts) {
+    if (a.waitMs) await sleep(a.waitMs);
     try {
-      const res = await fetch(url, { headers });
-      if (!res.ok) continue;
-      const hits = parseBingHits(await res.text());
-      if (hits.length) return hits;
-    } catch {
-      /* try the next endpoint */
+      const res = await fetch(a.url, { headers });
+      if (!res.ok) {
+        notes.push(`${a.label}: HTTP ${res.status}`);
+        continue;
+      }
+      const body = await res.text();
+      const hits = parseBingHits(body);
+      if (hits.length) return { hits, status: "ok", detail: `${a.label}: ${hits.length} hits` };
+      notes.push(`${a.label}: ${body.trim().length ? "0 hits" : "empty body"}`);
+    } catch (e) {
+      notes.push(`${a.label}: ${(e as Error).message}`);
     }
   }
-  return [];
+  // An empty body or an HTTP error is Bing throttling/blocking us; pages that
+  // rendered but simply had no image hits mean the query found nothing.
+  const throttled = notes.some((n) => /empty body|HTTP|fetch|failed|abort/i.test(n));
+  return { hits: [], status: throttled ? "blocked" : "ok", detail: notes.join(", ") };
 }
 
 /** Keyless Bing product-photo candidates (works from datacenter IPs, so this is
  *  what powers auto-search on Vercel). Offers the always-fetchable upsized Bing
  *  proxy thumbnail first, then the original (often hotlink-blocked); the caller
  *  fetches + relevance-checks them in order. */
-async function bingCandidates(query: string): Promise<string[]> {
+/** Words of a search query that say nothing about WHICH product it is. */
+const GENERIC_QUERY_WORDS = new Set([
+  "bottle", "white", "background", "gift", "set", "box", "glasses", "with", "the",
+  "whisky", "whiskey", "wine", "beer", "vodka", "gin", "rum", "cognac", "brandy", "liqueur",
+  "year", "years", "old", "and", "can",
+]);
+
+/**
+ * True when a Bing hit mentions the product at all — one distinctive word of the
+ * query (a brand word: "chivas", "laphroaig") in its image URL, page URL or
+ * caption. A THROTTLED Bing search page does not fail: it serves a degraded,
+ * off-topic grid (measured: a pink-sky wallpaper as the top hit for Chivas Regal
+ * 18), and with no photo check that junk would ship. Cyrillic-only queries have
+ * no Latin tokens to test, so they pass unfiltered, as before.
+ */
+export function bingHitMentionsProduct(query: string, haystack: string): boolean {
+  const wanted = urlTokens(query).filter((t) => t.length >= 3 && !/^\d+$/.test(t) && !GENERIC_QUERY_WORDS.has(t));
+  if (!wanted.length) return true;
+  const hay = new Set(urlTokens(haystack));
+  const joined = [...hay].join("");
+  return wanted.some((t) => hay.has(t) || joined.includes(t));
+}
+
+async function bingCandidates(query: string): Promise<EngineOutcome> {
+  const res = await bingSearchOutcome(query);
+  const relevant = res.hits.filter((h) => bingHitMentionsProduct(query, `${h.murl} ${h.text}`));
+  const dropped = res.hits.length - relevant.length;
   const out: string[] = [];
-  for (const h of (await bingSearch(query)).slice(0, 15)) {
+  for (const h of relevant.slice(0, 15)) {
     // ORIGINAL first, proxy second. `biggerBingTh` asks the proxy for a 1254px
     // render, but the proxy only ever upscales its own cached thumbnail — so
     // thumb-first meant every studio slide was built from a soft, re-compressed
@@ -287,7 +388,14 @@ async function bingCandidates(query: string): Promise<string[]> {
       if (!out.includes(big)) out.push(big);
     }
   }
-  return out;
+  // Hits that ALL fail the relevance check are the throttled, degraded grid.
+  const degraded = res.hits.length > 0 && relevant.length === 0;
+  return {
+    engine: "bing",
+    status: degraded ? "blocked" : res.status,
+    candidates: out,
+    detail: dropped ? `${res.detail}; ${dropped} off-topic dropped${degraded ? " (degraded grid, likely throttled)" : ""}` : res.detail,
+  };
 }
 
 /** Keyless Bing brand-logo lookup. Returns ONLY a truly-transparent original
@@ -389,15 +497,128 @@ function cleanNameForSearch(productName: string): string {
 function usableLatinBase(cleaned: string): string | null {
   const words = cleaned.split(" ").filter(Boolean);
   const latin = words.filter((w) => /[A-Za-z]/.test(w));
-  const base = latin.join(" ").replace(/[-–]/g, " ").trim();
-  const useLatin = base.length >= 4 && latin.length >= Math.min(2, words.length);
-  return useLatin ? base.replace(/\s+/g, " ").trim() : null;
+  // Numeric tokens are part of the NAME — "Chivas Regal 18", "Laphroaig 10",
+  // "Old No. 7". Dropping them (the old Latin-only filter did) searched for
+  // "Chivas Regal years" and shipped a Chivas 12 photo for the 18. Volume and
+  // ABV are already gone (cleanNameForSearch), so what is left is an age, an
+  // edition or a vintage. Leftovers like "/40" (from "1Л/40") still drop.
+  const isNameNumber = (w: string) => /^[#№]?\d+[A-Za-z]*\.?$/.test(w);
+  const latinOnly = latin.join(" ").replace(/[-–]/g, " ").trim();
+  const nameWords = latin.length + words.filter(isNameNumber).length;
+  const useLatin = latinOnly.length >= 4 && latin.length >= 1 && nameWords >= Math.min(2, words.length);
+  if (!useLatin) return null;
+  const kept = words.filter((w) => /[A-Za-z]/.test(w) || isNameNumber(w));
+  return kept.join(" ").replace(/[-–]/g, " ").replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Gift sets, boxes and bundles ("Комплект уиски Four Roses 700ml + 2 чаши",
+ * "подаръчна кутия", "gift box", "2 x …"). These are sold AS the set, so the
+ * right photo is the set: searching the bare bottle either ships a photo that is
+ * not what the customer gets, or finds nothing, because the single-bottle gate
+ * rejects every box shot.
+ */
+export function detectGiftSet(productName: string): { isSet: boolean; withGlasses: boolean } {
+  const n = productName.toLowerCase();
+  if (/bag[\s-]*in[\s-]*box/.test(n)) return { isSet: false, withGlasses: false }; // box wine, one product
+  const withGlasses = /чаш|\bglass(?:es)?\b/u.test(n);
+  const isSet =
+    withGlasses ||
+    /комплект|подаръч|кутия|опаковка|\bgift\b|giftbox|\bbox\b|\bset\b|\bpack\b/u.test(n) ||
+    /(?:^|[\s(])\d+\s*[xх×](?=\s|\d)/u.test(n) || // "2 x 700ml", "2х700" (not "1738 XO")
+    /\s\+\s*\S/u.test(n); // "… 700ml + 2 чаши"
+  return { isSet, withGlasses };
+}
+
+/** The product's own name with the set wording removed: the "+ 2 чаши" tail,
+ *  a leading "2 x", and the box/set words — so what is left is the drink. */
+function giftSetCore(productName: string): string {
+  return productName
+    .replace(/\s\+.*$/u, " ") // everything after "+" is the extras
+    .replace(/(?:^|\s)\d+\s*[xх×](?=\s|\d)/giu, " ")
+    .replace(
+      /(?<!\p{L})(?:комплект\p{L}*|подаръч\p{L}*|кутия|кутии|опаковка|чаш\p{L}*|gift|giftbox|box|set|pack|glass(?:es)?|with)(?!\p{L})/giu,
+      " ",
+    )
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 export function sourceSearchQuery(productName: string, category?: string | null): string {
+  const set = detectGiftSet(productName);
+  if (set.isSet) {
+    const cleaned = cleanNameForSearch(giftSetCore(productName));
+    const base = usableLatinBase(cleaned) ?? cleaned;
+    // The spirit word ("whisky") keeps "Four Roses" off flower shops; the
+    // category on a set row is often "Комплекти", so read it off the name too.
+    let noun = categoryNoun(category);
+    if (noun === "bottle") noun = categoryNoun(productName);
+    const spirit = noun === "bottle" ? "" : ` ${noun.replace(/ bottle$/, "")}`;
+    return `${base}${spirit} gift set box${set.withGlasses ? " glasses" : ""}`.replace(/\s+/g, " ").trim();
+  }
   const cleaned = cleanNameForSearch(productName);
   const base = usableLatinBase(cleaned) ?? cleaned;
   return `${base} ${categoryNoun(category)} white background`;
+}
+
+/**
+ * Age statements a product name carries: "18 years", "12 YO", "10 г.", or a bare
+ * "Chivas Regal 18". Volume and ABV are stripped first, so a bare 1-2 digit
+ * number left in a spirit's name is its age (or an edition number, which the
+ * URL guard below treats the same way — "7" is not "12" either). Only 3..60.
+ */
+export function productAgeStatements(productName: string): Set<number> {
+  const own = detectGiftSet(productName).isSet ? giftSetCore(productName) : productName;
+  const cleaned = cleanNameForSearch(own);
+  const ages = new Set<number>();
+  for (const m of cleaned.matchAll(/(?<![\d.,])(\d{1,2})(?![\d.,%])/g)) {
+    const n = Number(m[1]);
+    if (n >= 3 && n <= 60) ages.add(n);
+  }
+  return ages;
+}
+
+const AGE_WORDS = new Set(["year", "years", "yr", "yrs", "yo", "y", "jahre", "ans", "anni", "anos"]);
+
+/** Age statements EXPLICITLY named in a URL path: "12-year-old", "12yo",
+ *  "12-years", "12yr", "aged-12". A bare number in a path is too ambiguous
+ *  (sizes, ids, batch numbers) to count. */
+function urlAgeStatements(candidateUrl: string): Set<number> {
+  let path = candidateUrl;
+  try {
+    path = decodeURIComponent(new URL(candidateUrl).pathname);
+  } catch {
+    /* not a URL — scan the whole string */
+  }
+  const toks = urlTokens(path);
+  const ages = new Set<number>();
+  const add = (s: string) => {
+    const n = Number(s);
+    if (n >= 3 && n <= 60) ages.add(n);
+  };
+  toks.forEach((t, i) => {
+    const glued = t.match(/^(\d{1,2})(years?|yrs?|yo|y)$/);
+    if (glued) return add(glued[1]);
+    if (/^\d{1,2}$/.test(t)) {
+      if (AGE_WORDS.has(toks[i + 1] ?? "")) add(t);
+      else if (toks[i - 1] === "aged") add(t);
+    }
+  });
+  return ages;
+}
+
+/**
+ * True when a candidate's URL names an age statement the product does not have:
+ * a "chivas-regal-12-year-old-1l.jpg" for Chivas Regal 18. Same spirit as
+ * namesDifferentExpression — a near-miss bottle passes the vision gate and ships
+ * the wrong product. Only fires when the PRODUCT carries an age: for a no-age
+ * name the URL's "12" may simply be what the label says (Black Label is a 12).
+ */
+export function namesDifferentAge(productName: string, candidateUrl: string): boolean {
+  const wanted = productAgeStatements(productName);
+  if (!wanted.size) return false;
+  for (const a of urlAgeStatements(candidateUrl)) if (!wanted.has(a)) return true;
+  return false;
 }
 
 /**
@@ -573,6 +794,17 @@ async function isProductPhoto(
         ? "beer bottle or can"
         : "bottle or can";
   const dataUrl = `data:${contentType};base64,${buf.toString("base64")}`;
+  const prompt = detectGiftSet(productName).isSet
+    ? giftSetGatePrompt(productName, kind)
+    : `Candidate e-commerce product photo for the alcoholic drink "${productName}". ` +
+      `Answer "yes" ONLY if the image shows a SINGLE bare ${kind} standing alone as the clear subject, ` +
+      `on a plain white or transparent background, with nothing else significant in frame. ` +
+      `Answer "no" if it instead shows: a gift box, carton, tin, tube or presentation case (even with a bottle beside it); ` +
+      `two or more bottles; the bottle together with glasses, a cocktail, fruit or other props; ` +
+      `an illustration, drawing, anime/cartoon or other artwork; a poster, print or label sheet; ` +
+      `a toy/LEGO/figurine; a grid or group of many items; a person or face as the subject; ` +
+      `a meme or screenshot; or anything that is not one clean single-bottle product shot. ` +
+      `Reply with ONLY "yes" or "no".`;
   try {
     const res = await fetch("https://api.openai.com/v1/chat/completions", {
       method: "POST",
@@ -585,26 +817,19 @@ async function isProductPhoto(
           {
             role: "user",
             content: [
-              {
-                type: "text",
-                text:
-                  `Candidate e-commerce product photo for the alcoholic drink "${productName}". ` +
-                  `Answer "yes" ONLY if the image shows a SINGLE bare ${kind} standing alone as the clear subject, ` +
-                  `on a plain white or transparent background, with nothing else significant in frame. ` +
-                  `Answer "no" if it instead shows: a gift box, carton, tin, tube or presentation case (even with a bottle beside it); ` +
-                  `two or more bottles; the bottle together with glasses, a cocktail, fruit or other props; ` +
-                  `an illustration, drawing, anime/cartoon or other artwork; a poster, print or label sheet; ` +
-                  `a toy/LEGO/figurine; a grid or group of many items; a person or face as the subject; ` +
-                  `a meme or screenshot; or anything that is not one clean single-bottle product shot. ` +
-                  `Reply with ONLY "yes" or "no".`,
-              },
+              { type: "text", text: prompt },
               { type: "image_url", image_url: { url: dataUrl, detail: "low" } },
             ],
           },
         ],
       }),
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      // 401 = bad key, 429 = out of quota/credits. Logged so it is diagnosable.
+      const body = (await res.text().catch(() => "")).slice(0, 200);
+      console.warn(`source search: photo check (OpenAI) HTTP ${res.status}: ${body}`);
+      return null;
+    }
     const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
     const ans = (data?.choices?.[0]?.message?.content ?? "").trim().toLowerCase();
     if (ans.startsWith("y")) return true;
@@ -612,6 +837,67 @@ async function isProductPhoto(
     return null;
   } catch {
     return null;
+  }
+}
+
+/** Gate prompt for a gift set / boxed product: the box or bottle-plus-glasses
+ *  set IS the product here, so it is accepted; everything that is not a real
+ *  retail photo of it is still rejected. */
+function giftSetGatePrompt(productName: string, kind: string): string {
+  return (
+    `Candidate e-commerce product photo for the alcoholic drink GIFT SET "${productName}". ` +
+    `Answer "yes" if the image is a real product photograph of this set as sold: the ${kind} in or next to its gift box / ` +
+    `presentation case / tin, or the bottle together with its branded glasses, or the gift box alone, ` +
+    `on a plain, clean or studio background. ` +
+    `Answer "no" if it shows: an illustration, drawing, 3D render mock-up, anime/cartoon or other artwork; ` +
+    `a poster, print or label sheet; a toy/LEGO/figurine; a person or face as the subject; ` +
+    `a meme or screenshot; a stock photo with a watermark; a shelf or grid of many unrelated products; ` +
+    `or a different brand's product. Reply with ONLY "yes" or "no".`
+  );
+}
+
+/** Why a source search came back empty: one code per thing the operator (or
+ *  whoever owns the env) can actually act on. */
+export type SourceSearchFailure =
+  | "search_blocked_no_serpapi" // free engines blocked/throttled, no paid fallback configured
+  | "serpapi_error" // SerpAPI configured but failed (out of credits, bad key, ...)
+  | "no_results" // every engine answered, none had anything
+  | "unfetchable" // results existed but none could be downloaded
+  | "gate_rejected" // photos found, the photo check rejected all of them
+  | "gate_unavailable"; // OPENAI key set but the photo check never answered
+
+export type SourceSearchResult = {
+  url: string | null;
+  query: string;
+  reason?: SourceSearchFailure;
+  /** Plain-Bulgarian explanation for the operator, set whenever url is null. */
+  message?: string;
+  engines: EngineOutcome[];
+};
+
+/** Turn a failure into the sentence the operator sees in the dashboard. */
+export function sourceFailureMessage(reason: SourceSearchFailure, serp?: EngineOutcome): string {
+  const fix = "Постави линк към снимка или качи своя.";
+  const serpWhy = (): string => {
+    const st = serp?.httpStatus;
+    const d = serp?.detail ?? "";
+    if (st === 401 || /invalid api key/i.test(d)) return "ключът за SerpAPI не е валиден";
+    if (st === 429 || /run out|out of searches|limit/i.test(d)) return "свършиха кредитите в SerpAPI";
+    return `SerpAPI върна грешка${st ? ` ${st}` : ""}`;
+  };
+  switch (reason) {
+    case "search_blocked_no_serpapi":
+      return `Не намерих снимка: търсачките ни блокират в момента, а платеното търсене (SerpAPI) не е настроено. ${fix}`;
+    case "serpapi_error":
+      return `Не намерих снимка: безплатните търсачки ни блокират, а ${serpWhy()}. ${fix}`;
+    case "no_results":
+      return "Не намерих снимка: търсачките не върнаха нищо за това име. Пробвай с по-точно име, постави линк към снимка или качи своя.";
+    case "unfetchable":
+      return `Намерих снимки, но сайтовете не дават да се свалят. ${fix}`;
+    case "gate_rejected":
+      return `Намерих снимки, но никоя не е точно този продукт. ${fix}`;
+    case "gate_unavailable":
+      return `Не успях да проверя снимките: проверката (OpenAI) не отговаря, вероятно ключът или кредитите. ${fix}`;
   }
 }
 
@@ -634,9 +920,19 @@ export async function findProductSourceImage(
   productName: string,
   category?: string | null,
 ): Promise<string | null> {
+  return (await findProductSourceImageDetailed(productName, category)).url;
+}
+
+/** findProductSourceImage plus WHY it found nothing (see SourceSearchFailure),
+ *  so the dashboard can tell the operator what to do instead of a bare "not found". */
+export async function findProductSourceImageDetailed(
+  productName: string,
+  category?: string | null,
+): Promise<SourceSearchResult> {
   const name = productName.trim();
-  if (!name) return null;
   const query = sourceSearchQuery(name, category);
+  const engines: EngineOutcome[] = [];
+  if (!name) return { url: null, query, engines, reason: "no_results", message: "Липсва име на продукт." };
 
   // Vision checks per engine — bounds cost (~$0.001 each). Overridable because a
   // brand that ships in a box (Dalmore, Singleton, Flor de Cana 20…) puts several
@@ -649,14 +945,23 @@ export async function findProductSourceImage(
   const FETCH_PER_ENGINE = 20;
   let firstFetchable: string | null = null;
   let gateRejected = false;
+  let gateSilent = false; // a CONFIGURED gate returned no verdict at least once
+  let anyFetched = false;
 
-  for (const engine of [ddgProductCandidates, bingCandidates, serpApiCandidates]) {
-    let candidates: string[] = [];
+  const runs: Array<[EngineOutcome["engine"], (q: string) => Promise<EngineOutcome>]> = [
+    ["ddg", ddgProductCandidates],
+    ["bing", bingCandidates],
+    ["serpapi", serpApiCandidates],
+  ];
+  for (const [engineName, engine] of runs) {
+    let outcome: EngineOutcome;
     try {
-      candidates = await engine(query);
-    } catch {
-      candidates = [];
+      outcome = await engine(query);
+    } catch (e) {
+      outcome = { engine: engineName, status: "blocked", candidates: [], detail: (e as Error).message };
     }
+    engines.push(outcome);
+    const candidates = outcome.candidates;
     // Fetch first, gate second. Downloading a candidate is free and takes
     // milliseconds; a gate call costs money and a second or two. So pull the
     // shortlist, rank it on measurable detail (photoScore), and spend the gate
@@ -670,6 +975,8 @@ export async function findProductSourceImage(
       // Free, and it removes exactly the candidates that ranking would otherwise
       // promote — brands photograph their special editions beautifully.
       if (namesDifferentExpression(name, url)) continue;
+      // Same for a different AGE: a Chivas 12 photo for the Chivas 18.
+      if (namesDifferentAge(name, url)) continue;
       // Watermarked-by-design hosts, dropped before they can be ranked, gated,
       // or become `firstFetchable` — which is the no-gate fallback, so letting
       // one through here would put a stock comp on a slide on any box without an
@@ -677,6 +984,7 @@ export async function findProductSourceImage(
       if (isUnusableSource(url)) continue;
       const img = await fetchImageBytes(url);
       if (!img) continue;
+      anyFetched = true;
       if (!firstFetchable) firstFetchable = url;
       let score = 0;
       try {
@@ -695,7 +1003,9 @@ export async function findProductSourceImage(
     // (nothing good was offered) rather than a poor ranking (something good was
     // offered and lost).
     if (process.env.CATALOG_SOURCE_DEBUG) {
-      console.log(`source candidates for "${name}" (${engine.name}):`);
+      console.log(
+        `source candidates for "${name}" (${outcome.engine}, ${outcome.status}${outcome.detail ? `: ${outcome.detail}` : ""}):`,
+      );
       for (const c of ranked) {
         console.log(`  ${c.score.toFixed(3)}  ${(c.buf.length / 1024).toFixed(0)}kB  ${c.url.slice(0, 110)}`);
       }
@@ -706,12 +1016,13 @@ export async function findProductSourceImage(
       if (checks >= PER_ENGINE) break;
       checks += 1;
       const verdict = await isProductPhoto(cand.buf, cand.contentType, name, category);
-      if (verdict === true) return cand.url; // confirmed real product photo
+      if (verdict === true) return { url: cand.url, query, engines }; // confirmed real product photo
       if (verdict === false) {
         gateRejected = true;
         continue;
       }
       // verdict === null → gate unavailable; keep looking, may fall open below.
+      if (process.env.OPENAI_API_KEY) gateSilent = true;
     }
   }
   // Nothing was positively verified. Fall open to the first real image ONLY when
@@ -720,16 +1031,27 @@ export async function findProductSourceImage(
   // errored on every call (a revoked key answers 401, so every verdict is null).
   // Falling open there silently degrades the search to "first thing the web
   // returned", which is how an aerial photo of a château shipped as the bottle.
-  if (!process.env.OPENAI_API_KEY) return firstFetchable;
-  // Loud enough for ops to see WHY a product got no auto-source, and to tell the
-  // two cases apart: junk results vs. a gate that isn't answering at all.
+  if (!process.env.OPENAI_API_KEY && firstFetchable) return { url: firstFetchable, query, engines };
+
+  const serp = engines.find((e) => e.engine === "serpapi");
+  const anyCandidates = engines.some((e) => e.candidates.length > 0);
+  const freeBlocked = engines.some((e) => e.engine !== "serpapi" && e.status === "blocked");
+  let reason: SourceSearchFailure;
+  if (gateRejected) reason = "gate_rejected";
+  else if (gateSilent) reason = "gate_unavailable";
+  else if (anyCandidates && !anyFetched) reason = "unfetchable";
+  else if (serp?.status === "error") reason = "serpapi_error";
+  else if (serp?.status === "skipped" && freeBlocked) reason = "search_blocked_no_serpapi";
+  else reason = "no_results";
+
+  // Loud enough for ops to see WHY a product got no auto-source, per engine.
   console.warn(
-    `source search: nothing passed the relevance gate for "${name}" — ` +
-      (gateRejected
-        ? "all candidates rejected as off-topic; needs a pasted URL or a SerpAPI key"
-        : "the gate returned NO verdict — check OPENAI_API_KEY"),
+    `source search: no photo for "${name}" (query "${query}"): ${reason}; engines: ` +
+      engines
+        .map((e) => `${e.engine}=${e.status}/${e.candidates.length}${e.detail ? ` (${e.detail})` : ""}`)
+        .join("; "),
   );
-  return null;
+  return { url: null, query, engines, reason, message: sourceFailureMessage(reason, serp) };
 }
 
 // Words that appear in logo-search captions but carry no brand meaning, so they
