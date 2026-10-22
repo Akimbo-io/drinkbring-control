@@ -94,6 +94,10 @@ export function drawBadge(
   ctx.arc(x + r, y + r, r, 0, Math.PI * 2);
   ctx.closePath();
   ctx.clip();
+  // The artwork is 800px and lands at ~1/3 of that: at @napi-rs/canvas's default
+  // "low" filter that downscale aliases into a jagged, crunchy mark.
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
   ctx.drawImage(logo, x, y, size, size);
   ctx.restore();
 }

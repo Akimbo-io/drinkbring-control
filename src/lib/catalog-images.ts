@@ -33,6 +33,12 @@ import { composeStudioNoKey } from "@/lib/studio-nokey";
 import { generateBrandSlide } from "@/lib/brand-logo";
 import { sanitizePngForCanvas } from "@/lib/png-sanitize";
 import { drawBadge } from "@/lib/badge";
+import {
+  drawContactShadow,
+  placeSubject,
+  studioCanvasSize,
+  studioGeometry,
+} from "@/lib/studio-layout";
 
 /**
  * How the clean studio slide is produced:
@@ -110,11 +116,14 @@ const STUDIO_BASE = Math.min(0.999, num(process.env.CATALOG_STUDIO_BASE, 0.89));
 /** Widest the product may go, as a fraction of the frame. Only bites on squat
  *  products; a normal bottle is height-limited by the guides above. */
 const STUDIO_MAXW = Math.min(0.99, num(process.env.CATALOG_STUDIO_MAXW, 0.86));
-/** Badge dodges to bottom-left on a wide/off-centre bottle (PR #80, to avoid the
- *  mark landing ON the glass). Set CATALOG_STUDIO_BADGE_DODGE=0 to pin it
- *  bottom-right — safe once the bottle is small enough to clear that corner, and
- *  Frina prefers a consistent right corner to the mark hopping sides. */
-const STUDIO_BADGE_DODGE = process.env.CATALOG_STUDIO_BADGE_DODGE !== "0";
+/** Badge corner-dodging (PR #80) is OFF: the client's rule since Oct 2026 is the
+ *  same logo, same size, same bottom-right place on every image, even when a
+ *  frame-filling gift set reaches under it. CATALOG_STUDIO_BADGE_DODGE=1 opts
+ *  back into hopping to the calmer corner. Same default as studio-nokey.ts. */
+const STUDIO_BADGE_DODGE = process.env.CATALOG_STUDIO_BADGE_DODGE === "1";
+/** Same rule for the AI lifestyle scene: the badge stays bottom-right (the scene
+ *  prompt already keeps that corner clear of the glass). =1 re-enables dodging. */
+const SCENE_BADGE_DODGE = process.env.CATALOG_SCENE_BADGE_DODGE === "1";
 /** Opacity where the reflection meets the bottle. */
 const STUDIO_REFL_OP = Math.min(1, num(process.env.CATALOG_STUDIO_REFL_OP, 0.55));
 /** How fast it dies away, as a fraction of the bottle's height: the reflection
@@ -247,7 +256,6 @@ function buildScenePrompt(scene: string): string {
  * as it did before the reflection existed.
  */
 export async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null> {
-  const SIZE = 1254;
   const src = await loadImage(sanitizePngForCanvas(srcBuf));
   const w = src.width;
   const h = src.height;
@@ -546,6 +554,12 @@ export async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null>
   // keyed out, box 394x1254 → refused).
   if (!cutout && keyedOut < w * h * 0.02) return null;
 
+  // Wide subjects (gift sets, boxes, bottle + glasses) fill the frame; a tall
+  // bottle keeps the guides below; in between blends (studio-layout.ts). The
+  // canvas grows with the source so a sharp photo keeps its detail.
+  const geo = studioGeometry({ maxW: STUDIO_MAXW, top: STUDIO_TOP, base: STUDIO_BASE }, bw, bh);
+  const SIZE = studioCanvasSize(bw, bh, geo);
+
   const canvas = createCanvas(SIZE, SIZE);
   const ctx = canvas.getContext("2d");
   ctx.fillStyle = "#ffffff";
@@ -573,11 +587,16 @@ export async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null>
   // SHORTER than the guides and we bottom-align it, so the contact line stays put
   // even though the cap falls short of the top rule. A consistent floor matters
   // more than a consistent ceiling: the floor is where the mirror attaches.
-  const sc = Math.min((SIZE * STUDIO_MAXW) / bw, (SIZE * (STUDIO_BASE - STUDIO_TOP)) / bh);
-  const th = Math.round(bh * sc);
-  const targetW = Math.round(bw * sc);
-  const px = Math.round((SIZE - targetW) / 2);
-  const py = Math.round(SIZE * STUDIO_BASE) - th;
+  //
+  // Wide subjects are the exception (Frina, Oct 2026): a gift set squeezed into
+  // the bottle guides ended up a small island, so they get the frame-filling
+  // geometry and sit a touch below centre instead (placeSubject).
+  const place = placeSubject(bw, bh, SIZE, geo);
+  const sc = place.sc;
+  const th = Math.round(place.th);
+  const targetW = Math.round(place.tw);
+  const px = Math.round(place.px);
+  const py = Math.round(place.py + place.th) - th;
 
   // Two separate lengths, and conflating them is what once kept the mirror
   // invisible:
@@ -668,14 +687,27 @@ export async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null>
   rctx.putImageData(rimg, 0, 0);
   ctx.drawImage(rc, 0, 0, bw, bh + reflSrcH, px, py, targetW, Math.round((bh + reflSrcH) * sc));
 
+  // The same soft fading contact shadow as the no-key composer, so EVERY studio
+  // slide is grounded the same way whichever composer drew it. Width follows the
+  // footprint: the widest opaque row in the bottom 3% of the product.
+  {
+    let footW = 0;
+    for (let y = Math.max(minY, maxY - Math.round(bh * 0.03)); y <= maxY; y++) {
+      let n = 0;
+      for (let x = minX; x <= maxX; x++) if (d[(y * w + x) * 4 + 3] > 128) n++;
+      if (n > footW) footW = n;
+    }
+    const footPx = Math.max(targetW * 0.35, Math.min(targetW, footW * sc));
+    drawContactShadow(ctx, px + targetW / 2, py + th, footPx, th, SIZE);
+  }
+
   // Product upright, over the tucked seam.
   ctx.drawImage(work, minX, minY, bw, bh, px, py, targetW, th);
 
-  // DrinkBring badge in the emptier bottom corner. A wide or off-centre bottle
-  // reaches into the default bottom-right and the mark landed ON the glass —
-  // Frina: "sticker overlapping the product, must never happen". avoidBusyCorner
-  // moves it to bottom-left when that corner is decisively calmer (a centred
-  // narrow bottle leaves both corners white, so it stays bottom-right as before).
+  // DrinkBring badge: same size, same bottom-right place on every slide, even
+  // when a frame-filling gift set reaches under it (client decision, Oct 2026;
+  // it replaces the earlier "never overlap the product" corner dodge, which is
+  // still available behind CATALOG_STUDIO_BADGE_DODGE=1).
   if (fs.existsSync(LOGO_PATH)) {
     drawBadge(ctx, await loadImage(LOGO_PATH), SIZE, SIZE, { avoidBusyCorner: STUDIO_BADGE_DODGE });
   }
@@ -998,7 +1030,7 @@ export async function generateProductImages(
   // studio / brand slides keep the fixed bottom-right mark.
   const badgeTransform = (label: SlideLabel) =>
     label === "scene"
-      ? (buf: Buffer) => stampDrinkBringBadge(buf, { avoidBusyCorner: true })
+      ? (buf: Buffer) => stampDrinkBringBadge(buf, { avoidBusyCorner: SCENE_BADGE_DODGE })
       : stampDrinkBringBadge;
 
   // A kie.ai slide (fallback only now): generate from the reference, rehost, and
