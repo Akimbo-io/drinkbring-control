@@ -51,7 +51,9 @@ async function findWith(env: { openaiKey?: string }, openai: { status: number; a
   const realFetch = globalThis.fetch;
   const realKey = process.env.OPENAI_API_KEY;
   const realSerp = process.env.SERPAPI_API_KEY;
+  const realAnthropic = process.env.ANTHROPIC_API_KEY;
   delete process.env.SERPAPI_API_KEY; // keep the paid engine out of the test
+  delete process.env.ANTHROPIC_API_KEY; // OpenAI-only gate here; the Claude fallback has its own test
   if (env.openaiKey) process.env.OPENAI_API_KEY = env.openaiKey;
   else delete process.env.OPENAI_API_KEY;
   globalThis.fetch = stubFetch(openai) as unknown as typeof fetch;
@@ -62,6 +64,7 @@ async function findWith(env: { openaiKey?: string }, openai: { status: number; a
     if (realKey === undefined) delete process.env.OPENAI_API_KEY;
     else process.env.OPENAI_API_KEY = realKey;
     if (realSerp !== undefined) process.env.SERPAPI_API_KEY = realSerp;
+    if (realAnthropic !== undefined) process.env.ANTHROPIC_API_KEY = realAnthropic;
   }
 }
 

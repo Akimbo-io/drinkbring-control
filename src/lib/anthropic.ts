@@ -11,6 +11,24 @@ export const DEFAULT_MODEL = "claude-sonnet-4-6";
 
 export type ClaudeEffort = "low" | "medium" | "high" | "xhigh" | "max";
 
+/** Media types the Messages API accepts for a base64 image block. */
+export type ClaudeImageMediaType = "image/jpeg" | "image/png" | "image/gif" | "image/webp";
+
+/** A base64 image sent ahead of the text in the user turn (vision). */
+export type ClaudeImage = { mediaType: ClaudeImageMediaType; data: string };
+
+/** Non-2xx answer from the API. `status` lets callers tell "out of credit" or
+ *  "bad key" apart from a transient error without parsing the message. */
+export class AnthropicHttpError extends Error {
+  constructor(
+    readonly status: number,
+    readonly body: string,
+  ) {
+    super(`Anthropic HTTP ${status}: ${body.slice(0, 200)}`);
+    this.name = "AnthropicHttpError";
+  }
+}
+
 export async function callClaude(opts: {
   system: string;
   user: string;
@@ -25,6 +43,8 @@ export async function callClaude(opts: {
   jsonSchema?: Record<string, unknown>;
   /** Server-side refusal fallback (`fallbacks: "default"`, Claude API only). */
   refusalFallback?: boolean;
+  /** Images placed before the `user` text in the same turn (vision checks). */
+  images?: ClaudeImage[];
 }): Promise<string> {
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) throw new Error("ANTHROPIC_API_KEY is not set");
@@ -45,7 +65,20 @@ export async function callClaude(opts: {
       model: opts.model ?? DEFAULT_MODEL,
       max_tokens: opts.maxTokens ?? 1200,
       system: opts.system,
-      messages: [{ role: "user", content: opts.user }],
+      messages: [
+        {
+          role: "user",
+          content: opts.images?.length
+            ? [
+                ...opts.images.map((img) => ({
+                  type: "image",
+                  source: { type: "base64", media_type: img.mediaType, data: img.data },
+                })),
+                { type: "text", text: opts.user },
+              ]
+            : opts.user,
+        },
+      ],
       ...(opts.adaptiveThinking ? { thinking: { type: "adaptive" } } : {}),
       ...(Object.keys(outputConfig).length ? { output_config: outputConfig } : {}),
       ...(opts.refusalFallback ? { fallbacks: "default" } : {}),
@@ -54,7 +87,7 @@ export async function callClaude(opts: {
 
   if (!res.ok) {
     const body = await res.text().catch(() => "");
-    throw new Error(`Anthropic HTTP ${res.status}: ${body.slice(0, 200)}`);
+    throw new AnthropicHttpError(res.status, body);
   }
 
   const data = (await res.json()) as {

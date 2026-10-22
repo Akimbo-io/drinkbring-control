@@ -10,6 +10,7 @@
  * fail-soft (returns null) so the caller can skip image gen for that row.
  */
 import { createCanvas, loadImage } from "@napi-rs/canvas";
+import { askVisionYesNo, describeVisionFailures, visionCheckConfigured, type VisionFailure } from "@/lib/vision-check";
 
 const UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36";
@@ -788,22 +789,22 @@ export function photoScore(bytes: number, w: number, h: number): number {
  * anime posters, LEGO minifigures, memes and random artwork for an obscure
  * product name, and the generator faithfully renders whatever source it is handed
  * (garbage in, garbage out — that is how a wine bottle came out wearing anime
- * art). Before a candidate is used we ask the cheap gpt-4o-mini vision model
- * whether it is actually a photo of a single drink product. Returns:
- *   true  — a real product photo, safe to use
- *   false — clearly NOT the product (illustration, toy, group shot, person…)
- *   null  — undecidable (no OPENAI_API_KEY, or the API errored) → the caller
- *           falls open to preserve availability rather than block all generation.
- * `detail: "low"` + a one-word answer keep this ~$0.001 and ~1-2s per check.
+ * art). Before a candidate is used we ask a cheap vision model (gpt-4o-mini,
+ * falling back to Claude, see vision-check.ts) whether it is actually a photo
+ * of a single drink product. Returns:
+ *   verdict true  — a real product photo, safe to use
+ *   verdict false — clearly NOT the product (illustration, toy, group shot, person…)
+ *   verdict null  — undecidable (no provider keyed, or every provider errored);
+ *                   `failures` says which provider failed and how.
+ * A one-word answer and a small/low-detail image keep this ~$0.001 per check.
  */
 async function isProductPhoto(
   buf: Buffer,
   contentType: string,
   productName: string,
   category?: string | null,
-): Promise<boolean | null> {
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) return null;
+): Promise<{ verdict: boolean | null; failures: VisionFailure[] }> {
+  if (!visionCheckConfigured()) return { verdict: null, failures: [] };
   const cat = category?.toLowerCase() ?? "";
   const kind =
     cat.includes("вино") || cat.includes("wine")
@@ -811,7 +812,6 @@ async function isProductPhoto(
       : cat.includes("бира") || cat.includes("beer")
         ? "beer bottle or can"
         : "bottle or can";
-  const dataUrl = `data:${contentType};base64,${buf.toString("base64")}`;
   const prompt = detectGiftSet(productName).isSet
     ? giftSetGatePrompt(productName, kind)
     : `Candidate e-commerce product photo for the alcoholic drink "${productName}". ` +
@@ -823,39 +823,8 @@ async function isProductPhoto(
       `a toy/LEGO/figurine; a grid or group of many items; a person or face as the subject; ` +
       `a meme or screenshot; or anything that is not one clean single-bottle product shot. ` +
       `Reply with ONLY "yes" or "no".`;
-  try {
-    const res = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: "gpt-4o-mini",
-        max_tokens: 3,
-        temperature: 0,
-        messages: [
-          {
-            role: "user",
-            content: [
-              { type: "text", text: prompt },
-              { type: "image_url", image_url: { url: dataUrl, detail: "low" } },
-            ],
-          },
-        ],
-      }),
-    });
-    if (!res.ok) {
-      // 401 = bad key, 429 = out of quota/credits. Logged so it is diagnosable.
-      const body = (await res.text().catch(() => "")).slice(0, 200);
-      console.warn(`source search: photo check (OpenAI) HTTP ${res.status}: ${body}`);
-      return null;
-    }
-    const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
-    const ans = (data?.choices?.[0]?.message?.content ?? "").trim().toLowerCase();
-    if (ans.startsWith("y")) return true;
-    if (ans.startsWith("n")) return false;
-    return null;
-  } catch {
-    return null;
-  }
+  const r = await askVisionYesNo({ prompt, buf, contentType, label: "source search: photo check" });
+  return { verdict: r.verdict, failures: r.failures };
 }
 
 /** Gate prompt for a gift set / boxed product: the box or bottle-plus-glasses
@@ -882,7 +851,7 @@ export type SourceSearchFailure =
   | "no_results" // every engine answered, none had anything
   | "unfetchable" // results existed but none could be downloaded
   | "gate_rejected" // photos found, the photo check rejected all of them
-  | "gate_unavailable"; // OPENAI key set but the photo check never answered
+  | "gate_unavailable"; // a photo-check key is set, but no provider ever answered
 
 export type SourceSearchResult = {
   url: string | null;
@@ -940,8 +909,10 @@ export function sourceFailureMessage(
   reason: SourceSearchFailure,
   serp?: EngineOutcome,
   competitor?: EngineOutcome,
+  /** For gate_unavailable: which photo-check provider failed and how. */
+  gateFailures?: VisionFailure[],
 ): string {
-  return `${baseFailureMessage(reason, serp)}${competitorNote(competitor)}`;
+  return `${baseFailureMessage(reason, serp, gateFailures)}${competitorNote(competitor)}`;
 }
 
 /** One short sentence on whether competitor-shop photos were tried. */
@@ -953,7 +924,11 @@ function competitorNote(c?: EngineOutcome): string {
   return " Снимките от конкурентите не бяха достъпни.";
 }
 
-function baseFailureMessage(reason: SourceSearchFailure, serp?: EngineOutcome): string {
+function baseFailureMessage(
+  reason: SourceSearchFailure,
+  serp?: EngineOutcome,
+  gateFailures?: VisionFailure[],
+): string {
   const fix = "Постави линк към снимка или качи своя.";
   const serpWhy = (): string => {
     const st = serp?.httpStatus;
@@ -973,8 +948,12 @@ function baseFailureMessage(reason: SourceSearchFailure, serp?: EngineOutcome): 
       return `Намерих снимки, но сайтовете не дават да се свалят. ${fix}`;
     case "gate_rejected":
       return `Намерих снимки, но никоя не е точно този продукт. ${fix}`;
-    case "gate_unavailable":
-      return `Не успях да проверя снимките: проверката (OpenAI) не отговаря, вероятно ключът или кредитите. ${fix}`;
+    case "gate_unavailable": {
+      const why = gateFailures?.length ? describeVisionFailures(gateFailures) : "";
+      return why
+        ? `Проверката на снимките не отговаря: ${why}. ${fix}`
+        : `Проверката на снимките (OpenAI / Claude) не отговаря, вероятно ключовете или кредитите. ${fix}`;
+    }
   }
 }
 
@@ -987,9 +966,9 @@ function baseFailureMessage(reason: SourceSearchFailure, serp?: EngineOutcome): 
  * isProductPhoto). This is what stops anime/LEGO/meme results from being rendered
  * as "the product".
  *
- * If the gate positively verified nothing: when it never ran (no OPENAI_API_KEY /
- * API down) we fall open to the first fetchable candidate (preserving the old
- * behaviour); when it DID run and rejected everything it saw, we return null so
+ * If the gate positively verified nothing: when it never ran (neither
+ * OPENAI_API_KEY nor ANTHROPIC_API_KEY set) we fall open to the first fetchable
+ * candidate (preserving the old behaviour); when it DID run and rejected everything it saw, we return null so
  * the caller reports "no good source, paste one" instead of shipping a wrong
  * photo. Capped at a handful of vision checks per engine to bound cost + latency.
  */
@@ -1028,6 +1007,7 @@ export async function findProductSourceImageDetailed(
   let firstFetchable: string | null = null;
   let gateRejected = false;
   let gateSilent = false; // a CONFIGURED gate returned no verdict at least once
+  let gateFailures: VisionFailure[] = []; // why, from the latest silent check
   let anyFetched = false;
 
   const runs: Array<[EngineOutcome["engine"], (q: string) => Promise<EngineOutcome>]> = [
@@ -1062,8 +1042,8 @@ export async function findProductSourceImageDetailed(
       if (namesDifferentAge(name, url)) continue;
       // Watermarked-by-design hosts, dropped before they can be ranked, gated,
       // or become `firstFetchable` — which is the no-gate fallback, so letting
-      // one through here would put a stock comp on a slide on any box without an
-      // OPENAI_API_KEY.
+      // one through here would put a stock comp on a slide on any box without a
+      // photo-check key (OPENAI_API_KEY / ANTHROPIC_API_KEY).
       if (isUnusableSource(url)) continue;
       const img = await fetchImageBytes(url);
       if (!img) continue;
@@ -1101,23 +1081,26 @@ export async function findProductSourceImageDetailed(
     for (const cand of ranked) {
       if (checks >= PER_ENGINE) break;
       checks += 1;
-      const verdict = await isProductPhoto(cand.buf, cand.contentType, name, category);
+      const { verdict, failures } = await isProductPhoto(cand.buf, cand.contentType, name, category);
       if (verdict === true) return { url: cand.url, query, engines }; // confirmed real product photo
       if (verdict === false) {
         gateRejected = true;
         continue;
       }
       // verdict === null → gate unavailable; keep looking, may fall open below.
-      if (process.env.OPENAI_API_KEY) gateSilent = true;
+      if (visionCheckConfigured()) {
+        gateSilent = true;
+        if (failures.length) gateFailures = failures;
+      }
     }
   }
   // Nothing was positively verified. Fall open to the first real image ONLY when
-  // there is no gate at all (no OPENAI_API_KEY). A CONFIGURED gate that verified
+  // there is no gate at all (neither OpenAI nor Claude keyed). A CONFIGURED gate that verified
   // nothing must never fall open — whether it rejected every candidate, or
   // errored on every call (a revoked key answers 401, so every verdict is null).
   // Falling open there silently degrades the search to "first thing the web
   // returned", which is how an aerial photo of a château shipped as the bottle.
-  if (!process.env.OPENAI_API_KEY && firstFetchable) return { url: firstFetchable, query, engines };
+  if (!visionCheckConfigured() && firstFetchable) return { url: firstFetchable, query, engines };
 
   const serp = engines.find((e) => e.engine === "serpapi");
   const anyCandidates = engines.some((e) => e.candidates.length > 0);
@@ -1138,7 +1121,7 @@ export async function findProductSourceImageDetailed(
         .join("; "),
   );
   const competitor = engines.find((e) => e.engine === "competitor");
-  return { url: null, query, engines, reason, message: sourceFailureMessage(reason, serp, competitor) };
+  return { url: null, query, engines, reason, message: sourceFailureMessage(reason, serp, competitor, gateFailures) };
 }
 
 // Words that appear in logo-search captions but carry no brand meaning, so they
