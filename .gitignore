@@ -77,3 +77,6 @@ next-env.d.ts
 
 # generated showcase PDFs
 DrinkBring-*.pdf
+
+# Claude Code agent worktrees
+.claude/worktrees/

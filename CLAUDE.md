@@ -25,7 +25,8 @@ The team guide (in Bulgarian) is `docs/START-TUK.md`. Product intent and design 
 1. **`main` is production.** Every push to `main` auto-deploys to the live dashboard on Vercel.
    Always work on a new branch (`git switch -c <type>/<short-name>`). Never commit or push to `main` directly.
    Follow the `safe-release` skill: build + tests on the branch, explain the change in plain Bulgarian,
-   and merge only after the human answers "да" for **this** change. An earlier "yes" does not carry over.
+   open a pull request, and let the person merge it on GitHub. A hard guard (`.claude/settings.json` and
+   `.claude/hooks/guard-main.sh`) blocks pushing to `main`, force pushes and `gh pr merge`; never work around it.
 2. **Database changes = a new numbered SQL file in `db/`**, never an edit to an old one. The next free
    number is one above the highest file in `db/` (as of Oct 2026 that is `059_...`; note `036` is used twice).
    You cannot apply it: tell the user clearly, in Bulgarian, that **someone must paste the file into the
@@ -130,7 +131,7 @@ For UI changes, also open the page in `pnpm dev` and look at it (desktop and pho
 
 branch → change → tsc + build + tests → commit → push branch (Vercel makes a preview link) →
 explain in Bulgarian what changed, what was checked, what the user should look at, and any SQL to run →
-wait for "да" → merge to `main` → confirm the production deployment finished. To undo: `git revert` the
+open a pull request → the person presses "Merge" on GitHub → confirm the production deployment finished. To undo: `git revert` the
 merge on a new branch and release that the same way. Always `git fetch` first; only fast-forward `main`.
 
 ## 9. Scheduled jobs

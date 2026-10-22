@@ -1,12 +1,12 @@
 ---
 name: safe-release
-description: Use for EVERY code or text change in this repo, from the first edit to going live, and whenever the user asks to publish, release, merge, "пусни го", "качи го на живо", "готово ли е", or to undo/revert a change ("върни", "отмени последната промяна", "счупи се"). Branch, build, tests, plain-Bulgarian summary, then merge to main only after an explicit "да" for this change.
+description: Use for EVERY code or text change in this repo, from the first edit to going live, and whenever the user asks to publish, release, merge, "пусни го", "качи го на живо", "готово ли е", or to undo/revert a change ("върни", "отмени последната промяна", "счупи се"). Branch, build, tests, plain-Bulgarian summary, pull request; a person merges it on GitHub.
 ---
 
 # Safe release (branch → check → explain → approve → merge)
 
 `main` auto-deploys to the live dashboard (drinkbring-dashboard.vercel.app). Nothing reaches `main`
-without the human's explicit "да" for this specific change.
+without a person merging the pull request on GitHub.
 
 ## 1. Start on a fresh branch
 
@@ -69,21 +69,27 @@ Short, everyday words, no jargon, no long dashes. Use this shape:
 Трябва ли нещо на ръка: <например "да, файл db/059_... трябва да се пусне в Supabase преди пускането" или "не">
 Къде да го видиш: <линк към preview или "пусни pnpm dev и отвори /competitors">
 
-Да го пусна ли на живо? (отговори "да" или кажи какво да променя)
+Ако е наред, отвори линка и натисни „Merge pull request“. Ако не е, кажи какво да променя.
 ```
 
-## 6. Merge only after "да"
+## 6. Going live: the person presses "Merge" on GitHub
+
+A hard guard (`.claude/settings.json` + `.claude/hooks/guard-main.sh`) blocks Claude Code from
+pushing to `main`, force-pushing and running `gh pr merge`. Do not try to work around it. Going live is
+always a click by a person:
 
 - If a `db/` file is part of the change: first confirm the person has run it in the Supabase SQL editor.
-- Then:
+- Give the person the pull request link (`gh pr view --web` or the URL from `gh pr create`) and say, in
+  Bulgarian: „Отвори линка, натисни зеления бутон „Merge pull request“, после „Confirm“. След 2-4 минути
+  промяната е на живо.“
+- When they say it's merged, check it reached production:
   ```bash
-  gh pr merge <number> --squash
   git fetch origin
+  gh pr view <number> --json state,mergeCommit --jq '.state + " " + .mergeCommit.oid'
   gh api "repos/{owner}/{repo}/deployments?environment=Production&per_page=1" --jq '.[0].sha'
   ```
-  The SHA should match the new `origin/main`. After 2-4 minutes open the live dashboard and check the
-  changed screen. Tell the user in one line that it is live and what to look at.
-- Any answer other than a clear "да" (e.g. "мисля, че е ок", "после") is NOT approval. Ask again.
+  The merge commit should match the latest production deployment. Tell the user in one line that it is
+  live and what to look at.
 
 ## Undo a change that is already live
 
@@ -94,6 +100,6 @@ git switch -c revert/<short-name> origin/main
 git revert --no-edit <sha>
 ```
 
-Then steps 3-6 again (check, push, PR, Bulgarian summary, wait for "да", merge). A revert of code does
+Then steps 3-6 again (check, push, PR, Bulgarian summary, the person merges on GitHub). A revert of code does
 not undo a SQL file that was already run, and does not undo anything already sent to the shop, Buffer or
 the blog: say so if it applies. For an emergency, the hosting admin can also roll back instantly in Vercel.
