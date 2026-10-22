@@ -552,7 +552,7 @@ export async function getPriceOutliers(): Promise<PriceOutlier[]> {
       if (wrongMatch.has(dismissalKey(p.id, c.shop_id))) continue;
       // Out-of-stock listings never belong in the outlier review either.
       if (c.in_stock === false) continue;
-      // Retired shops (active=false, e.g. Ноков и Син) and the Меди Трейд
+      // Retired shops (active=false in competitor_shops) and the Меди Трейд
       // reference price are out of the market — no point reviewing them.
       if (c.shop_id === MEDI_TREDI_SHOP_ID) continue;
       if (c.competitor_shops?.active === false) continue;
@@ -718,9 +718,9 @@ export async function getCompetitorPriceData(
       // Out-of-stock competitor listings are not real offers: exclude them from
       // lowest / avg / max / rank / suggestions. Fail-open (null stays counted).
       .filter((c) => c.in_stock !== false)
-      // Offers from retired shops (active=false — e.g. "Ноков и Син", whose
-      // "per bottle" price is really a carton price, db/053) leave the
+      // Offers from retired shops (active=false in competitor_shops) leave the
       // comparison immediately instead of aging out of the 7-day window.
+      // (Ноков и Син was retired this way by db/053 and re-activated by db/058.)
       .filter((c) => c.competitor_shops?.active !== false)
       // Drop wrong-match offers outright (db/034): a listing that isn't this
       // product must not pollute the lowest price, market avg/max, our rank,

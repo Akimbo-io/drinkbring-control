@@ -18,11 +18,12 @@ import * as whiskeybrands from "./scrape/whiskeybrands.mjs";
 import * as whiskystore from "./scrape/whiskystore.mjs";
 import * as meik98 from "./scrape/meik98.mjs";
 import * as didico from "./scrape/didico.mjs";
-// nokov ("Ноков и Син") retired 2026-08-03 (db/053): carton price sold as
-// per-bottle — poisons the comparison (Frina). Mirrors cron-orchestrator.ts.
+// nokov ("Ноков и Син"): retired 2026-08-03 (db/053), back 2026-10-22 (db/058)
+// with retail single-bottle pricing (never the carton rate). Mirrors cron-orchestrator.ts.
+import * as nokov from "./scrape/nokov.mjs";
 import * as avanti from "./scrape/avanti.mjs";
 
-const ADAPTERS = [partydrinks, drinkstrade, sidshop, whiskeybrands, whiskystore, meik98, didico, avanti];
+const ADAPTERS = [partydrinks, drinkstrade, sidshop, whiskeybrands, whiskystore, meik98, didico, nokov, avanti];
 
 const argv = (() => {
   const a = process.argv.slice(2);
