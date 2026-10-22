@@ -28,6 +28,58 @@ import {
   type RowStatus,
   type RowGroup,
 } from "@/lib/sheet-review-store";
+import { runAsyncScene, ScenePollFailure, type SceneDriverResult } from "@/lib/scene-poll";
+
+/* ---------------------------------------------------------------------------
+   Async scene (kie.ai). Submit once, then poll every ~5s until ready, failed,
+   or the 8-minute ceiling (src/lib/scene-poll.ts). Each request is short, so a
+   slow kie render never times out a request. `sourceRef` is the same source the
+   fast slides used, so the bottle stays consistent.
+--------------------------------------------------------------------------- */
+async function generateSceneAsync(
+  product: { name: string; sku?: string | null; category?: string | null },
+  productId: number | null,
+  sourceRef: string | undefined,
+): Promise<SceneDriverResult> {
+  type Resp = {
+    ok?: boolean;
+    error?: string;
+    taskId?: string;
+    refUsed?: string;
+    sourceImage?: string;
+    status?: "pending" | "ready";
+    url?: string;
+  };
+  const post = async (payload: Record<string, unknown>) => {
+    const res = await fetch("/api/catalog/generate-images", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ product, productId, ...payload }),
+    });
+    const data = (await res.json().catch(() => null)) as Resp | null;
+    return { res, data };
+  };
+  return runAsyncScene({
+    submit: async () => {
+      const { res, data } = await post({ mode: "scene-submit", ...(sourceRef ? { sourceRef } : {}) });
+      if (!res.ok || !data?.ok || !data.taskId) throw new Error(data?.error || `HTTP ${res.status}`);
+      return { taskId: data.taskId, refUsed: data.refUsed, sourceImage: data.sourceImage };
+    },
+    poll: async (taskId) => {
+      const { res, data } = await post({ mode: "scene-poll", taskId });
+      if (res.ok && data?.ok) {
+        if (data.status === "ready" && data.url) return { status: "ready", url: data.url };
+        return { status: "pending" };
+      }
+      // Our route answered with a reason (kie failed, not allowed, ...): final.
+      // A bare HTTP error with no JSON (gateway blip, cold start) is retried.
+      if (data?.error || res.status === 401 || res.status === 402) {
+        throw new ScenePollFailure(data?.error || `HTTP ${res.status}`);
+      }
+      throw new Error(`HTTP ${res.status}`);
+    },
+  });
+}
 
 /* ---------------------------------------------------------------------------
    Status presentation
@@ -464,18 +516,19 @@ export function ReviewSheet({
         patchSlots(id, a.slides ?? {});
         patchRow(id, { imageSource: a.sourceImage });
 
-        // Scene — one synchronous gpt-image-2 render (~60-90s) against the SAME
-        // source A found, so the bottle stays consistent. It fits inside a single
-        // request now, so there's no submit/poll dance and no timeout window to
-        // lose (the old kie async path is gone from here).
+        // Scene — async kie.ai render (submit, then poll every ~5s, 8 min ceiling)
+        // against the SAME source A found, so the bottle stays consistent. No
+        // single request is held open, so a slow kie queue can't time it out.
+        // The studio + brand tiles are already in and viewable meanwhile.
         try {
-          const b = await call({ product, productId, slides: ["scene"], sourceRef: a.refUsed });
-          patchSlots(id, b.slides ?? {});
-          const warn = [...(a.warnings ?? []), ...(b.warnings ?? [])];
+          const b = await generateSceneAsync(product, productId, a.refUsed ?? manualRef);
+          patchSlots(id, { scene: b.url });
+          const warn = a.warnings ?? [];
           patchRow(id, { imageStatus: "ready", imageError: warn.length ? warn.join(" · ") : undefined });
         } catch (e) {
           // Fast slides are in; only the scene failed — keep them, flag the scene.
-          patchRow(id, { imageStatus: "ready", imageError: `сцена: ${(e as Error).message}` });
+          const msg = (e as Error).message;
+          patchRow(id, { imageStatus: "ready", imageError: msg.startsWith("Сцената") ? msg : `сцена: ${msg}` });
         }
       } catch (e) {
         patchRow(id, { imageStatus: "error", imageError: (e as Error).message });
@@ -504,6 +557,19 @@ export function ReviewSheet({
         (slide === "scene" ? row.imageSlots?.clean : undefined) ||
         undefined;
       try {
+        if (slide === "scene") {
+          // Async kie.ai scene (submit + poll). The panel keeps spinning only
+          // this tile (busySlot) while it polls.
+          const s = await generateSceneAsync(product, row.productId ?? null, sourceRef);
+          patchSlots(id, { scene: s.url });
+          // Same row update as the synchronous slide path below.
+          patchRow(id, {
+            imageStatus: "ready",
+            imageError: undefined,
+            ...(s.sourceImage ? { imageSource: s.sourceImage } : {}),
+          });
+          return;
+        }
         const res = await fetch("/api/catalog/generate-images", {
           method: "POST",
           headers: { "content-type": "application/json" },
@@ -2912,7 +2978,7 @@ function ImagePanel({
             </p>
           ) : null}
           <p className="text-[10.5px] leading-snug text-cream-faint">
-            Студио и Марка излизат веднага, Сцена (AI) отнема ~1 мин. Без връзка снимката се търси по име (работи локално).
+            Студио и Марка излизат веднага, Сцена (AI) отнема няколко минути. Без връзка снимката се търси по име (работи локално).
           </p>
         </div>
       ) : (
@@ -2926,7 +2992,7 @@ function ImagePanel({
             {generating ? (
               <>
                 <Icons.loader className="mt-px size-3 shrink-0 animate-spin text-brass" />
-                Студио и Марка са готови. Сцената (AI) се генерира, обикновено 1 до 3 минути.
+                Студио и Марка са готови. Сцената (AI) се генерира, обикновено 1 до 5 минути (най-много 8).
               </>
             ) : (
               <>

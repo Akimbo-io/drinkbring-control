@@ -181,6 +181,10 @@ Changing *when* a job runs = SQL in Supabase (`cron.alter_job`), not a code chan
   for change-request emails (`src/lib/change-requests.ts`).
 - **Claude API**: reuse `callClaude` from `src/lib/anthropic.ts`. Never send `temperature`, `top_p`,
   `budget_tokens` or assistant prefill (current models answer 400). Do not hardcode new model IDs in many places.
+- **Catalog scene = kie.ai, async**: the review screen submits the Сцена render and polls every ~5 s (8 min ceiling,
+  `src/lib/scene-poll.ts`, route modes `scene-submit`/`scene-poll`), so a busy kie queue can't time out a request.
+  `CATALOG_AI_PROVIDER` (`kie` default, `openai` = gpt-image-2 first) picks the provider for the other AI slides;
+  keep `kie` until the OpenAI account has credit again.
 - **Long-running scripts** get killed; use resumable chunks (see `docs/catalog-product-pipeline.md`).
 
 ## 11. Docs and skills
