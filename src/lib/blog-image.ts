@@ -1,27 +1,41 @@
 /**
  * Blog cover + hero generation — the shared image step.
  *
- * Generates TWO images in parallel via gpt-image-2:
+ * Generates TWO images in parallel:
  *   1. heroUrl      — in-article body image (bright, editorial, clean photo)
  *   2. thumbnailUrl — listing cover: a clean plate with the title (Cormorant
  *                     Garamond) + the DrinkBring logo composited on (lib/blog-cover)
  *
- * Both use real DrinkBring product photos as reference images (via /edits) so the
- * actual bottles from the article appear; falls back to text-only generation when
- * no catalog matches are found. Images are stored to Supabase Storage under
- * SEO-friendly, slug-based object names. rerenderPost() injects the hero into
- * body_html; cover_image_url stores the cover the publish route later sends to
- * CloudCart as the post image.
+ * Provider (src/lib/image-ai-provider.ts, area "blog"):
+ *   kie (default) — ASYNC: submitPostImages() fires both kie.ai jobs and returns
+ *     a job token at once; pollPostImages() checks them and, when both are done,
+ *     stores the images, re-renders the body and stamps cover_image_url. kie's
+ *     gpt4o-image queue can take longer than a whole serverless request (seen
+ *     on 28 Oct 2026: >226s), so no request ever waits for a render. The blog
+ *     screen polls every 5s (blog-image-client.ts); the blog-cover-heal cron
+ *     carries the token from one run to the next (blog-autodraft.ts).
+ *   openai — gpt-image-2 renders synchronously inside submitPostImages (fast
+ *     enough); if OpenAI fails fast (no credit) it submits the kie jobs instead.
  *
- * Extracted from the /api/blog/[id]/image route so BOTH the interactive route
- * (auth + a pre-flight credit gate) AND the autonomous loop (system-metered)
- * run the exact same pipeline — an autonomous draft was born coverless without
- * this. The pure image work lives here; callers own auth, the spend gate,
- * activity logging and metering (each attributes the charge to a user or system).
+ * Both images use real DrinkBring product photos as references so the actual
+ * bottles from the article appear; text-only when no catalog matches are found,
+ * or (kie) when kie can't fetch the photos (re-submitted once, text-only).
+ * Failures come back as plain Bulgarian (image-error.ts), shown as is by the UI.
+ * Images are stored under SEO-friendly, slug-based object names. rerenderPost()
+ * injects the hero into body_html; cover_image_url stores the cover the publish
+ * route later sends to CloudCart as the post image.
+ *
+ * Callers own auth, the spend gate, activity logging and metering (each
+ * attributes the charge to a user or to system).
  */
 import {
   generateBlogHeroImage,
   generateBlogHeroImageWithRefs,
+  generateImageViaKie,
+  submitKieJob,
+  pollKieJob,
+  rehostImage,
+  type ImageGenResult,
   buildBlogHeroPrompt,
   buildBlogThumbnailPrompt,
   extractBlogProducts,
@@ -32,26 +46,34 @@ import { slugify } from "@/lib/blog-standard";
 import { rerenderPost } from "@/lib/blog-generate";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { costOfUsd, UNIT_USD, type Charge } from "@/lib/credits/pricing";
+import { imageAiProvider, OPENAI_FAST_FAIL_MS } from "@/lib/image-ai-provider";
+import { imageErrorBg } from "@/lib/image-error";
+import { decodeBlogJob, encodeBlogJob, type BlogJob } from "@/lib/blog-image-job";
 
-export type PostImagesResult =
-  | {
-      ok: true;
-      title: string;
-      heroUrl: string;
-      thumbnailUrl: string;
-      warnings: string[];
-      meta: { imagesOk: number; hasRefs: boolean; refs: number };
-      charge: Charge;
-    }
-  | { ok: false; error: string; status: number };
+export type PostImagesOk = {
+  ok: true;
+  title: string;
+  heroUrl: string;
+  thumbnailUrl: string;
+  warnings: string[];
+  meta: { imagesOk: number; hasRefs: boolean; refs: number };
+  charge: Charge;
+};
+type Fail = { ok: false; error: string; status: number };
+export type PostImagesResult = PostImagesOk | Fail;
 
-/**
- * Generate + store the hero and cover for a draft, inject the hero into the
- * body, and stamp cover_image_url. Returns the real image charge for the caller
- * to meter. Does NOT gate on credits (the interactive route pre-flights that;
- * the autonomous loop spends as system) and does NOT log activity.
- */
-export async function generatePostImages(postId: number): Promise<PostImagesResult> {
+/* ── shared preparation ─────────────────────────────────────────────────── */
+
+type PostCtx = {
+  postId: number;
+  title: string;
+  cluster: string | null;
+  bodyHtml: string;
+  heroKey: string;
+  coverKey: string;
+};
+
+async function loadPost(postId: number): Promise<PostCtx | Fail> {
   const sb = getSupabaseAdminClient();
   if (!sb) return { ok: false, error: "needs SUPABASE_SERVICE_ROLE_KEY configured", status: 503 };
 
@@ -72,43 +94,50 @@ export async function generatePostImages(postId: number): Promise<PostImagesResu
   }
 
   const title = (row as { title: string }).title;
-  const cluster = (row as { cluster: string | null }).cluster;
-  const bodyHtml = (row as { body_html: string | null }).body_html ?? "";
-
   // SEO-friendly object names from the post slug (transliterated Cyrillic→Latin).
   const slugRaw = (row as { slug: string | null }).slug;
   const seoSlug = slugRaw && slugRaw.length > 0 ? slugRaw : slugify(title);
-  const heroKey = `blog/${postId}/${seoSlug}`;
-  const coverKey = `blog/${postId}/${seoSlug}-cover`;
+  return {
+    postId,
+    title,
+    cluster: (row as { cluster: string | null }).cluster,
+    bodyHtml: (row as { body_html: string | null }).body_html ?? "",
+    heroKey: `blog/${postId}/${seoSlug}`,
+    coverKey: `blog/${postId}/${seoSlug}-cover`,
+  };
+}
 
-  // Real catalog images as references so the actual bottles appear.
-  const productNames = bodyHtml ? await extractBlogProducts(bodyHtml) : [];
-  const refImageUrls = await findCatalogProductImages(productNames, cluster);
-  const hasRefs = refImageUrls.length > 0;
+/** Real catalog images as references so the actual bottles appear. */
+async function findRefs(ctx: PostCtx): Promise<string[]> {
+  const productNames = ctx.bodyHtml ? await extractBlogProducts(ctx.bodyHtml) : [];
+  return findCatalogProductImages(productNames, ctx.cluster);
+}
 
-  const heroPrompt = buildBlogHeroPrompt(title, cluster, hasRefs);
-  const thumbPrompt = buildBlogThumbnailPrompt(title, cluster, hasRefs);
+function prompts(ctx: PostCtx, hasRefs: boolean) {
+  return {
+    hero: buildBlogHeroPrompt(ctx.title, ctx.cluster, hasRefs),
+    cover: buildBlogThumbnailPrompt(ctx.title, ctx.cluster, hasRefs),
+  };
+}
 
-  // Hero (clean photo) + cover (title + logo composited on via the transform
-  // hook) in parallel. With refs, the /edits endpoint puts the real bottles in.
-  const coverTransform = (buf: Buffer) => composeBlogCover(buf, title);
-  const [heroResult, thumbResult] = await Promise.all([
-    hasRefs
-      ? generateBlogHeroImageWithRefs(heroPrompt, heroKey, refImageUrls)
-      : generateBlogHeroImage(heroPrompt, heroKey),
-    hasRefs
-      ? generateBlogHeroImageWithRefs(thumbPrompt, coverKey, refImageUrls, { transform: coverTransform })
-      : generateBlogHeroImage(thumbPrompt, coverKey, { transform: coverTransform }),
-  ]);
-
-  if ("error" in heroResult) {
-    return { ok: false, error: heroResult.error, status: 502 };
-  }
-  const heroUrl = heroResult.url;
-  // Cover failure is non-fatal — fall back to reusing the hero.
-  const thumbnailUrl = "error" in thumbResult ? heroUrl : thumbResult.url;
-
-  const rer = await rerenderPost(postId, { heroUrl });
+/**
+ * Store the result: inject the hero into the body, stamp cover_image_url, and
+ * compute the real charge. `coverOk` false = the cover fell back to the hero.
+ * Charge: 1 image if the cover fell back, 2 if both rendered; the ref surcharge
+ * only with refs; plus the product extraction whenever the body was scanned.
+ * Same credit rates whichever provider rendered (pricing lives in
+ * src/lib/credits/ and was deliberately left unchanged when kie became default).
+ */
+async function finish(
+  ctx: PostCtx,
+  heroUrl: string,
+  thumbnailUrl: string | null,
+  hasRefs: boolean,
+  refs: number,
+): Promise<PostImagesResult> {
+  const sb = getSupabaseAdminClient();
+  if (!sb) return { ok: false, error: "needs SUPABASE_SERVICE_ROLE_KEY configured", status: 503 };
+  const rer = await rerenderPost(ctx.postId, { heroUrl });
   if (!rer.ok) {
     return {
       ok: false,
@@ -116,24 +145,161 @@ export async function generatePostImages(postId: number): Promise<PostImagesResu
       status: 500,
     };
   }
+  const cover = thumbnailUrl ?? heroUrl; // cover failure is non-fatal
+  await sb.from("blog_posts").update({ cover_image_url: cover } as never).eq("id", ctx.postId);
 
-  await sb.from("blog_posts").update({ cover_image_url: thumbnailUrl } as never).eq("id", postId);
-
-  // Charge for what actually ran: 1 image if the cover fell back to the hero, 2
-  // if both rendered; the /edits ref surcharge only with refs; plus the
-  // gpt-4o-mini product extraction whenever the body was scanned.
-  const imagesOk = 1 + ("error" in thumbResult ? 0 : 1);
+  const imagesOk = 1 + (thumbnailUrl ? 1 : 0);
   const perImage = UNIT_USD.gptImage + (hasRefs ? UNIT_USD.gptImageRefSurcharge : 0);
-  const rawUsd = imagesOk * perImage + (bodyHtml ? UNIT_USD.extract : 0);
-  const charge = costOfUsd(rawUsd);
-
+  const rawUsd = imagesOk * perImage + (ctx.bodyHtml ? UNIT_USD.extract : 0);
   return {
     ok: true,
-    title,
+    title: ctx.title,
     heroUrl,
-    thumbnailUrl,
+    thumbnailUrl: cover,
     warnings: rer.warnings ?? [],
-    meta: { imagesOk, hasRefs, refs: refImageUrls.length },
-    charge,
+    meta: { imagesOk, hasRefs, refs },
+    charge: costOfUsd(rawUsd),
   };
+}
+
+/* ── synchronous (OpenAI mode, legacy callers) ──────────────────────────── */
+
+/** One image on gpt-image-2 (/edits with refs, else /generations). */
+function renderOpenAi(prompt: string, key: string, refs: string[], transform?: (b: Buffer) => Promise<Buffer>) {
+  return refs.length
+    ? generateBlogHeroImageWithRefs(prompt, key, refs, { transform })
+    : generateBlogHeroImage(prompt, key, { transform });
+}
+
+/**
+ * Generate + store the hero and cover in ONE request. Used for the "openai"
+ * provider (gpt-image-2 finishes inside a request) and by legacy callers that
+ * POST without a mode. On kie it waits up to ~230s per image, which a busy kie
+ * queue can exceed: the screens and crons use submit/poll instead.
+ */
+export async function generatePostImages(postId: number): Promise<PostImagesResult> {
+  const ctx = await loadPost(postId);
+  if ("ok" in ctx) return ctx;
+  const refs = await findRefs(ctx);
+  const hasRefs = refs.length > 0;
+  const p = prompts(ctx, hasRefs);
+  const coverTransform = (buf: Buffer) => composeBlogCover(buf, ctx.title);
+  const provider = imageAiProvider("blog");
+
+  const one = (prompt: string, textOnly: string, key: string, transform?: (b: Buffer) => Promise<Buffer>): Promise<ImageGenResult> =>
+    provider === "openai"
+      ? renderOpenAi(prompt, key, refs, transform)
+      : generateImageViaKie(prompt, key, refs, { size: "3:2", transform, textOnlyPrompt: textOnly });
+  const [hero, cover] = await Promise.all([
+    one(p.hero, buildBlogHeroPrompt(ctx.title, ctx.cluster, false), ctx.heroKey),
+    one(p.cover, buildBlogThumbnailPrompt(ctx.title, ctx.cluster, false), ctx.coverKey, coverTransform),
+  ]);
+  if ("error" in hero) {
+    console.error(`blog ${postId} hero image failed (${provider}): ${hero.error}`);
+    return { ok: false, error: imageErrorBg(hero.error), status: 502 };
+  }
+  if ("error" in cover) console.warn(`blog ${postId} cover failed (${provider}), reusing the hero: ${cover.error}`);
+  return finish(ctx, hero.url, "url" in cover ? cover.url : null, hasRefs, refs.length);
+}
+
+/* ── async (kie.ai) ─────────────────────────────────────────────────────── */
+
+export type SubmitPostImagesResult =
+  | { ok: true; status: "submitted"; job: string }
+  | ({ status: "ready" } & PostImagesOk)
+  | Fail;
+
+/** Fire both kie jobs (text-only when `textOnly`). Returns the job token. */
+async function submitKie(ctx: PostCtx, refs: string[], textOnly: boolean): Promise<{ job: BlogJob } | Fail> {
+  const useRefs = textOnly ? [] : refs;
+  const p = prompts(ctx, useRefs.length > 0);
+  const [h, c] = await Promise.all([
+    submitKieJob(p.hero, { size: "3:2", refImageUrls: useRefs }),
+    submitKieJob(p.cover, { size: "3:2", refImageUrls: useRefs }),
+  ]);
+  if ("error" in h) {
+    console.error(`blog ${ctx.postId} hero kie submit failed: ${h.error}`);
+    return { ok: false, error: imageErrorBg(h.error), status: 502 };
+  }
+  // A cover that won't even submit falls back to the hero, like a failed render.
+  if ("error" in c) console.warn(`blog ${ctx.postId} cover kie submit failed: ${c.error}`);
+  return {
+    job: {
+      p: ctx.postId,
+      h: h.taskId,
+      c: "taskId" in c ? c.taskId : "",
+      r: useRefs.length > 0 ? 1 : 0,
+      n: useRefs.length,
+      t: Date.now(),
+      x: textOnly ? 1 : 0,
+    },
+  };
+}
+
+/**
+ * Start the hero + cover for a draft. kie: fires both jobs and returns a token
+ * for pollPostImages (no waiting). openai: renders synchronously and returns the
+ * finished result; if OpenAI fails fast (no credit) it submits on kie instead.
+ */
+export async function submitPostImages(postId: number): Promise<SubmitPostImagesResult> {
+  const ctx = await loadPost(postId);
+  if ("ok" in ctx) return ctx;
+
+  if (imageAiProvider("blog") === "openai") {
+    const started = Date.now();
+    const r = await generatePostImages(postId);
+    if (r.ok) return { ...r, status: "ready" };
+    if (Date.now() - started > OPENAI_FAST_FAIL_MS) return r;
+    console.warn(`blog ${postId} via gpt-image-2 failed fast (${r.error}); submitting on kie`);
+  }
+
+  const refs = await findRefs(ctx);
+  const sub = await submitKie(ctx, refs, false);
+  if ("ok" in sub) return sub;
+  return { ok: true, status: "submitted", job: encodeBlogJob(sub.job) };
+}
+
+export type PollPostImagesResult =
+  | { ok: true; status: "pending"; job: string }
+  | ({ status: "ready" } & PostImagesOk)
+  | Fail;
+
+/**
+ * Check a submitted job once. Pending while either image is still rendering;
+ * when both are done (or the cover failed, which falls back to the hero) the
+ * images are stored and the draft updated. If kie couldn't fetch the reference
+ * photos, both images are re-submitted ONCE text-only and a new token returned.
+ */
+export async function pollPostImages(postId: number, token: string): Promise<PollPostImagesResult> {
+  const job = decodeBlogJob(token);
+  if (!job || job.p !== postId) return { ok: false, error: "невалидна задача за снимки", status: 400 };
+  const ctx = await loadPost(postId);
+  if ("ok" in ctx) return ctx;
+
+  const [h, c] = await Promise.all([
+    pollKieJob(job.h),
+    job.c ? pollKieJob(job.c) : Promise.resolve({ error: "cover was not submitted" } as const),
+  ]);
+
+  if ("error" in h) {
+    if (job.r && !job.x && /fetch/i.test(h.error)) {
+      console.warn(`blog ${postId}: kie could not fetch the reference photos (${h.error}); re-submitting text-only`);
+      const sub = await submitKie(ctx, [], true);
+      if ("ok" in sub) return sub;
+      return { ok: true, status: "pending", job: encodeBlogJob({ ...sub.job, t: job.t }) };
+    }
+    console.error(`blog ${postId} hero kie render failed: ${h.error}`);
+    return { ok: false, error: imageErrorBg(h.error), status: 502 };
+  }
+  if ("pending" in h || "pending" in c) return { ok: true, status: "pending", job: token };
+  if ("error" in c) console.warn(`blog ${postId} cover failed, reusing the hero: ${c.error}`);
+
+  // Both done: store durably (kie URLs expire), compositing the cover's title + logo.
+  const heroUrl = await rehostImage(h.url, ctx.heroKey);
+  const coverUrl =
+    "url" in c
+      ? await rehostImage(c.url, ctx.coverKey, { transform: (buf) => composeBlogCover(buf, ctx.title) })
+      : null;
+  const r = await finish(ctx, heroUrl, coverUrl, job.r === 1, job.n);
+  return r.ok ? { ...r, status: "ready" } : r;
 }

@@ -1,14 +1,24 @@
 /**
- * POST /api/social/generate-post  →  { ok, url, post_ids, style, pct? }
+ * POST /api/social/generate-post  →  { ok, status, url, post_ids, style, pct? }
+ *
+ * Body `mode` (the composer drives submit → poll every 5s, like the catalog
+ * scene, so a slow kie.ai queue never times out a request):
+ *   "submit" — validate, gate credits, fire the kie job → { status: "submitted", job }.
+ *              (OpenAI mode renders here and answers { status: "ready", ... }.)
+ *   "poll"   — the SAME body + `job` → { status: "pending" } while kie works;
+ *              when done: store, create the drafts, charge → { status: "ready", ... }.
+ *   none     — legacy one-shot (waits for the render inside this request).
  *
  * Generates a real social post from a product's actual photo, in one of four
  * styles. Same recipe for all of them, keeping the label intact:
- *   1. gpt-image-2 /edits renders the style's scene FROM the real bottle photo
- *      (label locked, no hallucination).
+ *   1. An AI render of the style's scene FROM the real bottle photo (label
+ *      locked, no hallucination): kie.ai gpt4o-image by default, gpt-image-2
+ *      /edits when SOCIAL_AI_PROVIDER / IMAGE_AI_PROVIDER = "openai" (with kie as
+ *      the fallback if OpenAI fails fast). See src/lib/image-ai-provider.ts.
  *   2. The code brand layer (lib/social-offer-image → composePost) bakes on the
  *      DrinkBring badge + the style's text (name / headline / price / CTA, and for
- *      „оферта" the picked −XX% badge). Runs as the generateImageFromRef transform,
- *      so the finished post is what gets uploaded.
+ *      „оферта" the picked −XX% badge). Runs as the upload transform, so the
+ *      finished post is what gets uploaded.
  *   3. One draft per channel is created, ready for the normal „Одобри" flow.
  *
  * „оферта" additionally requires a real markdown (price → discount_price) and a
@@ -17,7 +27,16 @@
 import { NextResponse } from "next/server";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getAuthUser, unauthorized } from "@/lib/auth";
-import { generateImageFromRef } from "@/lib/social-image";
+import {
+  generateImageFromRef,
+  generateImageViaKie,
+  submitKieJob,
+  pollKieJob,
+  rehostImage,
+  type ImageGenResult,
+} from "@/lib/social-image";
+import { imageAiProvider, OPENAI_FAST_FAIL_MS } from "@/lib/image-ai-provider";
+import { imageErrorBg } from "@/lib/image-error";
 import {
   composePost,
   computeOffer,
@@ -94,6 +113,9 @@ type Body = {
   caption?: string;
   channels?: string[];
   scheduled_at?: string | null;
+  mode?: "submit" | "poll";
+  /** kie taskId from "submit", sent back on "poll". */
+  job?: string;
 };
 
 export async function POST(req: Request) {
@@ -124,7 +146,7 @@ export async function POST(req: Request) {
 
   const sb = getSupabaseAdminClient();
   if (!sb)
-    return NextResponse.json({ error: "нужни са SUPABASE_SERVICE_ROLE_KEY и OPENAI_API_KEY" }, { status: 503 });
+    return NextResponse.json({ error: "нужни са SUPABASE_SERVICE_ROLE_KEY и KIE_API_KEY" }, { status: 503 });
 
   let pq = sb.from("products").select("id, name, image, price, discount_price, category");
   if (body.product_id != null) pq = pq.eq("id", Number(body.product_id));
@@ -175,14 +197,52 @@ export async function POST(req: Request) {
   }
 
   const charge = costOf("social.image");
-  const gate = await canAfford(charge.credits);
-  if (!gate.ok) return insufficientCredits(gate);
-
   const key = `social/post/${product.id}-${style}`;
-  const result = await generateImageFromRef(buildScenePrompt(style, product.category), key, product.image, {
-    transform: (buf) => composePost(buf, composeParams),
-  });
-  if ("error" in result) return NextResponse.json({ error: result.error }, { status: 502 });
+  const prompt = buildScenePrompt(style, product.category);
+  const transform = (buf: Buffer) => composePost(buf, composeParams);
+  const refUrl = product.image;
+  const fail = (raw: string) => {
+    console.error(`social post image failed (product ${product.id}, ${style}): ${raw}`);
+    return NextResponse.json({ ok: false, error: imageErrorBg(raw) }, { status: 502 });
+  };
+
+  let result: ImageGenResult;
+  if (body.mode === "poll") {
+    // No credit gate here: it was taken on submit; the charge lands below, once.
+    const taskId = String(body.job ?? "");
+    if (!taskId) return NextResponse.json({ ok: false, error: "липсва задача за снимката" }, { status: 400 });
+    const r = await pollKieJob(taskId);
+    if ("pending" in r) return NextResponse.json({ ok: true, status: "pending" });
+    if ("error" in r) return fail(r.error);
+    // Store durably (kie URLs expire) with the brand layer composited on.
+    result = { url: await rehostImage(r.url, key, { transform }) };
+  } else {
+    const gate = await canAfford(charge.credits);
+    if (!gate.ok) return insufficientCredits(gate);
+
+    let openAi: ImageGenResult | null = null;
+    if (imageAiProvider("social") === "openai") {
+      const started = Date.now();
+      openAi = await generateImageFromRef(prompt, key, refUrl, { transform });
+      if ("error" in openAi) {
+        if (Date.now() - started >= OPENAI_FAST_FAIL_MS) return fail(openAi.error);
+        console.warn(`social post via gpt-image-2 failed fast (${openAi.error}); using kie`);
+        openAi = null;
+      }
+    }
+    if (openAi) {
+      result = openAi;
+    } else if (body.mode === "submit") {
+      // No text-only fallback: a post without the real bottle is useless.
+      const sub = await submitKieJob(prompt, { size: "1:1", refImageUrl: refUrl });
+      if ("error" in sub) return fail(sub.error);
+      return NextResponse.json({ ok: true, status: "submitted", job: sub.taskId });
+    } else {
+      // Legacy one-shot: waits up to ~230s for kie inside this request.
+      result = await generateImageViaKie(prompt, key, [refUrl], { size: "1:1", transform });
+    }
+  }
+  if ("error" in result) return fail(result.error);
   const assetUrl = result.url;
 
   const rows = channels.map((channel) => ({
@@ -219,5 +279,5 @@ export async function POST(req: Request) {
     entityLabel: label,
   });
 
-  return NextResponse.json({ ok: true, url: assetUrl, post_ids: postIds, style, pct });
+  return NextResponse.json({ ok: true, status: "ready", url: assetUrl, post_ids: postIds, style, pct });
 }

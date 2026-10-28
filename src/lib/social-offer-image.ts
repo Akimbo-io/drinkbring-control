@@ -1,8 +1,9 @@
 /**
  * Offer-post brand layer.
  *
- * gpt-image-2 renders a CLEAN scene from the real product photo (bottle + setting,
- * no text). We composite the rest ourselves in code so the offer post is always
+ * An AI model (kie.ai by default, gpt-image-2 when switched, see
+ * image-ai-provider.ts) renders a CLEAN scene from the real product photo (bottle +
+ * setting, no text). We composite the rest ourselves in code so the offer post is always
  * on-brand and correct:
  *   - the DrinkBring badge (top-left, clipped to a circle)
  *   - a discount badge in one of three picked styles (corner ribbon / minimal /
@@ -308,7 +309,7 @@ export async function composeOfferPost(sceneBuf: Buffer, params: OfferParams): P
 
 /* ---------------------------------------------------------------------------
    The other three post styles (no discount badge). Same real-photo recipe:
-   gpt-image-2 renders the scene FROM the product photo, we bake the brand layer.
+   the AI renders the scene FROM the product photo, we bake the brand layer.
 --------------------------------------------------------------------------- */
 
 export type PostStyle = "vitrina" | "scena" | "oferta" | "razkaz";

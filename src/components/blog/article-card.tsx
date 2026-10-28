@@ -22,6 +22,7 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { runBlogImages, BlogImageError } from "@/lib/blog-image-client";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -309,12 +310,22 @@ export function ArticleCard({
     }
   };
 
+  // Submit, then poll every 5s until both images are stored (lib/blog-image-client),
+  // so a slow kie.ai queue never times out one long request.
   const generateHero = async () => {
-    setNotice("Генерира се заглавно изображение (1–4 мин)…");
-    const data = await call("hero", { url: `/api/blog/${post.id}/image` });
-    if (data?.ok) {
+    if (busy) return;
+    setBusy("hero");
+    setError(null);
+    setNotice("Генерира се заглавно изображение (1–10 мин)…");
+    try {
+      await runBlogImages(post.id);
       setNotice(null);
       router.refresh();
+    } catch (e) {
+      setNotice(null);
+      setError(humanizeError((e as Error).message, "Изображението не се получи. Опитай пак след малко."));
+    } finally {
+      setBusy(null);
     }
   };
 
@@ -398,23 +409,29 @@ export function ArticleCard({
         throw new Error(data.error ?? "Регенерирането не мина. Опитай пак след малко.");
       }
       router.refresh();
-      toast.loading("Правя ново заглавно изображение… (1–4 мин)", { id: tid });
+      toast.loading("Правя ново заглавно изображение… (1–10 мин)", { id: tid });
 
-      const imgRes = await fetch(`/api/blog/${post.id}/image`, { method: "POST" });
-      const imgData = (await imgRes.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      let imgErr: BlogImageError | null = null;
+      try {
+        await runBlogImages(post.id);
+      } catch (e) {
+        imgErr = e instanceof BlogImageError ? e : new BlogImageError((e as Error).message);
+      }
       router.refresh();
-      if (imgRes.status === 402) {
+      if (imgErr?.status === 402) {
         toast.error(
           humanizeError(
-            imgData.error,
+            imgErr.message,
             "Статията е пренаписана, но няма кредити за изображението.",
           ),
           { id: tid },
         );
-      } else if (!imgRes.ok || !imgData.ok) {
+      } else if (imgErr) {
+        // Say WHY (the server sends a plain-Bulgarian reason, e.g. kie.ai busy).
+        const why = humanizeError(imgErr.message, "");
         toast.warning(
-          "Статията е пренаписана, но изображението не се получи. Пробвай бутона „Заглавно изображение“.",
-          { id: tid },
+          `Статията е пренаписана, но изображението не се получи${why ? `: ${why}` : "."} Пробвай бутона „Заглавно изображение“.`,
+          { id: tid, duration: 20_000 },
         );
       } else {
         toast.success("Готово — статията и изображението са обновени.", { id: tid });
