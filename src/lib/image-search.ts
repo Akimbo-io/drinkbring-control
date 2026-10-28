@@ -33,6 +33,9 @@ type DdgImage = {
   thumbnail?: string;
   /** Result caption — used to bias logo search toward the plain brand mark. */
   title?: string;
+  /** The page the image sits on. With the title, where a release year or an
+   *  age usually appears when the image file itself has a random name. */
+  url?: string;
   width?: number;
   height?: number;
   source?: string;
@@ -83,6 +86,9 @@ export type EngineOutcome = {
    *  error: a keyed API answered with an error · skipped: not configured. */
   status: "ok" | "blocked" | "error" | "skipped";
   candidates: string[];
+  /** Per candidate URL: the search result's own text (caption + page link).
+   *  Checked for a different age, edition or release year alongside the URL. */
+  texts?: Record<string, string>;
   httpStatus?: number;
   detail?: string;
 };
@@ -99,10 +105,15 @@ async function ddgProductCandidates(query: string): Promise<EngineOutcome> {
       headers: { "user-agent": UA, referer: "https://duckduckgo.com/" },
     });
     if (!res.ok) return fail(`i.js HTTP ${res.status}`, res.status);
-    const json = (await res.json()) as { results?: DdgImage[] };
+    const json = (await res.json()) as { results?: DdgImage[]; challenge?: unknown };
+    // An anti-bot challenge answers 202 with {challenge: ...} and no results:
+    // that is DuckDuckGo refusing us, not "nothing found".
+    if (json.challenge || !Array.isArray(json.results))
+      return fail(`anti-bot challenge (i.js HTTP ${res.status})`, res.status);
     const out: string[] = [];
+    const texts: Record<string, string> = {};
     let hits = 0;
-    for (const r of json.results ?? []) {
+    for (const r of json.results) {
       // Skip tiny thumbnails (icons, favicons) — they make mushy output.
       if ((r.width ?? 0) < 300 || (r.height ?? 0) < 300) continue;
       // Judge the hit by its ORIGINAL host and drop both entries together. The
@@ -118,9 +129,12 @@ async function ddgProductCandidates(query: string): Promise<EngineOutcome> {
       // detail (47kB for 1.5Mpx), so thumb-first quietly built every studio
       // slide out of mush. fetchImageBytes validates each candidate in turn, so
       // a hotlink-blocked original just falls through to the proxy as before.
+      const text = `${r.title ?? ""} ${r.url ?? ""}`.trim();
       if (r.image && !out.includes(r.image)) out.push(r.image);
       const proxy = r.thumbnail ? biggerBingThumbnail(r.thumbnail, r.width, r.height) : "";
       if (proxy && !out.includes(proxy)) out.push(proxy);
+      // The proxy URL is a random id, so the result text is all it has to go on.
+      for (const u of [r.image, proxy]) if (u && text && !texts[u]) texts[u] = text;
       // Count SEARCH HITS, not URLs. Each hit contributes two entries (its
       // original plus the proxy fallback), so the old `out.length >= 8` cap
       // quietly halved the pool to four results the moment originals were added
@@ -128,7 +142,7 @@ async function ddgProductCandidates(query: string): Promise<EngineOutcome> {
       hits += 1;
       if (hits >= 10) break;
     }
-    return { engine: "ddg", status: "ok", candidates: out };
+    return { engine: "ddg", status: "ok", candidates: out, texts };
   } catch (e) {
     return fail(`fetch failed: ${(e as Error).message}`);
   }
@@ -375,6 +389,7 @@ async function bingCandidates(query: string): Promise<EngineOutcome> {
   const relevant = res.hits.filter((h) => bingHitMentionsProduct(query, `${h.murl} ${h.text}`));
   const dropped = res.hits.length - relevant.length;
   const out: string[] = [];
+  const texts: Record<string, string> = {};
   for (const h of relevant.slice(0, 15)) {
     // ORIGINAL first, proxy second. `biggerBingTh` asks the proxy for a 1254px
     // render, but the proxy only ever upscales its own cached thumbnail — so
@@ -387,7 +402,9 @@ async function bingCandidates(query: string): Promise<EngineOutcome> {
     if (h.turl) {
       const big = biggerBingTh(h.turl);
       if (!out.includes(big)) out.push(big);
+      if (h.text.trim() && !texts[big]) texts[big] = h.text.trim();
     }
+    if (h.murl && h.text.trim() && !texts[h.murl]) texts[h.murl] = h.text.trim();
   }
   // Hits that ALL fail the relevance check are the throttled, degraded grid.
   const degraded = res.hits.length > 0 && relevant.length === 0;
@@ -395,6 +412,7 @@ async function bingCandidates(query: string): Promise<EngineOutcome> {
     engine: "bing",
     status: degraded ? "blocked" : res.status,
     candidates: out,
+    texts,
     detail: dropped ? `${res.detail}; ${dropped} off-topic dropped${degraded ? " (degraded grid, likely throttled)" : ""}` : res.detail,
   };
 }
@@ -480,6 +498,10 @@ function cleanNameForSearch(productName: string): string {
   return (
     productName
       .replace(/\d+(?:[.,]\d+)?\s*%/g, " ") // ABV
+      // Supplier-sheet "volume/ABV" pair: "0.7/56.4", "1/40", "1Л/40". Left in,
+      // it reaches the query, and its "40" reads as a 40-year age. One leading
+      // digit only, so "12/15/18" (ages in a set name) is not touched.
+      .replace(/(?<![\d.,])\d(?:[.,]\d{1,3})?\s*(?:l|л)?\.?\s*\/\s*\d{2}(?:[.,]\d)?(?!\d)/giu, " ")
       // Volume. NOT `\b` after the unit: JS word boundaries are ASCII-only, so
       // `\b` silently never matches after "мл" and every Cyrillic volume survived.
       // A Unicode-aware "not followed by a letter" lookahead is the fix.
@@ -620,6 +642,79 @@ export function namesDifferentAge(productName: string, candidateUrl: string): bo
   if (!wanted.size) return false;
   for (const a of urlAgeStatements(candidateUrl)) if (!wanted.has(a)) return true;
   return false;
+}
+
+/**
+ * Years (1950..2039) a piece of text names: a release year or vintage
+ * ("Special Release 2023", "ЕД.2022", "sr-2019"). Things that only LOOK like a
+ * year are removed first: upload/date folders ("/uploads/2024/03/"), ISO dates,
+ * and pixel sizes ("700x2000", "2000px", "w_2000").
+ */
+export function yearsNamedIn(text: string): Set<number> {
+  const s = text
+    .replace(/\/(?:19|20)\d{2}\/\d{1,2}(?=\/)/g, "/")
+    .replace(/(?:19|20)\d{2}-\d{2}-\d{2}/g, " ")
+    .replace(/\d+\s?[x×]\s?\d+/g, " ")
+    .replace(/\d+px/gi, " ")
+    .replace(/\b[wh][_=]\d+/gi, " ");
+  const years = new Set<number>();
+  for (const m of s.matchAll(/(?<!\d)(19[5-9]\d|20[0-3]\d)(?!\d)/g)) years.add(Number(m[1]));
+  return years;
+}
+
+/** The release year(s) / vintage a product name carries ("Lagavulin 12 Special
+ *  Release 2023" -> 2023). Empty for a name without one. */
+export function productReleaseYears(productName: string): Set<number> {
+  return yearsNamedIn(productName);
+}
+
+/**
+ * True when a candidate names only a DIFFERENT release year than the product: a
+ * "…special-release-2022.jpg" for the Special Release 2023. Each year's limited
+ * release has completely different bottle and tube art, so this is the same
+ * near-miss problem as namesDifferentAge, and the age check cannot see it ("12"
+ * matches "12"). Only fires when the product carries a year; a candidate that
+ * also names the product's own year is kept (a stray second year is more often
+ * a page date than a different bottle).
+ */
+export function namesDifferentYear(productName: string, candidate: string): boolean {
+  const wanted = productReleaseYears(productName);
+  if (!wanted.size) return false;
+  let text = candidate;
+  try {
+    const path = new URL(candidate).pathname; // the host and query say nothing about the bottle
+    try {
+      text = decodeURIComponent(path);
+    } catch {
+      text = path;
+    }
+  } catch {
+    /* not a URL — scan the whole string */
+  }
+  const named = yearsNamedIn(text);
+  if (!named.size) return false;
+  for (const y of named) if (wanted.has(y)) return false;
+  return true;
+}
+
+/**
+ * True when a candidate names a different expression, age or release year than
+ * the product, judged on its URL AND on the search result's own text (caption +
+ * page link). Many hosts serve images under random file names, so the URL alone
+ * often carries nothing, while the result title says "Special Release 2022".
+ * The URL and the text are judged separately, so a year in one cannot excuse a
+ * different year in the other.
+ */
+export function namesDifferentProduct(productName: string, candidateUrl: string, resultText = ""): boolean {
+  // Hosts and query strings in the result text say nothing about the bottle
+  // ("sherry-trifle.com", "?id=2019").
+  const text = resultText.replace(/https?:\/\/[^/\s]+/gi, " ").replace(/\?\S*/g, " ").trim();
+  return [candidateUrl, ...(text ? [text] : [])].some(
+    (s) =>
+      namesDifferentExpression(productName, s) ||
+      namesDifferentAge(productName, s) ||
+      namesDifferentYear(productName, s),
+  );
 }
 
 /**
@@ -822,6 +917,7 @@ async function isProductPhoto(
       `an illustration, drawing, anime/cartoon or other artwork; a poster, print or label sheet; ` +
       `a toy/LEGO/figurine; a grid or group of many items; a person or face as the subject; ` +
       `a meme or screenshot; or anything that is not one clean single-bottle product shot. ` +
+      `If the label or packaging clearly shows a different edition or release year than the product name, answer "no". ` +
       `Reply with ONLY "yes" or "no".`;
   const r = await askVisionYesNo({ prompt, buf, contentType, label: "source search: photo check" });
   return { verdict: r.verdict, failures: r.failures };
@@ -1037,9 +1133,10 @@ export async function findProductSourceImageDetailed(
       // Drop obvious wrong-expression hits before they can be ranked or gated.
       // Free, and it removes exactly the candidates that ranking would otherwise
       // promote — brands photograph their special editions beautifully.
-      if (namesDifferentExpression(name, url)) continue;
-      // Same for a different AGE: a Chivas 12 photo for the Chivas 18.
-      if (namesDifferentAge(name, url)) continue;
+      // Same for a different AGE (a Chivas 12 photo for the Chivas 18) and a
+      // different RELEASE YEAR (the 2022 Special Release for the 2023), read
+      // from the URL and from the result's caption / page link.
+      if (namesDifferentProduct(name, url, outcome.texts?.[url])) continue;
       // Watermarked-by-design hosts, dropped before they can be ranked, gated,
       // or become `firstFetchable` — which is the no-gate fallback, so letting
       // one through here would put a stock comp on a slide on any box without a
