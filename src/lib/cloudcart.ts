@@ -310,6 +310,51 @@ export async function getNextFreeSku(): Promise<number | null> {
   }
 }
 
+/** One live product as the duplicate check needs it. */
+export type LiveProductName = {
+  id: number;
+  name: string;
+  /** Lowest variant price in EUR, null if unset. */
+  price: number | null;
+  /** Storefront link built from the url handle. */
+  url: string | null;
+  /** CloudCart last-change dates, for the recent-product window label. */
+  date_modified?: string | null;
+  date_added?: string | null;
+};
+
+/**
+ * Every live product's id + name (+ price, link), for the catalog duplicate
+ * check. ~3000 products in 100-row pages through the rate-limited fetcher, no
+ * sideloads. Read-only; touches nothing. Soft-deleted products are skipped.
+ */
+export async function listProductNames(): Promise<LiveProductName[]> {
+  const e = env();
+  const shop = e.base.replace(/\/api\/v2$/, "");
+  const out: LiveProductName[] = [];
+  for (let page = 1; page <= 80; page++) {
+    const data = await fetchJSON<CcListResponse<CcProductAttrs>>(
+      `${e.base}/products?page%5Bsize%5D=100&page%5Bnumber%5D=${page}`,
+      e.key,
+    );
+    for (const p of data.data) {
+      const a = p.attributes;
+      if (!a?.name || a.deleted_at) continue;
+      out.push({
+        id: Number(p.id),
+        name: a.name,
+        price: a.price_from != null ? a.price_from / 100 : null,
+        url: a.url_handle ? `${shop}/product/${a.url_handle}` : null,
+        date_modified: a.date_modified ?? null,
+        date_added: a.date_added ?? null,
+      });
+    }
+    const last = data.meta?.page?.["last-page"] ?? 1;
+    if (page >= last || data.data.length === 0) break;
+  }
+  return out;
+}
+
 /** One live variant, keyed by its SKU (= Frina's Microinvest КОД). */
 export type LiveVariant = {
   sku: string;

@@ -20,6 +20,7 @@ import { ProductThumb } from "@/components/ui/product-thumb";
 import { PushModal } from "@/components/catalog/push-modal";
 import { SelectionBar, type SelectionRow } from "@/components/catalog/selection-bar";
 import { RowEnrichButton } from "@/components/catalog/row-enrich-button";
+import { CheckBox } from "@/components/catalog/check-box";
 import type { CatalogRow } from "@/components/catalog/catalog-row";
 
 type SortKey = "name" | "price" | "updated";
@@ -499,39 +500,5 @@ function SortableTh({
         )}
       </button>
     </th>
-  );
-}
-
-/** Custom tri-state checkbox (.ck) — oxblood fill + check, mixed = dash. */
-function CheckBox({
-  state,
-  onChange,
-  label,
-}: {
-  state: "checked" | "mixed" | "empty";
-  onChange: () => void;
-  label: string;
-}) {
-  return (
-    <button
-      type="button"
-      role="checkbox"
-      aria-checked={state === "mixed" ? "mixed" : state === "checked"}
-      aria-label={label}
-      onClick={onChange}
-      className={cn(
-        "relative grid size-[18px] place-items-center rounded-[5px] border-[1.5px] transition-colors before:absolute before:-inset-3 before:content-['']",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass focus-visible:ring-offset-1",
-        state === "empty"
-          ? "border-line-strong bg-surface-2 hover:border-cream-faint"
-          : "border-brass bg-brass text-white",
-      )}
-    >
-      {state === "checked" ? (
-        <Icons.check className="size-3" strokeWidth={3} />
-      ) : state === "mixed" ? (
-        <span className="h-0.5 w-2 rounded-full bg-white" />
-      ) : null}
-    </button>
   );
 }
