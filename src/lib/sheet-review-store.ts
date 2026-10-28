@@ -64,12 +64,16 @@ export type ReviewRow = {
   categoryId: number;
   price: number | null;
   /** Showroom stock from the sheet's „Количество" column, when it had one.
-   *  Used only to tell „изчерпан онлайн, но го имам" apart from a genuine zero. */
+   *  Sent as the variant quantity on create (unknown = 0 = out of stock while
+   *  tracking is on), and tells „изчерпан онлайн, но го имам" apart from a
+   *  genuine zero. */
   quantity?: number | null;
-  /** When true, the created product TRACKS stock and goes out-of-stock at 0 (the
-   *  shop blocks the sale). Default / false = always buyable, fulfilled manually
-   *  (the shop's long-standing behaviour). Set per-product in the review drawer. */
-  trackStock?: boolean;
+  /** Opt-out: when true, the created product does NOT track stock and stays
+   *  buyable at any quantity. Default / false = tracking on, out of stock at 0
+   *  (client decision 28 Oct 2026). Set per-product in the review drawer.
+   *  Replaces the old `trackStock` flag, which older saved batches may still
+   *  carry and which is now ignored. */
+  sellWithoutStock?: boolean;
   /** Live shop price/stock for this Код (see LiveMatch). Absent = not checked;
    *  null = checked, not in the shop; object = already in the shop. */
   live?: LiveMatch | null;

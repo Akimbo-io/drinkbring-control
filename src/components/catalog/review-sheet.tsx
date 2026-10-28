@@ -10,6 +10,7 @@ import { Icons } from "@/components/ui/icons";
 import { Table, THead, TBody, Tr, Th, Td } from "@/components/ui/table";
 import { eur } from "@/lib/format";
 import { toMetaDescription } from "@/lib/seo-text";
+import { stockNotice } from "@/lib/catalog-stock";
 import { resolveCategoryId, applyCategoryNamePrefix } from "@/lib/category-map";
 import type { CcCategory } from "@/lib/cloudcart";
 import type { DuplicateMatch } from "@/lib/catalog-dedup";
@@ -737,7 +738,8 @@ export function ReviewSheet({
               category: row.category,
               price: row.price,
               quantity: row.quantity ?? null,
-              trackStock: row.trackStock ?? false,
+              // Tracking is ON unless she ticked „Продавай и без наличност".
+              sellWithoutStock: row.sellWithoutStock === true,
               description: row.description,
               subheading: row.subheading || null,
               // Omitted when the operator never overrode it — the server then
@@ -1485,9 +1487,20 @@ function ReviewDialog({
 function RowSignals({ row }: { row: ReviewRow }) {
   const drift = rowDrift(row);
   const flags = flaggedImages(row);
-  if (!row.duplicate && !drift && !flags.length) return null;
+  // New products only (an update keeps the live product's stock settings).
+  const noQty = row.live == null && stockNotice(row) === "unknown";
+  if (!row.duplicate && !drift && !flags.length && !noQty) return null;
   return (
     <>
+      {noQty ? (
+        <span
+          className="ml-2 inline-flex items-center gap-1 rounded bg-warning/15 px-1.5 py-0.5 text-[10px] font-medium text-warning"
+          title="Няма количество във файла: продуктът ще излезе като изчерпан (0 бр.), докато не въведеш наличност."
+        >
+          <Icons.alert className="size-3 shrink-0" />
+          Без количество
+        </span>
+      ) : null}
       {row.duplicate ? (
         <div>
           <span
@@ -2008,21 +2021,38 @@ function ProductPanel({
                 </Field>
               </div>
 
-              <label className="mt-1 flex cursor-pointer select-none items-start gap-2.5 text-[12.5px] text-cream-muted">
-                <input
-                  type="checkbox"
-                  checked={row.trackStock ?? false}
-                  disabled={busy}
-                  onChange={(e) => onPatch({ trackStock: e.target.checked })}
-                  className="mt-0.5 size-4 shrink-0 accent-brass"
-                />
-                <span>
-                  Спри продажбата при 0 наличност
-                  <span className="text-cream-faint">
-                    {" "}· по подразбиране продуктът остава за продажба (изпълняваш ръчно)
-                  </span>
-                </span>
-              </label>
+              {/* Stock tracking only matters on create: an update in place never
+                  touches the existing product's tracking setting. */}
+              {row.live == null ? (
+                <>
+                  {stockNotice(row) ? (
+                    <p className="flex items-start gap-1.5 rounded-md bg-warning/10 px-2.5 py-2 text-[12px] text-warning">
+                      <Icons.alert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+                      <span>
+                        {stockNotice(row) === "unknown"
+                          ? "Няма количество във файла. Продуктът ще излезе в магазина като изчерпан (0 бр.), докато не въведеш наличност тук или в CloudCart."
+                          : "Количеството е 0. Продуктът ще излезе в магазина като изчерпан и няма да може да се поръча."}
+                      </span>
+                    </p>
+                  ) : null}
+                  <label className="mt-1 flex cursor-pointer select-none items-start gap-2.5 text-[12.5px] text-cream-muted">
+                    <input
+                      type="checkbox"
+                      checked={row.sellWithoutStock === true}
+                      disabled={busy}
+                      onChange={(e) => onPatch({ sellWithoutStock: e.target.checked })}
+                      className="mt-0.5 size-4 shrink-0 accent-brass"
+                    />
+                    <span>
+                      Продавай и без наличност
+                      <span className="text-cream-faint">
+                        {" "}· по подразбиране магазинът следи количеството и спира продажбата при 0 бр.
+                        Отметни само ако продуктът се поръчва при доставчика.
+                      </span>
+                    </span>
+                  </label>
+                </>
+              ) : null}
             </section>
 
             {/* The fields the shop renders, in the order it renders them, plus
