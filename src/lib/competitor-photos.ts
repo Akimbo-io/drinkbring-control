@@ -19,12 +19,15 @@
  *      the matcher would accept as this product survive. Gift sets are skipped by
  *      the matcher on purpose (pricing), so sets use a simpler rule: the row must
  *      itself be a set and share the name's distinctive tokens.
- *   Within each group: highest match confidence first, newest scrape first.
+ *   Within each group: a row naming the product's release year first (when the
+ *   product has one; rows naming a DIFFERENT year are dropped, since each year's
+ *   limited release has different bottle art), then highest match confidence,
+ *   then newest scrape.
  *
  * Fail-soft: no DB env, or any query error → no candidates plus a reason string;
  * the web search then runs as before.
  */
-import { detectGiftSet, type EngineOutcome } from "@/lib/image-search";
+import { detectGiftSet, productReleaseYears, yearsNamedIn, type EngineOutcome } from "@/lib/image-search";
 import { buildIndex, findMatches } from "@/lib/scrape/matcher.mjs";
 import { distinctiveTokens, normTokens, stem } from "@/lib/competitor-tokens.mjs";
 import { aliasFor } from "@/lib/scrape/brand-aliases.mjs";
@@ -47,47 +50,71 @@ export type CompetitorPhotoDb = {
   rowsByName(primary: string, alias: string): Promise<CompetitorPhotoRow[]>;
 };
 
-const byConfidenceThenNewest = (a: { conf: number; at: number }, b: { conf: number; at: number }) =>
-  b.conf - a.conf || b.at - a.at;
+type Ranked = { url: string; yr: number; conf: number; at: number };
+
+const byYearThenConfidenceThenNewest = (a: Ranked, b: Ranked) => a.yr - b.yr || b.conf - a.conf || b.at - a.at;
+
+/**
+ * How a competitor row's name sits against the product's release year:
+ * 0 = names that year, 1 = names no year (or the product has none),
+ * null = names only other years, i.e. a different release: drop it. The nightly
+ * price matcher links e.g. every Special Release 2019..2022 to one product, so
+ * "matched to this product" alone does not mean "same bottle".
+ */
+export function releaseYearRank(wanted: Set<number>, rowName: string): 0 | 1 | null {
+  if (!wanted.size) return 1;
+  const named = yearsNamedIn(rowName);
+  if (!named.size) return 1;
+  for (const y of named) if (wanted.has(y)) return 0;
+  return null;
+}
 
 const ts = (s: string | null) => (s ? Date.parse(s) || 0 : 0);
 
 /** Order + dedupe image URLs from rows matched by product id. */
-export function orderMatchedRows(rows: CompetitorPhotoRow[]): string[] {
-  return dedupe(
-    rows
-      .filter((r) => r.image)
-      .map((r) => ({ url: r.image as string, conf: r.match_confidence ?? 0, at: ts(r.scraped_at) }))
-      .sort(byConfidenceThenNewest),
-  );
+export function orderMatchedRows(rows: CompetitorPhotoRow[], productName = ""): string[] {
+  const wanted = productReleaseYears(productName);
+  const scored: Ranked[] = [];
+  for (const r of rows) {
+    if (!r.image) continue;
+    const yr = releaseYearRank(wanted, r.name);
+    if (yr === null) continue;
+    scored.push({ url: r.image, yr, conf: r.match_confidence ?? 0, at: ts(r.scraped_at) });
+  }
+  return dedupe(scored.sort(byYearThenConfidenceThenNewest));
 }
 
 /** Keep only name-search rows that ARE this product (per the price matcher, or
  *  the set rule for gift sets), ordered best match first, newest first. */
 export function orderNameRows(productName: string, rows: CompetitorPhotoRow[]): string[] {
   const set = detectGiftSet(productName).isSet;
-  const scored: Array<{ url: string; conf: number; at: number }> = [];
+  const wanted = productReleaseYears(productName);
+  const scored: Ranked[] = [];
   if (set) {
     const want = new Set(distinctiveTokens(productName).map(stem));
     for (const r of rows) {
       if (!r.image || !detectGiftSet(r.name).isSet) continue;
+      const yr = releaseYearRank(wanted, r.name);
+      if (yr === null) continue;
       const have = new Set(normTokens(r.name).map(stem));
       const shared = [...want].filter((t) => have.has(t)).length;
       const need = Math.min(2, want.size);
       if (need === 0 || shared < need) continue;
-      scored.push({ url: r.image, conf: shared / want.size, at: ts(r.scraped_at) });
+      scored.push({ url: r.image, yr, conf: shared / want.size, at: ts(r.scraped_at) });
     }
   } else {
     const ours = [{ id: 1, name: productName }];
     const index = buildIndex(ours);
     for (const r of rows) {
       if (!r.image) continue;
+      const yr = releaseYearRank(wanted, r.name);
+      if (yr === null) continue;
       const m = findMatches(r.name, r.volume_ml, ours, index) as Array<{ productId: number; confidence: number }>;
       if (!m.length) continue;
-      scored.push({ url: r.image, conf: m[0].confidence, at: ts(r.scraped_at) });
+      scored.push({ url: r.image, yr, conf: m[0].confidence, at: ts(r.scraped_at) });
     }
   }
-  return dedupe(scored.sort(byConfidenceThenNewest));
+  return dedupe(scored.sort(byYearThenConfidenceThenNewest));
 }
 
 function dedupe(list: Array<{ url: string }>): string[] {
@@ -108,7 +135,7 @@ export async function competitorPhotoCandidates(
   if (!db) return { engine: "competitor", status: "skipped", candidates: [], detail: "no database configured" };
   try {
     const ids = await db.resolveProductIds({ cloudcartId: product.productId ?? null, sku: product.sku ?? null });
-    const matched = ids.length ? orderMatchedRows(await db.rowsForProducts(ids)) : [];
+    const matched = ids.length ? orderMatchedRows(await db.rowsForProducts(ids), product.name) : [];
 
     let byName: string[] = [];
     const tokens: string[] = distinctiveTokens(product.name);
