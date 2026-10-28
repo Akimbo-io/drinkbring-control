@@ -13,6 +13,11 @@
  *  - „Пренапиши с AI" (under the preview) takes free-text instructions and
  *    rewrites the article IN PLACE (keeping the cover + product cards) — the
  *    plain-language replacement for the old raw-HTML editor.
+ *  - „Редактирай ръчно" (above the preview) turns the preview into a WYSIWYG
+ *    editor for small hand fixes (a word, a sentence, a paragraph) with a tiny
+ *    toolbar. Still no raw HTML: cover, product cards and other non-text blocks
+ *    are locked and put back verbatim on save (components/blog/manual-editor.tsx,
+ *    lib/blog-manual-edit.ts). Saves through the same PATCH + sanitiser.
  *  - The bottom action bar keeps the image step, the publish gate (confirmed +
  *    master env switch), delete and copy-HTML — always reachable.
  *
@@ -27,6 +32,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Icons } from "@/components/ui/icons";
 import { ModeBanner } from "@/components/ui/mode-badge";
+import { ManualArticleEditor } from "@/components/blog/manual-editor";
 import {
   CLUSTERS,
   POST_TYPES,
@@ -197,6 +203,11 @@ export function ArticleCard({
   // rewritten. Cleared once a revision lands.
   const [rewrite, setRewrite] = React.useState("");
 
+  // „Редактирай ръчно" — the preview becomes a WYSIWYG editor. `manualDirty`
+  // guards closing the modal with unsaved hand edits.
+  const [manual, setManual] = React.useState(false);
+  const [manualDirty, setManualDirty] = React.useState(false);
+
   // Brief drafts — the regeneration inputs. `topic` and `typesFilter` live only
   // in the stored brief; everything else also has a top-level column fallback.
   const baseTopic = post.brief?.topic ?? post.title;
@@ -346,9 +357,8 @@ export function ArticleCard({
         meta_description: metaDescription.trim() || null,
         category: category.trim() || null,
         tags: tagsText.split(",").map((t) => t.trim()).filter(Boolean),
-        // Only when it changed: the editor sanitiser drops <nav>/<link>/<svg>
-        // (TOC wrapper, web font, recipe icon), so an SEO-only save must not
-        // round-trip the rendered body (and then push it live on an update).
+        // Only when it changed: an SEO-only save must not round-trip the
+        // rendered body through the sanitiser (and then push it live on an update).
         ...(bodyDraft !== post.body_html ? { body_html: bodyDraft } : {}),
       },
     });
@@ -367,6 +377,36 @@ export function ArticleCard({
       body: { body_html: nextBody },
     });
     if (data?.ok) afterSave(data, nextBody);
+  };
+
+  /** „Редактирай ръчно" → „Запази": the editor hands back the full body (locked
+   *  blocks already restored verbatim); it goes through the same PATCH and
+   *  sanitiser as every other body save. Published posts: stored in the panel,
+   *  live only after „Обнови на сайта" (never pushed from here). */
+  const saveManual = async (html: string, restoredBlocks: number): Promise<boolean> => {
+    const data = await call("manual", {
+      url: `/api/blog/${post.id}`,
+      method: "PATCH",
+      body: { body_html: html },
+    });
+    if (!data?.ok) return false;
+    afterSave(data, html);
+    if (restoredBlocks > 0) {
+      setNotice(
+        (isPublished
+          ? "Запазено в панела. На сайта влиза след „Обнови на сайта“."
+          : "Запазено.") +
+          " Блоковете, които не се редактират ръчно (снимка, продукти), са върнати на мястото си.",
+      );
+    }
+    setManualDirty(false);
+    setManual(false);
+    return true;
+  };
+
+  const cancelManual = () => {
+    setManualDirty(false);
+    setManual(false);
   };
 
   const toggleType = (g: string) =>
@@ -668,13 +708,30 @@ export function ArticleCard({
       {/* ----------------------------------------------------------------- */}
       {/* Edit modal: master (config) / detail (preview) + bottom action bar */}
       {/* ----------------------------------------------------------------- */}
-      <Dialog.Root open={open} onOpenChange={(o) => !busy && setOpen(o)}>
+      <Dialog.Root
+        open={open}
+        onOpenChange={(o) => {
+          if (busy) return;
+          if (!o && manual) {
+            if (
+              manualDirty &&
+              !window.confirm("Има незапазени ръчни промени. Да затворя ли без запазване?")
+            ) {
+              return;
+            }
+            cancelManual();
+          }
+          setOpen(o);
+        }}
+      >
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-ink/80 backdrop-blur-sm" />
           <Dialog.Content
             className="fixed left-1/2 top-1/2 z-50 flex h-[90dvh] w-[calc(100%-1.5rem)] max-w-6xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border border-line-strong bg-ink-2 shadow-2xl"
-            onInteractOutside={(e) => busy && e.preventDefault()}
-            onEscapeKeyDown={(e) => busy && e.preventDefault()}
+            // While hand-editing, only the X (with an unsaved-changes check)
+            // or „Откажи" close the editor: no stray Esc / outside tap.
+            onInteractOutside={(e) => (busy || manual) && e.preventDefault()}
+            onEscapeKeyDown={(e) => (busy || manual) && e.preventDefault()}
           >
             {/* ── Header ──────────────────────────────────────────────── */}
             <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-5">
@@ -716,7 +773,7 @@ export function ArticleCard({
                           <Field label="Статия в CloudCart" value={`№${post.cloudcart_post_id}`} />
                         ) : null}
                         <p className="pt-1 leading-relaxed text-cream-faint">
-                          Промените в SEO полетата и „Пренапиши с AI“ се пазят тук.
+                          Промените в SEO полетата, ръчната редакция и „Пренапиши с AI“ се пазят тук.
                           На сайта влизат след „Обнови на сайта“ (с правописна проверка).
                         </p>
                       </section>
@@ -813,7 +870,7 @@ export function ArticleCard({
                       <Button
                         size="sm"
                         onClick={regenerate}
-                        disabled={!briefDirty || !!busy}
+                        disabled={!briefDirty || !!busy || manual}
                         className="w-full"
                       >
                         {busy === "regenerate" ? (
@@ -931,7 +988,7 @@ export function ArticleCard({
                   </div>
                 )}
 
-                {editable && danniTokens.length > 0 ? (
+                {editable && !manual && danniTokens.length > 0 ? (
                   <div className="space-y-3 rounded-md border border-warning/40 bg-warning/5 p-3">
                     <p className="text-[11px] leading-relaxed text-cream">
                       Непопълнени данни в текста ({danniTokens.length}). Агентът не измисля
@@ -948,18 +1005,49 @@ export function ArticleCard({
                   </div>
                 ) : null}
 
-                <iframe
-                  srcDoc={previewDoc(post.body_html)}
-                  sandbox=""
-                  title={`Преглед: ${post.title}`}
-                  className="min-h-[260px] w-full flex-1 rounded-lg border border-line bg-white"
-                />
+                {manual ? (
+                  <ManualArticleEditor
+                    body={bodyDraft}
+                    title={post.title}
+                    saving={busy === "manual"}
+                    onSave={saveManual}
+                    onCancel={cancelManual}
+                    onDirtyChange={setManualDirty}
+                  />
+                ) : (
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-cream-faint">
+                        Преглед
+                      </p>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => {
+                          setError(null);
+                          setNotice(null);
+                          setManual(true);
+                        }}
+                        disabled={!!busy}
+                      >
+                        <Icons.edit /> Редактирай ръчно
+                      </Button>
+                    </div>
+                    <iframe
+                      srcDoc={previewDoc(bodyDraft)}
+                      sandbox=""
+                      title={`Преглед: ${post.title}`}
+                      className="min-h-[260px] w-full flex-1 rounded-lg border border-line bg-white"
+                    />
+                  </>
+                )}
 
                 {/* „Пренапиши с AI" — the modal's signature control. Tell it in
                     plain words how to change the post; it rewrites the article in
                     place (keeping the cover + product cards). Replaces the old raw
-                    HTML editor — the operator never touches markup. */}
-                {editable || isPublished ? (
+                    HTML editor — the operator never touches markup. Hidden while
+                    hand-editing so the two can't overwrite each other. */}
+                {!manual && (editable || isPublished) ? (
                   <section className="rounded-xl border border-brass/35 bg-brass/[0.06] p-4">
                     <div className="mb-1.5 flex items-center gap-2">
                       <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-brass/15 text-brass">
@@ -1067,7 +1155,12 @@ export function ArticleCard({
                   {copied ? "Копирано" : "Копирай HTML"}
                 </Button>
                 {post.status !== "published" ? (
-                  <Button size="sm" onClick={openPublishDialog} disabled={!!busy}>
+                  <Button
+                    size="sm"
+                    onClick={openPublishDialog}
+                    disabled={!!busy || manual}
+                    title={manual ? "Първо запази или откажи ръчната редакция" : undefined}
+                  >
                     {busy === "publish" ? <Icons.loader className="animate-spin" /> : <Icons.upload />}
                     {publishLive ? "Публикувай в CloudCart" : "Тестово публикуване"}
                   </Button>
@@ -1075,8 +1168,14 @@ export function ArticleCard({
                   <Button
                     size="sm"
                     onClick={openUpdateDialog}
-                    disabled={!!busy || saveDirty}
-                    title={saveDirty ? "Първо запази промените" : undefined}
+                    disabled={!!busy || saveDirty || manual}
+                    title={
+                      manual
+                        ? "Първо запази или откажи ръчната редакция"
+                        : saveDirty
+                          ? "Първо запази промените"
+                          : undefined
+                    }
                   >
                     {busy === "update" ? <Icons.loader className="animate-spin" /> : <Icons.upload />}
                     {publishLive ? "Обнови на сайта" : "Тестово обновяване"}
