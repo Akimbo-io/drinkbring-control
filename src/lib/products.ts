@@ -272,6 +272,40 @@ export async function getProductsByCloudcartIds(
   return out;
 }
 
+/**
+ * Name + category of mirror products by CloudCart id, for rows that only know a
+ * live variant (the „За редакция“ report's site-only stock). Batched so a long
+ * id list never builds an over-long query string. Missing ids are absent.
+ */
+export async function getProductNamesByCloudcartIds(
+  ids: number[],
+): Promise<Map<number, { name: string; category: string | null }>> {
+  const out = new Map<number, { name: string; category: string | null }>();
+  const unique = [...new Set(ids.filter((n) => Number.isFinite(n)))];
+  if (unique.length === 0 || !process.env.NEXT_PUBLIC_SUPABASE_URL) return out;
+  try {
+    const supabase = await getSupabaseServerClient();
+    for (let i = 0; i < unique.length; i += 200) {
+      const { data, error } = await supabase
+        .from("products")
+        .select("cloudcart_id, name, category")
+        .in("cloudcart_id", unique.slice(i, i + 200));
+      if (error || !data) continue;
+      for (const row of data as Array<{
+        cloudcart_id: number | null;
+        name: string | null;
+        category: string | null;
+      }>) {
+        if (row.cloudcart_id == null || !row.name) continue;
+        out.set(Number(row.cloudcart_id), { name: row.name, category: row.category });
+      }
+    }
+  } catch {
+    // leave the map empty — callers fall back to a generic label
+  }
+  return out;
+}
+
 /* ---------------------------------------------------------------------------
    Same-brand siblings (for auto-linking "related products" on upload)
 --------------------------------------------------------------------------- */

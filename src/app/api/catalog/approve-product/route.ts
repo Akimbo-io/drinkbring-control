@@ -33,6 +33,7 @@ import {
 } from "@/lib/cloudcart";
 import { generateProductTags, mergeTags, dedupeTags } from "@/lib/product-tags";
 import { toMetaDescription } from "@/lib/seo-text";
+import { createQuantityFor, stockTrackingFor } from "@/lib/catalog-stock";
 import { getBrandSiblings } from "@/lib/products";
 import { resolveCategoryId } from "@/lib/category-map";
 import { getAuthUser, unauthorized } from "@/lib/auth";
@@ -96,9 +97,12 @@ type ProductPayload = {
    *  column and is editable in the review drawer. Was previously hardcoded to 0
    *  on create, which is why new products landed in the shop showing no stock. */
   quantity?: number | null;
-  /** When true, create the product with stock tracking on so it goes out-of-stock
-   *  at 0. Default / false = tracking off (always buyable, fulfilled manually). */
-  trackStock?: boolean;
+  /** Explicit opt-out of stock tracking: true = the product stays buyable at any
+   *  quantity. Absent / false = tracking ON, out of stock at 0 (client decision
+   *  28 Oct 2026). The old `trackStock` field is deliberately ignored: older
+   *  clients sent `trackStock: false` by default, which must not switch
+   *  tracking off any more. */
+  sellWithoutStock?: boolean;
   description?: string | null;
   /** Storefront subheading (CloudCart short_description) — plain text, shop
    *  convention „Уиски Аберлор 10 г. 700 мл 40%“. Generated with the
@@ -307,11 +311,10 @@ export async function POST(req: Request) {
           // Publish straight to the storefront (not a hidden draft) — reviewed
           // rows are ready to sell once created.
           draft: "no",
-          // Stock tracking off by default: the product is buyable immediately and
-          // never shows out-of-stock (fulfilled manually) — the shop's standing
-          // behaviour. The reviewer can opt a product INTO tracking, so it goes
-          // out-of-stock at 0 and the shop blocks the sale.
-          tracking: p.trackStock ? "yes" : "no",
+          // Stock tracking ON by default („Проследяване на количеството"): the
+          // shop sells only what is in stock and blocks the sale at 0. The
+          // reviewer can opt a single product out (sell without stock).
+          tracking: stockTrackingFor(p),
           // Every product in the shop is shippable; without this CloudCart
           // defaults a new product to shipping:"no" (not-shippable bottle).
           shipping: "yes",
@@ -329,12 +332,10 @@ export async function POST(req: Request) {
           productId: result.productId,
           price: p.price != null ? Math.round(Number(p.price) * 100) : undefined,
           sku: p.sku ?? null,
-          // Real showroom stock from the review drawer (was hardcoded 0). Clamp to
-          // a non-negative integer; a missing/blank value keeps the old 0.
-          quantity:
-            p.quantity != null && Number.isFinite(Number(p.quantity))
-              ? Math.max(0, Math.round(Number(p.quantity)))
-              : 0,
+          // Real showroom stock from the sheet / review drawer, clamped to a
+          // non-negative integer. Unknown = 0, i.e. out of stock while tracking
+          // is on (the review drawer warns about this before create).
+          quantity: createQuantityFor(p),
           // Weight-tiered shipping needs a per-variant weight; estimate from the
           // bottle volume in the name/spec line (the shop sets one on every
           // variant, so a null here would leave the courier price uncomputable).

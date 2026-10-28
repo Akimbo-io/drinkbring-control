@@ -80,8 +80,15 @@ function parsePrice(raw: unknown): number | null {
  *  blank/non-numeric cell yields null. */
 function parseQty(raw: unknown): number | null {
   if (raw == null || raw === "") return null;
-  const n = parseInt(String(raw).replace(/[^0-9-]/g, ""), 10);
-  return Number.isFinite(n) ? n : null;
+  // Real numbers (how Microinvest .xls cells arrive) are rounded, never
+  // stripped: the old digits-only strip read 2.5 as 25.
+  if (typeof raw === "number") return Number.isFinite(raw) ? Math.round(raw) : null;
+  const s = String(raw).replace(/\s/g, "");
+  // "2,5" / "3.00" is a decimal; anything else keeps the digits-only read
+  // (so a "1,234" thousands-separated text cell is still 1234).
+  const dec = s.match(/^(-?\d+)[.,](\d{1,2})$/);
+  const n = dec ? parseFloat(`${dec[1]}.${dec[2]}`) : parseInt(s.replace(/[^0-9-]/g, ""), 10);
+  return Number.isFinite(n) ? Math.round(n) : null;
 }
 
 /**

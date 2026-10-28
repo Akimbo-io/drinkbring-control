@@ -356,7 +356,7 @@ export type LiveVariant = {
   /** Selling price in euro cents (3170 = 31.70 EUR), null if unset. */
   priceCents: number | null;
   /** Current stock count. <= 0 means the storefront shows it out of stock
-   *  (all products track stock — `tracking:"no"` is 0% of the catalog). */
+   *  for products that track stock (the default for dashboard-created ones). */
   quantity: number | null;
   /** Parent CloudCart product id (from the variant's `item_id`). */
   productId: number | null;
@@ -846,14 +846,44 @@ export type CcProductCreateInput = {
   /** "yes" = hidden draft, "no" = live on the storefront. The catalog flow
    *  publishes live ("no"); left unset, CloudCart defaults to a draft. */
   draft?: "yes" | "no";
-  /** Stock tracking. "no" = always available (buyable regardless of quantity);
-   *  "yes" = enforce variant stock. Left unset, CloudCart defaults to "no". */
+  /** Stock tracking („Проследяване на количеството"). "yes" = enforce variant
+   *  stock (out of stock at 0); "no" = always available regardless of quantity.
+   *  Left unset we send "yes" (DEFAULT_PRODUCT_TRACKING): CloudCart's own
+   *  default is "no", which made every dashboard product infinitely buyable. */
   tracking?: "yes" | "no";
   /** Whether the product is shippable. Every product in the shop is "yes"; left
    *  unset, CloudCart defaults to "no", which leaves a physical bottle marked as
    *  not-shippable. The upload flow always sends "yes". */
   shipping?: "yes" | "no";
 };
+
+/** Stock tracking for every product the dashboard creates unless the caller
+ *  explicitly opts out (client decision, 28 Oct 2026). */
+export const DEFAULT_PRODUCT_TRACKING = "yes" as const;
+
+/**
+ * The product attributes createProduct sends (minus `url_handle`). Pure, no
+ * network: exported so the defaults can be unit-tested.
+ */
+export function buildProductCreateAttrs(input: CcProductCreateInput): Record<string, unknown> {
+  const attrs: Record<string, unknown> = {
+    name: input.name,
+    active: input.active ?? "yes",
+    draft: input.draft ?? "yes",
+    tracking: input.tracking ?? DEFAULT_PRODUCT_TRACKING,
+  };
+  if (input.description) attrs.description = input.description;
+  if (input.shortDescription) {
+    attrs.short_description = toShortDescriptionHtml(input.shortDescription);
+  }
+  if (input.shipping) attrs.shipping = input.shipping;
+  // Always ship a short, valid SEO meta (≤160). Derived from the body copy when
+  // not given explicitly, so CloudCart never auto-generates an over-long one.
+  const metaSource = input.seoDescription ?? input.description ?? input.name;
+  const meta = toMetaDescription(metaSource);
+  if (meta) attrs.seo_description = meta;
+  return attrs;
+}
 
 /**
  * Create a new product in CloudCart.
@@ -874,22 +904,7 @@ export async function createProduct(
   urlSeed: number,
 ): Promise<{ status: number; body: unknown; productId: number | null }> {
   const e = env();
-  const attrs: Record<string, unknown> = {
-    name: input.name,
-    active: input.active ?? "yes",
-    draft: input.draft ?? "yes",
-  };
-  if (input.description) attrs.description = input.description;
-  if (input.shortDescription) {
-    attrs.short_description = toShortDescriptionHtml(input.shortDescription);
-  }
-  if (input.tracking) attrs.tracking = input.tracking;
-  if (input.shipping) attrs.shipping = input.shipping;
-  // Always ship a short, valid SEO meta (≤160). Derived from the body copy when
-  // not given explicitly, so CloudCart never auto-generates an over-long one.
-  const metaSource = input.seoDescription ?? input.description ?? input.name;
-  const meta = toMetaDescription(metaSource);
-  if (meta) attrs.seo_description = meta;
+  const attrs = buildProductCreateAttrs(input);
 
   // One POST for a given handle, with 429 back-off retries.
   const postWithHandle = async (url_handle: string) => {
@@ -945,7 +960,8 @@ export type CcVariantCreateInput = {
   /** Price in euro cents (1750 = 17.50 EUR). */
   price?: number;
   sku?: string | null;
-  /** Showroom/stock quantity. Drafts default to 0 — Valentin sets real stock. */
+  /** Showroom/stock quantity. Pass the real sheet value; unset = 0, which with
+   *  stock tracking on (the default) shows the product as out of stock. */
   quantity?: number;
   /** Shipping weight in GRAMS. The shop sets one on every variant (a 700ml
    *  bottle is ~1000g) and shipping cost is weight-based, so a null weight leaves

@@ -59,7 +59,7 @@ const created = await createProduct(
     categoryId: 274, // Италианско червено вино (where Tagaro lives)
     active: "no", // hidden draft, never shown to a shopper
     draft: "yes",
-    tracking: "no",
+    tracking: "yes",
   },
   Date.now(),
 );

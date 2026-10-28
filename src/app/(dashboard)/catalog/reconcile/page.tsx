@@ -1,17 +1,20 @@
 import { PageHeader } from "@/components/ui/sectiontitle";
 import { ReconcilePanel } from "@/components/catalog/reconcile-panel";
+import { getLastStockDiff } from "@/lib/stock-diff-store";
 
 export const dynamic = "force-dynamic";
 
-export default function CatalogReconcilePage() {
+export default async function CatalogReconcilePage() {
+  // The last uploaded file's result, so a reload (or a colleague) sees it again.
+  const last = await getLastStockDiff();
   return (
     <>
       <PageHeader
-        eyebrow="Каталог · Сверка"
-        title="Сверка на цени и наличност"
-        description="Качи актуалния файл от Microinvest. Свързваме продуктите по код и показваме къде цената в магазина се различава или наличността онлайн е 0, докато имаш стока. Нищо не се променя в магазина."
+        eyebrow="Каталог · За редакция"
+        title="За редакция"
+        description="Качи актуалния файл „Стоки“ от Microinvest. Свързваме продуктите по код и показваме къде количеството или цената в сайта се различава от склада."
       />
-      <ReconcilePanel />
+      <ReconcilePanel initial={last} />
     </>
   );
 }
