@@ -124,6 +124,13 @@ export type ReviewRow = {
    *  the slow AI scene) so finished slides render while the scene is still going. */
   imageSlots?: Partial<Record<"clean" | "scene" | "brand", string>>;
   imageError?: string;
+  /** Where the Марка slide came from: the team's uploaded logo, a found logo,
+   *  the mark lifted off the label, or "typed" (the brand name in a font, the
+   *  fallback when no real logo was found). Absent on rows generated before
+   *  this was tracked. */
+  brandSlideSource?: "uploaded" | "logo" | "label" | "typed";
+  /** Brand the Марка slide and an uploaded logo are keyed on ("Johnnie Walker"). */
+  brandSlideLabel?: string;
   /** Source reference photo DDG found, kept for diagnostics. */
   imageSource?: string;
 };
