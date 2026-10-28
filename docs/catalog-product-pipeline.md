@@ -67,12 +67,26 @@ pass `sku` so the CTA variant is stable per product.
    (`getVariantIndexBySku`) — the authoritative, language-proof key. This is what a
    name-only match missed: „АРДБЕГ УИЙ БИЙСТИ" scored 0 against „Ardbeg Wee Beastie"
    even though Код 23484 matched perfectly.
-2. **Fuzzy name/volume/brand** fallback for rows with no Код or a Код the shop
-   doesn't carry yet.
+2. **Strict name rules** (`src/lib/catalog-dedup-rules.ts`, since 28 Oct 2026) for
+   rows whose Код the shop doesn't carry. Many live products have NO Код on their
+   variant („Коняк Hennessy XO 700ml"), so this is what keeps them out of „Нови
+   продукти". Names are compared on a spelling skeleton (Cyrillic transliterated,
+   Хенеси = Hennessy), and a row is `same` only when brand + line + age + size
+   (+ XO/VSOP, vintage, colour, drink type, gift set) all agree; a near miss is
+   `possible` („Възможен дубликат"); a hard conflict (other size/age/grade) is no
+   match. The old competitor matcher is no longer used here.
 
 The upload route (`/api/catalog/upload-sheet`) fetches the variant index **before**
-dedup and passes it in. Код is on the **variant** (`variant.sku` → `item_id` →
-product), never the unreliable mirror `products.sku`.
+dedup and passes it in; names come from the Supabase mirror (keyed by
+`cloudcart_id`). „Провери за дубликати" on the review screen
+(`/api/catalog/dedup-check`, read-only) re-runs both steps against the live shop
+for rows already in a review. Код is on the **variant** (`variant.sku` → `item_id`
+→ product), never the unreliable mirror `products.sku`.
+
+On the review screen the reviewer can override per row or in bulk („Маркирай като
+дубликат" / „Не е дубликат", `ReviewRow.dedupMark`) and hide rows („Премахни",
+`ReviewRow.hidden`, undo + „Скрити" list). Both are flags in the batch JSON:
+nothing is deleted and the shop is never touched.
 
 ---
 
