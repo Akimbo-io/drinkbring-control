@@ -2,10 +2,17 @@
 
 /**
  * Competitor price lookup — the catalog page's "search any bottle across every
- * competitor" panel. A worker types a name (typos OK — the API matches fuzzily)
- * and gets a flat, cheapest-first list of what the shops charge, even for
- * products DrinkBring doesn't stock. An autocomplete dropdown of matching
- * product names lets them narrow. Talks to GET /api/competitors/offers/search.
+ * competitor" panel. A worker types a name and gets a flat, cheapest-first list
+ * of what the shops charge, even for products DrinkBring doesn't stock. An
+ * autocomplete dropdown of matching product names lets them narrow. Talks to
+ * GET /api/competitors/offers/search.
+ *
+ * Precise by default (client feedback, 28 Oct): only offers whose name holds
+ * every word and number of the query are shown, exact-phrase matches first;
+ * "quoted text" must appear as that phrase. The API also returns fuzzy
+ * leftovers tagged match = "similar"; they stay hidden until the worker turns on
+ * „Покажи и подобни“. Each card highlights the words that matched, so the
+ * worker can see why an offer is listed (src/lib/competitor-offer-match.ts).
  * Unrelated to the in-stage filter inside CatalogTable.
  */
 import * as React from "react";
@@ -19,6 +26,12 @@ import {
 import { Icons } from "@/components/ui/icons";
 import { productInitials, productTint } from "@/lib/product-thumb";
 import { eur } from "@/lib/format";
+import {
+  highlightName,
+  parseOfferQuery,
+  type OfferMatchTier,
+  type OfferQuery,
+} from "@/lib/competitor-offer-match";
 
 type Offer = {
   id: number;
@@ -31,6 +44,8 @@ type Offer = {
   url: string | null;
   image: string | null;
   scrapedAt: string | null;
+  /** "exact" phrase, all "words" (any order) or fuzzy "similar". */
+  match: OfferMatchTier;
 };
 
 type WebResult = {
@@ -202,8 +217,17 @@ function CardImage({ name, image }: { name: string; image: string | null }) {
 
 /** One competitor offer as a card: big image, prominent price, shop, volume and
  *  stock. The whole card links to the competitor's product page. */
-function OfferCard({ offer, cheapest }: { offer: Offer; cheapest: boolean }) {
+function OfferCard({
+  offer,
+  cheapest,
+  query,
+}: {
+  offer: Offer;
+  cheapest: boolean;
+  query: OfferQuery | null;
+}) {
   const vol = volumeLabel(offer.volumeMl);
+  const segments = highlightName(offer.name, query);
   const fresh = freshness(offer.scrapedAt);
   const cls = `group flex flex-col overflow-hidden rounded-xl border bg-surface transition ${
     cheapest ? "border-brass" : "border-line hover:border-cream-faint"
@@ -212,19 +236,43 @@ function OfferCard({ offer, cheapest }: { offer: Offer; cheapest: boolean }) {
     <>
       <CardImage name={offer.name} image={offer.image} />
       <div className="flex flex-1 flex-col gap-2 p-3">
-        <p className="line-clamp-2 min-h-[2.4em] text-[13px] font-medium leading-snug text-cream">
-          {offer.name}
+        {/* The competitor's own product name, matched words marked, so the
+            worker sees why this offer is listed. */}
+        <p
+          title={offer.name}
+          className="line-clamp-3 min-h-[2.4em] text-[13px] font-medium leading-snug text-cream-muted"
+        >
+          {segments.map((seg, i) =>
+            seg.hit ? (
+              <mark key={i} className="rounded-[3px] bg-brass/15 px-0.5 text-cream">
+                {seg.text}
+              </mark>
+            ) : (
+              <span key={i}>{seg.text}</span>
+            ),
+          )}
         </p>
         <div className="mt-auto flex items-end justify-between gap-2">
           <div className="min-w-0">
             <div className="text-lg font-semibold text-cream tabular-nums">
               {eur(offer.priceEur)}
             </div>
-            {cheapest ? (
-              <span className="text-[10px] font-medium uppercase tracking-wide text-brass">
-                най-ниска
-              </span>
-            ) : null}
+            <div className="flex flex-wrap gap-x-2">
+              {cheapest ? (
+                <span className="text-[10px] font-medium uppercase tracking-wide text-brass">
+                  най-ниска
+                </span>
+              ) : null}
+              {offer.match === "exact" ? (
+                <span className="text-[10px] font-medium uppercase tracking-wide text-success">
+                  точно
+                </span>
+              ) : offer.match === "similar" ? (
+                <span className="text-[10px] font-medium uppercase tracking-wide text-warning">
+                  подобно
+                </span>
+              ) : null}
+            </div>
           </div>
           {offer.inStock ? (
             <span className="shrink-0 text-[11px] text-success">✓ склад</span>
@@ -306,6 +354,8 @@ export function CompetitorPriceLookup() {
   const [searched, setSearched] = React.useState<string | null>(null);
   // Active volume tab (a specific size or "all"); reselected per result set.
   const [activeVol, setActiveVol] = React.useState<number | "all">("all");
+  // Also list fuzzy "similar" offers (off = only offers holding every word).
+  const [showSimilar, setShowSimilar] = React.useState(false);
   // Autocomplete dropdown open state + keyboard-highlighted row (-1 = none).
   const [suggestOpen, setSuggestOpen] = React.useState(false);
   const [activeSuggest, setActiveSuggest] = React.useState(-1);
@@ -358,9 +408,10 @@ export function CompetitorPriceLookup() {
         const json = (await res.json()) as { ok: boolean; offers: Offer[] };
         if (ctrl.signal.aborted) return;
         const list = json.offers ?? [];
+        const precise = list.filter((o) => o.match !== "similar");
         setOffers(list);
         setSearched(term);
-        setActiveVol(defaultVolume(list));
+        setActiveVol(defaultVolume(precise.length ? precise : list));
       } catch (e) {
         if ((e as Error).name === "AbortError") return;
         setError(true);
@@ -422,7 +473,19 @@ export function CompetitorPriceLookup() {
     return () => clearTimeout(id);
   }, [query, runSearch, reset]);
 
-  const suggestions = React.useMemo(() => buildSuggestions(offers), [offers]);
+  // What the worker sees: precise matches, plus fuzzy ones when the toggle is on.
+  const precise = React.useMemo(
+    () => offers.filter((o) => o.match !== "similar"),
+    [offers],
+  );
+  const visible = showSimilar ? offers : precise;
+  const similarCount = offers.length - precise.length;
+  const parsedQuery = React.useMemo(
+    () => (searched ? parseOfferQuery(searched) : null),
+    [searched],
+  );
+
+  const suggestions = React.useMemo(() => buildSuggestions(visible), [visible]);
   const showSuggest =
     suggestOpen && query.trim().length >= MIN_CHARS && suggestions.length > 0;
 
@@ -451,11 +514,11 @@ export function CompetitorPriceLookup() {
 
   const volCounts = React.useMemo(() => {
     const m = new Map<number, number>();
-    for (const o of offers) {
+    for (const o of visible) {
       if (o.volumeMl) m.set(o.volumeMl, (m.get(o.volumeMl) ?? 0) + 1);
     }
     return m;
-  }, [offers]);
+  }, [visible]);
 
   // Chip order: standard sizes (by count, then ascending), then miniatures
   // (largest first). Rendered only when there's more than one size to pick.
@@ -470,12 +533,11 @@ export function CompetitorPriceLookup() {
     return [...std, ...mini];
   }, [volCounts]);
 
+  // A size tab with no offers left (e.g. after hiding similar ones) falls back to "all".
+  const vol = activeVol !== "all" && volCounts.has(activeVol) ? activeVol : "all";
   const shown = React.useMemo(
-    () =>
-      activeVol === "all"
-        ? offers
-        : offers.filter((o) => o.volumeMl === activeVol),
-    [offers, activeVol],
+    () => (vol === "all" ? visible : visible.filter((o) => o.volumeMl === vol)),
+    [visible, vol],
   );
 
   const prices = shown
@@ -490,7 +552,8 @@ export function CompetitorPriceLookup() {
           <CardTitle>Провери цени при конкуренти</CardTitle>
           <CardDescription>
             Търси всяка напитка и виж на каква цена я продават конкурентите, дори
-            да я нямаме в каталога. Правописът няма значение.
+            да я нямаме в каталога. Показваме само оферти, в които има всяка дума
+            и число от търсенето.
           </CardDescription>
         </div>
         <Icons.search className="size-5 text-brass" />
@@ -577,10 +640,18 @@ export function CompetitorPriceLookup() {
           </button>
         </form>
 
-        <p className="text-[11px] text-cream-faint">
-          ⚡ Мигновено търсене в 8-те следени магазина. За други сайтове натисни
-          „Търси в уеб“.
-        </p>
+        <div className="space-y-1 text-[11px] text-cream-faint">
+          <p>
+            Сложи името в кавички за точно съвпадение, напр.{" "}
+            <span className="whitespace-nowrap rounded-[4px] border border-line bg-surface-2 px-1 font-mono text-cream-muted">
+              &quot;Chivas Regal 12&quot;
+            </span>
+          </p>
+          <p>
+            Мигновено търсене в 8-те следени магазина. За други сайтове натисни
+            „Търси в уеб“.
+          </p>
+        </div>
 
         <div aria-live="polite">
           {/* Idle — nothing typed yet */}
@@ -613,24 +684,62 @@ export function CompetitorPriceLookup() {
             </p>
           ) : null}
 
+          {/* Only fuzzy "similar" offers came back, and they are hidden */}
+          {!loading && !error && searched != null && offers.length > 0 && visible.length === 0 ? (
+            <p className="py-3 text-xs text-cream-faint">
+              Няма оферти, в които да има всички думи от „{searched}“. Провери
+              изписването или включи „Покажи и подобни“.
+            </p>
+          ) : null}
+
+          {/* Similar-offers switch: only when the API found fuzzy leftovers */}
+          {searched != null && !error && similarCount > 0 ? (
+            <div className="mb-2 flex items-center gap-2.5">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={showSimilar}
+                aria-labelledby="competitor-similar-label"
+                onClick={() => setShowSimilar((v) => !v)}
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors before:absolute before:-inset-2.5 before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass/60 ${
+                  showSimilar ? "border-brass bg-brass/80" : "border-line-strong bg-surface-2"
+                }`}
+              >
+                <span
+                  className={`inline-block size-5 rounded-full bg-cream shadow transition-transform ${
+                    showSimilar ? "translate-x-5" : "translate-x-0.5"
+                  }`}
+                />
+              </button>
+              <span
+                id="competitor-similar-label"
+                className="cursor-pointer select-none text-[12px] text-cream-muted"
+                onClick={() => setShowSimilar((v) => !v)}
+              >
+                Покажи и подобни{" "}
+                <span className="tabular-nums text-cream-faint">({similarCount})</span>
+              </span>
+            </div>
+          ) : null}
+
           {/* Results */}
-          {offers.length > 0 ? (
+          {visible.length > 0 ? (
             <div className="space-y-2">
               {volChips.length > 1 ? (
                 <div className="flex flex-wrap items-center gap-1.5">
                   <VolChip
                     label="Всички"
-                    count={offers.length}
-                    active={activeVol === "all"}
+                    count={visible.length}
+                    active={vol === "all"}
                     onClick={() => setActiveVol("all")}
                   />
-                  {volChips.map(([vol, n]) => (
+                  {volChips.map(([v, n]) => (
                     <VolChip
-                      key={vol}
-                      label={volumeLabel(vol) ?? String(vol)}
+                      key={v}
+                      label={volumeLabel(v) ?? String(v)}
                       count={n}
-                      active={activeVol === vol}
-                      onClick={() => setActiveVol(vol)}
+                      active={vol === v}
+                      onClick={() => setActiveVol(v)}
                     />
                   ))}
                 </div>
@@ -652,6 +761,7 @@ export function CompetitorPriceLookup() {
                     key={o.id}
                     offer={o}
                     cheapest={o.priceEur != null && o.priceEur === lowest}
+                    query={parsedQuery}
                   />
                 ))}
               </div>
@@ -665,7 +775,7 @@ export function CompetitorPriceLookup() {
                 <p className="text-[11px] text-cream-faint">
                   {error
                     ? "Търси директно в целия уеб."
-                    : offers.length === 0
+                    : visible.length === 0
                       ? "Няма в следените магазини. Провери цената в целия уеб."
                       : "Търси същата напитка и в други сайтове извън следените магазини."}
                 </p>
@@ -674,7 +784,7 @@ export function CompetitorPriceLookup() {
                   onClick={runWebSearch}
                   disabled={webLoading || query.trim().length < MIN_CHARS}
                   className={`inline-flex min-h-9 items-center gap-2 rounded-[9px] border px-3 text-[12px] font-medium transition disabled:cursor-not-allowed disabled:opacity-50 ${
-                    offers.length === 0
+                    visible.length === 0
                       ? "border-brass bg-brass/10 text-cream hover:bg-brass/20"
                       : "border-line-strong bg-surface-2 text-cream-muted hover:border-cream-faint"
                   }`}
