@@ -47,6 +47,7 @@ export const navSections: NavSection[] = [
       { href: "/", labelKey: "nav.pulse", icon: "gauge" },
       { href: "/catalog", labelKey: "nav.catalog", icon: "boxes", countKey: "catalog" },
       { href: "/catalog/queue", labelKey: "nav.reviewQueue", icon: "inbox", countKey: "reviewQueue" },
+      { href: "/catalog/reconcile", labelKey: "nav.forEdit", icon: "edit", badge: "ново" },
       { href: "/competitors", labelKey: "nav.competitors", icon: "radar" },
     ],
   },
