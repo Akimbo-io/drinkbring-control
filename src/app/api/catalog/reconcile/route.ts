@@ -1,14 +1,20 @@
 /**
- * POST /api/catalog/reconcile
+ * /api/catalog/reconcile — the „За редакция“ report (sheet ↔ live shop).
  *
- * Read-only drift report. Takes a "file" field (Microinvest .xls/.xlsx export),
- * parses it, pulls every live CloudCart variant, and returns the price/stock
- * differences between the sheet and the storefront. Writes NOTHING back — no
- * Claude, no CloudCart mutations, no credits. See src/lib/reconcile.ts.
+ * POST: takes a "file" field (Microinvest .xls/.xlsx export), parses it, pulls
+ *       every live CloudCart variant (GET only), and returns the stock and price
+ *       differences. The result is remembered (app_settings, see
+ *       src/lib/stock-diff-store.ts) so the screen still shows it after reload.
+ * GET:  the last remembered result, or { last: null }.
+ *
+ * Read-only towards the shop: no CloudCart mutations, no Claude, no credits.
+ * See src/lib/reconcile.ts.
  */
 import { parseSheetBuffer } from "@/lib/sheet-parser";
 import { getVariantIndexBySku } from "@/lib/cloudcart";
 import { reconcile, type ReconcileInput } from "@/lib/reconcile";
+import { getProductNamesByCloudcartIds } from "@/lib/products";
+import { getLastStockDiff, saveLastStockDiff, type StoredStockDiff } from "@/lib/stock-diff-store";
 import { getAuthUser, unauthorized } from "@/lib/auth";
 import { logActivity } from "@/lib/activity-log";
 
@@ -24,8 +30,25 @@ function json(obj: unknown, status = 200): Response {
   });
 }
 
-export async function POST(req: Request) {
+/** https://drinkbring.com from CLOUDCART_API_BASE (https://drinkbring.com/api/v2). */
+function shopOrigin(): string | null {
+  try {
+    const base = process.env.CLOUDCART_API_BASE;
+    return base ? new URL(base).origin : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function GET() {
   if (!(await getAuthUser())) return unauthorized();
+  const last = await getLastStockDiff();
+  return json({ last });
+}
+
+export async function POST(req: Request) {
+  const user = await getAuthUser();
+  if (!user) return unauthorized();
 
   let formData: FormData;
   try {
@@ -62,27 +85,46 @@ export async function POST(req: Request) {
     const { bySku, dupeSkus } = await getVariantIndexBySku();
     const report = reconcile(input, bySku, dupeSkus);
 
+    // Site-only rows come from a live variant, which carries no name: fill it
+    // from the product mirror (falls back to the CloudCart id).
+    const nameless = report.rows.filter((r) => !r.name && r.productId != null);
+    if (nameless.length > 0) {
+      const names = await getProductNamesByCloudcartIds(nameless.map((r) => r.productId as number));
+      for (const r of nameless) {
+        const hit = names.get(r.productId as number);
+        r.name = hit?.name ?? `Продукт #${r.productId}`;
+        r.category = hit?.category ?? null;
+      }
+    }
+
+    const result: StoredStockDiff = {
+      report,
+      fileName: file.name || "Файл с продукти",
+      // When false the UI says so, because the stock check has nothing to compare against.
+      hasQuantity: input.some((r) => r.quantity != null),
+      liveVariants: bySku.size,
+      shopOrigin: shopOrigin(),
+      checkedAt: new Date().toISOString(),
+      checkedBy: user.email ?? null,
+    };
+
+    const saved = await saveLastStockDiff(result, user.id);
+
     await logActivity({
       action: "catalog.reconcile",
       entityType: "catalog",
-      entityLabel: file.name || "Файл с продукти",
+      entityLabel: result.fileName,
       status: "checked",
       metadata: {
         total: report.summary.total,
+        stockDiff: report.summary.stockDiff,
         priceDrift: report.summary.priceDrift,
         outOfStock: report.summary.outOfStock,
         missing: report.summary.missing,
       },
     });
 
-    return json({
-      report,
-      fileName: file.name,
-      // Whether the sheet carried a stock column at all — when false the UI says
-      // so, because the out-of-stock check has nothing to compare against.
-      hasQuantity: input.some((r) => r.quantity != null),
-      liveVariants: bySku.size,
-    });
+    return json({ ...result, saved: saved.ok });
   } catch (e) {
     return json({ error: (e as Error).message }, 422);
   }

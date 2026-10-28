@@ -189,7 +189,7 @@ export default async function CatalogPage({
           <>
             <Button asChild variant="ghost">
               <Link href="/catalog/reconcile">
-                <Icons.radar /> Сверка с файл
+                <Icons.edit /> За редакция
               </Link>
             </Button>
             <ImportSheetButton />
