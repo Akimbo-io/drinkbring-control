@@ -112,6 +112,12 @@ const BLOG_ALLOWED_TAGS = [
   // article extras over the product-description allowlist:
   "img", "table", "thead", "tbody", "tfoot", "tr", "td", "th",
   "hr", "figure", "figcaption", "small", "sup", "sub",
+  // Renderer parts that must survive an editor save untouched. Before these
+  // were allowed, every body save flattened the table-of-contents box, broke
+  // its jump links, dropped the Merriweather web font and the recipe icon.
+  "nav", // table-of-contents box
+  "link", // Google Fonts only, see linkIsGoogleFont
+  "svg", "path", // the recipe card's inline line-icon (no script surface)
 ];
 
 const BLOG_ALLOWED_ATTRS: Record<string, string[]> = {
@@ -125,7 +131,35 @@ const BLOG_ALLOWED_ATTRS: Record<string, string[]> = {
   span: ["class"],
   div: ["class"],
   p: ["class"],
+  // Heading anchors the table of contents jumps to (`#s-...`).
+  h1: ["id"], h2: ["id"], h3: ["id"], h4: ["id"], h5: ["id"], h6: ["id"],
+  link: ["rel", "href", "crossorigin"],
+  svg: [
+    "viewbox", "viewBox", "width", "height", "xmlns", "aria-hidden",
+    "fill", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin",
+  ],
+  path: ["d"],
 };
+
+/** Plain anchor ids only (the renderer's `s-<slug>`), so an odd id can't
+ *  clobber storefront globals. */
+const HEADING_ID_RE = /^[a-z][a-z0-9-]{0,120}$/;
+
+/** A <link> survives only as the renderer's Google Fonts preconnect/stylesheet. */
+function linkIsGoogleFont(attribs: Record<string, string>): boolean {
+  const rel = (attribs.rel ?? "").trim().toLowerCase();
+  const href = (attribs.href ?? "").trim();
+  return (
+    (rel === "preconnect" || rel === "stylesheet") &&
+    /^https:\/\/fonts\.(googleapis|gstatic)\.com(\/|$)/.test(href)
+  );
+}
+
+function keepPlainHeadingId(tagName: string, attribs: Record<string, string>) {
+  const out = { ...attribs };
+  if (out.id !== undefined && !HEADING_ID_RE.test(out.id)) delete out.id;
+  return { tagName, attribs: out };
+}
 
 const LD_JSON_RE =
   /<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
@@ -167,6 +201,11 @@ export function sanitizeBlogHtml(input: string | null | undefined): string {
     // runs in a fully sandboxed iframe anyway).
     parseStyleAttributes: false,
     nonTextTags: ["style", "script", "textarea", "option", "noscript"],
+    transformTags: {
+      h1: keepPlainHeadingId, h2: keepPlainHeadingId, h3: keepPlainHeadingId,
+      h4: keepPlainHeadingId, h5: keepPlainHeadingId, h6: keepPlainHeadingId,
+    },
+    exclusiveFilter: (frame) => frame.tag === "link" && !linkIsGoogleFont(frame.attribs),
   });
 
   // 3. Put the (now provably-inert) JSON-LD back where it was.
