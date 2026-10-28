@@ -15,8 +15,17 @@ block() {
 norm=$(printf '%s' "$cmd" | tr '\n' ' ')
 
 # Merging a pull request from the terminal (gh pr merge, or the merge API).
-printf '%s' "$norm" | grep -Eq '(^|[;&| ])gh +pr +merge' && block "сливането на pull request става само от човек в GitHub."
-printf '%s' "$norm" | grep -Eq 'gh +api .*(/merges|/pulls/[0-9]+/merge)' && block "сливането на pull request става само от човек в GitHub."
+# Allowed only when the terminal's GitHub login is listed in .claude/maintainers
+# (Anchor Media). Everyone else merges by pressing "Merge" on GitHub.
+is_maintainer() {
+  local list="${CLAUDE_PROJECT_DIR:-.}/.claude/maintainers" login
+  [ -f "$list" ] || return 1
+  login=$(gh api user --jq .login 2>/dev/null) || return 1
+  [ -n "$login" ] && grep -v '^#' "$list" | tr -d ' \r' | grep -Fxqi "$login"
+}
+if printf '%s' "$norm" | grep -Eq '(^|[;&| ])gh +pr +merge|gh +api .*(/merges|/pulls/[0-9]+/merge)'; then
+  is_maintainer || block "сливането на pull request става само от човек в GitHub."
+fi
 
 if printf '%s' "$norm" | grep -Eq '(^|[;&| ])git +push'; then
   # Force pushes rewrite history.

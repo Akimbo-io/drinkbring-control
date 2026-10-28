@@ -76,7 +76,9 @@ Short, everyday words, no jargon, no long dashes. Use this shape:
 
 A hard guard (`.claude/settings.json` + `.claude/hooks/guard-main.sh`) blocks Claude Code from
 pushing to `main`, force-pushing and running `gh pr merge`. Do not try to work around it. Going live is
-always a click by a person:
+always a click by a person. (Exception: when the terminal is logged into GitHub as a login listed in
+`.claude/maintainers`, the guard lets `gh pr merge` through, but only merge after that person has said to
+merge that specific pull request.)
 
 - If a `db/` file is part of the change: first confirm the person has run it in the Supabase SQL editor.
 - Give the person the pull request link (`gh pr view --web` or the URL from `gh pr create`) and say, in
