@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { cn } from "@/lib/cn";
@@ -176,6 +177,15 @@ function SectionHeaderRow({
           <span className="tabular-nums text-[12px] text-cream-faint">· {count}</span>
           {m.hint ? (
             <span className="text-[11px] text-cream-faint">({m.hint})</span>
+          ) : null}
+          {group === "changed" ? (
+            // The day-fresh comparison of these rows with the live shop.
+            <Link
+              href="/catalog/queue?tab=za-redakcia"
+              className="ml-auto inline-flex min-h-9 items-center gap-1 rounded-md px-1.5 text-[12px] font-medium text-brass underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass"
+            >
+              Виж в „За редакция“ <Icons.chevronRight className="size-3.5" />
+            </Link>
           ) : null}
         </div>
       </Td>

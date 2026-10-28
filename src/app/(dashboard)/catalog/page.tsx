@@ -188,7 +188,7 @@ export default async function CatalogPage({
         actions={
           <>
             <Button asChild variant="ghost">
-              <Link href="/catalog/reconcile">
+              <Link href="/catalog/queue?tab=za-redakcia">
                 <Icons.edit /> За редакция
               </Link>
             </Button>

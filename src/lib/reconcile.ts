@@ -35,7 +35,8 @@ export type ReconcileInput = {
   quantity: number | null;
 };
 
-export type ReconcileIssue = "price" | "stock" | "missing" | "dupe" | "siteOnly";
+/** `byName`: matched to the shop product by the name check (#105), not by Код. */
+export type ReconcileIssue = "price" | "stock" | "missing" | "dupe" | "siteOnly" | "byName";
 
 /**
  * How a stock difference can hurt, in the order the client asked to see them:
@@ -326,6 +327,7 @@ export function rowsToCsv(rows: ReconcileRow[]): string {
       r.issues.includes("siteOnly") ? "няма го във файла" : "",
       r.issues.includes("missing") ? "не е в магазина" : "",
       r.issues.includes("dupe") ? "дублиран код" : "",
+      r.issues.includes("byName") ? "свързан по име, не по код" : "",
     ].filter(Boolean);
     lines.push(
       [
