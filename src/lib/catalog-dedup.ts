@@ -16,6 +16,13 @@ import { getSupabaseServerClient } from "@/lib/supabase/server";
 // .mjs imported straight from TS (allowJs); same pattern as
 // src/app/api/products/search/route.ts importing brand-aliases.mjs.
 import { buildIndex, findMatches } from "@/lib/scrape/matcher.mjs";
+import {
+  RECENT_PRODUCT_SELECT,
+  isRecentProduct,
+  lastChangedLabel,
+  type ProductRecency,
+} from "@/lib/product-window";
+import { getProductWindowMonths } from "@/lib/product-window-settings";
 
 /** A product we already carry that an uploaded row likely duplicates. */
 export type DuplicateMatch = {
@@ -29,6 +36,14 @@ export type DuplicateMatch = {
   confidence: number;
   /** >=0.60 = likely the same product; below = worth a look. */
   tier: "likely" | "possible";
+  /**
+   * Set (YYYY-MM-DD of its last CloudCart change) when the matched product is
+   * OLD: not changed within the recent window and not in stock
+   * (src/lib/product-window.ts). Dedup still matches against every product, so
+   * an old bottle is never re-created as new; this only tells the operator the
+   * existing product is a stale record. Absent/null = recent or unknown.
+   */
+  oldSince?: string | null;
 };
 
 /** The fields the matcher needs from an uploaded row. */
@@ -71,33 +86,49 @@ function volumeToMl(volume: string | null | undefined): number | null {
   return n < 10 ? Math.round(n * 1000) : Math.round(n);
 }
 
-type IndexProduct = { id: number; name: string; price: number | null; url: string | null };
+type IndexProduct = {
+  id: number;
+  name: string;
+  price: number | null;
+  url: string | null;
+  /** YYYY-MM-DD last change when the product is outside the recent window. */
+  oldSince: string | null;
+};
+
+/** oldSince for a mirror row: its last-change date when it is NOT recent. */
+export function oldSinceOf(r: ProductRecency, months?: number): string | null {
+  return isRecentProduct(r, { months }) ? null : lastChangedLabel(r);
+}
 
 /** Load the whole product mirror (lean columns) for matching, paged past the
  *  PostgREST 1000-row cap. */
 async function loadProductsForMatch(): Promise<IndexProduct[]> {
   if (!process.env.NEXT_PUBLIC_SUPABASE_URL) return [];
+  const months = await getProductWindowMonths();
   const supabase = await getSupabaseServerClient();
   const out: IndexProduct[] = [];
   const PAGE = 1000;
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await supabase
       .from("products")
-      .select("id,name,price,url")
+      .select(`id,name,price,url,${RECENT_PRODUCT_SELECT}`)
       .range(from, from + PAGE - 1);
     if (error || !data || data.length === 0) break;
-    for (const r of data as Array<{
-      id: number;
-      name: string | null;
-      price: number | string | null;
-      url: string | null;
-    }>) {
+    for (const r of data as unknown as Array<
+      {
+        id: number;
+        name: string | null;
+        price: number | string | null;
+        url: string | null;
+      } & ProductRecency
+    >) {
       if (!r.name) continue;
       out.push({
         id: Number(r.id),
         name: r.name,
         price: r.price == null ? null : Number(r.price),
         url: r.url,
+        oldSince: oldSinceOf(r, months),
       });
     }
     if (data.length < PAGE) break;
@@ -153,6 +184,7 @@ export async function findCatalogDuplicates(
       url: p.url,
       confidence: m.confidence,
       tier: m.confidence >= LIKELY ? "likely" : "possible",
+      oldSince: p.oldSince,
     };
   };
 
@@ -171,6 +203,7 @@ export async function findCatalogDuplicates(
         url: p?.url ?? null,
         confidence: 1,
         tier: "likely",
+        oldSince: p?.oldSince ?? null,
       };
       return { duplicate: dup, alternatives: [] };
     }

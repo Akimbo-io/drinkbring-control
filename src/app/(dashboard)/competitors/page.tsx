@@ -23,6 +23,8 @@ import { PriceMonitor, type SuggestionRow } from "@/components/competitors/price
 import { PricePager } from "@/components/competitors/price-pager";
 import { QuarantineStrip } from "@/components/competitors/quarantine-strip";
 import { DismissedList } from "@/components/competitors/dismissed-list";
+import { getProductWindowMonths } from "@/lib/product-window-settings";
+import { productWindowNote } from "@/lib/product-window";
 
 const PAGE_SIZE = 50;
 
@@ -67,10 +69,11 @@ export default async function CompetitorsPage({
     dismissals.map((d) => dismissalKey(d.productId, d.shopId)),
   );
 
-  const [data, shops, outliers] = await Promise.all([
+  const [data, shops, outliers, windowMonths] = await Promise.all([
     getCompetitorPriceData({ limit: PAGE_SIZE, offset, stage, dismissedPairs, q }),
     getCompetitorShops(),
     getPriceOutliers(),
+    getProductWindowMonths(),
   ]);
   const {
     rows,
@@ -151,6 +154,9 @@ export default async function CompetitorsPage({
         {shopsCount.toLocaleString("bg-BG")}
       </b>{" "}
       магазина · последна проверка {formatScrapeDate(anchorDate)}
+      <span className="mt-0.5 block text-[11px] text-cream-faint">
+        {productWindowNote(windowMonths)}
+      </span>
     </>
   ) : (
     <>

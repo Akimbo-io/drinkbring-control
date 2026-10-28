@@ -18,6 +18,8 @@ import {
   volumeMlFromName,
   sizeRank,
 } from "@/lib/competitor-search";
+import { PRODUCT_DATE_SELECT, isRecentProduct } from "@/lib/product-window";
+import { getProductWindowMonths } from "@/lib/product-window-settings";
 
 export type CompetitorShop = {
   id: string;
@@ -170,6 +172,10 @@ type RawCompetitorProduct = {
   // Variant stock from the nightly sync (db/053). <= 0 = storefront shows
   // "изчерпан". NULL = unknown → fail-open, the product stays compared.
   stock_qty: number | null;
+  // CloudCart last-change dates (cloudcart_raw, db/013) for the recent-product
+  // window (src/lib/product-window.ts). NULL = unknown → fail-open, stays.
+  date_modified: string | null;
+  date_added: string | null;
   competitor_prices_latest: Array<{
     shop_id: string;
     price: number | null;
@@ -198,6 +204,7 @@ async function fetchCompetitorProducts(
       .from("products")
       .select(
         `id, name, sku, price, url, cloudcart_id, image, availability, category, stock_qty,
+         ${PRODUCT_DATE_SELECT},
          competitor_prices_latest!inner (
            shop_id, price, currency, url, match_confidence, scrape_date, in_stock,
            competitor_shops ( name, active )
@@ -228,7 +235,8 @@ const getCachedCompetitorProducts = unstable_cache(
     );
   },
   // v4: + category, stock_qty, competitor_shops.active in the row shape (db/053).
-  ["competitor-products-raw-v4"],
+  // v5: + date_modified / date_added for the recent-product window.
+  ["competitor-products-raw-v5"],
   { tags: [COMPETITOR_PRICES_TAG], revalidate: 60 * 60 * 24 },
 );
 
@@ -559,6 +567,8 @@ export async function getPriceOutliers(): Promise<PriceOutlier[]> {
   const [wrongMatch, discountMap] = sb
     ? await Promise.all([getWrongMatchKeys(sb), fetchDiscountMap(sb)])
     : [new Set<string>(), new Map<number, number>()];
+  // Recent-product window (owner setting, Настройки → Ботове).
+  const windowMonths = await getProductWindowMonths();
 
   const out: PriceOutlier[] = [];
   for (const p of products) {
@@ -569,6 +579,9 @@ export async function getPriceOutliers(): Promise<PriceOutlier[]> {
     // Storefront "изчерпан" (variant stock 0) and wine leave the review strip
     // for the same reason they leave the comparison (db/053 rules).
     if (p.stock_qty != null && p.stock_qty <= 0) continue;
+    // Old, untouched product (not changed in the window, not in stock): the
+    // bots don't process it (src/lib/product-window.ts).
+    if (!isRecentProduct(p, { months: windowMonths })) continue;
     if (isExcludedWineCategory(p.category)) continue;
     // Judge the outlier ratio on the effective (discounted) price too.
     const our = effectivePrice(p.price, discountMap.get(p.id)).price;
@@ -716,6 +729,8 @@ export async function getCompetitorPriceData(
         fetchPriorityRanks(sb),
       ])
     : [new Set<string>(), new Map<number, number>(), new Map<number, number>()];
+  // Recent-product window (owner setting, Настройки → Ботове).
+  const windowMonths = await getProductWindowMonths();
 
   // Freshness anchor: the newest scrape date present in the whole set
   // (so a missed cron day doesn't silently shift the comparison window).
@@ -746,6 +761,10 @@ export async function getCompetitorPriceData(
     // side leaves the comparison). NULL = unknown → fail-open, stays counted.
     // This is also how discontinued-forever bottles clean themselves up.
     if (p.stock_qty != null && p.stock_qty <= 0) continue;
+    // Recent-product window (client rule 2026-10-28): a product not changed in
+    // the last 24 months and not in stock gets no comparison and no price
+    // suggestion. Stock > 0 always stays (isRecentProduct).
+    if (!isRecentProduct(p, { months: windowMonths })) continue;
     // Wine is out of the comparison; champagne and sparklings stay (Frina).
     if (isExcludedWineCategory(p.category)) continue;
     const comps = p.competitor_prices_latest

@@ -19,6 +19,8 @@ import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getCompetitorPriceData } from "@/lib/competitors";
 import { getSetting } from "@/lib/app-settings";
+import { PRODUCT_DATE_SELECT, isRecentProduct, type ProductRecency } from "@/lib/product-window";
+import { getProductWindowMonths } from "@/lib/product-window-settings";
 import {
   buildCalendar,
   OFFER_SPIRITS,
@@ -467,19 +469,24 @@ export async function generateContentPlan(month: string): Promise<GeneratePlanRe
   if (!sb) return { ok: false, planId: null, month, slots: 0, productsConsidered: 0, error: "SUPABASE_SERVICE_ROLE_KEY not configured" };
   const cal = buildCalendar(month);
   const monthEnd = shiftMonth(month, 1); // exclusive
+  // Recent-product window (client rule 2026-10-28): the plan only picks
+  // products changed in the window or in stock (src/lib/product-window.ts).
+  const windowMonths = await getProductWindowMonths();
+  const recent = (r: Record<string, unknown>) =>
+    isRecentProduct(r as ProductRecency, { months: windowMonths });
 
   // Week 1: the newest products in the shop (CloudCart ids grow with creation),
   // in stock, with a photo, added before the month ends.
   const { data: newRows, error: newErr } = await sb
     .from("products")
-    .select("id, name, url, category, price, discount_price, stock_qty, image, description, approved_text, cloudcart_id, date_added:cloudcart_raw->>date_added")
+    .select("id, name, url, category, price, discount_price, stock_qty, image, description, approved_text, cloudcart_id, date_added:cloudcart_raw->>date_added, date_modified:cloudcart_raw->>date_modified")
     .eq("availability", "InStock")
     .not("cloudcart_id", "is", null)
     .order("cloudcart_id", { ascending: false })
     .limit(40);
   if (newErr) return { ok: false, planId: null, month, slots: 0, productsConsidered: 0, error: newErr.message };
   const newProducts: PlanProduct[] = ((newRows ?? []) as Array<Record<string, unknown>>)
-    .filter((r) => r.image && (!r.date_added || String(r.date_added).slice(0, 10) < monthEnd) && (r.stock_qty == null || Number(r.stock_qty) > 0))
+    .filter((r) => r.image && (!r.date_added || String(r.date_added).slice(0, 10) < monthEnd) && (r.stock_qty == null || Number(r.stock_qty) > 0) && recent(r))
     .slice(0, NEW_PRODUCTS_PER_MONTH)
     .map((r) => ({ ...toPlanProduct(r), excerpt: descriptionExcerpt((r.approved_text as string) || (r.description as string)), date_added: (r.date_added as string) ?? null }));
   const newIds = new Set(newProducts.map((p) => p.id));
@@ -487,13 +494,14 @@ export async function generateContentPlan(month: string): Promise<GeneratePlanRe
   // Catalog for gifts, cocktail and video: in stock, most stock first.
   const { data: prodRows, error: prodErr } = await sb
     .from("products")
-    .select("id, name, url, category, price, discount_price, stock_qty, image, availability")
+    .select(`id, name, url, category, price, discount_price, stock_qty, image, availability, ${PRODUCT_DATE_SELECT}`)
     .eq("availability", "InStock")
     .not("price", "is", null)
     .order("stock_qty", { ascending: false, nullsFirst: false })
     .limit(400);
   if (prodErr) return { ok: false, planId: null, month, slots: 0, productsConsidered: 0, error: prodErr.message };
-  const catalog: PlanProduct[] = ((prodRows ?? []) as Array<Record<string, unknown>>)
+  const catalog: PlanProduct[] = ((prodRows ?? []) as unknown as Array<Record<string, unknown>>)
+    .filter(recent)
     .map(toPlanProduct)
     .filter((p) => p.name && !newIds.has(p.id) && (p.stock_qty == null || p.stock_qty > 0))
     .slice(0, 200);

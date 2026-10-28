@@ -22,12 +22,19 @@
  *   --storefront        in dry-run, also read current tags from the public product page
  *                       (always on for --apply when the API doesn't expose tags)
  *   --out <dir>         where to save the preview (default .out/product-tags)
+ *   --all               also process OLD products (outside the recent-product window)
+ *   --months <n>        window length (12-36; default PRODUCT_WINDOW_MONTHS env, else 24.
+ *                       The dashboard's own setting lives in Настройки → Ботове)
  *   --apply             write merged tags to CloudCart
  *   --verify <n>        with --apply: read back the first n writes and ABORT if the
  *                       tags didn't stick (default 3). The API tag field is not in
  *                       CloudCart's public docs, so the first writes prove it.
  *
  * Safety:
+ *   - Recent products only (client rule 2026-10-28): by default a product is
+ *     skipped unless it was changed in CloudCart within the window or has stock
+ *     (src/lib/product-window.ts). One read-only variants sweep supplies stock.
+ *     Pass --all to include old products.
  *   - Existing (manual) tags are never removed: we send existing + new, merged.
  *   - A product whose current tags can't be read (API doesn't expose them AND the
  *     storefront page is unreadable, e.g. hidden/draft) is SKIPPED, not written.
@@ -45,11 +52,13 @@ import {
   readTagsFromResource,
   fetchStorefrontTags,
   getExistingProductTags,
+  getVariantIndexBySku,
   patchProductTags,
   type CcProductAttrs,
   type CcResource,
 } from "../src/lib/cloudcart";
 import { generateProductTags, mergeTags } from "../src/lib/product-tags";
+import { clampWindowMonths, isRecentProduct, productWindowMonths } from "../src/lib/product-window";
 
 // --- args --------------------------------------------------------------------
 const argv = process.argv.slice(2);
@@ -64,6 +73,8 @@ const LIMIT = Number(opt("--limit") ?? "0") || Infinity;
 const STOREFRONT = flag("--storefront") || APPLY;
 const OUT = path.resolve(opt("--out") ?? ".out/product-tags");
 const VERIFY = Math.max(0, Number(opt("--verify") ?? "3") || 0);
+const ALL = flag("--all");
+const MONTHS = clampWindowMonths(opt("--months")) ?? productWindowMonths();
 
 if (APPLY && FROM_FILE) {
   console.error("--apply only works against the live API (it needs real CloudCart product ids). Drop --from-file.");
@@ -109,13 +120,47 @@ async function* fromFile(file: string): AsyncGenerator<Item> {
   }
 }
 
+/** product id → summed variant stock (read-only sweep), for the recent window.
+ *  On failure returns null: the window then judges on the dates alone. */
+async function loadStockByProduct(): Promise<Map<number, number> | null> {
+  try {
+    const { bySku } = await getVariantIndexBySku();
+    const out = new Map<number, number>();
+    for (const v of bySku.values()) {
+      if (v.productId == null) continue;
+      out.set(v.productId, (out.get(v.productId) ?? 0) + (v.quantity ?? 0));
+    }
+    return out;
+  } catch (e) {
+    console.error(`stock read failed (${(e as Error).message}); judging recency on dates only`);
+    return null;
+  }
+}
+
+let skippedOld = 0;
+
 async function* fromApi(): AsyncGenerator<Item> {
+  const stock = ALL ? null : await loadStockByProduct();
   for (let page = 1; page <= 100; page++) {
     const res = await listProducts({ page, pageSize: 100 });
     const ix = indexIncluded(res.included);
     for (const p of res.data as CcResource<CcProductAttrs>[]) {
       const a = p.attributes;
       if (a.deleted_at) continue;
+      if (
+        !ALL &&
+        !isRecentProduct(
+          {
+            date_modified: a.date_modified,
+            date_added: a.date_added,
+            stock_qty: stock?.get(Number(p.id)) ?? null,
+          },
+          { months: MONTHS },
+        )
+      ) {
+        skippedOld++;
+        continue;
+      }
       const catId = p.relationships?.category?.data?.id ?? null;
       const venId = p.relationships?.vendor?.data?.id ?? null;
       const apiTags = readTagsFromResource(p);
@@ -157,7 +202,10 @@ const out: Row[] = [];
 let verified = 0;
 let n = 0;
 
-console.log(`${APPLY ? "APPLY (live writes)" : "DRY RUN (no writes)"} · source: ${FROM_FILE ?? "CloudCart API"}`);
+console.log(
+  `${APPLY ? "APPLY (live writes)" : "DRY RUN (no writes)"} · source: ${FROM_FILE ?? "CloudCart API"}` +
+    (FROM_FILE ? "" : ALL ? " · ALL products (--all)" : ` · recent products only (${MONTHS} months or in stock)`),
+);
 
 const source = FROM_FILE ? fromFile(FROM_FILE) : fromApi();
 for await (const it of source) {
@@ -224,6 +272,9 @@ for await (const it of source) {
 }
 
 // --- report ------------------------------------------------------------------
+if (skippedOld > 0) {
+  console.log(`skipped ${skippedOld} old products (outside the ${MONTHS}-month window, no stock); --all includes them`);
+}
 const csvCell = (s: string) => `"${s.replace(/"/g, '""')}"`;
 const csv = [
   ["id", "name", "category", "brand", "existing_source", "existing", "added", "final", "status"].join(","),
