@@ -318,6 +318,9 @@ export type LiveProductName = {
   price: number | null;
   /** Storefront link built from the url handle. */
   url: string | null;
+  /** CloudCart last-change dates, for the recent-product window label. */
+  date_modified?: string | null;
+  date_added?: string | null;
 };
 
 /**
@@ -342,6 +345,8 @@ export async function listProductNames(): Promise<LiveProductName[]> {
         name: a.name,
         price: a.price_from != null ? a.price_from / 100 : null,
         url: a.url_handle ? `${shop}/product/${a.url_handle}` : null,
+        date_modified: a.date_modified ?? null,
+        date_added: a.date_added ?? null,
       });
     }
     const last = data.meta?.page?.["last-page"] ?? 1;

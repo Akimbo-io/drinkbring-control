@@ -32,6 +32,8 @@ import {
   type ShortlistProduct,
 } from "@/lib/blog-standard";
 import { cleanBlogDoc, polishBlogHtml } from "@/lib/blog-text";
+import { RECENT_PRODUCT_SELECT, isRecentProduct, type ProductRecency } from "@/lib/product-window";
+import { getProductWindowMonths } from "@/lib/product-window-settings";
 
 const MODEL = "claude-sonnet-4-6";
 const ANTHROPIC_VERSION = "2023-06-01";
@@ -139,7 +141,7 @@ export async function shortlist(typeGroups: string[]): Promise<ShortlistProduct[
   const patterns = typeGroups.flatMap((g) => TYPE_GROUPS[g] ?? []);
   let q = sb
     .from("products")
-    .select("id, name, category, price, image, url")
+    .select(`id, name, category, price, image, url, ${RECENT_PRODUCT_SELECT}`)
     .not("image", "is", null)
     .gt("price", 0)
     .eq("availability", "InStock");
@@ -148,10 +150,13 @@ export async function shortlist(typeGroups: string[]): Promise<ShortlistProduct[
   }
   const { data, error } = await q.order("price", { ascending: true }).limit(2000);
   if (error) throw new Error(`shortlist query failed: ${error.message}`);
+  const months = await getProductWindowMonths();
 
-  type Row = { id: number; name: string | null; category: string | null; price: number; image: string | null; url: string | null };
-  const pool: ShortlistProduct[] = ((data ?? []) as Row[])
-    .filter((r) => r.name && r.url)
+  type Row = { id: number; name: string | null; category: string | null; price: number; image: string | null; url: string | null } & ProductRecency;
+  const pool: ShortlistProduct[] = ((data ?? []) as unknown as Row[])
+    // Recent-product window (client rule 2026-10-28): only products changed in
+    // the window or in stock are picked for articles (src/lib/product-window.ts).
+    .filter((r) => r.name && r.url && isRecentProduct(r, { months }))
     .map((r) => ({
       id: r.id,
       name: r.name as string,

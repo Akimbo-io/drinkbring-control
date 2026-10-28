@@ -16,6 +16,7 @@ import { stockNotice } from "@/lib/catalog-stock";
 import { resolveCategoryId, applyCategoryNamePrefix } from "@/lib/category-map";
 import type { CcCategory } from "@/lib/cloudcart";
 import type { DuplicateMatch } from "@/lib/catalog-dedup";
+import { oldProductLabel } from "@/lib/product-window";
 import { CategorySelect } from "@/components/catalog/category-select";
 import { ProductThumb } from "@/components/ui/product-thumb";
 import { CheckBox } from "@/components/catalog/check-box";
@@ -1828,6 +1829,7 @@ function RowSignals({ row }: { row: ReviewRow }) {
             title={
               dup
                 ? `${dedup === "duplicate" ? "В магазина" : "Прилича на"}: ${dup.name}` +
+                  (dup.oldSince ? ` · ${oldProductLabel(dup.oldSince)}` : "") +
                   (dup.reasons?.length ? `\n${dup.reasons.join(", ")}` : "")
                 : undefined
             }
@@ -2998,6 +3000,14 @@ function DuplicateCallout({
           {pct != null && dup?.by !== "code" ? (
             <span className="mono-num rounded-full bg-surface-2 px-2 py-px text-[10.5px] font-medium text-cream-faint">
               {pct}% съвпадение на думите
+            </span>
+          ) : null}
+          {dup?.oldSince ? (
+            <span
+              className="rounded-full bg-surface-2 px-2 py-px text-[10.5px] font-medium text-cream-faint"
+              title={`Последна промяна в магазина: ${dup.oldSince}. Ботовете не обработват този продукт, но той съществува, затова не го създавай наново.`}
+            >
+              {oldProductLabel(dup.oldSince)}
             </span>
           ) : null}
         </div>

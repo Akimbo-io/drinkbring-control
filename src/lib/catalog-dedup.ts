@@ -25,6 +25,13 @@ import {
   type DedupVerdict,
   type NameDuplicate,
 } from "@/lib/catalog-dedup-rules";
+import {
+  RECENT_PRODUCT_SELECT,
+  isRecentProduct,
+  lastChangedLabel,
+  type ProductRecency,
+} from "@/lib/product-window";
+import { getProductWindowMonths } from "@/lib/product-window-settings";
 
 /** A product we already carry that an uploaded row likely duplicates. */
 export type DuplicateMatch = {
@@ -47,6 +54,14 @@ export type DuplicateMatch = {
   by?: "code" | "name";
   /** Why a name match is only "possible" (Bulgarian, for the reviewer). */
   reasons?: string[];
+  /**
+   * Set (YYYY-MM-DD of its last CloudCart change) when the matched product is
+   * OLD: not changed within the recent window and not in stock
+   * (src/lib/product-window.ts). Dedup still matches against every product, so
+   * an old bottle is never re-created as new; this only tells the operator the
+   * existing product is a stale record. Absent/null = recent or unknown.
+   */
+  oldSince?: string | null;
 };
 
 /** The fields the matcher needs from an uploaded row. */
@@ -63,12 +78,22 @@ export type DedupInput = {
  *  run without a second fetch. Readonly + minimal so getVariantIndexBySku's
  *  richer LiveVariant map assigns straight in (covariance). */
 export type VariantIndex = {
-  bySku: ReadonlyMap<string, { productId: number | null }>;
+  bySku: ReadonlyMap<string, { productId: number | null; quantity?: number | null }>;
   dupeSkus: ReadonlySet<string>;
 };
 
-/** A catalog product as the matcher needs it (CloudCart id + name). */
-export type CatalogEntry = CatalogProduct & { price?: number | null; url?: string | null };
+/** A catalog product as the matcher needs it (CloudCart id + name). The
+ *  ProductRecency fields (dates, stock) feed the "стар продукт" label; all
+ *  optional, unknown = recent. */
+export type CatalogEntry = CatalogProduct & {
+  price?: number | null;
+  url?: string | null;
+} & ProductRecency;
+
+/** oldSince for a catalog entry: its last-change date when it is NOT recent. */
+export function oldSinceOf(r: ProductRecency, months?: number): string | null {
+  return isRecentProduct(r, { months }) ? null : lastChangedLabel(r);
+}
 
 /** Load the product mirror (lean columns), paged past the PostgREST 1000-row
  *  cap. Keyed by `cloudcart_id`: the mirror's own `id` is an internal number,
@@ -81,15 +106,17 @@ async function loadMirrorProducts(): Promise<CatalogEntry[]> {
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await supabase
       .from("products")
-      .select("cloudcart_id,name,price,url")
+      .select(`cloudcart_id,name,price,url,${RECENT_PRODUCT_SELECT}`)
       .range(from, from + PAGE - 1);
     if (error || !data || data.length === 0) break;
-    for (const r of data as Array<{
-      cloudcart_id: number | null;
-      name: string | null;
-      price: number | string | null;
-      url: string | null;
-    }>) {
+    for (const r of data as unknown as Array<
+      {
+        cloudcart_id: number | null;
+        name: string | null;
+        price: number | string | null;
+        url: string | null;
+      } & ProductRecency
+    >) {
       if (!r.name || r.cloudcart_id == null) continue;
       out.push({
         id: Number(r.cloudcart_id),
@@ -97,6 +124,9 @@ async function loadMirrorProducts(): Promise<CatalogEntry[]> {
         price: r.price == null ? null : Number(r.price),
         // Parked urls ("moved:<id>", db/048) are not links.
         url: r.url && /^https?:/.test(r.url) ? r.url : null,
+        date_modified: r.date_modified ?? null,
+        date_added: r.date_added ?? null,
+        stock_qty: r.stock_qty ?? null,
       });
     }
     if (data.length < PAGE) break;
@@ -104,7 +134,11 @@ async function loadMirrorProducts(): Promise<CatalogEntry[]> {
   return out;
 }
 
-const toMatch = (d: NameDuplicate, p: CatalogEntry | undefined): DuplicateMatch => ({
+const toMatch = (
+  d: NameDuplicate,
+  p: CatalogEntry | undefined,
+  oldSince: string | null,
+): DuplicateMatch => ({
   productId: d.productId,
   name: d.name,
   price: p?.price ?? null,
@@ -114,6 +148,7 @@ const toMatch = (d: NameDuplicate, p: CatalogEntry | undefined): DuplicateMatch 
   verdict: d.verdict,
   by: "name",
   reasons: d.reasons,
+  oldSince,
 });
 
 /**
@@ -150,6 +185,27 @@ export async function findCatalogDuplicates(
   const index = products.length > 0 ? buildNameIndex(products) : null;
   const byId = new Map(products.map((p) => [p.id, p]));
 
+  // Recent-product window: a match to an OLD product (not changed in the window,
+  // no stock) is still a duplicate, just labelled „стар продукт“. Stock comes
+  // from the entry, else from the live variant index (summed per product).
+  let months: number | undefined;
+  try {
+    months = await getProductWindowMonths();
+  } catch {
+    months = undefined; // env/default window
+  }
+  const liveStock = new Map<number, number>();
+  for (const v of variantIndex?.bySku.values() ?? []) {
+    if (v.productId == null || v.quantity == null) continue;
+    liveStock.set(v.productId, (liveStock.get(v.productId) ?? 0) + v.quantity);
+  }
+  const oldSinceFor = (productId: number | null | undefined): string | null => {
+    if (productId == null) return null;
+    const p = byId.get(productId);
+    if (!p) return null; // unknown product = unknown date = recent
+    return oldSinceOf({ ...p, stock_qty: p.stock_qty ?? liveStock.get(productId) ?? null }, months);
+  };
+
   // Products some row of THIS sheet already matched by exact Код. A second row
   // that only name-matches one of them is a sheet-internal repeat (old + new
   // code, or a different ABV), so it can't be a confident "same".
@@ -175,6 +231,7 @@ export async function findCatalogDuplicates(
         tier: "likely",
         verdict: "same",
         by: "code",
+        oldSince: oldSinceFor(productId),
       };
       return { duplicate: dup, alternatives: [] };
     }
@@ -186,7 +243,7 @@ export async function findCatalogDuplicates(
     } catch {
       return { duplicate: null, alternatives: [] };
     }
-    const mapped = found.map((d) => toMatch(d, byId.get(d.productId)));
+    const mapped = found.map((d) => toMatch(d, byId.get(d.productId), oldSinceFor(d.productId)));
     return { duplicate: mapped[0] ?? null, alternatives: mapped.slice(1, 3) };
   });
 }

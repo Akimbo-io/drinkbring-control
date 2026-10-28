@@ -35,6 +35,13 @@ import * as avanti from "@/lib/scrape/avanti.mjs";
 import { buildIndex, findMatches } from "@/lib/scrape/matcher.mjs";
 import { collectDiscounts } from "@/lib/scrape/drinkbring-discounts.mjs";
 import { getWrongMatchKeys, dismissalKey, MEDI_TREDI_SHOP_ID } from "@/lib/competitors";
+import {
+  RECENT_PRODUCT_SELECT,
+  keepRecentMatch,
+  recentProductIds,
+  type ProductRecency,
+} from "@/lib/product-window";
+import { getProductWindowMonths } from "@/lib/product-window-settings";
 
 type Adapter = {
   id: string;
@@ -206,7 +213,7 @@ async function stageScrape(): Promise<CronStageResult> {
   };
 }
 
-type SbProduct = { id: number; name: string };
+type SbProduct = { id: number; name: string } & ProductRecency;
 type SbRaw = {
   id: number;
   shop_id: string;
@@ -247,7 +254,7 @@ async function loadAllProducts(): Promise<SbProduct[]> {
   for (;;) {
     const { data, error } = await sb
       .from("products")
-      .select("id, name")
+      .select(`id, name, ${RECENT_PRODUCT_SELECT}`)
       .order("id", { ascending: true })
       .range(from, from + size - 1);
     if (error) throw new Error(`load products: ${error.message}`);
@@ -312,9 +319,17 @@ async function stageMatch(): Promise<CronStageResult> {
   const t0 = Date.now();
   let matched = 0;
   let written = 0;
+  let skippedOld = 0;
   let error: string | undefined;
   try {
+    // The matcher index is built over the FULL catalog on purpose: if old
+    // products were left out, a competitor listing of an old bottle could
+    // fuzzy-match a DIFFERENT (recent) product instead. We match against all,
+    // then only record prices for products inside the recent window
+    // (src/lib/product-window.ts: changed in the window, default 24 months and
+    // owner-set in Настройки → Ботове, or in stock).
     const products = await loadAllProducts();
+    const recentIds = recentProductIds(products, { months: await getProductWindowMonths() });
     const raw = await loadRawForMatch();
     const index = buildIndex(products);
 
@@ -353,9 +368,15 @@ async function stageMatch(): Promise<CronStageResult> {
             );
       if (candidates.length === 0) continue;
       // Take the best candidate that isn't a rejected wrong match for this shop.
-      const top = candidates.find(
+      const best = candidates.find(
         (c) => !wrongMatch.has(dismissalKey(c.productId, r.shop_id)),
       );
+      // Old, untouched, sold-out product: matched correctly, but the bots
+      // don't process it (no price snapshot, no suggestion), and the offer is
+      // NOT re-routed to another product (keepRecentMatch).
+      const kept = keepRecentMatch(best, recentIds);
+      if (kept.skippedOld) skippedOld += 1;
+      const top = kept.match;
       if (!top) continue;
       matched += 1;
       const priceEur = rawPriceEur(r);
@@ -412,7 +433,7 @@ async function stageMatch(): Promise<CronStageResult> {
     stage: "match",
     ok: !error,
     durationMs: Date.now() - t0,
-    details: { matched, written },
+    details: { matched, written, skippedOld },
     error,
   };
 }

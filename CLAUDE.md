@@ -188,6 +188,12 @@ Changing *when* a job runs = SQL in Supabase (`cron.alter_job`), not a code chan
   `CATALOG_AI_PROVIDER` (`kie` default, `openai` = gpt-image-2 first) picks the provider for the other AI slides;
   keep `kie` until the OpenAI account has credit again.
 - **Long-running scripts** get killed; use resumable chunks (see `docs/catalog-product-pipeline.md`).
+- **Bots only process recent products** (client rule, 28 Oct 2026): `isRecentProduct()` in `src/lib/product-window.ts`
+  = changed in CloudCart within N months (default 24, owner sets 12-36 in `Настройки → Ботове`, stored in
+  `app_settings.product_window`, read by `getProductWindowMonths()`) OR stock > 0; unknown date = recent. Used by the
+  competitor match + `/competitors`, AI description gap-fill, blog shortlist, social plan, tag backfill. The catalog
+  sync stays FULL, and catalog dedup still matches ALL products (old matches are only labelled). Reuse it for any new
+  bot that loops over products.
 
 ## 11. Docs and skills
 
