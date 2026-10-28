@@ -32,7 +32,7 @@ import { findProductSourceImageDetailed } from "@/lib/image-search";
 import { competitorPhotoCandidates, supabaseCompetitorPhotoDb } from "@/lib/competitor-photos";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { composeStudioNoKey } from "@/lib/studio-nokey";
-import { generateBrandSlide } from "@/lib/brand-logo";
+import { generateBrandSlide, type BrandSlideSource } from "@/lib/brand-logo";
 import { catalogAiProvider } from "@/lib/catalog-ai-provider";
 import { sanitizePngForCanvas } from "@/lib/png-sanitize";
 import { drawBadge } from "@/lib/badge";
@@ -923,6 +923,12 @@ export type CatalogImagesResult = {
   /** Slides that actually cost kie.ai money (scene always; clean when it fell
    *  back from the free code studio). The route meters exactly these. */
   paidSlides: SlideLabel[];
+  /** Where the Марка slide came from (only when it was generated). "typed" =
+   *  the name-in-a-font fallback card; the review panel then asks the team to
+   *  upload the real logo. */
+  brandSource?: BrandSlideSource;
+  /** The brand label the Марка slide was keyed on (e.g. "Johnnie Walker"). */
+  brandLabel?: string;
   error?: string;
 };
 
@@ -971,7 +977,7 @@ function isOwnStorageUrl(url: string): boolean {
 
 /** Stable per-product object-key base. When the product isn't in CloudCart yet
  *  (productId null), key off the SKU/slug so a re-click overwrites the same files. */
-function catalogKeyBase(
+export function catalogKeyBase(
   product: { name: string; sku?: string | null },
   productId?: number | null,
 ): string {
@@ -1044,6 +1050,8 @@ export async function generateProductImages(
 
   // Slides that actually spent kie.ai money (a successful generateImage call).
   const paid = new Set<SlideLabel>();
+  let brandSource: BrandSlideSource | undefined;
+  let brandLabel: string | undefined;
 
   // The lifestyle scene is the one slide where the model (not our code) places
   // the glass, so its badge is allowed to dodge the busier bottom corner. The
@@ -1125,6 +1133,8 @@ export async function generateProductImages(
     const b = await generateBrandSlide(name, `${keyBase}-brand`, refImageUrl);
     if ("url" in b) {
       if (b.paid) paid.add("brand"); // gpt-image-2 brand-mark extraction billed one render
+      brandSource = b.source;
+      brandLabel = b.brand;
       return { label: "brand", url: b.url };
     }
     return { label: "brand", error: b.error };
@@ -1179,6 +1189,8 @@ export async function generateProductImages(
     sourceImage: externalRef,
     refUsed: refImageUrl,
     paidSlides: [...paid],
+    ...(brandSource ? { brandSource } : {}),
+    ...(brandLabel ? { brandLabel } : {}),
     // Surface the real per-slide reasons (e.g. kie "Image fetch failed") so the
     // operator can act, instead of a blind generic message.
     error:

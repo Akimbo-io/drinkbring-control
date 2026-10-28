@@ -479,6 +479,8 @@ export function ReviewSheet({
         imageError: undefined,
         imageSlots: {},
         imageUrls: undefined,
+        brandSlideSource: undefined,
+        brandSlideLabel: undefined,
       });
 
       type GenResp = {
@@ -487,6 +489,8 @@ export function ReviewSheet({
         warnings?: string[];
         sourceImage?: string;
         refUsed?: string;
+        brandSource?: ReviewRow["brandSlideSource"];
+        brandLabel?: string;
         error?: string;
         /** Async scene fields (mode "scene-submit" / "scene-poll"). */
         taskId?: string;
@@ -514,7 +518,10 @@ export function ReviewSheet({
           ...(manualRef ? { sourceRef: manualRef } : {}),
         });
         patchSlots(id, a.slides ?? {});
-        patchRow(id, { imageSource: a.sourceImage });
+        patchRow(id, {
+          imageSource: a.sourceImage,
+          ...(a.slides?.brand ? { brandSlideSource: a.brandSource, brandSlideLabel: a.brandLabel } : {}),
+        });
 
         // Scene — async kie.ai render (submit, then poll every ~5s, 8 min ceiling)
         // against the SAME source A found, so the bottle stays consistent. No
@@ -585,6 +592,8 @@ export function ReviewSheet({
           slides?: Partial<Record<SlotKey, string>>;
           sourceImage?: string;
           warnings?: string[];
+          brandSource?: ReviewRow["brandSlideSource"];
+          brandLabel?: string;
           error?: string;
         };
         if (!res.ok || !data.ok || !data.slides?.[slide]) {
@@ -595,6 +604,9 @@ export function ReviewSheet({
           imageStatus: "ready",
           imageError: data.warnings?.length ? data.warnings.join(" · ") : undefined,
           ...(data.sourceImage ? { imageSource: data.sourceImage } : {}),
+          ...(slide === "brand"
+            ? { brandSlideSource: data.brandSource, brandSlideLabel: data.brandLabel }
+            : {}),
         });
       } catch (e) {
         // Surface on the row (the panel clears its own per-slot spinner). Flip to
@@ -643,6 +655,48 @@ export function ReviewSheet({
       }
     },
     [getRow, patchRow],
+  );
+
+  /* --- upload the brand's real logo (once per brand), redraw this row's Марка --- */
+  // The server stores the logo under the brand (brand-logos/<slug>.png), where
+  // every later brand slide of that brand finds it, and returns this product's
+  // recomposed Марка slide so the operator sees it straight away.
+  const uploadBrandLogo = React.useCallback(
+    async (id: string, file: File): Promise<void> => {
+      const row = getRow(id);
+      if (!row) throw new Error("Няма такъв ред.");
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("name", row.name);
+      if (row.sku) fd.append("sku", row.sku);
+      if (row.productId != null) fd.append("productId", String(row.productId));
+      try {
+        const res = await fetch("/api/catalog/upload-brand-logo", { method: "POST", body: fd });
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          brand?: string;
+          slideUrl?: string;
+          error?: string;
+        };
+        if (!res.ok || !data.ok || !data.slideUrl) throw new Error(data.error || `HTTP ${res.status}`);
+        patchSlots(id, { brand: data.slideUrl });
+        patchRow(id, {
+          brandSlideSource: "uploaded",
+          brandSlideLabel: data.brand,
+          ...(row.imageStatus === "generating" ? {} : { imageStatus: "ready" as const, imageError: undefined }),
+        });
+      } catch (e) {
+        // Same surfacing as uploadSource: keep a "ready" panel, show the warning.
+        patchRow(
+          id,
+          row.imageStatus === "ready"
+            ? { imageError: (e as Error).message }
+            : { imageStatus: "error", imageError: (e as Error).message },
+        );
+        throw e;
+      }
+    },
+    [getRow, patchRow, patchSlots],
   );
 
   /* --- confirm (create product + variant) --- */
@@ -1184,6 +1238,7 @@ export function ReviewSheet({
             onGenerateImages={(src?: string) => startImages(openRow.id, src)}
             onGenerateSlide={(slide, src) => startSlide(openRow.id, slide, src)}
             onUploadSource={(file) => uploadSource(openRow.id, file)}
+            onUploadBrandLogo={(file) => uploadBrandLogo(openRow.id, file)}
             onChange={(v) => editDescription(openRow.id, v)}
             onSubheadingChange={(v) => editSubheading(openRow.id, v)}
             onConfirm={() => requestCreate(openRow.id)}
@@ -1764,6 +1819,7 @@ function ProductPanel({
   onGenerateImages,
   onGenerateSlide,
   onUploadSource,
+  onUploadBrandLogo,
   onChange,
   onSubheadingChange,
   onConfirm,
@@ -1788,6 +1844,8 @@ function ProductPanel({
   /** Upload the operator's own source photo; returns the stored URL after it is
    *  persisted as the row's source. */
   onUploadSource: (file: File) => Promise<string>;
+  /** Upload the brand's real logo (stored once per brand) and redraw Марка. */
+  onUploadBrandLogo: (file: File) => Promise<void>;
   onChange: (v: string) => void;
   onSubheadingChange: (v: string) => void;
   onConfirm: () => void;
@@ -2108,6 +2166,7 @@ function ProductPanel({
               onGenerate={onGenerateImages}
               onGenerateSlide={onGenerateSlide}
               onUploadSource={onUploadSource}
+              onUploadBrandLogo={onUploadBrandLogo}
               onPatch={onPatch}
             />
           </div>
@@ -2634,12 +2693,14 @@ function ImagePanel({
   onGenerate,
   onGenerateSlide,
   onUploadSource,
+  onUploadBrandLogo,
   onPatch,
 }: {
   row: ReviewRow;
   onGenerate: (manualSource?: string) => void;
   onGenerateSlide: (slide: SlotKey, manualSource?: string) => Promise<void>;
   onUploadSource: (file: File) => Promise<string>;
+  onUploadBrandLogo: (file: File) => Promise<void>;
   onPatch: (patch: Partial<ReviewRow>) => void;
 }) {
   const status = row.imageStatus ?? "idle";
@@ -2655,6 +2716,7 @@ function ImagePanel({
   const [asIs, setAsIs] = React.useState(false);
   const [uploading, setUploading] = React.useState(false);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
+  const logoInputRef = React.useRef<HTMLInputElement>(null);
   // Which image the operator is writing a problem note about (null = editor
   // closed). Clicking a photo's flag opens its note field below the grid.
   const [flagSlot, setFlagSlot] = React.useState<SlotKey | null>(null);
@@ -2730,6 +2792,24 @@ function ImagePanel({
       setUploading(false);
     }
   };
+
+  // Upload the brand's real logo. Only the Марка tile spins (busySlot); the
+  // studio and scene slides are untouched.
+  const onPickLogo = async (file: File | undefined) => {
+    if (!file || uploading || busySlot || generating) return;
+    setUploading(true);
+    setBusySlot("brand");
+    try {
+      await onUploadBrandLogo(file);
+    } catch {
+      // Surfaced on the row (imageError) by onUploadBrandLogo.
+    } finally {
+      setBusySlot(null);
+      setUploading(false);
+    }
+  };
+  // The Марка slide is only the brand name typed in a font: ask for the real logo.
+  const brandIsTyped = Boolean(slots.brand) && row.brandSlideSource === "typed";
 
   return (
     <section className="md:sticky md:top-0">
@@ -2846,6 +2926,53 @@ function ImagePanel({
             </div>
           );
         })}
+      </div>
+
+      {/* Истинското лого на марката: качва се веднъж и се ползва за всички
+          продукти от тази марка (brand-logos/<марка>.png). Жълто, когато
+          слайдът „Марка" е само името, написано с шрифт. */}
+      <div
+        className={cn(
+          "mt-3 space-y-2 rounded-lg border p-2.5",
+          brandIsTyped
+            ? "border-warning/40 bg-warning/5"
+            : "border-dashed border-line-strong bg-surface-2/20",
+        )}
+      >
+        <input
+          ref={logoInputRef}
+          type="file"
+          accept="image/png,image/svg+xml,image/jpeg,image/webp,.svg"
+          className="hidden"
+          onChange={(e) => {
+            onPickLogo(e.target.files?.[0]);
+            e.target.value = "";
+          }}
+        />
+        {brandIsTyped ? (
+          <p className="flex items-start gap-1.5 text-[11px] leading-snug text-warning">
+            <Icons.alert className="mt-px size-3.5 shrink-0" />
+            Не намерихме истинското лого, качи го веднъж и ще се ползва за всички продукти от тази марка.
+          </p>
+        ) : null}
+        <button
+          type="button"
+          disabled={uploading || busySlot != null || generating}
+          onClick={() => logoInputRef.current?.click()}
+          className="inline-flex min-h-9 w-full items-center justify-center gap-1.5 rounded-md border border-line-strong bg-surface-2/60 px-2 py-1.5 text-[11px] font-medium uppercase tracking-[0.08em] text-cream-muted transition-colors hover:border-brass hover:text-brass focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass disabled:opacity-50 sm:min-h-0"
+        >
+          {uploading && busySlot === "brand" ? (
+            <Icons.loader className="size-3.5 animate-spin" />
+          ) : (
+            <Icons.stamp className="size-3.5" />
+          )}
+          Качи лого на марката
+        </button>
+        <p className="text-[10.5px] leading-snug text-cream-faint">
+          {row.brandSlideSource === "uploaded" && row.brandSlideLabel
+            ? `Ползва се каченото лого на „${row.brandSlideLabel}“ за всички продукти от марката.`
+            : "PNG, SVG, JPG или WebP, най-добре тъмно лого на прозрачен или бял фон."}
+        </p>
       </div>
 
       {/* Качи своя снимка, прегенерира студийната снимка и сцената от нея.
