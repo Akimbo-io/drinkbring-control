@@ -54,6 +54,9 @@ const fold = (s: string) => s.toLocaleLowerCase("bg-BG").replace(/\s+/g, " ").tr
  * remembered on the server, so a reload shows it again. Read-only: nothing here
  * changes the shop.
  */
+/* Kept for the Microinvest-file upload (POST /api/catalog/reconcile). The
+ * screen itself now lives in „За одобрение → За редакция“
+ * (za-redakcia-panel.tsx), which reuses ReportRow and StatTile from here. */
 export function ReconcilePanel({ initial }: { initial: StoredStockDiff | null }) {
   const [state, setState] = React.useState<State>(
     initial ? { phase: "done", data: initial } : { phase: "idle" },
@@ -383,7 +386,7 @@ function ReportView({ data, onNewFile }: { data: Resp; onNewFile: () => void }) 
   );
 }
 
-function ReportRow({ row, shopOrigin }: { row: ReconcileRow; shopOrigin: string | null }) {
+export function ReportRow({ row, shopOrigin }: { row: ReconcileRow; shopOrigin: string | null }) {
   const priced = row.issues.includes("price");
   const missing = row.issues.includes("missing");
   const risk = row.stockRisk;
@@ -411,6 +414,7 @@ function ReportRow({ row, shopOrigin }: { row: ReconcileRow; shopOrigin: string 
           {row.issues.includes("siteOnly") ? <Badge tone="neutral">Няма го във файла</Badge> : null}
           {missing ? <Badge tone="neutral">Не е в магазина</Badge> : null}
           {row.issues.includes("dupe") ? <Badge tone="info">Дублиран код</Badge> : null}
+          {row.issues.includes("byName") ? <Badge tone="neutral">Свързан по име</Badge> : null}
         </span>
         {/* phone: the numeric columns are hidden, so the numbers ride along here */}
         <span className="mt-1 block text-[12px] tabular-nums text-cream-muted md:hidden">
@@ -480,7 +484,7 @@ function ReportRow({ row, shopOrigin }: { row: ReconcileRow; shopOrigin: string 
   );
 }
 
-function StatTile({
+export function StatTile({
   tone,
   icon,
   value,

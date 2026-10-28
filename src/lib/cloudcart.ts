@@ -404,6 +404,89 @@ export async function getVariantIndexBySku(): Promise<{
   return { bySku, dupeSkus };
 }
 
+/** A live product's name and CloudCart dates, for the „За редакция“ window rule. */
+export type LiveProductMeta = {
+  name: string;
+  dateAdded: string | null;
+  dateModified: string | null;
+};
+
+/** Everything the „За редакция“ list needs from the live shop in one pass. */
+export type LiveCatalogSnapshot = {
+  /** Variants by SKU (first seen wins; reused codes go to `dupeSkus`). */
+  bySku: Map<string, LiveVariant>;
+  dupeSkus: Set<string>;
+  /** The first variant of each product (also SKU-less ones), for rows matched
+   *  to a shop product by name rather than by Код. */
+  byProductId: Map<number, LiveVariant>;
+  /** How many variants each product has (a multi-variant product can't be
+   *  compared by name safely). */
+  variantCount: Map<number, number>;
+  /** Non-deleted products: name + dates. */
+  products: Map<number, LiveProductMeta>;
+};
+
+/**
+ * One read-only pass over every live variant (~31 pages) and every product
+ * (~31 pages) through the rate-limited fetcher. About a minute at 100 req/min.
+ * GET only; touches nothing.
+ */
+export async function getLiveCatalogSnapshot(): Promise<LiveCatalogSnapshot> {
+  const e = env();
+  const bySku = new Map<string, LiveVariant>();
+  const dupeSkus = new Set<string>();
+  const byProductId = new Map<number, LiveVariant>();
+  const variantCount = new Map<number, number>();
+  for (let page = 1; page <= 80; page++) {
+    const data = await fetchJSON<CcListResponse<CcVariantAttrs>>(
+      `${e.base}/variants?page%5Bsize%5D=100&page%5Bnumber%5D=${page}`,
+      e.key,
+    );
+    for (const v of data.data) {
+      const sku = (v.attributes?.sku ?? "").toString().trim();
+      const productId = v.attributes?.item_id != null ? Number(v.attributes.item_id) : null;
+      const lv: LiveVariant = {
+        sku,
+        priceCents: v.attributes?.price ?? null,
+        quantity: v.attributes?.quantity ?? null,
+        productId,
+      };
+      if (productId != null) {
+        variantCount.set(productId, (variantCount.get(productId) ?? 0) + 1);
+        if (!byProductId.has(productId)) byProductId.set(productId, lv);
+      }
+      if (!sku) continue;
+      if (bySku.has(sku)) {
+        dupeSkus.add(sku);
+        continue;
+      }
+      bySku.set(sku, lv);
+    }
+    const last = data.meta?.page?.["last-page"] ?? 1;
+    if (page >= last || data.data.length === 0) break;
+  }
+
+  const products = new Map<number, LiveProductMeta>();
+  for (let page = 1; page <= 80; page++) {
+    const data = await fetchJSON<CcListResponse<CcProductAttrs>>(
+      `${e.base}/products?page%5Bsize%5D=100&page%5Bnumber%5D=${page}`,
+      e.key,
+    );
+    for (const p of data.data) {
+      const a = p.attributes;
+      if (!a || a.deleted_at) continue;
+      products.set(Number(p.id), {
+        name: a.name ?? "",
+        dateAdded: a.date_added || null,
+        dateModified: a.date_modified || null,
+      });
+    }
+    const last = data.meta?.page?.["last-page"] ?? 1;
+    if (page >= last || data.data.length === 0) break;
+  }
+  return { bySku, dupeSkus, byProductId, variantCount, products };
+}
+
 /** One variant found by its exact SKU, with the parent product id. */
 export type VariantBySku = {
   variantId: string;
