@@ -1,0 +1,4 @@
+# GitHub logins allowed to merge pull requests from a Claude Code session
+# (checked by .claude/hooks/guard-main.sh). One login per line.
+# Pushing to main and force pushes stay blocked for everyone.
+XYconst

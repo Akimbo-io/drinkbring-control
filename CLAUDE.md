@@ -27,6 +27,8 @@ The team guide (in Bulgarian) is `docs/START-TUK.md`. Product intent and design 
    Follow the `safe-release` skill: build + tests on the branch, explain the change in plain Bulgarian,
    open a pull request, and let the person merge it on GitHub. A hard guard (`.claude/settings.json` and
    `.claude/hooks/guard-main.sh`) blocks pushing to `main`, force pushes and `gh pr merge`; never work around it.
+   Only GitHub logins listed in `.claude/maintainers` (Anchor Media) may run `gh pr merge` from a session, and
+   only after the person says to merge that specific pull request. Never edit that list on the user's behalf.
 2. **Database changes = a new numbered SQL file in `db/`**, never an edit to an old one. The next free
    number is one above the highest file in `db/` (as of Oct 2026 that is `059_...`; note `036` is used twice).
    You cannot apply it: tell the user clearly, in Bulgarian, that **someone must paste the file into the
