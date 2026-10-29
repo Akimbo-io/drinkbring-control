@@ -17,6 +17,7 @@
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getAuditLog } from "@/lib/audit-log";
+import { getRequestActor } from "@/lib/request-actor";
 import type { AuditEntry, AuditMode } from "@/lib/audit-log";
 
 /** A logged action. Free-form, but these are the ones we emit today. */
@@ -125,6 +126,37 @@ function isMissingMigration(err: { code?: string; message?: string } | null): bo
  * action that triggered it. No-ops cleanly before db/033 is applied.
  */
 export async function logActivity(args: LogActivityArgs): Promise<void> {
+  // Claude connector (src/lib/request-actor.ts): there is no session for the
+  // activity_log() RPC to read auth.uid() from, so it would record "Система".
+  // Write the row directly with the service role instead, stamped with the
+  // member behind the personal link and tagged via: "claude" for the Дневник.
+  const actor = getRequestActor();
+  if (actor) {
+    try {
+      const admin = getSupabaseAdminClient();
+      if (!admin) return;
+      const { error } = await admin.from("activity_events").insert({
+        actor_user_id: actor.userId,
+        action: args.action,
+        entity_type: args.entityType ?? null,
+        entity_id: args.entityId != null ? String(args.entityId) : null,
+        entity_label: args.entityLabel ?? null,
+        url: args.url ?? null,
+        summary: args.summary ?? null,
+        before_text: args.before ?? null,
+        after_text: args.after ?? null,
+        mode: args.mode ?? null,
+        status: args.status ?? null,
+        metadata: { ...(args.metadata ?? {}), via: actor.via, mcp_token_id: actor.tokenId },
+      } as never);
+      if (error && !isMissingMigration(error)) {
+        console.error(`activity_events insert (${args.action}, via claude) failed:`, error.message);
+      }
+    } catch (e) {
+      console.error(`activity_events insert (${args.action}, via claude) threw:`, (e as Error).message);
+    }
+    return;
+  }
   try {
     const sb = await client();
     if (!sb) return;

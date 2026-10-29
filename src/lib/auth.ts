@@ -10,7 +10,9 @@
  * shared secret instead and do not use these helpers.
  */
 import { NextResponse } from "next/server";
+import type { User } from "@supabase/supabase-js";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { actorAsUser, getRequestActor } from "@/lib/request-actor";
 
 /**
  * The authenticated Supabase user, or null (also null if auth isn't configured).
@@ -22,7 +24,11 @@ import { getSupabaseServerClient } from "@/lib/supabase/server";
  * Fail OPEN on a query error (a DB blip must not lock everyone out) but CLOSED
  * on an explicit active=false.
  */
-export async function getAuthUser() {
+export async function getAuthUser(): Promise<User | null> {
+  // Claude connector: the member behind the personal link, already checked
+  // active by the MCP route on this very request (src/lib/request-actor.ts).
+  const actor = getRequestActor();
+  if (actor) return actorAsUser(actor) as unknown as User;
   try {
     const sb = await getSupabaseServerClient();
     const {
@@ -56,6 +62,10 @@ export type Profile = {
  * table doesn't exist yet, so owner-gated routes simply deny until migrated.
  */
 export async function getCurrentProfile(): Promise<Profile | null> {
+  const actor = getRequestActor();
+  if (actor) {
+    return { userId: actor.userId, displayName: actor.displayName, role: actor.role, active: true };
+  }
   try {
     const sb = await getSupabaseServerClient();
     const {

@@ -57,6 +57,22 @@ export async function getBlogPosts(limit = 50): Promise<BlogPostRow[]> {
   }
 }
 
+/** One post by id (any status), or null. Same columns as the list. */
+export async function getBlogPost(id: number): Promise<BlogPostRow | null> {
+  try {
+    const sb = await getSupabaseServerClient();
+    const { data, error } = await sb
+      .from("blog_posts")
+      .select(LIST_COLUMNS)
+      .eq("id", id)
+      .maybeSingle();
+    if (error || !data) return null;
+    return data as BlogPostRow;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Just the publish timestamps of every live post (ascending) — the raw signal
  * for the live cadence panel (График) on /blog. One tiny column, so we pull the

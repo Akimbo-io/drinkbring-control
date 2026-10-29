@@ -21,6 +21,8 @@ import { LiveModeCard } from "@/components/settings/live-mode-card";
 import { isLiveMode, isAutonomousBlogEnabled } from "@/lib/app-settings";
 import { ProductWindowCard } from "@/components/settings/product-window-card";
 import { getProductWindowMonths } from "@/lib/product-window-settings";
+import { ClaudeConnectorCard } from "@/components/settings/claude-connector-card";
+import { listMcpTokens } from "@/lib/mcp/token-store";
 
 const statusMeta: Record<
   IntegrationStatus,
@@ -95,6 +97,11 @@ export default async function SettingsPage() {
     getProductWindowMonths(),
   ]);
   const isOwner = profile?.role === "owner" && profile.active;
+  // Claude links are owner-managed; workers never receive the list.
+  const mcpTokens = isOwner ? await listMcpTokens().catch(() => []) : [];
+  const connectorMembers = members
+    .filter((m) => m.active)
+    .map((m) => ({ userId: m.userId, name: m.displayName ?? m.email ?? "без име", email: m.email }));
 
   // ── Real health roll-up from the live integration checks ─────────────────
   const checks = integrations.map((i) => {
@@ -285,6 +292,13 @@ export default async function SettingsPage() {
           )}
         </CardContent>
       </Card>
+
+      {/* ── Връзка с Claude ──────────────────────────────────────────────── */}
+      <ClaudeConnectorCard
+        canManage={!!isOwner}
+        members={connectorMembers}
+        initialTokens={mcpTokens}
+      />
     </div>
   );
 }

@@ -11,6 +11,7 @@ const PUBLIC_ENDPOINTS = [
   "/api/cron/blog-autonomous",  // Supabase pg_cron → X-Cron-Secret
   "/api/cron/blog-cover-heal",  // Supabase pg_cron → X-Cron-Secret
   "/api/cron/sync-discounts",   // Supabase pg_cron → X-Cron-Secret
+  "/api/mcp",                   // Claude connector → personal secret link (src/lib/mcp/tokens.ts)
 ];
 
 function isPublicEndpoint(pathname: string): boolean {

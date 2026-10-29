@@ -22,6 +22,9 @@ const nextConfig: NextConfig = {
     // tracer can't see that runtime read, so include it or the badge silently
     // drops from generated product slides on Vercel.
     "/api/catalog/**": ["./public/brand/**"],
+    // The Claude connector (/api/mcp) runs the same catalog-image and blog
+    // routes in-process, so it needs the same runtime font + badge files.
+    "/api/mcp/**": ["./src/assets/fonts/**", "./public/brand/**"],
   },
   // The Content Studio video pipeline (Python + ffmpeg under tools/content-studio,
   // ~276MB of assets) is local-only — it can't run on Vercel serverless. Keep it

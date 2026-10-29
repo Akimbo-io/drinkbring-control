@@ -22,6 +22,7 @@ import { NextResponse } from "next/server";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { formatEur } from "./pricing";
+import { getRequestActor } from "@/lib/request-actor";
 
 /** db/036 not applied yet, or RPC/table missing from the schema cache. */
 function isMissingMigration(err: { code?: string; message?: string } | null): boolean {
@@ -69,6 +70,15 @@ export async function recordUsage(
 ): Promise<void> {
   const credits = Math.round(args.credits);
   if (!Number.isFinite(credits) || credits <= 0) return;
+  // Claude connector (src/lib/request-actor.ts): no session, so charge through
+  // the service role with the member behind the personal link as the actor, the
+  // path the RPC already has for deferred jobs (p_actor_user_id). Same price,
+  // same balance; only the attribution source differs.
+  const actor = getRequestActor();
+  if (actor) {
+    opts = { ...opts, system: true, actorUserId: opts.actorUserId ?? actor.userId };
+    args = { ...args, metadata: { ...(args.metadata ?? {}), via: actor.via } };
+  }
   try {
     const sb = opts.system ? getSupabaseAdminClient() : await serverClient();
     if (!sb) return;

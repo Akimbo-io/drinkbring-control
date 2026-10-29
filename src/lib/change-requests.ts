@@ -13,6 +13,7 @@
  */
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { getRequestActor } from "@/lib/request-actor";
 import { anchorEmails, canTransition, isAnchorEmail, KIND_LABEL, STATUS_LABEL, type ChangeRequest, type NewRequestInput, type RequestComment, type RequestStatus } from "@/lib/change-requests-shared";
 
 export * from "@/lib/change-requests-shared";
@@ -23,6 +24,16 @@ export type Requester = { userId: string; email: string | null; name: string | n
 
 /** The logged-in member as a requester, with the Anchor flag. Null when not logged in. */
 export async function getRequester(): Promise<Requester | null> {
+  // Claude connector: the member behind the personal link (src/lib/request-actor.ts).
+  const actor = getRequestActor();
+  if (actor) {
+    return {
+      userId: actor.userId,
+      email: actor.email,
+      name: actor.displayName ?? actor.email,
+      isAnchor: isAnchorEmail(actor.email),
+    };
+  }
   try {
     const sb = await getSupabaseServerClient();
     const { data: { user } } = await sb.auth.getUser();
