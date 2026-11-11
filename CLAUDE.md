@@ -36,7 +36,7 @@ The team guide (in Bulgarian) is `docs/START-TUK.md`. Product intent and design 
    Write migrations idempotent (`if not exists`, `on conflict do nothing`, `drop policy if exists`), like the existing ones.
    Changing table structure, RLS policies or auth = needs a developer to review.
 3. **Never write to CloudCart (the live shop) in tests, scripts or experiments.** The live-write functions
-   are in `src/lib/cloudcart.ts`: `patchVariantPrice`, `patchProductDescription`, `patchProductTags`,
+   are in `src/lib/cloudcart.ts`: `patchVariantPrice`, `patchVariantQuantity`, `patchProductDescription`, `patchProductTags`,
    `setProductVendor`, `linkRelatedProducts`, `createProduct`, `createVariant`, `attachProductImages`,
    `createBlogPost`, `updateBlogPost`, `deleteBlogPost`. Do not call them outside the existing approved
    UI flows, and do not run scripts with `--apply` (e.g. `scripts/backfill-product-tags.mts`) without an

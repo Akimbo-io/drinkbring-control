@@ -8,8 +8,13 @@ import {
   createQuantityFor,
   isQuantityKnown,
   stockNotice,
+  updateQuantityFor,
 } from "../src/lib/catalog-stock";
-import { buildProductCreateAttrs, DEFAULT_PRODUCT_TRACKING } from "../src/lib/cloudcart";
+import {
+  buildProductCreateAttrs,
+  DEFAULT_PRODUCT_TRACKING,
+  patchVariantQuantity,
+} from "../src/lib/cloudcart";
 
 test("tracking defaults to yes when nothing is said", () => {
   assert.equal(stockTrackingFor({}), "yes");
@@ -76,4 +81,46 @@ test("route wiring: default review row creates a tracked product", () => {
   });
   assert.equal(attrs.tracking, "yes");
   assert.equal(createQuantityFor(body), 0);
+});
+
+// --- Update in place: the sheet count must reach an EXISTING product ---------
+// Iva, Sep-Oct 2026: the dashboard said "обновен" while the shop kept the old
+// count (Au Vodka, code 22262, stayed at 0). The update path wrote price and
+// text only.
+
+test("update: a sheet count that differs from the shop is written", () => {
+  assert.equal(updateQuantityFor(5, 0), 5); // the Au Vodka case
+  assert.equal(updateQuantityFor(2, 7), 2);
+});
+
+test("update: sold out in the warehouse reaches the shop too", () => {
+  assert.equal(updateQuantityFor(0, 4), 0);
+});
+
+test("update: nothing is written when the shop already shows that count", () => {
+  assert.equal(updateQuantityFor(5, 5), null);
+  assert.equal(updateQuantityFor(0, 0), null);
+});
+
+test("update: a blank quantity cell never zeroes an existing product", () => {
+  assert.equal(updateQuantityFor(null, 3), null);
+  assert.equal(updateQuantityFor(undefined, 3), null);
+  assert.equal(updateQuantityFor(Number.NaN, 3), null);
+});
+
+test("update: the count is clamped to a non-negative whole number", () => {
+  assert.equal(updateQuantityFor(2.6, 0), 3);
+  assert.equal(updateQuantityFor(-4, 2), 0);
+  assert.equal(updateQuantityFor(-4, 0), null);
+});
+
+test("update: an unknown shop count still gets the sheet count", () => {
+  assert.equal(updateQuantityFor(3, null), 3);
+  assert.equal(updateQuantityFor(0, null), 0);
+});
+
+test("patchVariantQuantity refuses a bad count before any request is made", async () => {
+  await assert.rejects(patchVariantQuantity(1, -1), /invalid stock quantity/);
+  await assert.rejects(patchVariantQuantity(1, 2.5), /invalid stock quantity/);
+  await assert.rejects(patchVariantQuantity(1, Number.NaN), /invalid stock quantity/);
 });

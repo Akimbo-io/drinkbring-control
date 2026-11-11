@@ -528,8 +528,8 @@ export async function findVariantsBySku(sku: string): Promise<VariantBySku[]> {
 
 /**
  * PATCH one variant's price (in stotinki). Only ever called from the price
- * approval modal — same posture as patchProductDescription: never bulk,
- * one variant per call.
+ * approval modal and the update-in-place path — same posture as
+ * patchProductDescription: never bulk, one variant per call.
  */
 export async function patchVariantPrice(
   variantId: string | number,
@@ -538,6 +538,32 @@ export async function patchVariantPrice(
   if (!Number.isInteger(priceCents) || priceCents <= 0) {
     throw new Error(`invalid price in stotinki: ${priceCents}`);
   }
+  return patchVariant(variantId, { price: priceCents });
+}
+
+/**
+ * PATCH one variant's stock count. Only called from the update-in-place path
+ * (a reviewed sheet row whose Код is already in the shop), one variant per
+ * call, never bulk. Without it a row whose only change was „Количество" came
+ * back „обновен" while the shop kept the old number (Iva, Sep-Oct 2026:
+ * Au Vodka stayed at 0). Whether the storefront SHOWS the count is the
+ * product's `tracking` flag, not this.
+ * `PATCH /variants/{id}` with `quantity` answered 200 when probed 2026-09-26.
+ */
+export async function patchVariantQuantity(
+  variantId: string | number,
+  quantity: number,
+): Promise<{ status: number; body: unknown }> {
+  if (!Number.isInteger(quantity) || quantity < 0) {
+    throw new Error(`invalid stock quantity: ${quantity}`);
+  }
+  return patchVariant(variantId, { quantity });
+}
+
+async function patchVariant(
+  variantId: string | number,
+  attributes: Record<string, number>,
+): Promise<{ status: number; body: unknown }> {
   const e = env();
   for (let attempt = 1; attempt <= 3; attempt++) {
     await awaitSlot();
@@ -548,7 +574,7 @@ export async function patchVariantPrice(
         data: {
           type: "variants",
           id: String(variantId),
-          attributes: { price: priceCents },
+          attributes,
         },
       }),
     });
