@@ -865,7 +865,7 @@ export function ReviewSheet({
       }
       // Already in the shop (matched by Код)? Update it in place instead of
       // creating a duplicate. The server matches the code fresh, refuses an
-      // ambiguous (reused) code, and patches price + reviewed text only —
+      // ambiguous (reused) code, and patches price + stock + reviewed text only —
       // photos and links on the existing product are left alone.
       const isUpdate = row.live != null;
       try {
