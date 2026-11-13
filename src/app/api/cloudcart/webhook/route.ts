@@ -19,6 +19,9 @@
  *        product.created/.updated → refetch + upsert; product.deleted →
  *        Discontinued; others → log only (Phase 3 writes dedicated tables).
  *   5. Mark processed.
+ *   6. Answer 200 once the event is saved, even if processing failed (see
+ *      src/lib/cloudcart-webhook-ack.ts: a 500 makes CloudCart disable the
+ *      webhook after 5 retries).
  *
  * Idempotent: same event delivered twice is safe (same upsert).
  *
@@ -34,6 +37,7 @@ import {
   toProductRow,
 } from "@/lib/cloudcart";
 import { getSupabaseSystemClient } from "@/lib/supabase/system";
+import { webhookAckStatus } from "@/lib/cloudcart-webhook-ack";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -223,9 +227,13 @@ export async function POST(req: Request) {
   }
 
   if (dispatchError) {
+    // Saved with its error = acknowledged (200): CloudCart disables a webhook
+    // after 5 failed retries, and the nightly sync reconciles what this one
+    // missed. Only an event we could not even save asks for a retry (500).
+    console.error("cloudcart webhook: processing failed", { logId, event, ccId, dispatchError });
     return NextResponse.json(
       { ok: false, error: dispatchError, logId, deferred },
-      { status: 500 },
+      { status: webhookAckStatus({ logged: logId != null, dispatchError }) },
     );
   }
   return NextResponse.json({ ok: true, logId, deferred });
