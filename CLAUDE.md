@@ -187,6 +187,13 @@ Changing *when* a job runs = SQL in Supabase (`cron.alter_job`), not a code chan
   `src/lib/scene-poll.ts`, route modes `scene-submit`/`scene-poll`), so a busy kie queue can't time out a request.
   `CATALOG_AI_PROVIDER` (`kie` default, `openai` = gpt-image-2 first) picks the provider for the other AI slides;
   keep `kie` until the OpenAI account has credit again.
+- **All AI images default to kie.ai** (since 28 Oct 2026): `src/lib/image-ai-provider.ts`, `imageAiProvider(area)`.
+  `IMAGE_AI_PROVIDER` switches every area; `CATALOG_AI_PROVIDER` / `BLOG_AI_PROVIDER` / `SOCIAL_AI_PROVIDER` override
+  one area. `openai` = gpt-image-2 first, kie fallback if OpenAI fails fast. kie renders can take >4 min, so blog
+  hero + cover and social posts are async like the catalog scene: route mode `submit` returns a job, mode `poll`
+  finishes it (`src/lib/blog-image-client.ts`, post-composer). The `blog-cover-heal` cron carries the job between
+  runs in `cron_runs.summary.healed` and backs off a failing draft (1 h cooldown, max 3 failed tries per 24 h,
+  `src/lib/cover-heal-backoff.ts`). Image errors reach the UI in Bulgarian via `imageErrorBg()` (`src/lib/image-error.ts`).
 - **Long-running scripts** get killed; use resumable chunks (see `docs/catalog-product-pipeline.md`).
 - **Bots only process recent products** (client rule, 28 Oct 2026): `isRecentProduct()` in `src/lib/product-window.ts`
   = changed in CloudCart within N months (default 24, owner sets 12-36 in `Настройки → Ботове`, stored in

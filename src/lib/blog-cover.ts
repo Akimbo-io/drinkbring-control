@@ -1,7 +1,8 @@
 /**
  * Blog cover compositing.
  *
- * The AI model (gpt-image-2) now generates a CLEAN photographic plate, no text,
+ * The AI model (kie.ai by default, gpt-image-2 when switched) generates a CLEAN
+ * photographic plate, no text,
  * no logo. We composite the rest ourselves so we keep full typographic control:
  *   - the article title in Cormorant Garamond (bundled font, Cyrillic-capable)
  *   - a short gold rule above the title (brand brass)

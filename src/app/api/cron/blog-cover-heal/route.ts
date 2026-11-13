@@ -10,18 +10,27 @@
  * for the next Tue/Fri drafting run. No-op (and free) when every AI draft
  * already has a cover.
  *
+ * Images render on kie.ai by default (BLOG_AI_PROVIDER / IMAGE_AI_PROVIDER, see
+ * src/lib/image-ai-provider.ts), ASYNC across runs: one run submits the hero +
+ * cover and logs the job (summary.healed.pending/job), the next runs poll it
+ * and store the images when kie is done. No run ever waits for a render, so
+ * none can hang. A draft whose images failed is put in backoff (1h cooldown,
+ * max 3 failed tries per 24h; a job older than 45 min counts as failed,
+ * src/lib/cover-heal-backoff.ts) so a persistent failure can't burn a paid
+ * render every 15 minutes.
+ *
  * Auth: X-Cron-Secret header, constant-time vs env.CRON_SECRET.
  * Writes one row to cron_runs (summary.stage = "blog_cover_heal").
  */
 import { NextResponse } from "next/server";
 import { timingSafeEqual } from "node:crypto";
-import { healOldestCoverlessDraft } from "@/lib/blog-autodraft";
+import { healOldestCoverlessDraftDetailed } from "@/lib/blog-autodraft";
 import { getSupabaseSystemClient } from "@/lib/supabase/system";
 import { recordUsage } from "@/lib/credits";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 300; // full budget for JUST the two images (no article race)
+export const maxDuration = 300; // submit/poll only; the store step downloads + composites two images
 
 function safeSecretEq(a: string | null, b: string | undefined): boolean {
   if (!a || !b) return false;
@@ -45,7 +54,7 @@ export async function POST(req: Request) {
   }
 
   const startedAt = new Date().toISOString();
-  const healed = await healOldestCoverlessDraft();
+  const { healed, waiting } = await healOldestCoverlessDraftDetailed();
   const finishedAt = new Date().toISOString();
   const durationMs = Date.now() - new Date(startedAt).getTime();
 
@@ -53,7 +62,12 @@ export async function POST(req: Request) {
     stage: "blog_cover_heal",
     ok: healed ? healed.ok : true,
     healed: healed ?? undefined,
-    skipped: healed ? undefined : "няма чернови без корица",
+    skipped: healed
+      ? undefined
+      : waiting > 0
+        ? `${waiting} чернови без корица чакат нов опит след неуспех (пауза 1 ч, до 3 опита на ден)`
+        : "няма чернови без корица",
+    waiting: waiting || undefined,
   };
 
   // Meter the real image spend as SYSTEM spend, same posture as the drafting

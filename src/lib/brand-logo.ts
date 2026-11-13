@@ -18,6 +18,7 @@ import fs from "node:fs";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { findLogoImage } from "@/lib/image-search";
 import { generateImageFromRef } from "@/lib/social-image";
+import { catalogAiProvider } from "@/lib/catalog-ai-provider";
 import { askVisionYesNo, visionCheckConfigured } from "@/lib/vision-check";
 import { sanitizePngForCanvas } from "@/lib/png-sanitize";
 import { BRAND_LOGO_DIR, pickUploadedLogoFile } from "@/lib/brand-logo-key";
@@ -809,8 +810,13 @@ export async function generateBrandSlide(
     }
   }
 
-  // 2. Lift the real brand mark off the product's own label.
-  if (refImageUrl && label) {
+  // 2. Lift the real brand mark off the product's own label. gpt-image-2 only,
+  //    and only when the catalog is switched to OpenAI (CATALOG_AI_PROVIDER /
+  //    IMAGE_AI_PROVIDER = "openai"). On the kie default this tier is skipped:
+  //    the OpenAI account has no credit (every call answered 429 and fell through
+  //    to tier 3 anyway), and a synchronous kie render here would slow the "fast"
+  //    clean + brand call of the review screen by minutes.
+  if (refImageUrl && label && catalogAiProvider() === "openai") {
     const g = await generateImageFromRef(brandMarkPrompt(label), storageKeyBase, refImageUrl);
     if ("url" in g) return { url: g.url, paid: true, source: "label", brand: label };
   }

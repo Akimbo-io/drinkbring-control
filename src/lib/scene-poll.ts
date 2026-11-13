@@ -5,6 +5,11 @@
  * Each request is short, so a slow kie.ai render never holds one request open.
  *
  * Pure (fetching, sleeping and the clock are injected) so it is unit-testable.
+ *
+ * Also drives the blog hero + cover and the social post renders (same kie.ai
+ * submit/poll shape): those pass their own `ceilingMessage`, and a poll may hand
+ * back a replacement `taskId` (e.g. the blog re-submits text-only when kie can't
+ * fetch the reference photos), which the driver then keeps polling.
  */
 
 export const SCENE_POLL_INTERVAL_MS = 5_000;
@@ -16,7 +21,7 @@ export const SCENE_POLL_MAX_NETWORK_ERRORS = 4;
 export const SCENE_CEILING_MESSAGE = "Сцената не стана за 8 минути, kie.ai е натоварен. Пробвай пак.";
 
 export type SceneSubmitResult = { taskId: string; refUsed?: string; sourceImage?: string };
-export type ScenePollResult = { status: "pending" } | { status: "ready"; url: string };
+export type ScenePollResult = { status: "pending"; taskId?: string } | { status: "ready"; url: string };
 
 export type SceneDriverDeps = {
   /** POST mode "scene-submit". Throws on failure (HTTP error / ok:false). */
@@ -28,6 +33,8 @@ export type SceneDriverDeps = {
   now?: () => number;
   intervalMs?: number;
   ceilingMs?: number;
+  /** Message thrown when the ceiling passes (default: the catalog scene's). */
+  ceilingMessage?: string;
 };
 
 /** A definitive failure reported by the server (kie failed, rehost failed, ...). */
@@ -43,19 +50,20 @@ export async function runAsyncScene(deps: SceneDriverDeps): Promise<SceneDriverR
 
   const started = now();
   const sub = await deps.submit();
+  let taskId = sub.taskId;
   let networkErrors = 0;
   let first = true;
   for (;;) {
     // The glossy path returns a `ready:<url>` sentinel, so poll at once the first
     // time; afterwards wait between polls.
     if (!first) {
-      if (now() - started >= ceiling) throw new Error(SCENE_CEILING_MESSAGE);
+      if (now() - started >= ceiling) throw new Error(deps.ceilingMessage ?? SCENE_CEILING_MESSAGE);
       await sleep(interval);
     }
     first = false;
     let r: ScenePollResult;
     try {
-      r = await deps.poll(sub.taskId);
+      r = await deps.poll(taskId);
       networkErrors = 0;
     } catch (e) {
       if (e instanceof ScenePollFailure) throw e;
@@ -64,5 +72,6 @@ export async function runAsyncScene(deps: SceneDriverDeps): Promise<SceneDriverR
       continue;
     }
     if (r.status === "ready") return { url: r.url, refUsed: sub.refUsed, sourceImage: sub.sourceImage };
+    if (r.taskId) taskId = r.taskId;
   }
 }
