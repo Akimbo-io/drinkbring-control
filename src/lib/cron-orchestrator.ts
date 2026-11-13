@@ -18,6 +18,8 @@
  * Designed to fit Vercel Hobby's 300s function cap. If a stage exceeds its
  * own internal budget the caller still gets back a partial summary; nothing
  * is lost because writes are idempotent and the next day's run reconverges.
+ * The scrape's wall is set from the time LEFT in the run (cron-budget.ts), so
+ * a slow sync shortens the scrape instead of pushing the match past the kill.
  */
 import { runCloudcartSync } from "@/lib/cloudcart-sync";
 import { getSupabaseSystemClient } from "@/lib/supabase/system";
@@ -42,6 +44,7 @@ import {
   type ProductRecency,
 } from "@/lib/product-window";
 import { getProductWindowMonths } from "@/lib/product-window-settings";
+import { SCRAPE_BUDGET_MS, scrapeDeadline } from "@/lib/cron-budget";
 
 type Adapter = {
   id: string;
@@ -184,16 +187,15 @@ async function scrapeOne(
 }
 
 /**
- * Scrape budget within one serverless invocation. The whole nightly run must
- * fit Vercel Hobby's 300s kill: sync (~30s) runs before, match (~35s) after,
- * so the parallel scrape gets a hard 200s wall. Shops still running at the
+ * Scrape budget within one serverless invocation. The parallel scrape gets a
+ * hard wall: 200s on its own (the on-demand refresh), or less in the nightly
+ * run when the catalog sync before it ran long (see cron-budget.ts) so the
+ * match after it always fits Vercel's 300s kill. Shops still running at the
  * wall are cut mid-list (kept partial), never left to blow the whole run.
  */
-const SCRAPE_BUDGET_MS = 200_000;
-
-async function stageScrape(): Promise<CronStageResult> {
+async function stageScrape(stopAt?: number): Promise<CronStageResult> {
   const t0 = Date.now();
-  const deadlineAt = t0 + SCRAPE_BUDGET_MS;
+  const deadlineAt = stopAt ?? t0 + SCRAPE_BUDGET_MS;
   const results = await Promise.all(ADAPTERS.map((a) => scrapeOne(a, 2000, deadlineAt)));
   const totals = results.reduce(
     (acc, r) => {
@@ -208,7 +210,13 @@ async function stageScrape(): Promise<CronStageResult> {
     stage: "scrape",
     ok: totals.errors.length === 0,
     durationMs: Date.now() - t0,
-    details: { byShop: results, totals: { scraped: totals.scraped, upserted: totals.upserted } },
+    details: {
+      byShop: results,
+      totals: { scraped: totals.scraped, upserted: totals.upserted },
+      // How long the shops were given. Under 200s = the catalog sync ran long
+      // and the scrape was shortened to keep the match inside the run.
+      budgetMs: Math.max(0, deadlineAt - t0),
+    },
     error: totals.errors.length ? totals.errors.join(" | ") : undefined,
   };
 }
@@ -466,7 +474,9 @@ export async function runDailyCron(
   }
 
   stages.push(await stageSync()); await emit();
-  stages.push(await stageScrape()); await emit();
+  // The scrape stops early when the sync ran long, so the match (the step that
+  // writes competitor prices) is never the one the 300s kill cuts off.
+  stages.push(await stageScrape(scrapeDeadline(t0, Date.now()))); await emit();
   stages.push(await stageMatch()); await emit();
 
   return {
