@@ -35,6 +35,19 @@ export function createQuantityFor(p: StockInput): number {
   return isQuantityKnown(p.quantity) ? Math.max(0, Math.round(Number(p.quantity))) : 0;
 }
 
+/** Stock count to write when an EXISTING product is updated in place, or null
+ *  when there is nothing to write: the sheet had no quantity (a blank cell must
+ *  never zero out a product), or the shop already shows that count.
+ *  `liveQuantity` is the variant's count read from the shop at write time. */
+export function updateQuantityFor(
+  sheetQuantity: number | null | undefined,
+  liveQuantity: number | null | undefined,
+): number | null {
+  if (!isQuantityKnown(sheetQuantity)) return null;
+  const qty = createQuantityFor({ quantity: sheetQuantity });
+  return liveQuantity != null && Number(liveQuantity) === qty ? null : qty;
+}
+
 /** What the reviewer should know before creating, or null when all is fine.
  *  `unknown` = no quantity, `zero` = quantity 0; both mean the product goes
  *  live as out of stock because tracking is on. */

@@ -27,13 +27,14 @@ import {
   setProductVendor,
   findVariantsBySku,
   patchVariantPrice,
+  patchVariantQuantity,
   patchProductDescription,
   patchProductTags,
   getExistingProductTags,
 } from "@/lib/cloudcart";
 import { generateProductTags, mergeTags, dedupeTags } from "@/lib/product-tags";
 import { toMetaDescription } from "@/lib/seo-text";
-import { createQuantityFor, stockTrackingFor } from "@/lib/catalog-stock";
+import { createQuantityFor, stockTrackingFor, updateQuantityFor } from "@/lib/catalog-stock";
 import { getBrandSiblings } from "@/lib/products";
 import { resolveCategoryId } from "@/lib/category-map";
 import { getAuthUser, unauthorized } from "@/lib/auth";
@@ -203,11 +204,11 @@ export async function POST(req: Request) {
 
   if (action === "update") {
     // Update an EXISTING product in place, matched by its Код (SKU), instead of
-    // creating a duplicate. Scope: price + reviewed text (description / subheading
-    // / SEO). Photos and related-product links are left as they are — the product
-    // already has them, and re-pushing would stack or clobber. No credit charge:
-    // these are plain CloudCart PATCHes (any AI spend already happened at
-    // "describe" time).
+    // creating a duplicate. Scope: price + stock + reviewed text (description /
+    // subheading / SEO). Photos and related-product links are left as they are —
+    // the product already has them, and re-pushing would stack or clobber. No
+    // credit charge: these are plain CloudCart PATCHes (any AI spend already
+    // happened at "describe" time).
     const code = p.sku?.trim();
     if (!code) return json({ error: "Липсва код за обновяване." }, 400);
 
@@ -244,6 +245,22 @@ export async function POST(req: Request) {
           warns.push(`цената не се обнови (${ccErrorMessage(res.body, res.status)})`);
         }
       }
+    }
+
+    // Stock — the sheet's „Количество", only when it is a real number that
+    // differs from the live variant. A blank cell writes nothing, so it can
+    // never zero out a product. Until this was added the update path skipped
+    // stock entirely: a row whose only change was the count came back „обновен"
+    // while the shop kept the old number.
+    let stockUpdated = false;
+    const newQuantity = updateQuantityFor(p.quantity, matches[0].quantity);
+    if (newQuantity != null) {
+      const res = await patchVariantQuantity(variantId, newQuantity).catch((e: Error) => ({
+        status: 0,
+        body: e.message,
+      }));
+      if (res.status >= 200 && res.status < 300) stockUpdated = true;
+      else warns.push(`наличността не се обнови (${ccErrorMessage(res.body, res.status)})`);
     }
 
     // Text — only when the reviewer actually has a description to write (a row
@@ -288,9 +305,9 @@ export async function POST(req: Request) {
       entityId: productId ?? undefined,
       entityLabel: p.name,
       status: "updated",
-      metadata: { warn: warn ?? null, code, textUpdated, tagsAdded },
+      metadata: { warn: warn ?? null, code, textUpdated, stockUpdated, tagsAdded },
     });
-    return json({ productId, updated: true, warn, tagsAdded });
+    return json({ productId, updated: true, warn, tagsAdded, stockUpdated });
   }
 
   if (action === "create") {
