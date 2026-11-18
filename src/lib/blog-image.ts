@@ -44,6 +44,7 @@ import {
 import { composeBlogCover } from "@/lib/blog-cover";
 import { slugify } from "@/lib/blog-standard";
 import { rerenderPost } from "@/lib/blog-generate";
+import { setHeroImage } from "@/lib/blog-manual-edit";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { costOfUsd, UNIT_USD, type Charge } from "@/lib/credits/pricing";
 import { imageAiProvider, OPENAI_FAST_FAIL_MS } from "@/lib/image-ai-provider";
@@ -121,6 +122,35 @@ function prompts(ctx: PostCtx, hasRefs: boolean) {
 }
 
 /**
+ * Put the new hero into the article as it is NOW (read fresh: a kie render can
+ * take minutes, and the team may have edited meanwhile). Re-rendering from the
+ * generator doc would wipe every hand edit, product swap and filled [ДАННИ:],
+ * so the image is swapped in place (lib/blog-manual-edit setHeroImage). Only a
+ * body with no recognisable article root falls back to the full re-render.
+ */
+async function putHeroIntoBody(
+  sb: NonNullable<ReturnType<typeof getSupabaseAdminClient>>,
+  ctx: PostCtx,
+  heroUrl: string,
+): Promise<{ ok: boolean; warnings?: string[]; error?: string }> {
+  const { data, error } = await sb
+    .from("blog_posts")
+    .select("body_html, title")
+    .eq("id", ctx.postId)
+    .maybeSingle();
+  if (error || !data) return { ok: false, error: error?.message ?? "статията не е намерена" };
+  const row = data as { body_html: string | null; title: string | null };
+  const next = setHeroImage(row.body_html ?? "", heroUrl, row.title ?? ctx.title);
+  if (next == null) return rerenderPost(ctx.postId, { heroUrl });
+  const { error: updErr } = await sb
+    .from("blog_posts")
+    .update({ body_html: next } as never)
+    .eq("id", ctx.postId);
+  if (updErr) return { ok: false, error: updErr.message };
+  return { ok: true };
+}
+
+/**
  * Store the result: inject the hero into the body, stamp cover_image_url, and
  * compute the real charge. `coverOk` false = the cover fell back to the hero.
  * Charge: 1 image if the cover fell back, 2 if both rendered; the ref surcharge
@@ -137,7 +167,7 @@ async function finish(
 ): Promise<PostImagesResult> {
   const sb = getSupabaseAdminClient();
   if (!sb) return { ok: false, error: "needs SUPABASE_SERVICE_ROLE_KEY configured", status: 503 };
-  const rer = await rerenderPost(ctx.postId, { heroUrl });
+  const rer = await putHeroIntoBody(sb, ctx, heroUrl);
   if (!rer.ok) {
     return {
       ok: false,

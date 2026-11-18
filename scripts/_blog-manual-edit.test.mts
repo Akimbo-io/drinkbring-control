@@ -216,3 +216,80 @@ test("server sanitiser still drops foreign links, handlers and odd ids", () => {
   assert.ok(!out.includes("__proto__"));
   assert.ok(out.includes(`<h3 id="s-ok">`));
 });
+
+// ---------------------------------------------------------------------------
+// Hero swap (image step) + editable parts of locked blocks.
+// ---------------------------------------------------------------------------
+
+test("setHeroImage repoints the existing hero and its JSON-LD, nothing else moves", () => {
+  const body = article();
+  const NEW = "https://cdn.example.com/new-hero.jpg";
+  const out = me.setHeroImage(body, NEW, "Ново")!;
+  assert.ok(out, "root found");
+  assert.ok(!out.includes(HERO), "old hero gone everywhere");
+  assert.equal((out.match(/new-hero\.jpg/g) ?? []).length, body.split(HERO).length - 1, "every old hero spot (img, BlogPosting, Recipe) now points at the new one");
+  // Everything except the hero URL and the JSON-LD is byte-identical.
+  const strip = (h: string) =>
+    h.split(HERO).join("X").split(NEW).join("X").replace(/<script[\s\S]*<\/script>/, "");
+  assert.equal(strip(out), strip(body));
+});
+
+test("setHeroImage inserts the renderer's hero line when the article has none", () => {
+  const noHero = renderArticle(
+    { title: "Т", slug: "t", intro_html: "<p>Увод.</p>", blocks: [{ type: "section", heading: "А", html: "<p>Б.</p>" }] },
+    new Map(),
+    { postType: "guide" },
+  ).html;
+  const NEW = "https://cdn.example.com/first.jpg";
+  const out = me.setHeroImage(noHero, NEW, "Т")!;
+  const withHero = renderArticle(
+    { title: "Т", slug: "t", intro_html: "<p>Увод.</p>", blocks: [{ type: "section", heading: "А", html: "<p>Б.</p>" }] },
+    new Map(),
+    { postType: "guide", heroUrl: NEW },
+  ).html;
+  const squash = (h: string) => h.replace(/<script[\s\S]*<\/script>/, "").replace(/\s+/g, " ");
+  const ld = (h: string) => JSON.parse(/<script[^>]*>([\s\S]*?)<\/script>/.exec(h)![1]);
+  assert.equal(squash(out), squash(withHero), "same markup as a fresh render with that hero");
+  assert.deepEqual(ld(out), ld(withHero), "same JSON-LD (key order aside)");
+});
+
+test("setHeroImage returns null for a body with no article root", () => {
+  assert.equal(me.setHeroImage("<p>само текст</p>", "https://x/y.jpg", "a"), null);
+});
+
+test("classifyLock names every locked block of a rendered article", () => {
+  const { parts } = me.splitForEditing(article());
+  const kinds = parts.locks.map((l) => me.classifyLock(l));
+  assert.deepEqual(kinds, ["cover", "toc", "product", "recipe", "product", "trust"]);
+  assert.equal(me.classifyLock("<table><tr><td>a</td></tr></table>"), "table");
+  assert.equal(me.classifyLock('<table role="presentation"><tr><td>a</td></tr></table>'), "other");
+});
+
+test("buildToc reproduces the renderer's table of contents byte for byte", () => {
+  const { parts } = me.splitForEditing(article());
+  const toc = parts.locks.find((l) => me.classifyLock(l) === "toc")!;
+  const items = [...toc.matchAll(/href="#([^"]+)"[^>]*>([^<]*)</g)].map((m) => ({ id: m[1], text: m[2] }));
+  assert.ok(items.length >= 3);
+  assert.equal(me.buildToc(items), toc);
+});
+
+test("cleanInline keeps text, bold, italic and line breaks only", () => {
+  assert.equal(me.cleanInline('<span style="x">Едно</span> <b class="y">две</b><br><br>'), "Едно <b>две</b>");
+  assert.equal(me.cleanInline('<a href="javascript:x">линк</a><script>alert(1)</script>'), "линк");
+  assert.equal(me.cleanInline("<em>ок</em>"), "<em>ок</em>");
+});
+
+test("bestForInner rebuilds the star tag from what was typed", () => {
+  assert.equal(me.bestForInner("★ за подарък"), "&#9733;&nbsp;за подарък");
+  assert.equal(me.bestForInner("за <b>начинаещи</b> & любопитни"), "&#9733;&nbsp;за начинаещи &amp; любопитни");
+});
+
+test("mergeEdited uses a replacement block and keeps the others verbatim", () => {
+  const body = article();
+  const { editorHtml, parts } = me.splitForEditing(body);
+  const trustIdx = parts.locks.findIndex((l) => me.classifyLock(l) === "trust");
+  const { html } = me.mergeEdited(editorHtml, parts, { replacements: { [trustIdx]: "<div>НОВО</div>" } });
+  assert.ok(html.includes("<div>НОВО</div>"));
+  assert.ok(!html.includes("Защо да ни вярвате"));
+  assert.equal(html.replace("<div>НОВО</div>", parts.locks[trustIdx]), body);
+});

@@ -294,8 +294,14 @@ const SENTINEL_RE = /\u0000DBLOCK(\d+)\u0000/g;
  * their nearest surviving predecessor (or at the top); duplicates and unknown
  * placeholders are dropped. Tidy + restyle only ever touch the prose.
  */
-export function mergeEdited(editedHtml: string, parts: ManualEditParts): ManualEditMerge {
-  const { locks } = parts;
+export function mergeEdited(
+  editedHtml: string,
+  parts: ManualEditParts,
+  opts: { replacements?: Record<number, string> } = {},
+): ManualEditMerge {
+  // A rebuilt block (edited text fields, a refreshed table of contents, a
+  // swapped product) stands in for its original; every other block is verbatim.
+  const locks = parts.locks.map((l, k) => opts.replacements?.[k] ?? l);
   const seen = new Set<number>();
 
   // 1. Swap every placeholder (wherever the browser left it) for a sentinel.
@@ -350,4 +356,146 @@ export function mergeEdited(editedHtml: string, parts: ManualEditParts): ManualE
     html: parts.prefix + parts.rootOpen + inner + parts.rootClose + parts.suffix,
     restored,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Hero image swap (the image step). Re-rendering from the generator doc would
+// throw away every hand edit, so the new hero goes INTO the stored body: the
+// existing top image is repointed (and the JSON-LD image with it), or, when the
+// article has none yet, the renderer's exact <img> line is inserted first.
+// ---------------------------------------------------------------------------
+
+function escAttr(s: string): string {
+  return (s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+/** Point every JSON-LD BlogPosting / Recipe `image` at `url`. Unparseable → as is. */
+function setJsonLdImage(html: string, url: string): string {
+  return html.replace(
+    /(<script\b[^>]*type="application\/ld\+json"[^>]*>)([\s\S]*?)(<\/script>)/i,
+    (whole, open: string, json: string, close: string) => {
+      try {
+        const data = JSON.parse(json) as { "@graph"?: Array<Record<string, unknown>> };
+        for (const g of data["@graph"] ?? []) {
+          if (g["@type"] === "BlogPosting" || g["@type"] === "Recipe") g.image = url;
+        }
+        return `${open}\n${JSON.stringify(data, null, 2)}\n  ${close}`;
+      } catch {
+        return whole;
+      }
+    },
+  );
+}
+
+/**
+ * Put `heroUrl` into the article as its top image without touching anything
+ * else. Returns null when the body has no recognisable article root (the
+ * caller then falls back to a full re-render).
+ */
+export function setHeroImage(body: string, heroUrl: string, alt: string): string | null {
+  const top = topLevelNodes(body ?? "");
+  const rootIdx = findRoot(top);
+  if (rootIdx < 0) return null;
+  const root = top[rootIdx] as Extract<Node, { kind: "element" }>;
+  const kids = topLevelNodes(root.inner);
+  const first = kids.find((k) => !(k.kind === "text" && !k.outer.trim()));
+  const imgLine = `<img src="${escAttr(heroUrl)}" alt="${escAttr(alt)}" style="width:100%;height:auto;display:block;border-radius:10px;margin:0 0 20px;">`;
+
+  let inner: string;
+  if (first && first.kind === "element" && first.tag === "img") {
+    const src = /\ssrc="([^"]*)"/i.exec(first.openTag)?.[1] ?? "";
+    const swapped = src
+      ? first.openTag.replace(`src="${src}"`, `src="${escAttr(heroUrl)}"`)
+      : imgLine;
+    inner = kids.map((k) => (k === first ? swapped : k.outer)).join("");
+  } else {
+    inner = `\n\n  ${imgLine}${root.inner}`;
+  }
+  const before = top.slice(0, rootIdx).map((n) => n.outer).join("");
+  const after = top.slice(rootIdx + 1).map((n) => n.outer).join("");
+  return before + root.openTag + inner + root.closeTag + setJsonLdImage(after, heroUrl);
+}
+
+// ---------------------------------------------------------------------------
+// Editable parts of locked blocks. The block stays locked as a whole (layout,
+// prices, links, images are never typed into), but its TEXT fields can be
+// edited in place: table cells, a product card's „Най-добър за…“ line, a
+// recipe's name, ingredients and steps. The table of contents follows the
+// headings. Only blocks whose text actually changed are rebuilt; every other
+// block goes back byte for byte.
+// ---------------------------------------------------------------------------
+
+export type LockKind = "cover" | "toc" | "table" | "product" | "recipe" | "trust" | "hidden" | "other";
+
+/** What a locked block is, from the renderer's markup (blog-generate.ts). */
+export function classifyLock(html: string): LockKind {
+  const h = (html ?? "").trimStart();
+  if (/^<(script|style|link|meta)\b/i.test(h)) return "hidden";
+  if (/^<img\b/i.test(h)) return "cover";
+  if (/^<nav\b/i.test(h)) return "toc";
+  if (/^<table\b/i.test(h) && !/^<table\b[^>]*role="presentation"/i.test(h)) return "table";
+  if (/^<div\b/i.test(h)) {
+    if (/Купи сега/.test(h) && /<img\b/i.test(h)) return "product";
+    if (/>Рецепта</.test(h)) return "recipe";
+    if (/Защо да ни вярвате/.test(h)) return "trust";
+  }
+  return "other";
+}
+
+/** CSS selector (inside the block) of the text fields a person may edit. */
+export const LEAF_SELECTORS: Partial<Record<LockKind, string>> = {
+  table: "th, td",
+  product: 'span[style*="text-transform:uppercase"][style*="border-radius:999px"]',
+  recipe: 'div[style*="font-size:28px"], td[style*="color:#e9e1d2"]',
+};
+
+const INLINE_KEEP = new Set(["strong", "b", "em", "i", "br"]);
+
+/** A typed-in field → safe inline HTML: text plus bold/italic/line breaks only. */
+export function cleanInline(html: string): string {
+  return (html ?? "")
+    .replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, "")
+    .replace(/<\/?([a-zA-Z][\w-]*)\b[^>]*>/g, (tag, name: string) => {
+      const n = name.toLowerCase();
+      if (!INLINE_KEEP.has(n)) return "";
+      if (n === "br") return "<br>";
+      return tag.startsWith("</") ? `</${n}>` : `<${n}>`;
+    })
+    .replace(/(?:<br>\s*)+$/i, "")
+    .trim();
+}
+
+/** A product card's „Най-добър за…“ tag inner HTML from what was typed. */
+export function bestForInner(typed: string): string {
+  const text = cleanInline(typed)
+    .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/g, " ")
+    .replace(/^[\s\u00a0\u2605]+/, "")
+    .trim();
+  return `&#9733;&nbsp;${escAttr(text)}`;
+}
+
+const TOC_SERIF = "'Merriweather', Georgia, 'Times New Roman', serif";
+
+/** The table of contents for these headings, in the renderer's exact markup. */
+export function buildToc(items: Array<{ id: string; text: string }>): string {
+  const rows = items
+    .map(
+      (h, i) =>
+        `      <tr>
+        <td style="vertical-align:top;color:#8a6528;font-family:${TOC_SERIF};font-weight:700;font-size:14px;padding:0 12px 9px 0;">${String(i + 1).padStart(2, "0")}</td>
+        <td style="vertical-align:top;padding:0 0 9px;"><a href="#${h.id}" style="color:#2a2a2a;text-decoration:none;font-size:15px;">${escAttr(h.text)}</a></td>
+      </tr>`,
+    )
+    .join("\n");
+  return `<nav style="background:#fbf9f5;border:1px solid #efece4;border-radius:14px;padding:22px 26px;margin:28px 0;">
+    <div style="font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:#666666;margin-bottom:14px;">Съдържание</div>
+    <table role="presentation" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
+${rows}
+    </table>
+  </nav>`;
 }
