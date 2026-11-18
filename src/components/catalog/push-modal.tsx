@@ -6,7 +6,7 @@ import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Icons } from "@/components/ui/icons";
-import { ModeBanner, ModeBadge } from "@/components/ui/mode-badge";
+import { ModeBadge } from "@/components/ui/mode-badge";
 import { useDialogA11y } from "@/components/ui/use-dialog-a11y";
 import { useJob } from "@/hooks/use-job";
 
@@ -14,13 +14,19 @@ type PreviewResponse = {
   cloudcart_id: number;
   name: string;
   url: string;
+  category: string | null;
+  category_word: string | null;
   ai_description: string;
   ai_subheading: string | null;
   ai_enriched_at: string | null;
   cloudcart_pushed_at: string | null;
+  shop_name_live: string | null;
   shop_description_live: string | null;
   shop_subheading_live: string | null;
   shop_description_live_error: string | null;
+  /** Category-led title/subheading the modal prefills the fields with. */
+  recommended_title: string | null;
+  recommended_subheading: string | null;
   image_url: string | null;
   price: number | null;
 };
@@ -76,6 +82,30 @@ function htmlToText(html: string | null): string {
     .trim();
 }
 
+/** A quiet "сега: <current shop value>" reference under a short field. Shown
+ *  only when the shop has a value AND it differs from what's in the editor, so
+ *  it stays a useful before/after hint rather than constant noise. */
+function NowLine({
+  value,
+  compareTo,
+}: {
+  value: string | null;
+  compareTo: string;
+}) {
+  const v = (value ?? "").trim();
+  if (!v) return null;
+  const norm = (s: string) => s.replace(/\s+/g, " ").trim();
+  if (norm(v) === norm(compareTo)) return null;
+  return (
+    <span className="flex items-baseline gap-1.5 pl-0.5 text-[11.5px] text-cream-faint">
+      <span className="text-[9.5px] font-semibold uppercase tracking-[0.12em] opacity-80">
+        сега
+      </span>
+      <em className="not-italic text-cream-muted">{v}</em>
+    </span>
+  );
+}
+
 export function PushModal({
   queue,
   index,
@@ -105,6 +135,9 @@ export function PushModal({
   // shows what the subheading will be; empty means "leave the shop's
   // subheading untouched".
   const [editedSubheading, setEditedSubheading] = React.useState<string>("");
+  // The product title pushed alongside — prefilled with the category-led
+  // recommendation. Empty/unchanged means "leave the shop's title untouched".
+  const [editedTitle, setEditedTitle] = React.useState<string>("");
   const [commitResult, setCommitResult] = React.useState<CommitResponse | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
@@ -135,6 +168,7 @@ export function PushModal({
     setPreview(null);
     setEditedText("");
     setEditedSubheading("");
+    setEditedTitle("");
     setCommitResult(null);
     setError(null);
     setRefining(false);
@@ -160,10 +194,19 @@ export function PushModal({
         if (cancelled) return;
         setPreview(data);
         setEditedText(data.ai_description ?? "");
-        // Products enriched before subheadings existed have no AI value — show
-        // the shop's current line instead of a mysteriously empty field. Pushing
-        // it back unchanged is a no-op content-wise (it just normalises markup).
-        setEditedSubheading(data.ai_subheading ?? htmlToText(data.shop_subheading_live));
+        // Prefer the category-led recommendation (the shop's existing house
+        // subheading with the category word guaranteed in front) so we don't
+        // degrade a good human line. Fall back to the stored AI value, then the
+        // shop's current line, so the field always shows what will be pushed.
+        setEditedSubheading(
+          data.recommended_subheading ??
+            data.ai_subheading ??
+            htmlToText(data.shop_subheading_live),
+        );
+        // Title led with its category word; fall back to the live/known name.
+        setEditedTitle(
+          data.recommended_title ?? data.shop_name_live ?? data.name ?? "",
+        );
         setPhase("ready");
       } catch (e) {
         if (!cancelled) {
@@ -235,6 +278,7 @@ export function PushModal({
           cloudcart_id: cloudcartId,
           text: editedText,
           subheading: editedSubheading,
+          title: editedTitle,
           confirmed: true,
           dry_run: dryRun,
           // Preview-proof: prove we approved against the text the shop shows now.
@@ -346,7 +390,6 @@ export function PushModal({
   const navNextDisabled = !hasNext || busy || done || refining;
   // Position progress through the review queue (1-based on the current item).
   const reviewed = index + 1;
-  const remaining = queue.length - reviewed;
   const progressPct = Math.round((reviewed / Math.max(1, queue.length)) * 100);
   const canAct = !busy && !refining && editedText.trim().length > 0;
 
@@ -382,12 +425,12 @@ export function PushModal({
         className="relative flex max-h-[90dvh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-line-strong bg-ink-2 shadow-2xl outline-none"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* ── Header: thumbnail · name · price · mode · close ──────────────── */}
-        <header className="flex shrink-0 items-center gap-3.5 border-b border-line px-5 py-3.5">
-          <div className="size-12 shrink-0 overflow-hidden rounded-xl border border-line bg-surface-2 flex items-center justify-center">
+        {/* ── Header: thumbnail · name · position · mode · close ───────────── */}
+        <header className="flex shrink-0 items-center gap-3 border-b border-line px-4 py-3 sm:px-5">
+          <div className="size-11 shrink-0 overflow-hidden rounded-xl border border-line bg-surface-2 flex items-center justify-center">
             {preview?.image_url ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={preview.image_url} alt="" className="size-12 object-cover" />
+              <img src={preview.image_url} alt="" className="size-11 object-cover" />
             ) : (
               <Icons.sparkles className="size-4 text-brass" />
             )}
@@ -418,79 +461,95 @@ export function PushModal({
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-3">
-            <ModeBadge live={liveEnabled} />
-            <button
-              onClick={onClose}
-              aria-label="Затвори"
-              className="-m-3 grid size-11 place-items-center text-cream-faint transition-colors hover:text-cream cursor-pointer"
+          {/* Compact queue position — folded in from the old progress band. */}
+          {!done ? (
+            <span
+              className="hidden shrink-0 text-[12px] text-cream-muted mono-num sm:inline"
+              aria-live="polite"
             >
-              <Icons.x className="size-5" />
-            </button>
-          </div>
+              <b className="font-semibold text-cream">{reviewed}</b> / {queue.length}
+            </span>
+          ) : null}
+
+          <ModeBadge live={liveEnabled} />
+
+          {/* Mobile prev/next — the desktop side arrows are hidden below sm. */}
+          {!done ? (
+            <div className="-my-1 flex items-center gap-1 sm:hidden">
+              <button
+                type="button"
+                onClick={() => {
+                  if (!navPrevDisabled) onNavigate(index - 1);
+                }}
+                aria-label="Предишен продукт"
+                aria-disabled={navPrevDisabled}
+                className={cn(
+                  "grid size-9 place-items-center rounded-md border border-line text-cream-faint",
+                  navPrevDisabled
+                    ? "cursor-not-allowed opacity-30"
+                    : "hover:border-line-strong hover:text-cream",
+                )}
+              >
+                <Icons.chevronLeft className="size-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!navNextDisabled) onNavigate(index + 1);
+                }}
+                aria-label="Следващ продукт"
+                aria-disabled={navNextDisabled}
+                className={cn(
+                  "grid size-9 place-items-center rounded-md border border-line text-cream-faint",
+                  navNextDisabled
+                    ? "cursor-not-allowed opacity-30"
+                    : "hover:border-line-strong hover:text-cream",
+                )}
+              >
+                <Icons.chevronRight className="size-4" />
+              </button>
+            </div>
+          ) : null}
+
+          <button
+            onClick={onClose}
+            aria-label="Затвори"
+            className="-m-2 grid size-10 place-items-center text-cream-faint transition-colors hover:text-cream cursor-pointer"
+          >
+            <Icons.x className="size-5" />
+          </button>
         </header>
 
-        {/* ── Progress strip: position through the queue ───────────────────── */}
+        {/* ── Thin progress rail ───────────────────────────────────────────── */}
         {!done ? (
-          <div className="shrink-0 border-b border-line bg-ink px-5 py-2.5">
-            <div className="flex items-center justify-between text-[11px]">
-              <span className="text-cream-muted" aria-live="polite">
-                Продукт <b className="font-semibold text-cream">{reviewed}</b> от{" "}
-                {queue.length}
-              </span>
-              <div className="flex items-center gap-2">
-                <span className="text-cream-faint mono-num">
-                  {remaining > 0 ? `остават още ${remaining}` : "последният"}
-                </span>
-                <div className="-my-1.5 flex items-center gap-1 sm:hidden">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!navPrevDisabled) onNavigate(index - 1);
-                    }}
-                    aria-label="Предишен продукт"
-                    aria-disabled={navPrevDisabled}
-                    className={cn(
-                      "grid size-9 place-items-center rounded-md border border-line text-cream-faint",
-                      navPrevDisabled
-                        ? "cursor-not-allowed opacity-30"
-                        : "hover:border-line-strong hover:text-cream",
-                    )}
-                  >
-                    <Icons.chevronLeft className="size-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!navNextDisabled) onNavigate(index + 1);
-                    }}
-                    aria-label="Следващ продукт"
-                    aria-disabled={navNextDisabled}
-                    className={cn(
-                      "grid size-9 place-items-center rounded-md border border-line text-cream-faint",
-                      navNextDisabled
-                        ? "cursor-not-allowed opacity-30"
-                        : "hover:border-line-strong hover:text-cream",
-                    )}
-                  >
-                    <Icons.chevronRight className="size-4" />
-                  </button>
-                </div>
-              </div>
-            </div>
-            <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface-3">
-              <div
-                className="h-full rounded-full bg-gradient-to-r from-brass to-brass-glow transition-[width] duration-300"
-                style={{ width: `${progressPct}%` }}
-              />
-            </div>
+          <div className="h-1 shrink-0 overflow-hidden bg-surface-3">
+            <div
+              className="h-full bg-gradient-to-r from-brass to-brass-glow transition-[width] duration-300"
+              style={{ width: `${progressPct}%` }}
+            />
           </div>
         ) : null}
 
-        {/* ── Mode reassurance ─────────────────────────────────────────────── */}
+        {/* ── Slim mode note (replaces the full-width banner) ──────────────── */}
         {!done ? (
-          <div className="shrink-0 px-5 pt-4">
-            <ModeBanner live={liveEnabled} />
+          <div
+            className={cn(
+              "flex shrink-0 items-center gap-2 border-b border-line px-4 py-2 text-[11.5px] text-cream-muted sm:px-5",
+              liveEnabled ? "bg-success/5" : "bg-surface-2",
+            )}
+          >
+            {liveEnabled ? (
+              <>
+                <Icons.check className="size-3.5 shrink-0 text-success" aria-hidden />
+                Одобрените промени се качват веднага в drinkbring.com.
+              </>
+            ) : (
+              <>
+                <Icons.shield className="size-3.5 shrink-0 text-brass" aria-hidden />
+                Тренировъчен режим: одобренията се записват в дневника, магазинът
+                не се променя.
+              </>
+            )}
           </div>
         ) : null}
 
@@ -526,94 +585,69 @@ export function PushModal({
               ) : null}
             </div>
           ) : preview ? (
-            <div className="flex flex-col gap-4 md:flex-row">
-              {/* Quiet reference column — the current shop text (usually empty) */}
-              <aside className="space-y-2 md:w-[34%] md:shrink-0">
-                <div className="flex items-center justify-between">
-                  <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-cream-faint">
-                    В момента в drinkbring.com
-                  </span>
-                  <Badge tone="neutral">текущо</Badge>
+            <div className="space-y-4">
+              {preview.shop_description_live_error ? (
+                <div className="rounded-lg border border-warning/30 bg-warning/5 p-3 text-xs leading-relaxed text-cream-muted">
+                  Не успяхме да заредим текущото състояние от магазина. Новата
+                  версия по-долу е готова за преглед независимо от това.
                 </div>
-                {preview.shop_description_live_error ? (
-                  <div className="rounded-lg border border-warning/30 bg-warning/5 p-3 text-xs leading-relaxed text-cream-muted">
-                    Не успяхме да заредим текущото описание от магазина. Новата
-                    версия вдясно е готова за преглед независимо от това.
-                  </div>
-                ) : htmlIsEmpty(preview.shop_description_live) ? (
-                  <div className="space-y-3">
-                    <div className="rounded-lg border border-dashed border-line-strong bg-surface p-5 text-center">
-                      <span className="mx-auto mb-2.5 flex size-9 items-center justify-center rounded-lg bg-surface-2 text-cream-faint">
-                        <Icons.newspaper className="size-4" />
-                      </span>
-                      <div className="text-[13px] font-medium text-cream-muted">
-                        Още няма описание
-                      </div>
-                      <div className="mt-1 text-xs leading-relaxed text-cream-faint">
-                        Това ще е първото за този продукт.
-                      </div>
-                    </div>
-                    <p className="text-[11px] leading-relaxed text-cream-faint">
-                      Когато продуктът вече има описание, тук се показва текущият
-                      текст за сравнение с новата версия.
-                    </p>
-                  </div>
-                ) : (
-                  <div
-                    className="rounded-lg border border-line bg-ink p-3 text-xs leading-relaxed text-cream-muted [&_p]:mb-2 [&_strong]:text-cream"
-                    dangerouslySetInnerHTML={{
-                      __html: preview.shop_description_live ?? "",
-                    }}
-                  />
-                )}
-                {/* Current subheading, flattened to one plain line for comparison
-                    with the editable field on the right. */}
-                {!htmlIsEmpty(preview.shop_subheading_live) ? (
-                  <div className="space-y-1">
-                    <span className="block text-[10.5px] font-semibold uppercase tracking-[0.14em] text-cream-faint">
-                      Текущо подзаглавие
-                    </span>
-                    <div className="rounded-lg border border-line bg-ink px-3 py-2 text-xs leading-relaxed text-cream-muted">
-                      {htmlToText(preview.shop_subheading_live)}
-                    </div>
-                  </div>
-                ) : null}
-              </aside>
+              ) : null}
 
-              {/* Hero column — the editable AI version */}
-              <section className="min-w-0 flex-1 space-y-2">
+              {/* Заглавие — the product title, led with its category word. */}
+              <label className="block space-y-1.5">
+                <span className="block text-[10.5px] font-semibold uppercase tracking-[0.13em] text-cream-faint">
+                  Заглавие
+                </span>
+                <input
+                  type="text"
+                  value={editedTitle}
+                  onChange={(e) => setEditedTitle(e.target.value)}
+                  disabled={refining}
+                  maxLength={200}
+                  aria-label="Редактирай заглавието"
+                  className="w-full rounded-lg border border-line-strong bg-surface px-3.5 py-2.5 text-[14px] text-cream focus:border-brass focus:outline-none focus:ring-4 focus:ring-brass/10 disabled:opacity-60"
+                />
+                <NowLine value={preview.shop_name_live} compareTo={editedTitle} />
+              </label>
+
+              {/* Подзаглавие — storefront line under the title. Empty = untouched. */}
+              <label className="block space-y-1.5">
+                <span className="block text-[10.5px] font-semibold uppercase tracking-[0.13em] text-cream-faint">
+                  Подзаглавие
+                </span>
+                <input
+                  type="text"
+                  value={editedSubheading}
+                  onChange={(e) => setEditedSubheading(e.target.value)}
+                  disabled={refining}
+                  maxLength={120}
+                  placeholder="напр. Водка Тунайт Блъд Ориндж 1 л 40% · празно = без промяна"
+                  aria-label="Редактирай подзаглавието"
+                  className="w-full rounded-lg border border-line-strong bg-surface px-3.5 py-2.5 text-[14px] text-cream focus:border-brass focus:outline-none focus:ring-4 focus:ring-brass/10 disabled:opacity-60"
+                />
+                <NowLine
+                  value={htmlToText(preview.shop_subheading_live)}
+                  compareTo={editedSubheading}
+                />
+              </label>
+
+              {/* Описание — the AI body, editable. */}
+              <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-brass-strong">
-                    Новата версия · можеш да я редактираш
+                  <span className="text-[10.5px] font-semibold uppercase tracking-[0.13em] text-cream-faint">
+                    Описание
                   </span>
                   <Badge tone="brass">
                     <Icons.sparkles className="size-3" aria-hidden />
                     AI
                   </Badge>
                 </div>
-                {/* Subheading — pushed to the storefront line under the product
-                    title together with the description. Empty = don't touch it. */}
-                <label className="block space-y-1">
-                  <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-cream-faint">
-                    Подзаглавие
-                  </span>
-                  <input
-                    type="text"
-                    value={editedSubheading}
-                    onChange={(e) => setEditedSubheading(e.target.value)}
-                    disabled={refining}
-                    maxLength={120}
-                    placeholder="напр. Уиски Аберлор 10 г. 700 мл 40% · празно = без промяна"
-                    aria-label="Редактирай подзаглавието"
-                    className="w-full rounded-lg border border-line-strong bg-surface px-3.5 py-2 text-[13px] text-cream focus:border-brass focus:outline-none focus:ring-4 focus:ring-brass/10 disabled:opacity-60"
-                  />
-                </label>
                 <textarea
                   value={editedText}
                   onChange={(e) => setEditedText(e.target.value)}
                   disabled={refining}
                   aria-label="Редактирай новото описание"
-                  className="h-72 w-full resize-y rounded-lg border border-line-strong bg-surface p-3.5 text-[13px] leading-relaxed text-cream focus:border-brass focus:outline-none focus:ring-4 focus:ring-brass/10 disabled:opacity-60"
+                  className="h-64 w-full resize-y rounded-lg border border-line-strong bg-surface p-3.5 text-[13px] leading-relaxed text-cream focus:border-brass focus:outline-none focus:ring-4 focus:ring-brass/10 disabled:opacity-60"
                 />
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[10px] text-cream-faint mono-num">
@@ -634,66 +668,87 @@ export function PushModal({
                   ) : null}
                 </div>
 
-                {/* ── Подобри с AI: quick chips + free-text hint ───────────── */}
-                <div className="space-y-2.5 rounded-lg border border-line bg-ink p-3">
-                  <div className="flex items-center gap-2 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-cream-faint">
-                    <Icons.wand className="size-3.5 text-brass" aria-hidden />
-                    Подобри с AI
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {QUICK_HINTS.map((q) => (
-                      <button
-                        key={q}
-                        type="button"
-                        onClick={() => refine(q)}
-                        disabled={!canAct}
-                        className="rounded-full border border-line-strong bg-surface px-3 py-2 text-xs text-cream-muted transition-colors hover:border-brass hover:text-brass-strong disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer sm:py-1"
-                      >
-                        {q}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="text"
-                      value={hint}
-                      onChange={(e) => setHint(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") {
-                          e.preventDefault();
-                          refine();
-                        }
+                {/* Current shop description — quiet collapsible reference. */}
+                {!htmlIsEmpty(preview.shop_description_live) ? (
+                  <details className="group rounded-lg border border-line bg-ink">
+                    <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-[11.5px] text-cream-muted [&::-webkit-details-marker]:hidden">
+                      <Icons.newspaper className="size-3.5 text-cream-faint" aria-hidden />
+                      Текущо описание в магазина
+                      <Icons.chevronRight className="ml-auto size-3.5 text-cream-faint transition-transform group-open:rotate-90" />
+                    </summary>
+                    <div
+                      className="border-t border-line px-3 py-2.5 text-[12px] leading-relaxed text-cream-muted [&_p]:mb-2 [&_strong]:text-cream"
+                      dangerouslySetInnerHTML={{
+                        __html: preview.shop_description_live ?? "",
                       }}
-                      disabled={refining}
-                      placeholder="Или напиши какво да промени AI…"
-                      aria-label="Какво да промени AI (по избор)"
-                      className="h-9 min-w-0 flex-1 rounded-md border border-line-strong bg-surface px-3 text-xs text-cream placeholder:text-cream-faint focus:border-brass focus:outline-none disabled:opacity-60"
                     />
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      className="shrink-0"
-                      onClick={() => refine()}
-                      disabled={!canAct}
-                    >
-                      {refining ? (
-                        <Icons.loader className="animate-spin" />
-                      ) : (
-                        <Icons.wand />
-                      )}
-                      {refining ? "Подобрявам…" : "Подобри"}
-                    </Button>
-                  </div>
-                  {refineError ? (
-                    <p className="text-[11px] text-danger">⚠ {refineError}</p>
-                  ) : (
-                    <p className="text-[10px] leading-snug text-cream-faint">
-                      Натисни чип за бърза промяна, или опиши своя. Всяко
-                      подобряване се записва в дневника.
-                    </p>
-                  )}
+                  </details>
+                ) : (
+                  <p className="text-[11px] leading-relaxed text-cream-faint">
+                    Продуктът още няма описание в магазина — това ще е първото.
+                  </p>
+                )}
+              </div>
+
+              {/* ── Подобри с AI: quick chips + free-text hint ───────────── */}
+              <div className="space-y-2.5 rounded-lg border border-line bg-ink p-3">
+                <div className="flex items-center gap-2 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-cream-faint">
+                  <Icons.wand className="size-3.5 text-brass" aria-hidden />
+                  Подобри с AI
                 </div>
-              </section>
+                <div className="flex flex-wrap gap-2">
+                  {QUICK_HINTS.map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      onClick={() => refine(q)}
+                      disabled={!canAct}
+                      className="rounded-full border border-line-strong bg-surface px-3 py-2 text-xs text-cream-muted transition-colors hover:border-brass hover:text-brass-strong disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer sm:py-1"
+                    >
+                      {q}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={hint}
+                    onChange={(e) => setHint(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        refine();
+                      }
+                    }}
+                    disabled={refining}
+                    placeholder="Или напиши какво да промени AI…"
+                    aria-label="Какво да промени AI (по избор)"
+                    className="h-9 min-w-0 flex-1 rounded-md border border-line-strong bg-surface px-3 text-xs text-cream placeholder:text-cream-faint focus:border-brass focus:outline-none disabled:opacity-60"
+                  />
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    className="shrink-0"
+                    onClick={() => refine()}
+                    disabled={!canAct}
+                  >
+                    {refining ? (
+                      <Icons.loader className="animate-spin" />
+                    ) : (
+                      <Icons.wand />
+                    )}
+                    {refining ? "Подобрявам…" : "Подобри"}
+                  </Button>
+                </div>
+                {refineError ? (
+                  <p className="text-[11px] text-danger">⚠ {refineError}</p>
+                ) : (
+                  <p className="text-[10px] leading-snug text-cream-faint">
+                    Натисни чип за бърза промяна, или опиши своя. Всяко
+                    подобряване се записва в дневника.
+                  </p>
+                )}
+              </div>
             </div>
           ) : null}
 
@@ -729,13 +784,13 @@ export function PushModal({
 
         {/* ── Footer ───────────────────────────────────────────────────────── */}
         {done ? (
-          <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-line px-5 py-3">
+          <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-line px-4 py-3 sm:px-5">
             <Button variant="secondary" size="sm" onClick={onClose}>
               Затвори
             </Button>
           </footer>
         ) : phase === "ready" ? (
-          <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-line px-5 py-3">
+          <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-line px-4 py-3 sm:px-5">
             <span className="mr-auto hidden items-center gap-1.5 text-[11px] text-cream-faint sm:inline-flex">
               <kbd className="rounded border border-line-strong border-b-2 bg-ink px-1.5 font-mono text-[10px] text-cream-muted">
                 ←
@@ -747,15 +802,6 @@ export function PushModal({
             </span>
             <Button variant="ghost" size="sm" onClick={onClose}>
               Откажи
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => callCommit(true)}
-              disabled={busy || refining || editedText.trim().length === 0}
-            >
-              {busy ? <Icons.loader className="animate-spin" /> : <Icons.shield />}
-              Симулирай
             </Button>
             <Button
               size="sm"

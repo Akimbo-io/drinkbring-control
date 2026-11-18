@@ -13,12 +13,27 @@
  * ranking, not the gate. Cyrillic input is bridged to latin via the alias map.
  * Results are sorted by boost then price ascending (the fuzzy brand gate already
  * excludes cheap noise, so price leads and a rare pricey outlier sinks).
+ *
+ * Precise by default (client feedback, 28 Oct): the fuzzy gate only finds
+ * CANDIDATES. Each one is graded by src/lib/competitor-offer-match.ts: every
+ * word and number of the query must be in the name, a typed volume must match,
+ * "quoted text" must appear as that phrase. Offers carry `match`:
+ * "exact" (whole query as a phrase, listed first), "words" (all words, any
+ * order) or "similar" (fuzzy leftover, hidden in the UI unless the operator
+ * turns on „Покажи и подобни“).
  */
 import { NextResponse } from "next/server";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getAuthUser, unauthorized } from "@/lib/auth";
 import { aliasFor } from "@/lib/scrape/brand-aliases.mjs";
 import { normTokens, stem, distinctiveTokens } from "@/lib/competitor-tokens.mjs";
+import { transliterateBg } from "@/lib/competitor-search";
+import {
+  gradeOffer,
+  parseOfferQuery,
+  TIER_RANK,
+  type OfferMatchTier,
+} from "@/lib/competitor-offer-match";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -36,9 +51,14 @@ function toEur(price: number | null, currency: string | null): number | null {
  *  URLs that later vanished from a shop. Daily cron keeps live shops well inside
  *  30 days. Tunable. */
 const FRESH_DAYS = 30;
-/** Rows pulled from the RPC before dedupe, and rows returned to the client. */
-const CANDIDATE_LIMIT = 300;
+/** Rows pulled from the RPC before grading. Every offer that contains the brand
+ *  word scores the same similarity, so a big brand (Johnnie Walker, Jack
+ *  Daniel's) needs a wide pool or precise matches could be cut off at random.
+ *  1000 = PostgREST's default max rows. */
+const CANDIDATE_LIMIT = 1000;
+/** Rows returned to the client: precise matches, then fuzzy "similar" ones. */
 const RESULT_CAP = 150;
+const SIMILAR_CAP = 60;
 /** strict_word_similarity gate: real matches score ~0.5, "mac*" lookalikes
  *  (MacGregor/Machos) ≤0.33, so 0.4 cleanly separates them. Lower = more
  *  forgiving of typos but noisier. Tuned against live data (db/050). */
@@ -71,6 +91,8 @@ export type OfferResult = {
   url: string | null;
   image: string | null;
   scrapedAt: string | null;
+  /** How well the offer name matches the query (see competitor-offer-match.ts). */
+  match: OfferMatchTier;
 };
 
 type RpcRow = {
@@ -107,7 +129,12 @@ export async function GET(req: Request) {
   // boost ranking below — gating on the whole phrase floods noise (every
   // "double cask" / "honey" bottle would match).
   const primary = base.reduce((a, b) => (b.length > a.length ? b : a));
-  const pQ2 = (aliasFor(primary)?.[0] as string | undefined) ?? "";
+  // Second spelling for the fuzzy gate: the curated brand alias, else a plain
+  // BG -> Latin transliteration ("чивас" -> "chivas"), else none.
+  const alias = aliasFor(primary)?.[0] as string | undefined;
+  const latin = transliterateBg(primary);
+  const pQ2 = alias ?? (latin !== primary ? latin : "");
+  const parsed = parseOfferQuery(q);
 
   // Non-primary distinctive tokens (alias-expanded, stemmed) drive the boost.
   const boostGroups = tokens
@@ -155,6 +182,7 @@ export async function GET(req: Request) {
       url: r.url,
       image: r.image,
       scrapedAt: r.scraped_at,
+      match: parsed ? gradeOffer(r.name, r.volume_ml, parsed) : "similar",
     };
     return { offer, boost };
   });
@@ -164,6 +192,7 @@ export async function GET(req: Request) {
   // scraped_at breaks remaining ties.
   scored.sort(
     (a, b) =>
+      TIER_RANK[a.offer.match] - TIER_RANK[b.offer.match] ||
       b.boost - a.boost ||
       sizeRank(a.offer.volumeMl) - sizeRank(b.offer.volumeMl) ||
       (a.offer.priceEur == null
@@ -178,13 +207,21 @@ export async function GET(req: Request) {
   // same-name, same-price repeats (list already sorted), and cap the output.
   const seen = new Set<string>();
   const offers: OfferResult[] = [];
+  let precise = 0;
+  let similar = 0;
   for (const { offer } of scored) {
     const key = `${offer.shopId}|${offer.name.toLowerCase()}|${offer.priceEur ?? ""}`;
     if (seen.has(key)) continue;
     seen.add(key);
+    if (offer.match === "similar") {
+      if (similar >= SIMILAR_CAP) continue;
+      similar += 1;
+    } else {
+      if (precise >= RESULT_CAP) continue;
+      precise += 1;
+    }
     offers.push(offer);
-    if (offers.length >= RESULT_CAP) break;
   }
 
-  return NextResponse.json({ ok: true, offers, count: offers.length });
+  return NextResponse.json({ ok: true, offers, count: offers.length, precise, similar });
 }

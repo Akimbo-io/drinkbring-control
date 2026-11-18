@@ -21,7 +21,9 @@
  */
 import { NextResponse } from "next/server";
 import { getProduct, patchProductDescription, toMetaDescription } from "@/lib/cloudcart";
-import { normalizeSubheading } from "@/lib/ai-enrichment";
+import { generateSeoDescription, normalizeSubheading } from "@/lib/ai-enrichment";
+import { recordUsage } from "@/lib/credits";
+import { costOf } from "@/lib/credits/pricing";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { sanitizeHtml, MAX_DESCRIPTION_LENGTH } from "@/lib/sanitize";
@@ -38,6 +40,10 @@ type PushBody = {
   /** Storefront subheading (plain text, one line). Optional — absent means
    *  "leave the shop's short_description untouched". */
   subheading?: string;
+  /** Product TITLE (plain text). Optional — absent, blank, or unchanged means
+   *  "leave the shop's name untouched". Used to lead the title with its
+   *  category word. Changing it does not move the URL handle. */
+  title?: string;
   confirmed?: boolean;
   dry_run?: boolean;
   previous_seen?: string; // the shop text the operator reviewed (preview-proof)
@@ -89,16 +95,28 @@ export async function POST(req: Request) {
   // shop's subheading.
   const subheading = normalizeSubheading(body.subheading);
 
+  // Product title: plain text, tags stripped, capped. null → leave the shop's
+  // name alone. Compared against the current live name below so an unchanged
+  // title never triggers a needless rename.
+  const rawTitle = (body.title ?? "")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const title = rawTitle.length > 0 ? rawTitle.slice(0, 200) : null;
+
   const dryRun = body.dry_run === true;
   const sb = await getSupabaseServerClient();
 
   // Fetch the CURRENT shop description first so we can record it. Even in
   // dry-run we want this for the diff display.
   let previousText: string | null = null;
+  let previousName: string | null = null;
   try {
     const fresh = await getProduct(ccId);
     previousText =
       (fresh.data.attributes.description as string | null | undefined) ?? "";
+    previousName =
+      (fresh.data.attributes.name as string | null | undefined) ?? null;
   } catch (e) {
     return NextResponse.json(
       { error: `couldn't fetch current state: ${(e as Error).message}` },
@@ -144,7 +162,7 @@ export async function POST(req: Request) {
       after: text,
       mode,
       status,
-      metadata: { cloudcart_id: ccId, subheading },
+      metadata: { cloudcart_id: ccId, subheading, title },
     });
 
   if (dryRun || !liveEnabled) {
@@ -203,14 +221,41 @@ export async function POST(req: Request) {
   // Live PATCH path. The preview-proof passed, so this is a real approval —
   // record it whatever the PATCH outcome (the audit log captures the outcome).
   await stampApproval();
+  // Push the title only when it actually changed — never rename needlessly, and
+  // never send `name` when the operator left it as the shop's current title.
+  const nameToPush =
+    title != null &&
+    normalizeForCompare(title) !== normalizeForCompare(previousName ?? "")
+      ? title
+      : undefined;
   let httpStatus = 0;
   let errorMessage: string | null = null;
   try {
+    // Meta for the text we're actually pushing, so it stays in sync and heals
+    // legacy ones product by product. Written by the model rather than sliced
+    // off the first 160 chars, which produced metas that stopped mid-sentence;
+    // falls back to that truncation if the call fails, so a push never can.
+    const aiMeta = await generateSeoDescription({
+      name: nameToPush ?? previousName ?? "",
+      text,
+    });
+    if (aiMeta) {
+      const charge = costOf("product.seo");
+      // Recorded, not gated: the meta is a side-effect of a push the operator
+      // already committed to, and it degrades to truncation on its own.
+      await recordUsage({
+        action: "product.seo",
+        credits: charge.credits,
+        rawUsd: charge.rawUsd,
+        rawEur: charge.rawEur,
+        entityType: "product",
+        entityLabel: nameToPush ?? previousName ?? String(ccId),
+      });
+    }
     const res = await patchProductDescription(ccId, text, {
+      name: nameToPush,
       shortDescription: subheading ?? undefined,
-      // Re-derive the ≤160-char meta from the text we're pushing — keeps the
-      // meta in sync and heals legacy over-long ones product by product.
-      seoDescription: toMetaDescription(text),
+      seoDescription: aiMeta ?? toMetaDescription(text),
     });
     httpStatus = res.status;
     if (res.status < 200 || res.status >= 300) {
@@ -272,6 +317,7 @@ export async function POST(req: Request) {
       previous_text: previousText,
       pushed_text: text,
       pushed_subheading: subheading,
+      pushed_title: nameToPush ?? null,
       error: errorMessage,
       warning: markWarn,
       log_id: logId,

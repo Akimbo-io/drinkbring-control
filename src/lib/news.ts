@@ -28,6 +28,12 @@ export const FEEDS: NewsFeed[] = [
   { id: "justdrinks",name: "Just Drinks",          url: "https://news.google.com/rss/search?q=site:just-drinks.com&hl=en-US&gl=US&ceid=US:en", lang: "en" },
   { id: "vinepair",  name: "VinePair",             url: "https://vinepair.com/feed/",                  lang: "en" },
   { id: "punch",     name: "PUNCH",                url: "https://punchdrink.com/feed/",                lang: "en" },
+  // Social platforms — new formats, requirements and features for content on
+  // Facebook, Instagram and TikTok (Frina, Sep 2026: weekly "what changed in
+  // the rules for content"). Both via Google News RSS: a site: proxy for the
+  // trade press and a topical query so platform announcements are caught.
+  { id: "smtoday",   name: "Social Media Today",   url: "https://news.google.com/rss/search?q=site:socialmediatoday.com+(Instagram+OR+TikTok+OR+Facebook+OR+Reels)+when:7d&hl=en-US&gl=US&ceid=US:en", lang: "en" },
+  { id: "platforms", name: "Платформи (FB/IG/TikTok)", url: "https://news.google.com/rss/search?q=(Instagram+OR+TikTok+OR+%22Facebook+Reels%22)+(update+OR+feature+OR+requirement+OR+format+OR+algorithm+OR+creators)+when:7d&hl=en-US&gl=US&ceid=US:en", lang: "en" },
 ];
 
 export type NewsItem = {

@@ -34,9 +34,13 @@ export function StageTabs({
   onChange,
   outliersCount,
   onOutliers,
+  searching = false,
 }: {
   stages: StageDef[];
   active: CompetitorStage;
+  /** A product search is active (it spans every stage): no tab shows as
+   *  selected, and clicking any tab leaves the search. */
+  searching?: boolean;
   onChange: (s: CompetitorStage) => void;
   /** "За проверка" count — a jump button, not a table filter. */
   outliersCount: number;
@@ -66,7 +70,9 @@ export function StageTabs({
       className="inline-flex flex-wrap items-center gap-0.5 rounded-[10px] border border-line bg-surface p-[3px]"
     >
       {stages.map((s, i) => {
-        const on = s.key === active;
+        const on = !searching && s.key === active;
+        // Keep exactly one tab in the Tab order even when none is selected.
+        const tabbable = searching ? i === 0 : on;
         return (
           <button
             key={s.key}
@@ -76,7 +82,7 @@ export function StageTabs({
             role="tab"
             type="button"
             aria-selected={on}
-            tabIndex={on ? 0 : -1}
+            tabIndex={tabbable ? 0 : -1}
             onClick={() => onChange(s.key)}
             onKeyDown={(e) => onKeyDown(e, i)}
             className={cn(

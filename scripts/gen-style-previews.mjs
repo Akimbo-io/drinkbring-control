@@ -54,6 +54,8 @@ const SCENES = {
     "A premium anonymous whisky bottle with no label on a dark wooden bar top beside a crystal tumbler of amber spirit, warm candlelight and golden bokeh in the background.",
   cocktail:
     "A bartender's hands garnishing a finished amber cocktail in a coupe glass with an orange twist, jigger, bar spoon and fresh citrus on the bar counter.",
+  fresh:
+    "A hand dropping a large clear ice cube into a short glass of amber spirit, splash frozen mid-air, deep black backdrop, one hard rim light, anonymous bottle with no label blurred behind.",
 };
 
 // --- kie.ai GPT Image 2 (unified jobs API) ----------------------------------

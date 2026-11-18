@@ -37,6 +37,7 @@ export function PricePager({
   total,
   undercut,
   stage = "all",
+  q = null,
 }: {
   offset: number;
   pageSize: number;
@@ -44,6 +45,8 @@ export function PricePager({
   undercut: number;
   /** Active stage — preserved in every page link so paging stays in-stage. */
   stage?: CompetitorStage;
+  /** Active product search (?q=) — preserved so paging stays in the results. */
+  q?: string | null;
 }) {
   if (total === 0) return null;
   const last = Math.max(1, Math.ceil(total / pageSize));
@@ -54,6 +57,7 @@ export function PricePager({
   const href = (p: number) => {
     const params = new URLSearchParams();
     if (stage !== "all") params.set("stage", stage);
+    if (q) params.set("q", q);
     if (p > 1) params.set("page", String(p));
     const qs = params.toString();
     return qs ? `?${qs}` : "?";
@@ -70,11 +74,17 @@ export function PricePager({
         </b>{" "}
         от{" "}
         <b className="font-semibold text-cream-muted tabular-nums">{bg(total)}</b>{" "}
-        следени ·{" "}
-        <b className="font-semibold text-cream-muted tabular-nums">
-          {bg(undercut)}
-        </b>{" "}
-        под нашата цена
+        {q ? (
+          "намерени"
+        ) : (
+          <>
+            следени ·{" "}
+            <b className="font-semibold text-cream-muted tabular-nums">
+              {bg(undercut)}
+            </b>{" "}
+            под нашата цена
+          </>
+        )}
       </p>
 
       {last > 1 ? (

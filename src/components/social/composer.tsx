@@ -1,38 +1,41 @@
 "use client";
 
 /**
- * Видео композитор — the default Социални surface: publish a post FROM one of the
- * videos we already have (generated in Видео студио or uploaded). Pick a clip,
- * confirm its product, choose the channel, write the caption (by hand or with
- * platform-aware AI), schedule it, and watch the live preview. The draft lands in
- * the queue and publishes through the existing "Одобри" gate — nothing goes out
- * from here. The lighter text-only composer lives behind the header button
- * (SocialComposeButton in social-composer.tsx).
+ * Композитор — the Социални building surface: make one post from media we
+ * already have. Four numbered steps, left to right of a live phone preview:
  *
- * Layout = the "Library list" direction: the clip library is a compact 2-column
- * list of product rows (small poster + product name + price + duration), the
- * selected row gets a brass spotlight, and the chosen product folds into a slim
- * confirmation strip. The whole page is sized to fit the viewport without page
- * scroll on lg+ screens; the long lists (clips, queue) scroll internally.
+ *   01  Какво публикуваме?  — VIDEO or IMAGE, an explicit mode switch that
+ *                             decides the library below, what „Качи" accepts,
+ *                             and the preview's aspect ratio (9:16 vs 1:1).
+ *   02  Канал
+ *   03  Текст (by hand or platform-aware AI)
+ *   04  Кога
+ *
+ * It used to be video-only, which is why stills had no way in: the only route
+ * for an image was Студио, and Студио inserts its drafts straight into the work
+ * list. Now both media types are first-class here, and the work list (queue.tsx)
+ * lives below this on the page instead of inside a cramped sidebar.
+ *
+ * The draft lands in „Публикации" and publishes through the existing „Одобри"
+ * gate — nothing goes out from here.
  *
  * Wires to existing endpoints only — no schema change:
- *   - GET  /api/social/videos                          video library
- *   - POST /api/social/videos/upload-url + /videos     upload a new clip
- *   - GET  /api/products/search                        attach a product to an upload
+ *   - GET  /api/social/videos                          clips + stills library
+ *   - POST /api/social/videos/upload-url               signed upload (video|image)
+ *   - POST /api/social/videos                          register an uploaded clip
+ *   - GET  /api/products/search                        attach a product
  *   - POST /api/social/caption                         caption (background job)
- *   - POST /api/social/posts                            create the draft (asset_url + studio_job)
+ *   - POST /api/social/posts                           create the draft
  */
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/button";
 import { Icons } from "@/components/ui/icons";
-import { EmptyState } from "@/components/ui/empty";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { useJob } from "@/hooks/use-job";
 import { eur } from "@/lib/format";
 import { productInitials, productTint } from "@/lib/product-thumb";
-import { PostCard, type PostCardData } from "@/components/social/post-card";
 import { InstagramIcon, FacebookIcon, TikTokIcon } from "@/components/ui/brand-icons";
 
 const CHANNELS = [
@@ -49,6 +52,31 @@ const CHANNEL_HINT: Record<string, number> = {
   facebook: 90,
   tiktok: 120,
 };
+
+/* ── media mode ─────────────────────────────────────────────────────────── */
+
+type MediaKind = "video" | "image";
+
+const MEDIA_MODES = [
+  {
+    kind: "video" as const,
+    icon: Icons.film,
+    title: "Видео",
+    hint: "Клип от Студио или качен файл",
+    accept: "video/mp4,video/quicktime,video/webm,video/x-m4v",
+    uploadLabel: "Качи видео",
+    libraryLabel: "Клипове",
+  },
+  {
+    kind: "image" as const,
+    icon: Icons.image,
+    title: "Снимка",
+    hint: "Снимка от Студио или качена",
+    accept: "image/jpeg,image/png,image/webp",
+    uploadLabel: "Качи снимка",
+    libraryLabel: "Снимки",
+  },
+];
 
 type LibProduct = {
   name: string;
@@ -70,6 +98,57 @@ type LibVideo = {
   uploaded: boolean;
   product: LibProduct | null;
 };
+
+type LibImage = {
+  url: string;
+  name: string;
+  created_at: string;
+};
+
+/**
+ * The one asset this post will carry, whichever library it came from. Keeping a
+ * single shape here is what lets steps 02-04, the preview and submit() stay
+ * media-agnostic.
+ */
+type Picked = {
+  kind: MediaKind;
+  /** Library identity for the selected highlight: job id (video) or url (image). */
+  sourceId: string;
+  /** Goes out as the post's asset_url. */
+  url: string;
+  posterUrl: string | null;
+  /** Links the post to its studio clip (videos only) for the publish thumbnail. */
+  studioJob: string | null;
+  name: string;
+  durationSec: number | null;
+  product: LibProduct | null;
+};
+
+function pickVideo(v: LibVideo): Picked {
+  return {
+    kind: "video",
+    sourceId: v.id,
+    url: v.video_url ?? "",
+    posterUrl: v.poster_url,
+    studioJob: v.id,
+    name: v.product?.name || v.name,
+    durationSec: v.duration_sec,
+    product: v.product,
+  };
+}
+
+function pickImage(i: LibImage): Picked {
+  return {
+    kind: "image",
+    sourceId: i.url,
+    url: i.url,
+    posterUrl: i.url,
+    studioJob: null,
+    name: i.name,
+    durationSec: null,
+    product: null,
+  };
+}
 
 type SearchProduct = {
   sku: string | null;
@@ -173,7 +252,7 @@ function humanizeError(raw: string | null | undefined): string {
   return "Нещо се обърка. Провери връзката и опитай пак.";
 }
 
-/** Card section eyebrow with the V3 numbered badge. */
+/** Card section eyebrow with the numbered badge. */
 function SectionHead({
   num,
   label,
@@ -206,17 +285,13 @@ function SectionHead({
   );
 }
 
-export function VideoComposer({
-  posts,
-  live,
-}: {
-  posts: PostCardData[];
-  live: boolean;
-}) {
+export function Composer({ live }: { live: boolean }) {
   const router = useRouter();
+  const [mode, setMode] = React.useState<MediaKind>("video");
   const [videos, setVideos] = React.useState<LibVideo[] | null>(null);
+  const [images, setImages] = React.useState<LibImage[] | null>(null);
   const [loadError, setLoadError] = React.useState<string | null>(null);
-  const [selectedId, setSelectedId] = React.useState<string | null>(null);
+  const [picked, setPicked] = React.useState<Picked | null>(null);
   const [channel, setChannel] = React.useState<ChannelValue>("instagram");
   const [caption, setCaption] = React.useState("");
   const [scheduledAt, setScheduledAt] = React.useState("");
@@ -235,6 +310,7 @@ export function VideoComposer({
   const fileRef = React.useRef<HTMLInputElement>(null);
 
   const presets = React.useMemo(() => buildPresets(), []);
+  const activeMode = MEDIA_MODES.find((m) => m.kind === mode) ?? MEDIA_MODES[0];
 
   // The caption arrives via the background job (not the POST response), so it
   // lands even if the operator navigates away and comes back.
@@ -252,35 +328,54 @@ export function VideoComposer({
     },
   });
 
-  const loadVideos = React.useCallback(async () => {
+  const loadLibrary = React.useCallback(async () => {
     try {
       const res = await fetch("/api/social/videos");
-      const data = (await res.json()) as { videos?: LibVideo[]; error?: string };
+      const data = (await res.json()) as {
+        videos?: LibVideo[];
+        images?: LibImage[];
+        error?: string;
+      };
       if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
       setVideos((data.videos ?? []).filter((v) => v.video_url));
+      // Session uploads are kept: they are not in social_posts until a draft
+      // referencing them exists, so a refetch would otherwise drop them.
+      setImages((cur) => {
+        const fetched = data.images ?? [];
+        const known = new Set(fetched.map((i) => i.url));
+        const localOnly = (cur ?? []).filter((i) => !known.has(i.url));
+        return [...localOnly, ...fetched];
+      });
     } catch (e) {
       setLoadError(humanizeError((e as Error).message));
       setVideos([]);
+      setImages((cur) => cur ?? []);
     }
   }, []);
 
   React.useEffect(() => {
     // One-time library load on mount (async fetch → setState).
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    void loadVideos();
-  }, [loadVideos]);
+    void loadLibrary();
+  }, [loadLibrary]);
 
-  const selected = videos?.find((v) => v.id === selectedId) ?? null;
-  // Generated clips carry their product; uploads don't, so the operator can
-  // attach one. The attached product wins only when the clip has none.
-  const effectiveProduct = selected?.product ?? attachedProduct;
+  // Generated clips carry their product; uploads and stills don't, so the
+  // operator can attach one. The attached product wins only when there is none.
+  const effectiveProduct = picked?.product ?? attachedProduct;
 
   React.useEffect(() => {
-    // Switching clips drops any manually-attached product / open picker.
+    // Switching assets drops any manually-attached product / open picker.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setAttachedProduct(null);
     setAttachOpen(false);
-  }, [selectedId]);
+  }, [picked?.sourceId]);
+
+  function switchMode(next: MediaKind) {
+    if (next === mode) return;
+    setMode(next);
+    setPicked(null); // the other library's asset makes no sense here
+    setUploadError(null);
+  }
 
   function pickNextSlot() {
     setScheduledAt("");
@@ -307,7 +402,7 @@ export function VideoComposer({
     setUploading(true);
     setUploadError(null);
     try {
-      // 1. mint a signed upload URL
+      // 1. mint a signed upload URL (the route decides video vs image by extension)
       const r1 = await fetch("/api/social/videos/upload-url", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -315,12 +410,13 @@ export function VideoComposer({
       });
       const d1 = (await r1.json()) as {
         jobId?: string;
+        kind?: MediaKind;
         path?: string;
         token?: string;
         publicUrl?: string;
         error?: string;
       };
-      if (!r1.ok || !d1.token || !d1.path || !d1.jobId || !d1.publicUrl) {
+      if (!r1.ok || !d1.token || !d1.path || !d1.jobId || !d1.publicUrl || !d1.kind) {
         throw new Error(d1.error ?? "не успяхме да подготвим качването");
       }
       // 2. PUT the file straight to Storage (bypasses the function body cap)
@@ -328,10 +424,25 @@ export function VideoComposer({
       const { error: upErr } = await sb.storage
         .from("studio")
         .uploadToSignedUrl(d1.path, d1.token, file, {
-          contentType: file.type || "video/mp4",
+          contentType: file.type || (d1.kind === "video" ? "video/mp4" : "image/jpeg"),
         });
       if (upErr) throw new Error(upErr.message);
-      // 3. register it so it shows in the library
+
+      if (d1.kind === "image") {
+        // A still needs no studio job — its public URL is the asset. Show it at
+        // the head of the library and select it straight away.
+        const img: LibImage = {
+          url: d1.publicUrl,
+          name: file.name,
+          created_at: new Date().toISOString(),
+        };
+        setImages((cur) => [img, ...(cur ?? [])]);
+        setMode("image");
+        setPicked(pickImage(img));
+        return;
+      }
+
+      // 3. videos: register so the clip shows in the library
       const r3 = await fetch("/api/social/videos", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -345,8 +456,18 @@ export function VideoComposer({
         throw new Error(d3.error ?? "регистрацията не успя");
       }
       // 4. refresh + auto-select the new clip
-      await loadVideos();
-      setSelectedId(d1.jobId);
+      await loadLibrary();
+      setMode("video");
+      setPicked({
+        kind: "video",
+        sourceId: d1.jobId,
+        url: d1.publicUrl,
+        posterUrl: null,
+        studioJob: d1.jobId,
+        name: file.name,
+        durationSec: null,
+        product: null,
+      });
     } catch (e) {
       setUploadError(humanizeError((e as Error).message));
     } finally {
@@ -355,7 +476,7 @@ export function VideoComposer({
   }
 
   async function generateCaption() {
-    if (!selected || captionBusy) return;
+    if (!picked || captionBusy) return;
     const jobId = crypto.randomUUID();
     setCaptionBusy(true);
     setCaptionError(null);
@@ -375,7 +496,7 @@ export function VideoComposer({
                 price: p.price,
                 currency: p.currency,
               }
-            : { name: selected.name },
+            : { name: picked.name },
           job_id: jobId,
         }),
       });
@@ -393,7 +514,7 @@ export function VideoComposer({
   }
 
   async function submit() {
-    if (busy || !selected?.video_url || !caption.trim() || isPast) return;
+    if (busy || !picked?.url || !caption.trim() || isPast) return;
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -405,18 +526,22 @@ export function VideoComposer({
           channel,
           caption: caption.trim(),
           scheduled_at: scheduledAt ? new Date(scheduledAt).toISOString() : null,
-          asset_url: selected.video_url,
-          studio_job: selected.id,
+          asset_url: picked.url,
+          studio_job: picked.studioJob,
         }),
       });
       const data = (await res.json()) as { ok?: boolean; error?: string };
       if (!res.ok || !data.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
       router.refresh();
-      // Keep the selected clip so the operator can quickly post it to another
+      // Keep the picked asset so the operator can quickly post it to another
       // channel; clear the parts that belong to the just-created draft. This is a
       // persistent surface (unlike the old modal), so also drop any stale
       // caption/upload errors that would otherwise sit next to the success notice.
-      setNotice(scheduledAt ? "Публикацията е насрочена." : "Черновата е създадена.");
+      setNotice(
+        scheduledAt
+          ? "Публикацията е насрочена. Виж я в „Публикации“ долу."
+          : "Черновата е създадена. Виж я в „Публикации“ долу.",
+      );
       setCaption("");
       setScheduledAt("");
       setCustomTimeOpen(false);
@@ -443,20 +568,82 @@ export function VideoComposer({
         dateStyle: "medium",
         timeStyle: "short",
       })
-    : "следващ слот в опашката";
+    : "следващ свободен слот";
 
-  const ready = posts.filter((p) => p.status === "scheduled").length;
-  const drafts = posts.filter((p) => p.status === "drafted").length;
-  const canSubmit = !busy && !!selected?.video_url && caption.trim().length > 0 && !isPast;
+  const canSubmit = !busy && !!picked?.url && caption.trim().length > 0 && !isPast;
+  const libraryCount = mode === "video" ? videos?.length : images?.length;
+  const libraryLoading = mode === "video" ? videos === null : images === null;
 
   return (
-    <div className="grid grid-cols-1 gap-5 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
       {/* ── LEFT · build the post ────────────────────────────────────────── */}
-      <section className="flex flex-col gap-3 lg:h-full lg:min-h-0">
-        <div className="space-y-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-1">
-        {/* 1. Video library */}
+      <section className="flex flex-col gap-3">
+        {/* 1. Media */}
         <div className="rounded-xl border border-line bg-surface p-3.5">
-          <SectionHead num="01" label="Избери видео">
+          <SectionHead num="01" label="Какво публикуваме?" />
+
+          {/* The mode switch: it decides the library, the upload filter and the
+              preview's shape, so it reads as two real choices, not chips. */}
+          <div className="grid grid-cols-2 gap-2" role="group" aria-label="Вид на публикацията">
+            {MEDIA_MODES.map((m) => {
+              const on = m.kind === mode;
+              const Glyph = m.icon;
+              return (
+                <button
+                  key={m.kind}
+                  type="button"
+                  onClick={() => switchMode(m.kind)}
+                  aria-pressed={on}
+                  className={cn(
+                    "relative flex items-center gap-3 rounded-xl border p-3 text-left transition-colors cursor-pointer",
+                    on
+                      ? "border-brass bg-brass/[0.07]"
+                      : "border-line-strong bg-surface hover:border-brass/60 hover:bg-surface-2",
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "grid size-9 shrink-0 place-items-center rounded-lg border",
+                      on
+                        ? "border-brass/30 bg-brass/10 text-brass"
+                        : "border-line bg-surface-2 text-cream-faint",
+                    )}
+                  >
+                    <Glyph className="size-4" />
+                  </span>
+                  <span className="min-w-0">
+                    <span
+                      className={cn(
+                        "block text-sm font-semibold",
+                        on ? "text-brass-strong" : "text-cream",
+                      )}
+                    >
+                      {m.title}
+                    </span>
+                    <span className="mt-0.5 block text-[10.5px] leading-tight text-cream-faint">
+                      {m.hint}
+                    </span>
+                  </span>
+                  {on ? (
+                    <span className="absolute right-2 top-2 grid size-4 place-items-center rounded-full bg-brass text-white">
+                      <Icons.check className="size-2.5" />
+                    </span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Library header + the upload control for THIS mode */}
+          <div className="mb-2 mt-3.5 flex items-center justify-between gap-3">
+            <span className="text-[11px] font-medium text-cream-muted">
+              {activeMode.libraryLabel}
+              {libraryCount ? (
+                <span className="ml-1.5 font-mono tabular-nums text-cream-faint">
+                  {libraryCount}
+                </span>
+              ) : null}
+            </span>
             <Button
               size="sm"
               variant="ghost"
@@ -464,13 +651,13 @@ export function VideoComposer({
               disabled={uploading}
             >
               {uploading ? <Icons.loader className="animate-spin" /> : <Icons.upload />}
-              {uploading ? "Качва се…" : "Качи видео"}
+              {uploading ? "Качва се…" : activeMode.uploadLabel}
             </Button>
-          </SectionHead>
+          </div>
           <input
             ref={fileRef}
             type="file"
-            accept="video/mp4,video/quicktime,video/webm,video/x-m4v"
+            accept={activeMode.accept}
             className="hidden"
             onChange={(e) => {
               const f = e.target.files?.[0];
@@ -485,37 +672,60 @@ export function VideoComposer({
             </p>
           ) : null}
 
-          {videos === null ? (
+          {libraryLoading ? (
             <div className="flex items-center justify-center gap-2 py-10 text-xs text-cream-faint">
               <Icons.loader className="size-4 animate-spin text-brass" /> Зареждане…
             </div>
-          ) : videos.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-line-strong bg-ink p-6 text-center text-xs text-cream-faint">
-              {loadError
-                ? "Списъкът с видеа не се зареди."
-                : "Още няма видеа. Генерирай в Студио или качи файл горе."}
-            </div>
+          ) : mode === "video" ? (
+            (videos ?? []).length === 0 ? (
+              <LibraryEmpty
+                text={
+                  loadError
+                    ? "Списъкът с видеа не се зареди."
+                    : "Още няма клипове. Генерирай в Студио или качи файл."
+                }
+              />
+            ) : (
+              <div className="grid max-h-[248px] grid-cols-1 gap-2 overflow-y-auto pr-0.5 sm:grid-cols-2">
+                {(videos ?? []).map((v) => (
+                  <VideoRow
+                    key={v.id}
+                    video={v}
+                    selected={picked?.kind === "video" && picked.sourceId === v.id}
+                    onSelect={() => setPicked(pickVideo(v))}
+                  />
+                ))}
+              </div>
+            )
+          ) : (images ?? []).length === 0 ? (
+            <LibraryEmpty
+              text={
+                loadError
+                  ? "Списъкът със снимки не се зареди."
+                  : "Още няма снимки. Създай „Публикация“ в Студио или качи своя."
+              }
+            />
           ) : (
-            <div className="grid max-h-[280px] grid-cols-1 gap-2 overflow-y-auto pr-0.5 sm:grid-cols-2 lg:max-h-[150px]">
-              {videos.map((v) => (
-                <VideoRow
-                  key={v.id}
-                  video={v}
-                  selected={v.id === selectedId}
-                  onSelect={() => setSelectedId(v.id)}
+            <div className="grid max-h-[248px] grid-cols-3 gap-2 overflow-y-auto pr-0.5 sm:grid-cols-4">
+              {(images ?? []).map((img) => (
+                <ImageTile
+                  key={img.url}
+                  image={img}
+                  selected={picked?.kind === "image" && picked.sourceId === img.url}
+                  onSelect={() => setPicked(pickImage(img))}
                 />
               ))}
             </div>
           )}
 
           {/* Folded product confirmation / attach */}
-          {selected ? (
+          {picked ? (
             effectiveProduct ? (
               <PickedStrip
                 product={effectiveProduct}
-                duration={selected.duration_sec}
+                duration={picked.durationSec}
                 onChange={
-                  selected.product
+                  picked.product
                     ? undefined
                     : () => {
                         setAttachedProduct(null);
@@ -539,7 +749,7 @@ export function VideoComposer({
                 onClick={() => setAttachOpen(true)}
                 className="mt-2.5 flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-line-strong bg-surface px-3 py-2.5 text-xs text-cream-muted transition-colors hover:border-brass hover:text-brass-strong cursor-pointer"
               >
-                <Icons.tag className="size-3.5" /> Свържи продукт към това видео
+                <Icons.tag className="size-3.5" /> Свържи продукт (помага на AI текста)
               </button>
             )
           ) : null}
@@ -579,12 +789,14 @@ export function VideoComposer({
 
         {/* 3. Caption (+ AI) */}
         <div className="rounded-xl border border-line bg-surface p-3.5">
-          <SectionHead num="03" label="Текст на поста" htmlFor="video-caption">
+          <SectionHead num="03" label="Текст на поста" htmlFor="post-caption">
             <button
               type="button"
               onClick={generateCaption}
-              disabled={!selected || captionBusy}
-              title={selected ? `Генерирай текст за ${channelLabel}` : "Първо избери видео"}
+              disabled={!picked || captionBusy}
+              title={
+                picked ? `Генерирай текст за ${channelLabel}` : "Първо избери видео или снимка"
+              }
               className="-my-2 inline-flex items-center gap-1.5 py-2 text-xs font-semibold text-brass transition-colors hover:text-brass-strong disabled:cursor-not-allowed disabled:text-cream-faint cursor-pointer"
             >
               {captionBusy ? (
@@ -595,16 +807,18 @@ export function VideoComposer({
               {captionBusy ? "Пише…" : caption.trim() ? "Пренапиши с AI" : "Напиши с AI"}
             </button>
           </SectionHead>
-          {!selected ? (
+          {!picked ? (
             <p className="mb-2 text-[11px] text-cream-faint sm:hidden">
-              Първо избери видео, за да напише AI.
+              Първо избери видео или снимка, за да напише AI.
             </p>
           ) : null}
           <textarea
-            id="video-caption"
+            id="post-caption"
             value={caption}
             onChange={(e) => setCaption(e.target.value)}
-            placeholder={"Първият ред става заглавие.\nОстаналото е текстът на поста… или натисни „Напиши с AI“."}
+            placeholder={
+              "Първият ред става заглавие.\nОстаналото е текстът на поста… или натисни „Напиши с AI“."
+            }
             className="min-h-[68px] w-full resize-y rounded-lg border border-line-strong bg-surface p-3 text-sm leading-relaxed text-cream focus:border-brass focus:outline-none focus-visible:ring-2 focus-visible:ring-brass/30"
             rows={2}
           />
@@ -666,10 +880,6 @@ export function VideoComposer({
           ) : null}
         </div>
 
-        </div>
-
-        {/* Pinned footer — the primary CTA + status stay visible without scrolling. */}
-        <div className="shrink-0 space-y-3">
         {notice ? (
           <div
             role="status"
@@ -708,54 +918,57 @@ export function VideoComposer({
               : "Тренировка · нищо не излиза на живо."}
           </span>
         </div>
-        </div>
       </section>
 
-      {/* ── RIGHT · preview + queue ──────────────────────────────────────── */}
-      <aside className="space-y-3 lg:min-h-0 lg:overflow-y-auto">
-        {/* Live preview */}
-        <div className="rounded-xl border border-line bg-surface p-3.5">
+      {/* ── RIGHT · live preview ─────────────────────────────────────────── */}
+      <aside className="lg:sticky lg:top-4 lg:self-start">
+        <div className="rounded-xl border border-line bg-surface p-4">
           <div className="mb-3 flex items-center justify-center gap-2 text-[11px] uppercase tracking-[0.12em] text-cream-faint">
             <activeChannel.icon className="size-3.5" />
             {activeChannel.label}
+            <span className="text-cream-faint/60">·</span>
+            <span className="normal-case tracking-normal">
+              {mode === "video" ? "9:16" : "1:1"}
+            </span>
           </div>
-          <div className="mx-auto w-full max-w-[208px] overflow-hidden rounded-2xl border border-line-strong bg-surface shadow-xl">
+          <div className="mx-auto w-full max-w-[264px] overflow-hidden rounded-2xl border border-line-strong bg-surface shadow-xl">
             <div className="flex items-center gap-2.5 border-b border-line px-3 py-2.5">
               <span className="display grid size-7 place-items-center rounded-full bg-brass text-[13px] font-medium text-white">
                 D
               </span>
               <div className="min-w-0">
                 <div className="text-xs font-medium text-cream">drinkbring</div>
-                <div className="font-mono text-[10px] text-cream-faint">
-                  Sofia · спонсорирано
-                </div>
+                <div className="font-mono text-[10px] text-cream-faint">Sofia · спонсорирано</div>
               </div>
             </div>
 
-            <div className="relative h-[284px] overflow-hidden bg-ink">
-              {selected?.poster_url ? (
+            {/* The frame matches the real deliverable: a story-shaped clip or a
+                square still — so what you approve is what goes out. */}
+            <div
+              className={cn(
+                "relative overflow-hidden bg-ink",
+                mode === "video" ? "aspect-[9/16]" : "aspect-square",
+              )}
+            >
+              {picked?.kind === "image" ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={selected.poster_url}
-                  alt={selected.name}
-                  className="size-full object-cover"
-                />
-              ) : selected?.video_url ? (
-                <video
-                  src={selected.video_url}
-                  muted
-                  preload="metadata"
-                  className="size-full object-cover"
-                />
+                <img src={picked.url} alt={picked.name} className="size-full object-cover" />
+              ) : picked?.posterUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={picked.posterUrl} alt={picked.name} className="size-full object-cover" />
+              ) : picked?.url ? (
+                <video src={picked.url} muted preload="metadata" className="size-full object-cover" />
               ) : (
                 <div className="grid size-full place-items-center px-5 text-center">
                   <div className="flex flex-col items-center gap-2 text-cream-faint">
-                    <Icons.playCircle className="size-6" />
-                    <span className="text-[11px]">Избери видео…</span>
+                    <activeMode.icon className="size-6" />
+                    <span className="text-[11px]">
+                      {mode === "video" ? "Избери видео…" : "Избери снимка…"}
+                    </span>
                   </div>
                 </div>
               )}
-              {selected ? (
+              {picked?.kind === "video" ? (
                 <span className="absolute bottom-2 left-2 grid size-7 place-items-center rounded-full bg-ink/70 text-cream backdrop-blur">
                   <Icons.playCircle className="size-4" />
                 </span>
@@ -778,29 +991,13 @@ export function VideoComposer({
               </p>
             </div>
           </div>
-        </div>
 
-        {/* Queue */}
-        <div className="rounded-xl border border-line bg-surface p-3.5">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="display text-sm font-medium text-cream">Опашка</h2>
-            <span className="font-mono text-[11px] tabular-nums text-cream-faint">
-              {ready} насрочени · {drafts} чернови
-            </span>
-          </div>
-          {posts.length === 0 ? (
-            <EmptyState
-              icon={Icons.playCircle}
-              title="Все още няма публикации"
-              description="Избери видео вляво и създай чернова, ще се появи тук."
-            />
-          ) : (
-            <div className="max-h-[320px] space-y-3 overflow-y-auto pr-1">
-              {posts.map((post) => (
-                <PostCard key={post.id} post={post} live={live} />
-              ))}
-            </div>
-          )}
+          {picked ? (
+            <p className="mt-3 truncate text-center text-[11px] text-cream-faint" title={picked.name}>
+              {picked.name}
+              {picked.durationSec ? ` · ${Math.round(picked.durationSec)}с` : ""}
+            </p>
+          ) : null}
         </div>
       </aside>
     </div>
@@ -808,6 +1005,14 @@ export function VideoComposer({
 }
 
 /* ---- helpers ----------------------------------------------------------- */
+
+function LibraryEmpty({ text }: { text: string }) {
+  return (
+    <div className="rounded-lg border border-dashed border-line-strong bg-ink p-6 text-center text-xs text-cream-faint">
+      {text}
+    </div>
+  );
+}
 
 function ChipButton({
   active,
@@ -928,7 +1133,39 @@ function VideoRow({
   );
 }
 
-/** Folded "Избран продукт" confirmation strip below the clip list. */
+/** One still in the library grid — square thumb, name on hover/selection. */
+function ImageTile({
+  image,
+  selected,
+  onSelect,
+}: {
+  image: LibImage;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      aria-pressed={selected}
+      title={image.name}
+      className={cn(
+        "relative aspect-square overflow-hidden rounded-lg border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass",
+        selected ? "border-brass ring-2 ring-brass/30" : "border-line hover:border-brass/60",
+      )}
+    >
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={image.url} alt={image.name} className="size-full object-cover" />
+      {selected ? (
+        <span className="absolute right-1 top-1 grid size-[17px] place-items-center rounded-full bg-brass text-white">
+          <Icons.check className="size-2.5" />
+        </span>
+      ) : null}
+    </button>
+  );
+}
+
+/** Folded "Избран продукт" confirmation strip below the library. */
 function PickedStrip({
   product,
   duration,
@@ -974,7 +1211,7 @@ function PickedStrip({
           <button
             type="button"
             onClick={onChange}
-            className="inline-block p-3 -m-3 text-[10px] text-cream-faint underline hover:text-cream cursor-pointer"
+            className="-m-3 inline-block p-3 text-[10px] text-cream-faint underline hover:text-cream cursor-pointer"
           >
             смени
           </button>
@@ -1036,14 +1273,12 @@ function ProductAttachSearch({
           placeholder="Търси продукт по име, бранд или код…"
           className="h-9 w-full bg-transparent text-xs text-cream placeholder:text-cream-faint focus:outline-none"
         />
-        {searching ? (
-          <Icons.loader className="size-3.5 shrink-0 animate-spin text-brass" />
-        ) : null}
+        {searching ? <Icons.loader className="size-3.5 shrink-0 animate-spin text-brass" /> : null}
         <button
           type="button"
           onClick={onCancel}
           aria-label="Затвори търсенето"
-          className="shrink-0 p-2.5 -my-2 -mr-2 text-cream-faint hover:text-cream cursor-pointer"
+          className="-my-2 -mr-2 shrink-0 p-2.5 text-cream-faint hover:text-cream cursor-pointer"
         >
           <Icons.x className="size-4" />
         </button>
@@ -1079,7 +1314,7 @@ function ProductAttachSearch({
                     {[p.brand_name, p.category].filter(Boolean).join(" · ") || "—"}
                   </div>
                 </div>
-                <span className="shrink-0 font-mono text-xs text-brass tabular-nums">
+                <span className="shrink-0 font-mono text-xs tabular-nums text-brass">
                   {eur(p.price)}
                 </span>
               </button>

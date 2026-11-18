@@ -5,17 +5,12 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/cn";
 import { Icons } from "@/components/ui/icons";
-import { navSections, type NavCounts } from "./nav-config";
+import { navSections, activeNavHref, type NavCounts } from "./nav-config";
 import { useLocale } from "./locale-provider";
 import { BrandMark } from "./brand-mark";
 import { ModeChip } from "./mode-chip";
 import { CreditsBadge } from "@/components/credits/credits-badge";
 import { ActiveJobsPanel } from "@/components/jobs/active-jobs-panel";
-
-function isActive(pathname: string, href: string) {
-  if (href === "/") return pathname === "/";
-  return pathname === href || pathname.startsWith(href + "/");
-}
 
 function waitingLabel(count: number) {
   return count === 1 ? "1 чакащ" : `${count.toLocaleString("bg-BG")} чакащи`;
@@ -36,6 +31,7 @@ export function Sidebar({
   canToggleMode?: boolean;
 }) {
   const pathname = usePathname();
+  const activeHref = activeNavHref(pathname, navSections);
   const { t } = useLocale();
 
   return (
@@ -67,7 +63,7 @@ export function Sidebar({
             <ul className="space-y-0.5">
               {section.items.map((item) => {
                 const Icon = Icons[item.icon];
-                const active = isActive(pathname, item.href);
+                const active = item.href === activeHref;
                 const count =
                   item.countKey && counts ? counts[item.countKey] : undefined;
                 return (

@@ -28,8 +28,12 @@ import {
   seasonFor,
   slugify,
   type BlogBrief,
+  type PostType,
   type ShortlistProduct,
 } from "@/lib/blog-standard";
+import { cleanBlogDoc, polishBlogHtml } from "@/lib/blog-text";
+import { RECENT_PRODUCT_SELECT, isRecentProduct, type ProductRecency } from "@/lib/product-window";
+import { getProductWindowMonths } from "@/lib/product-window-settings";
 
 const MODEL = "claude-sonnet-4-6";
 const ANTHROPIC_VERSION = "2023-06-01";
@@ -137,7 +141,7 @@ export async function shortlist(typeGroups: string[]): Promise<ShortlistProduct[
   const patterns = typeGroups.flatMap((g) => TYPE_GROUPS[g] ?? []);
   let q = sb
     .from("products")
-    .select("id, name, category, price, image, url")
+    .select(`id, name, category, price, image, url, ${RECENT_PRODUCT_SELECT}`)
     .not("image", "is", null)
     .gt("price", 0)
     .eq("availability", "InStock");
@@ -146,10 +150,13 @@ export async function shortlist(typeGroups: string[]): Promise<ShortlistProduct[
   }
   const { data, error } = await q.order("price", { ascending: true }).limit(2000);
   if (error) throw new Error(`shortlist query failed: ${error.message}`);
+  const months = await getProductWindowMonths();
 
-  type Row = { id: number; name: string | null; category: string | null; price: number; image: string | null; url: string | null };
-  const pool: ShortlistProduct[] = ((data ?? []) as Row[])
-    .filter((r) => r.name && r.url)
+  type Row = { id: number; name: string | null; category: string | null; price: number; image: string | null; url: string | null } & ProductRecency;
+  const pool: ShortlistProduct[] = ((data ?? []) as unknown as Row[])
+    // Recent-product window (client rule 2026-10-28): only products changed in
+    // the window or in stock are picked for articles (src/lib/product-window.ts).
+    .filter((r) => r.name && r.url && isRecentProduct(r, { months }))
     .map((r) => ({
       id: r.id,
       name: r.name as string,
@@ -256,7 +263,9 @@ function extractJson(text: string): BlogDoc {
   if (typeof parsed.title !== "string" || !Array.isArray(parsed.blocks)) {
     throw new Error("model JSON missing title/blocks");
   }
-  return parsed;
+  // Frina's rules before anything renders or is stored: „ – “ dashes, no
+  // <strong> markup in the plain-text fields the renderer escapes (FAQ, snippet).
+  return cleanBlogDoc(parsed);
 }
 
 async function callClaude(system: string, user: string): Promise<BlogDoc> {
@@ -695,7 +704,9 @@ export function renderArticle(
       pubDate: opts.pubDate ?? new Date().toISOString().slice(0, 10),
     }),
   );
-  const html = parts.join("\n");
+  // Final deterministic pass over the whole body (dashes, stray <strong>, the
+  // known spelling slips) — also covers docs stored before this pass existed.
+  const html = polishBlogHtml(parts.join("\n"));
 
   // --- review gate (the standard's checklist) -----------------------------
   const words = wordCount(html);
@@ -977,6 +988,198 @@ export async function regenerateBlogPost(
         word_count: words,
         cover_image_url: null,
         brief: { ...stored, ...brief, month, season: season.key, candidates: cands.map((c) => c.id) },
+        model: MODEL,
+      } as never)
+      .eq("id", postId);
+    if (updErr) return { ok: false, ...empty, error: `update failed: ${updErr.message}` };
+
+    return {
+      ok: true,
+      id: postId,
+      slug: r.slug,
+      title: doc.title,
+      warnings,
+      wordCount: words,
+      productsUsed,
+    };
+  } catch (e) {
+    return { ok: false, ...empty, error: (e as Error).message };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 5. Revise — rewrite an existing draft from free-text instructions
+// ---------------------------------------------------------------------------
+
+/** Look specific product IDs up in the LIVE catalog (prices/photos stay honest). */
+async function fetchProducts(
+  sb: NonNullable<ReturnType<typeof getSupabaseAdminClient>>,
+  ids: number[],
+): Promise<ShortlistProduct[]> {
+  if (!ids.length) return [];
+  const { data } = await sb
+    .from("products")
+    .select("id, name, category, price, image, url")
+    .in("id", ids);
+  type Row = { id: number; name: string | null; category: string | null; price: number; image: string | null; url: string | null };
+  return ((data ?? []) as Row[])
+    .filter((r) => r.name && r.url && r.image)
+    .map((r) => ({
+      id: r.id,
+      name: r.name as string,
+      category: r.category ?? "",
+      priceEur: Number(r.price),
+      image: r.image as string,
+      url: r.url as string,
+    }));
+}
+
+/**
+ * The revision brief: hand Claude the CURRENT article (as JSON) plus the
+ * operator's plain-language instructions, and ask for the full revised article
+ * back in the same shape. Unlike a from-scratch regenerate, this preserves the
+ * existing structure, product IDs and title unless the instruction asks to
+ * change them — so „make the tone warmer“ never silently swaps the bottles.
+ */
+function buildRevisionUser(
+  doc: BlogDoc,
+  instructions: string,
+  candidates: ShortlistProduct[],
+  ctx: { keyword: string; type: PostType },
+): string {
+  const pt = POST_TYPES[ctx.type];
+  const lines = candidates
+    .map((p) => `  - ID ${p.id} | ${p.name} | ${p.category} | ${p.priceEur.toFixed(2)} €`)
+    .join("\n");
+  return `Пренаписваш СЪЩЕСТВУВАЩА статия по указания от редактора. НЕ започваш от нула:
+взимаш текущата статия по-долу и я преработваш точно според указанията, като спазваш
+всички правила от системния промпт.
+
+Основна ключова дума (запази я в заглавието, увода и поне една H2): ${ctx.keyword}
+Тип статия: ${ctx.type} — ${pt.desc}
+Целева дължина: ${pt.min}–${pt.max} думи (освен ако указанието не иска друго).
+
+ТЕКУЩА СТАТИЯ (JSON):
+${JSON.stringify(doc)}
+
+УКАЗАНИЯ ЗА ПРЕНАПИСВАНЕ:
+${instructions}
+
+Продукти, които МОЖЕШ да ползваш (ID точно; вече използваните в статията са включени —
+запази ги, освен ако указанието не иска смяна):
+${lines}
+
+Върни ПЪЛНАТА преработена статия в СЪЩИЯ JSON формат (title, slug, meta_title,
+meta_description, category, tags, intro_html, snippet_answer, blocks, faq, closing_html).
+Запази структурата, продуктовите ID и заглавието, освен ако указанията не изискват промяна.
+Приложи указанията точно и върни само валиден JSON.`;
+}
+
+/**
+ * Rewrite an existing DRAFT from free-text instructions — the „Пренапиши с AI"
+ * action in the edit modal. Same render/update path as regenerate, but the model
+ * revises the CURRENT doc instead of writing a new one, and the cover is KEPT
+ * (a wording tweak shouldn't burn a fresh image). Published posts are allowed:
+ * the slug stays, and the live shop changes only through the update gate.
+ */
+export async function reviseBlogPost(
+  postId: number,
+  instructions: string,
+): Promise<GenerateResult> {
+  const empty = { id: postId, warnings: [], wordCount: 0, productsUsed: 0 };
+  try {
+    const sb = getSupabaseAdminClient();
+    if (!sb) return { ok: false, ...empty, error: "needs SUPABASE_SERVICE_ROLE_KEY configured" };
+
+    const { data: row, error: readErr } = await sb
+      .from("blog_posts")
+      .select("id, slug, status, brief, doc, cluster, author, post_type, created_at, cover_image_url")
+      .eq("id", postId)
+      .maybeSingle();
+    if (readErr || !row) {
+      return { ok: false, ...empty, error: readErr?.message ?? "статията не е намерена" };
+    }
+    const r = row as {
+      slug: string;
+      status: string;
+      brief: Partial<BlogBrief> | null;
+      doc: BlogDoc | null;
+      cluster: string | null;
+      author: string;
+      post_type: string;
+      created_at: string;
+      cover_image_url: string | null;
+    };
+    // Published posts may be revised too (slug and cover are kept): the new
+    // text stays in the panel until „Обнови на сайта“ (/api/blog/[id]/update).
+    if (!r.doc || !Array.isArray(r.doc.blocks)) {
+      return { ok: false, ...empty, error: "липсва запазена структура на статията — регенерирай я първо" };
+    }
+
+    const stored = r.brief ?? {};
+    const type = (stored.type ?? r.post_type ?? "guide") as PostType;
+    const keyword = stored.keyword ?? r.doc.title;
+    const month = stored.month ?? sofiaMonth();
+    const season = seasonFor(month);
+    const groups = stored.typesFilter?.length ? stored.typesFilter : season.types;
+
+    // Candidate pool = the products already in the article (so they always
+    // render) + fresh alternatives from the same groups (so the model can swap
+    // if the instruction asks). Currently-featured first, then the rest, deduped.
+    const fresh = await shortlist(groups);
+    const currentIds = (r.doc.blocks ?? [])
+      .filter((b): b is Extract<DocBlock, { type: "product" }> => b.type === "product")
+      .map((b) => Number(b.id));
+    const current = await fetchProducts(sb, currentIds);
+    const seen = new Set<number>();
+    const pool: ShortlistProduct[] = [];
+    for (const p of [...current, ...fresh]) {
+      if (!seen.has(p.id)) {
+        seen.add(p.id);
+        pool.push(p);
+      }
+    }
+    if (pool.length < 1) {
+      return { ok: false, ...empty, error: `няма налични продукти за: ${groups.join(", ")}` };
+    }
+
+    const system = buildSystemPrompt(type);
+    const user = buildRevisionUser(r.doc, instructions, pool, { keyword, type });
+    let doc: BlogDoc;
+    try {
+      doc = await callClaude(system, user);
+    } catch (e) {
+      if (e instanceof TruncatedError) throw e;
+      console.warn("blog revise: first attempt failed, retrying:", (e as Error).message);
+      doc = await callClaude(system, user);
+    }
+
+    // Identity/URL stays stable; the cover is kept (heroUrl → re-rendered in body).
+    doc.slug = r.slug;
+    const byId = new Map(pool.map((p) => [p.id, p]));
+    const { html, warnings, words, productsUsed } = renderArticle(doc, byId, {
+      heroUrl: r.cover_image_url,
+      cluster: r.cluster,
+      author: r.author,
+      postType: type,
+      pubDate: String(r.created_at).slice(0, 10),
+    });
+
+    const { error: updErr } = await sb
+      .from("blog_posts")
+      .update({
+        title: doc.title,
+        keyword,
+        category: doc.category ?? null,
+        tags: doc.tags ?? [],
+        meta_title: doc.meta_title ?? null,
+        meta_description: doc.meta_description ?? null,
+        excerpt: doc.meta_description ?? null,
+        doc,
+        body_html: html,
+        warnings,
+        word_count: words,
+        brief: { ...stored, lastRevision: instructions.slice(0, 500) },
         model: MODEL,
       } as never)
       .eq("id", postId);

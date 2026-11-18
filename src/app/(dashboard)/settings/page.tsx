@@ -19,6 +19,8 @@ import { getMembers, type Member } from "@/lib/members";
 import { MembersManager } from "@/components/settings/members-manager";
 import { LiveModeCard } from "@/components/settings/live-mode-card";
 import { isLiveMode, isAutonomousBlogEnabled } from "@/lib/app-settings";
+import { ProductWindowCard } from "@/components/settings/product-window-card";
+import { getProductWindowMonths } from "@/lib/product-window-settings";
 
 const statusMeta: Record<
   IntegrationStatus,
@@ -84,12 +86,13 @@ const integrations: {
 ];
 
 export default async function SettingsPage() {
-  const [statuses, profile, members, liveMode, autonomousBlog] = await Promise.all([
+  const [statuses, profile, members, liveMode, autonomousBlog, windowMonths] = await Promise.all([
     getIntegrationStatuses(),
     getCurrentProfile(),
     getMembers(),
     isLiveMode(),
     isAutonomousBlogEnabled(),
+    getProductWindowMonths(),
   ]);
   const isOwner = profile?.role === "owner" && profile.active;
 
@@ -118,6 +121,9 @@ export default async function SettingsPage() {
         canManage={!!isOwner}
         autonomousBlogOn={autonomousBlog}
       />
+
+      {/* ===================== BOTS: recent-product window ===================== */}
+      <ProductWindowCard initialMonths={windowMonths} canManage={!!isOwner} />
 
       {/* ===================== HEALTH PANEL ===================== */}
       <Card

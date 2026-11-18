@@ -14,6 +14,10 @@ export type SheetRow = {
   brand: string | null;
   /** Price in EUR (parsed from the sheet value, null if missing/invalid). */
   price: number | null;
+  /** Stock quantity from the sheet (Microinvest „Количество“), integer. Null
+   *  when the sheet has no quantity column. Ignored by the create flow; read by
+   *  the reconcile report to compare against live CloudCart stock. */
+  quantity: number | null;
   /** Original description from sheet (if any). */
   description: string | null;
   /** Country of origin (e.g. "Франция") when the sheet carries it. Feeds the
@@ -37,6 +41,9 @@ const CATEGORY_KEYS = ["категория", "category", "кат", "група",
 const BRAND_KEYS = ["марка", "производител", "бранд", "vendor", "brand"];
 const PRICE_KEYS = ["цена", "price", "цена без", "цена с"];
 const DESC_KEYS = ["описание", "description", "текст", "text"];
+// Stock quantity (Microinvest „Количество 'ШОУРУМ'“). Kept away from the wine
+// attribute columns — it's a core field the reconcile report reads.
+const QTY_KEYS = ["количество", "наличност", "наличн", "quantity", "qty", "склад", "бройк"];
 
 // Optional wine/attribute columns. Never required and never block a parse — when
 // present they're folded into `specs` (the AI fact source); `country` also feeds
@@ -49,7 +56,7 @@ const VOLUME_KEYS = ["обем", "разфасовка", "volume", "капаци
 const ABV_KEYS = ["алк", "градус", "abv"];
 
 const ALL_KEYS = [
-  ...NAME_KEYS, ...SKU_KEYS, ...CATEGORY_KEYS, ...BRAND_KEYS, ...PRICE_KEYS, ...DESC_KEYS,
+  ...NAME_KEYS, ...SKU_KEYS, ...CATEGORY_KEYS, ...BRAND_KEYS, ...PRICE_KEYS, ...DESC_KEYS, ...QTY_KEYS,
   ...REGION_KEYS, ...COUNTRY_KEYS, ...GRAPE_KEYS, ...VINTAGE_KEYS, ...VOLUME_KEYS, ...ABV_KEYS,
 ];
 
@@ -66,6 +73,22 @@ function parsePrice(raw: unknown): number | null {
   if (raw == null || raw === "") return null;
   const n = parseFloat(String(raw).replace(",", ".").replace(/[^0-9.]/g, ""));
   return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+/** Whole-unit stock count. Unlike price, 0 is a valid, meaningful value (it is
+ *  exactly the "out of stock" case the reconcile looks for), so only a
+ *  blank/non-numeric cell yields null. */
+function parseQty(raw: unknown): number | null {
+  if (raw == null || raw === "") return null;
+  // Real numbers (how Microinvest .xls cells arrive) are rounded, never
+  // stripped: the old digits-only strip read 2.5 as 25.
+  if (typeof raw === "number") return Number.isFinite(raw) ? Math.round(raw) : null;
+  const s = String(raw).replace(/\s/g, "");
+  // "2,5" / "3.00" is a decimal; anything else keeps the digits-only read
+  // (so a "1,234" thousands-separated text cell is still 1234).
+  const dec = s.match(/^(-?\d+)[.,](\d{1,2})$/);
+  const n = dec ? parseFloat(`${dec[1]}.${dec[2]}`) : parseInt(s.replace(/[^0-9-]/g, ""), 10);
+  return Number.isFinite(n) ? Math.round(n) : null;
 }
 
 /**
@@ -141,6 +164,7 @@ export function parseSheetBuffer(buf: Buffer): ParseResult {
   const categoryCol = findCol(headers, CATEGORY_KEYS);
   const brandCol = findCol(headers, BRAND_KEYS);
   const priceCol = findCol(headers, PRICE_KEYS);
+  const qtyCol = findCol(headers, QTY_KEYS);
   const descCol = findCol(headers, DESC_KEYS);
 
   // Optional wine columns — folded into `specs`/`country`, never required.
@@ -193,6 +217,7 @@ export function parseSheetBuffer(buf: Buffer): ParseResult {
       category: categoryCol ? cell(r, categoryCol) || null : null,
       brand: brandCol ? cell(r, brandCol) || null : null,
       price: priceCol ? parsePrice(r[priceCol]) : null,
+      quantity: qtyCol ? parseQty(r[qtyCol]) : null,
       description: descCol ? cell(r, descCol) || null : null,
       country,
       volume,

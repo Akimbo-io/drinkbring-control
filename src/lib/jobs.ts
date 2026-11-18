@@ -26,6 +26,7 @@ export type JobKind =
   | "catalog.enrich"
   | "catalog.refine"
   | "digest"
+  | "social.plan"
   | "competitor.refresh";
 
 export type BackgroundJob = {

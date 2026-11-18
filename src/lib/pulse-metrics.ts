@@ -8,8 +8,10 @@
  *
  * Query + EUR normalization mirror src/lib/competitors.ts getCompetitorPriceRows.
  */
+import { countNewRequests } from "@/lib/change-requests";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getPendingPushCount } from "@/lib/push";
+import { getReviewQueueRemaining } from "@/lib/review-batches";
 import { getWrongMatchKeys, dismissalKey } from "@/lib/competitors";
 
 /** Statutory BGN→EUR rate (fixed by law at the 2026 euro switch). */
@@ -161,8 +163,12 @@ export async function getPulsePriceMetrics(): Promise<PulsePriceMetrics> {
 export type QueueCounts = {
   /** AI descriptions waiting for review (same source as the catalog queue). */
   catalog: number;
+  /** Products saved „за одобрение от Фрина", still awaiting approval (db/052). */
+  reviewQueue: number;
   /** Unpublished blog drafts awaiting review + publish. */
   blog: number;
+  /** Change requests from the team still waiting for Anchor's decision (db/056). */
+  requests: number;
 };
 
 /**
@@ -183,9 +189,11 @@ export async function getBlogPendingCount(): Promise<number> {
 }
 
 export async function getQueueCounts(): Promise<QueueCounts> {
-  const [catalog, blog] = await Promise.all([
+  const [catalog, reviewQueue, blog, requests] = await Promise.all([
     getPendingPushCount(),
+    getReviewQueueRemaining(),
     getBlogPendingCount(),
+    countNewRequests(),
   ]);
-  return { catalog, blog };
+  return { catalog, reviewQueue, blog, requests };
 }

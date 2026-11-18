@@ -8,6 +8,7 @@ export type CsvRow = {
   productName: string;
   productSku: string | null;
   ourPrice: number | null;
+  mediTrediPrice: number | null;
   lowestPrice: number | null;
   lowestShopName: string | null;
   marketAvg: number | null;
@@ -15,12 +16,14 @@ export type CsvRow = {
   ourRank: number;
   totalShops: number;
   matchConfidence: number | null;
+  priorityRank: number | null;
 };
 
 const HEADERS = [
   "Продукт",
   "SKU",
   "Наша цена (EUR)",
+  "Меди Трейд (EUR)",
   "Най-ниска конкурентна (EUR)",
   "Магазин",
   "Пазар средно (EUR)",
@@ -28,6 +31,7 @@ const HEADERS = [
   "Нашата позиция",
   "Магазини общо",
   "Сигурност на съвпадението",
+  "Приоритет",
 ];
 
 function csvEscape(v: string): string {
@@ -44,6 +48,7 @@ export function DownloadCsvButton({ rows }: { rows: CsvRow[] }) {
           r.productName,
           r.productSku ?? "",
           r.ourPrice?.toFixed(2) ?? "",
+          r.mediTrediPrice?.toFixed(2) ?? "",
           r.lowestPrice?.toFixed(2) ?? "",
           r.lowestShopName ?? "",
           r.marketAvg?.toFixed(2) ?? "",
@@ -51,6 +56,7 @@ export function DownloadCsvButton({ rows }: { rows: CsvRow[] }) {
           String(r.ourRank),
           String(r.totalShops),
           r.matchConfidence != null ? `${Math.round(r.matchConfidence * 100)}%` : "",
+          r.priorityRank != null ? "да" : "",
         ]
           .map(csvEscape)
           .join(";"),

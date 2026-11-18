@@ -1,7 +1,8 @@
 /**
  * POST /api/catalog/enrich
  *
- * Streams NDJSON. Picks up to `limit` products where ai_description IS NULL,
+ * Streams NDJSON. Picks up to `limit` products where ai_description IS NULL
+ * (recent products only: changed in the window or in stock, see product-window.ts),
  * runs Claude over each, writes back via the RPC. Designed to be safe to call
  * repeatedly from a cron — it's a no-op once everything has a description.
  *
@@ -26,6 +27,8 @@ import { logActivity } from "@/lib/activity-log";
 import { canAfford, insufficientCredits, recordUsage } from "@/lib/credits";
 import { costOfUsd, RAW_USD } from "@/lib/credits/pricing";
 import { startJob, finishJob, failJob } from "@/lib/jobs";
+import { RECENT_PRODUCT_SELECT, isRecentProduct, type ProductRecency } from "@/lib/product-window";
+import { getProductWindowMonths } from "@/lib/product-window-settings";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -68,22 +71,59 @@ export async function POST(req: Request) {
     );
   }
 
-  let pick = supabase
-    .from("products")
-    .select("url, sku, name, category, brand_name, description");
-  // Targeted regeneration (urls given) overwrites; default mode fills gaps.
-  pick = urls ? pick.in("url", urls) : pick.is("ai_description", null);
-  const { data: rows, error: pickErr } = await pick
-    .order("name", { ascending: true })
-    .limit(limit);
-
-  if (pickErr) {
-    return new Response(
-      JSON.stringify({ error: `failed to pick products: ${pickErr.message}` }),
-      { status: 500 },
-    );
+  // Targeted regeneration (urls given) overwrites the named products as asked.
+  // Default mode fills gaps, but only for products inside the recent-product
+  // window (changed in the last N months or in stock, src/lib/product-window.ts):
+  // the bot must not spend AI credits on old, sold-out records. Paged so old
+  // rows at the front of the name order can't starve the batch.
+  let queue: Row[] = [];
+  if (urls) {
+    const { data: rows, error: pickErr } = await supabase
+      .from("products")
+      .select("url, sku, name, category, brand_name, description")
+      .in("url", urls)
+      .order("name", { ascending: true })
+      .limit(limit);
+    if (pickErr) {
+      return new Response(
+        JSON.stringify({ error: `failed to pick products: ${pickErr.message}` }),
+        { status: 500 },
+      );
+    }
+    queue = (rows ?? []) as Row[];
+  } else {
+    const months = await getProductWindowMonths();
+    const PAGE = 500;
+    for (let from = 0; queue.length < limit; from += PAGE) {
+      const { data: rows, error: pickErr } = await supabase
+        .from("products")
+        .select(`url, sku, name, category, brand_name, description, ${RECENT_PRODUCT_SELECT}`)
+        .is("ai_description", null)
+        .order("name", { ascending: true })
+        .range(from, from + PAGE - 1);
+      if (pickErr) {
+        return new Response(
+          JSON.stringify({ error: `failed to pick products: ${pickErr.message}` }),
+          { status: 500 },
+        );
+      }
+      const page = (rows ?? []) as unknown as Array<Row & ProductRecency>;
+      for (const r of page) {
+        if (queue.length >= limit) break;
+        if (isRecentProduct(r, { months })) {
+          queue.push({
+            url: r.url,
+            sku: r.sku,
+            name: r.name,
+            category: r.category,
+            brand_name: r.brand_name,
+            description: r.description,
+          });
+        }
+      }
+      if (page.length < PAGE) break;
+    }
   }
-  const queue = (rows ?? []) as Row[];
 
   // Pre-flight against the worst case (every queued product). The batch is
   // charged as one debit at the end, on the ACTUAL successful count, so the
@@ -129,6 +169,7 @@ export async function POST(req: Request) {
             brand_name: p.brand_name,
             original_description: p.description,
             keywords,
+            sku: p.sku,
           });
           const { error: saveErr } = await supabase.rpc(
             "products_save_ai_description",

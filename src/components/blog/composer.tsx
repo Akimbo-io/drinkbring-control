@@ -17,6 +17,7 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { runBlogImages, BlogImageError } from "@/lib/blog-image-client";
 import { Button } from "@/components/ui/button";
 import { Icons } from "@/components/ui/icons";
 
@@ -62,33 +63,37 @@ export function NewArticleButton() {
       const title = data.title ?? "Нова статия";
       // The draft exists now — surface it before the (slower) image step.
       router.refresh();
-      toast.loading(`Правя заглавно изображение за „${title}"… (1–4 мин)`, { id: tid });
+      toast.loading(`Правя заглавно изображение за „${title}"… (1–10 мин)`, { id: tid });
 
-      // Phase 2 — cover + hero images for the freshly written draft.
-      const imgRes = await fetch(`/api/blog/${data.id}/image`, { method: "POST" });
-      const imgData = (await imgRes.json().catch(() => ({}))) as {
-        ok?: boolean;
-        error?: string;
-      };
-      if (imgRes.status === 402) {
+      // Phase 2 — cover + hero images for the freshly written draft (submit,
+      // then poll every 5s; see lib/blog-image-client).
+      let imgErr: BlogImageError | null = null;
+      try {
+        await runBlogImages(data.id);
+      } catch (e) {
+        imgErr = e instanceof BlogImageError ? e : new BlogImageError((e as Error).message);
+      }
+      if (imgErr?.status === 402) {
         // The article was paid for, but the (separate, larger) image charge can't
         // be covered. Say so plainly instead of a generic "image failed".
         router.refresh();
         toast.error(
           humanizeError(
-            imgData.error,
+            imgErr.message,
             "Статията е готова, но няма средства за изображението. Захрани от „Баланс“.",
           ),
           { id: tid },
         );
         return;
       }
-      if (!imgRes.ok || !imgData.ok) {
+      if (imgErr) {
         // Non-fatal: the draft stands, just without a cover yet.
         router.refresh();
+        // Say WHY (the server sends a plain-Bulgarian reason, e.g. kie.ai busy).
+        const why = humanizeError(imgErr.message, "");
         toast.warning(
-          `Статията „${title}" е готова, но изображението не се получи. Пробвай „Заглавно изображение" от картата.`,
-          { id: tid },
+          `Статията „${title}" е готова, но изображението не се получи${why ? `: ${why}` : "."} Пробвай „Заглавно изображение" от картата.`,
+          { id: tid, duration: 20_000 },
         );
         return;
       }

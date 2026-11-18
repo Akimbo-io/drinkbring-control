@@ -1,13 +1,15 @@
 /**
  * Image generation for social creatives and blog hero images.
  *
- * Two engines:
- *   - generateBlogHeroImage / generateBlogHeroImageWithRefs → OpenAI gpt-image-2
- *     Best for blog articles: photorealistic, editorially styled, b64 → Supabase Storage.
- *     WithRefs uses the /edits endpoint with real product photos as reference images so
- *     actual DrinkBring bottles appear in the composition.
- *   - generateImage → kie.ai gpt4o-image (submit/poll, used for social posts)
- *     Kept for social-content workflow that supports reference image prompting.
+ * Two engines. Which one an area uses is picked by src/lib/image-ai-provider.ts
+ * (default kie.ai since Oct 2026, the OpenAI account has no credit):
+ *   - generateImage / generateImageViaKie → kie.ai gpt4o-image (submit/poll,
+ *     bounded under the 300s serverless cap). The default for the blog hero +
+ *     cover, social posts and catalog slides. Takes real product photos as
+ *     reference images (filesUrl) so actual DrinkBring bottles appear.
+ *   - generateBlogHeroImage / generateBlogHeroImageWithRefs / generateImageFromRef
+ *     → OpenAI gpt-image-2 (b64 → Supabase Storage). Used only when an area is
+ *     switched to "openai" (IMAGE_AI_PROVIDER / <AREA>_AI_PROVIDER).
  *
  * Both return ImageGenResult = { url } | { error }. Callers use rehostImage() to
  * turn any temporary URL into a durable Supabase Storage URL.
@@ -395,31 +397,54 @@ export async function generateImageFromRef(
     return { error: `scene ref fetch error: ${(e as Error).message}` };
   }
 
-  const fd = new FormData();
-  fd.append("image[]", refFile);
-  fd.append("prompt", prompt);
-  fd.append("model", "gpt-image-2");
-  fd.append("size", "1024x1024");
-  fd.append("quality", "medium");
-  fd.append("n", "1");
+  // Quality is TIERED, not pinned. "low" used to be hardcoded because a hard 60s
+  // socket cutoff on the operator's home connection killed every "medium" render
+  // mid-flight (undici "SocketError: other side closed" at exactly 60.1s). But
+  // that is one machine's network, and pinning low shipped soft slides to
+  // PRODUCTION too — worse, low is where gpt-image-2 starts rewriting the small
+  // print on a label ("SYRAH - GRENACHE NOIR" came back as "VIRAVI-GRIAVORI-VIRI").
+  //
+  // So: ask for the better tier first and fall back to low if the connection
+  // can't hold it. Vercel keeps the good render; the operator's box degrades by
+  // itself after one wasted minute instead of degrading everyone forever.
+  // Override with CATALOG_IMAGE_QUALITY=low to skip the doomed first attempt.
+  const preferred = (process.env.CATALOG_IMAGE_QUALITY ?? "medium").toLowerCase();
+  const tiers = preferred === "low" ? ["low"] : [preferred, "low"];
 
-  let b64: string;
-  try {
-    const res = await fetch("https://api.openai.com/v1/images/edits", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}` },
-      body: fd,
-    });
-    if (!res.ok) {
-      const err = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
-      return { error: `gpt-image-2 ${res.status}: ${err?.error?.message ?? "unknown error"}` };
+  let b64 = "";
+  let lastError = "";
+  for (const quality of tiers) {
+    // Rebuild per attempt: a consumed FormData body cannot be re-sent.
+    const fd = new FormData();
+    fd.append("image[]", refFile);
+    fd.append("prompt", prompt);
+    fd.append("model", "gpt-image-2");
+    fd.append("size", "1024x1024");
+    fd.append("quality", quality);
+    fd.append("n", "1");
+    try {
+      const res = await fetch("https://api.openai.com/v1/images/edits", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${apiKey}` },
+        body: fd,
+      });
+      if (!res.ok) {
+        const err = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
+        lastError = `gpt-image-2 ${res.status}: ${err?.error?.message ?? "unknown error"}`;
+        // A 4xx is about the request, not the link — retrying cheaper won't help.
+        if (res.status >= 400 && res.status < 500) return { error: lastError };
+        continue;
+      }
+      const data = (await res.json()) as { data?: Array<{ b64_json?: string }> };
+      b64 = data?.data?.[0]?.b64_json ?? "";
+      if (b64) break;
+      lastError = "gpt-image-2 returned no image data";
+    } catch (e) {
+      lastError = `gpt-image-2 request failed: ${(e as Error).message}`;
+      console.warn(`gpt-image-2 ${quality} render failed (${lastError}); trying a cheaper tier`);
     }
-    const data = (await res.json()) as { data?: Array<{ b64_json?: string }> };
-    b64 = data?.data?.[0]?.b64_json ?? "";
-    if (!b64) return { error: "gpt-image-2 returned no image data" };
-  } catch (e) {
-    return { error: `gpt-image-2 request failed: ${(e as Error).message}` };
   }
+  if (!b64) return { error: lastError || "gpt-image-2 returned no image data" };
 
   let buf = Buffer.from(b64, "base64");
   if (opts.transform) buf = Buffer.from(await opts.transform(buf).catch(() => buf));
@@ -547,6 +572,19 @@ export function buildPrompt(productName: string | null, caption: string | null):
 // One poll every 5s. kie.ai gpt4o-image typically finishes in 30–90s.
 const KIE_POLL_MS = 5000;
 
+/** kie.ai gpt4o-image options. `size` is an aspect ratio ("1:1", "3:2", "2:3").
+ *  Reference photos go in `refImageUrls` (several) or `refImageUrl` (one). */
+export type KieImageOpts = { size?: string; refImageUrl?: string; refImageUrls?: string[] };
+
+/** gpt4o-image accepts up to 5 reference images; we never send more than 4. */
+const KIE_MAX_REFS = 4;
+
+/** The deduped reference list sent as `filesUrl` (empty = text-only render). */
+export function kieFiles(opts: KieImageOpts): string[] {
+  const all = [...(opts.refImageUrls ?? []), ...(opts.refImageUrl ? [opts.refImageUrl] : [])];
+  return all.filter((u, i) => Boolean(u) && all.indexOf(u) === i).slice(0, KIE_MAX_REFS);
+}
+
 /**
  * Submit a prompt and poll until the image is ready, or until `deadline`
  * (epoch ms) passes. The deadline is shared across the submit + a possible
@@ -556,7 +594,7 @@ const KIE_POLL_MS = 5000;
  */
 async function kieAttempt(
   prompt: string,
-  opts: { size?: string; refImageUrl?: string },
+  opts: KieImageOpts,
   key: string,
   deadline: number,
 ): Promise<ImageGenResult> {
@@ -565,7 +603,8 @@ async function kieAttempt(
     nVariants: 1,
     prompt,
   };
-  if (opts.refImageUrl) payload.filesUrl = [opts.refImageUrl];
+  const files = kieFiles(opts);
+  if (files.length) payload.filesUrl = files;
 
   let taskId = "";
   try {
@@ -633,7 +672,9 @@ const KIE_RETRY_MIN_REMAINING_MS = 70_000;
 
 export async function generateImage(
   prompt: string,
-  opts: { size?: string; refImageUrl?: string } = {},
+  opts: KieImageOpts = {},
+  /** Epoch-ms deadline shared with the caller's other attempts; defaults to now + 230s. */
+  deadlineAt?: number,
 ): Promise<ImageGenResult> {
   const key = process.env.KIE_API_KEY;
   if (!key) return { error: "KIE_API_KEY not configured" };
@@ -644,7 +685,7 @@ export async function generateImage(
   // most of those into successes for ~$0.02 extra. The retry shares one deadline
   // with the first attempt so the total can never overrun the serverless cap.
   // Submit/network errors aren't retried — they're usually configuration.
-  const deadline = Date.now() + KIE_TOTAL_BUDGET_MS;
+  const deadline = deadlineAt ?? Date.now() + KIE_TOTAL_BUDGET_MS;
   const first = await kieAttempt(prompt, opts, key, deadline);
   if ("url" in first) return first;
   // Retry transient failures (kie's gpt4o-image flakes ~10–15%), but never a
@@ -663,6 +704,48 @@ export async function generateImage(
   return { error: `${first.error} (retry: ${second.error})` };
 }
 
+/**
+ * Render on kie.ai and store the result durably: the kie.ai counterpart of
+ * generateBlogHeroImageWithRefs / generateImageFromRef. `transform` runs on the
+ * downloaded bytes before upload (cover title + logo, social brand layer), same
+ * fail-soft contract as the OpenAI generators.
+ *
+ * Bounded by generateImage's 230s budget, so it always returns inside the 300s
+ * serverless cap (with room for the download/compose/upload).
+ *
+ * When kie can't fetch the reference photos and `textOnlyPrompt` is given, it
+ * retries ONCE without references (like the OpenAI path does when references
+ * fail to load), but only if the failure came back fast enough to leave time
+ * for a full render. Without `textOnlyPrompt` (social posts: an image without
+ * the real bottle is useless) the fetch error is returned as is.
+ */
+export async function generateImageViaKie(
+  prompt: string,
+  storageKey: string,
+  refImageUrls: string[],
+  opts: BlogImageOpts & { size?: string; textOnlyPrompt?: string } = {},
+): Promise<ImageGenResult & { usedRefs?: boolean }> {
+  const size = opts.size ?? "3:2";
+  // ONE deadline for the whole call, text-only retry included.
+  const deadline = Date.now() + KIE_TOTAL_BUDGET_MS;
+  let usedRefs = refImageUrls.length > 0;
+  let r = await generateImage(prompt, { size, refImageUrls }, deadline);
+  if (
+    "error" in r &&
+    usedRefs &&
+    opts.textOnlyPrompt &&
+    /fetch/i.test(r.error) &&
+    deadline - Date.now() > KIE_RETRY_MIN_REMAINING_MS
+  ) {
+    console.warn(`kie could not use the reference photos (${r.error}); retrying text-only`);
+    usedRefs = false;
+    r = await generateImage(opts.textOnlyPrompt, { size }, deadline);
+  }
+  if ("error" in r) return r;
+  const url = await rehostImage(r.url, storageKey, { transform: opts.transform });
+  return { url, usedRefs };
+}
+
 /* ---------------------------------------------------------------------------
    Async kie job (submit + separate poll).
 
@@ -675,12 +758,13 @@ export async function generateImage(
 /** Submit a kie.ai image job; returns its taskId without waiting for the render. */
 export async function submitKieJob(
   prompt: string,
-  opts: { size?: string; refImageUrl?: string } = {},
+  opts: KieImageOpts = {},
 ): Promise<{ taskId: string } | { error: string }> {
   const key = process.env.KIE_API_KEY;
   if (!key) return { error: "KIE_API_KEY not configured" };
   const payload: Record<string, unknown> = { size: opts.size ?? "3:2", nVariants: 1, prompt };
-  if (opts.refImageUrl) payload.filesUrl = [opts.refImageUrl];
+  const files = kieFiles(opts);
+  if (files.length) payload.filesUrl = files;
   try {
     const res = await fetch(`${KIE_BASE}/generate`, {
       method: "POST",

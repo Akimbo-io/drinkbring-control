@@ -28,8 +28,8 @@ export const maxDuration = 300;
 
 const VALID_SLIDES: SlideLabel[] = ["clean", "scene", "brand"];
 
-// Per-AI-image charge. The "scene" slide spends an AI render (gpt-image-2 now,
-// or kie.ai on fallback); "clean" spends one too whenever the free code studio
+// Per-AI-image charge. The "scene" slide spends an AI render (kie.ai, or
+// gpt-image-2 first when CATALOG_AI_PROVIDER=openai); "clean" spends one too whenever the free code studio
 // can't handle the source photo and falls back to kie (generateProductImages
 // reports which slides actually did via paidSlides). A medium gpt-image-2 render
 // costs about the same as one kie image, so this per-image rate still holds.
@@ -87,6 +87,9 @@ export async function POST(req: Request) {
 
   // Async scene: fire the kie job, or poll it. The client drives the polling
   // across short requests, so a multi-minute render never times out a request.
+  // This is what the review screen uses for the Сцена slide (src/lib/scene-poll.ts):
+  // kie.ai only, no OpenAI attempt. Billing: gated once on submit, charged once
+  // on the poll that first returns a paid "ready" (the client stops polling there).
   if (body.mode === "scene-submit") {
     // Gate before firing the paid kie job; record only when it lands (scene-poll).
     const gate = await canAfford(KIE_IMAGE_CHARGE.credits);

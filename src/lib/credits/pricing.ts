@@ -37,7 +37,9 @@ export type MeteredAction =
   | "news.digest"
   | "social.image"
   | "social.caption"
+  | "social.plan"
   | "product.description"
+  | "product.seo"
   | "description.refine"
   | "catalog.image";
 
@@ -53,7 +55,9 @@ export const RAW_USD: Record<MeteredAction, number> = {
   "news.digest": 0.03, // measured ~$0.030 (7.2k in / 0.5k out)
   "social.image": 0.03, // 1 kie.ai gpt4o-image (VERIFIED: 6 credits × $0.005)
   "social.caption": 0.005, // measured median $0.0045 (0.8k in / 0.16k out)
+  "social.plan": 0.08, // estimate: ~12k in (220 products + calendar) / ~4k out, claude-sonnet-4-6; measure after first live runs
   "product.description": 0.009, // measured median $0.0084 (1.0k in / 0.38k out)
+  "product.seo": 0.002, // meta only: same input, ~30 output tokens instead of 380
   "description.refine": 0.008, // measured median $0.0068 (1.0k in / 0.28k out)
   "catalog.image": 0.03, // one kie.ai image (scene, or clean via fallback); see UNIT_USD.kieImage
 };
@@ -124,8 +128,10 @@ export const ACTION_LABELS_BG: Record<string, string> = {
   "news.digest": "Новинарски дайджест",
   "social.image": "Изображение за пост",
   "social.caption": "AI текст за пост",
+  "social.plan": "План за съдържание (месец)",
   "catalog.image": "Изображение за продукт",
   "product.description": "AI описание на продукт",
+  "product.seo": "SEO описание на продукт",
   "description.refine": "Подобряване на описание",
   topup: "Захранване на сметката",
   adjust: "Корекция на баланса",

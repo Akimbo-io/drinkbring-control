@@ -2,9 +2,10 @@
 
 /**
  * "Ценови монитор" — the interactive heart of /competitors. Owns the client
- * view state the server page can't: the active stage filter, the in-stage text
- * filter, the per-row apply conveyor (PriceModal), and the session-scoped
- * applied/dismissed state. Everything it renders is driven by REAL data passed
+ * view state the server page can't: the active stage filter, the debounced
+ * product search box (?q=, searched server-side across ALL stages), the per-row
+ * "all prices" panel, the per-row apply conveyor (PriceModal), and the
+ * session-scoped applied/dismissed state. Everything it renders is driven by REAL data passed
  * from the server; it never invents counts or timestamps.
  *
  * Approval is in-table (the mockup's model): each undercut row with a CloudCart
@@ -24,6 +25,7 @@ import { EmptyState } from "@/components/ui/empty";
 import { eur } from "@/lib/format";
 import { ProductThumb } from "@/components/ui/product-thumb";
 import type { CompetitorPriceRow } from "@/lib/competitors";
+import { cleanSearchQuery } from "@/lib/competitor-search";
 import { SortableTh, sortRows, useTableSort } from "./sortable";
 import { TrendLine } from "./trend-line";
 import { Sparkline } from "./sparkline";
@@ -33,6 +35,12 @@ import { DownloadCsvButton, type CsvRow } from "./csv-button";
 import { RefreshPricesButton } from "./refresh-prices-button";
 import { PriceModal, type PriceModalItem } from "./price-modal";
 import { DismissDialog } from "./dismiss-dialog";
+import { CompetitorOffers } from "./competitor-offers";
+
+/** Wait this long after the last keystroke before searching. */
+const SEARCH_DEBOUNCE_MS = 300;
+/** Columns in the comparison table (the "all prices" row spans them all). */
+const TABLE_COLS = 11;
 
 /** An eligible undercut suggestion, seeded into PriceModal. */
 export type SuggestionRow = PriceModalItem;
@@ -44,7 +52,7 @@ function ordinal(n: number): string {
   return `${n}-ти`;
 }
 
-type SortKey = "name" | "our" | "lowest" | "confidence" | "diff" | "rank";
+type SortKey = "name" | "our" | "meditredi" | "lowest" | "confidence" | "diff" | "rank";
 
 function sortValue(r: CompetitorPriceRow, key: SortKey): string | number | null {
   switch (key) {
@@ -52,6 +60,8 @@ function sortValue(r: CompetitorPriceRow, key: SortKey): string | number | null 
       return r.productName;
     case "our":
       return r.ourPrice;
+    case "meditredi":
+      return r.mediTrediPrice;
     case "lowest":
       return r.lowestPrice;
     case "confidence":
@@ -92,6 +102,9 @@ export function PriceMonitor({
   activeStage,
   outliersCount,
   liveEnabled,
+  searchQuery,
+  searchTotal,
+  anchorDate,
 }: {
   eyebrow: string;
   title: string;
@@ -110,6 +123,12 @@ export function PriceMonitor({
   activeStage: CompetitorStage;
   outliersCount: number;
   liveEnabled: boolean;
+  /** Active product search from the URL (?q=), already applied by the server. */
+  searchQuery: string | null;
+  /** Number of products matching the search (all stages, all pages). */
+  searchTotal: number;
+  /** Newest scrape date in the set; older per-shop dates are flagged. */
+  anchorDate: string | null;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -131,17 +150,91 @@ export function PriceMonitor({
   // the URL truth (activeStage) once the navigation settles, with no resync
   // effect needed (browser back/forward and router.refresh stay in step for free).
   const [stage, setOptimisticStage] = React.useOptimistic(activeStage);
+
+  // ── Product search (?q=) ──────────────────────────────────────────────────
+  // The box searches the WHOLE tracked set on the server (name + Код, every
+  // stage), not just this page. `query` is what is in the box; `pushed` is the
+  // last value we sent to the URL. Typing waits SEARCH_DEBOUNCE_MS, then
+  // replaces the URL (no history entry per keystroke). The stage stays in the
+  // URL while searching, so clearing the box lands back on the same tab.
+  const searchProp = searchQuery ?? "";
+  const searching = searchProp !== "";
+  const [query, setQuery] = React.useState(searchProp);
+  const [pushed, setPushed] = React.useState(searchProp);
+  // Back/forward or a tab click changed ?q= under us: mirror it in the box
+  // (render-time sync, no effect). Our own debounced pushes are ignored here,
+  // so a slow response for "chi" never overwrites "chivas" mid-typing.
+  const [prevSearchProp, setPrevSearchProp] = React.useState(searchProp);
+  if (searchProp !== prevSearchProp) {
+    setPrevSearchProp(searchProp);
+    if (searchProp !== pushed) {
+      setQuery(searchProp);
+      setPushed(searchProp);
+    }
+  }
+
+  const navigateSearch = React.useCallback(
+    (q: string) => {
+      const params = new URLSearchParams();
+      if (activeStage !== "all") params.set("stage", activeStage);
+      if (q) params.set("q", q);
+      const qs = params.toString();
+      startTransition(() => {
+        router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+      });
+    },
+    [activeStage, pathname, router],
+  );
+
+  React.useEffect(() => {
+    const next = cleanSearchQuery(query);
+    if (next === pushed) return;
+    // One letter matches half the catalog: wait for a second one.
+    if (next.length === 1) return;
+    const t = setTimeout(() => {
+      setPushed(next);
+      navigateSearch(next);
+    }, SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(t);
+  }, [query, pushed, navigateSearch]);
+
+  const clearSearch = () => {
+    setQuery("");
+    setPushed("");
+    navigateSearch("");
+  };
+
   const setStage = (s: CompetitorStage) => {
-    if (s === stage) return;
+    // While searching, every tab is "off": any tab click leaves the search.
+    if (s === stage && !searching) return;
     const params = new URLSearchParams();
     if (s !== "all") params.set("stage", s);
     const qs = params.toString();
+    setQuery("");
+    setPushed("");
     startTransition(() => {
       setOptimisticStage(s); // tab looks active immediately
       router.push(qs ? `${pathname}?${qs}` : pathname);
     });
   };
-  const [filter, setFilter] = React.useState("");
+
+  // "All prices" panel per row: open by default while searching (that is what
+  // a search is for), closed otherwise. `flipped` holds the rows the operator
+  // toggled away from that default; it resets whenever the search changes.
+  const [flipped, setFlipped] = React.useState<{ key: string; ids: Set<number> }>(
+    () => ({ key: searchProp, ids: new Set() }),
+  );
+  const flippedIds = flipped.key === searchProp ? flipped.ids : new Set<number>();
+  const isExpanded = (productId: number) =>
+    searching ? !flippedIds.has(productId) : flippedIds.has(productId);
+  const toggleExpanded = (productId: number) => {
+    setFlipped((prev) => {
+      const ids = new Set(prev.key === searchProp ? prev.ids : []);
+      if (ids.has(productId)) ids.delete(productId);
+      else ids.add(productId);
+      return { key: searchProp, ids };
+    });
+  };
 
   // The apply conveyor: a frozen queue + index, exactly like the retired
   // PriceSuggestions card used, so ←/→ and auto-advance keep working.
@@ -192,19 +285,11 @@ export function PriceMonitor({
     setConveyor({ queue: suggestions, index });
   };
 
-  // The stage filter runs on the SERVER (it needs the whole set, not just this
-  // page), so here we only apply the in-stage text filter over the loaded rows.
-  const staged = React.useMemo(() => {
-    const q = filter.trim().toLowerCase();
-    if (!q) return rows;
-    return rows.filter((r) =>
-      `${r.productName} ${r.productSku ?? ""}`.toLowerCase().includes(q),
-    );
-  }, [rows, filter]);
-
+  // Both the stage filter and the product search run on the SERVER (they need
+  // the whole set, not just this page); the client only re-sorts by column.
   const sorted = React.useMemo(
-    () => sortRows(staged, sort, sortValue),
-    [staged, sort],
+    () => sortRows(rows, sort, sortValue),
+    [rows, sort],
   );
 
   const stages = [
@@ -271,11 +356,12 @@ export function PriceMonitor({
         ))}
       </div>
 
-      {/* ── toolbar: segmented stage filter + in-stage text filter ── */}
+      {/* ── toolbar: segmented stage filter + product search (all stages) ── */}
       <div className="flex flex-wrap items-center gap-3">
         <StageTabs
           stages={stages}
           active={stage}
+          searching={searching}
           onChange={setStage}
           outliersCount={outliersCount}
           onOutliers={() => {
@@ -285,21 +371,78 @@ export function PriceMonitor({
           }}
         />
         <div className="grow" />
-        <div className="relative min-w-[210px] grow sm:grow-0">
+        <div
+          role="search"
+          className="relative w-full min-w-[210px] sm:w-[300px] sm:grow-0"
+        >
           <Icons.search
             className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-cream-faint"
             aria-hidden
           />
           <input
             type="search"
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-            placeholder="Филтрирай в етапа…"
-            aria-label="Филтрирай заредените редове по име или SKU"
-            className="h-11 w-full rounded-[9px] border border-line bg-surface pl-9 pr-3 text-[13px] text-cream placeholder:text-cream-faint focus:border-brass focus:outline-none focus-visible:ring-2 focus-visible:ring-brass/60"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape" && query) {
+                e.preventDefault();
+                clearSearch();
+              }
+            }}
+            placeholder="Търси продукт или Код…"
+            aria-label="Търси продукт по име или Код във всички етапи"
+            aria-describedby="price-search-hint"
+            enterKeyHint="search"
+            autoComplete="off"
+            spellCheck={false}
+            className="h-11 w-full rounded-[9px] border border-line bg-surface pl-9 pr-9 text-base sm:text-[13px] text-cream placeholder:text-cream-faint focus:border-brass focus:outline-none focus-visible:ring-2 focus-visible:ring-brass/60 [&::-webkit-search-cancel-button]:hidden"
           />
+          <span id="price-search-hint" className="sr-only">
+            Търси във всички следени продукти, по име или Код, на кирилица или
+            латиница. Думите може да са в произволен ред.
+          </span>
+          {isPending && query ? (
+            <Icons.loader
+              className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 animate-spin text-brass motion-reduce:animate-none"
+              aria-hidden
+            />
+          ) : query ? (
+            <button
+              type="button"
+              onClick={clearSearch}
+              aria-label="Изчисти търсенето"
+              title="Изчисти търсенето"
+              className="absolute right-1 top-1/2 grid size-9 -translate-y-1/2 cursor-pointer place-items-center rounded-md text-cream-faint transition-colors hover:bg-surface-2 hover:text-cream focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass/60"
+            >
+              <Icons.x className="size-4" aria-hidden />
+            </button>
+          ) : null}
         </div>
       </div>
+
+      {/* ── search banner: makes it obvious the table now shows matches from
+          EVERY stage, not the active tab, and offers a one-click way back. ── */}
+      {searching ? (
+        <div
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-brass/40 bg-brass/[0.06] px-4 py-3"
+          role="status"
+          aria-live="polite"
+        >
+          <p className="text-[13px] text-cream">
+            <Icons.search className="mr-1.5 inline size-3.5 -translate-y-px text-brass" aria-hidden />
+            Резултати за{" "}
+            <b className="font-semibold">„{searchProp}“</b> във всички етапи
+            <span className="text-cream-faint">
+              {" "}
+              · {searchTotal.toLocaleString("bg-BG")}{" "}
+              {searchTotal === 1 ? "продукт" : "продукта"}
+            </span>
+          </p>
+          <Button size="sm" variant="secondary" onClick={clearSearch}>
+            <Icons.x /> Изчисти търсенето
+          </Button>
+        </div>
+      ) : null}
 
       {/* ── comparison table ── */}
       {isPending ? (
@@ -313,11 +456,24 @@ export function PriceMonitor({
       <div className="overflow-hidden rounded-xl border border-line bg-surface card-varnish">
         {sorted.length === 0 ? (
           <div className="p-6">
-            <EmptyState
-              icon={Icons.radar}
-              title="Няма редове в този етап"
-              description="Смени етапа или изчисти филтъра, за да видиш повече продукти."
-            />
+            {searching ? (
+              <EmptyState
+                icon={Icons.search}
+                title={`Няма продукт с „${searchProp}“`}
+                description="Търсим по име и Код сред всички следени продукти (без вината и изчерпаните). Провери изписването или опитай с по-малко думи."
+                action={
+                  <Button size="sm" variant="secondary" onClick={clearSearch}>
+                    <Icons.x /> Изчисти търсенето
+                  </Button>
+                }
+              />
+            ) : (
+              <EmptyState
+                icon={Icons.radar}
+                title="Няма редове в този етап"
+                description="Смени етапа, за да видиш повече продукти."
+              />
+            )}
           </div>
         ) : (
           <Table>
@@ -325,6 +481,14 @@ export function PriceMonitor({
               <Tr>
                 <SortableTh label="Продукт" sortKey="name" sort={sort} onToggle={toggle} />
                 <SortableTh label="Нашата цена" sortKey="our" align="right" sort={sort} onToggle={toggle} />
+                <SortableTh
+                  label="Меди Трейд"
+                  sortKey="meditredi"
+                  align="right"
+                  sort={sort}
+                  onToggle={toggle}
+                  hint="Цената от месечната оферта на търговската фирма Меди Трейд (собственикът на онлайн платформата VM Club). Показва се първа, но не участва в пазарните статистики и препоръките."
+                />
                 <SortableTh label="Най-ниска у конкурент" sortKey="lowest" align="right" sort={sort} onToggle={toggle} />
                 <Th scope="col" className="hidden md:table-cell">Магазин</Th>
                 <SortableTh
@@ -378,17 +542,30 @@ export function PriceMonitor({
                 const eligible = suggestionByProduct.has(r.productId);
                 const appliedInfo = applied.get(r.productId);
                 const compsCount = r.totalShops - (r.ourPrice != null ? 1 : 0);
+                const expanded = isExpanded(r.productId);
+                const offersId = `offers-${r.productId}`;
 
                 return (
+                  <React.Fragment key={`${r.productId}-${r.lowestShopId}`}>
                   <Tr
-                    key={`${r.productId}-${r.lowestShopId}`}
-                    className={appliedInfo ? "bg-success/[0.07] hover:bg-success/[0.1]" : undefined}
+                    className={cn(
+                      appliedInfo && "bg-success/[0.07] hover:bg-success/[0.1]",
+                      expanded && "border-b-0!",
+                    )}
                   >
                     <Td>
                       <div className="flex items-center gap-3">
                         <ProductThumb name={r.productName} image={r.productImage} />
                         <div className="min-w-0">
                           <div className="font-medium text-cream">
+                            {r.priorityRank != null ? (
+                              <span
+                                className="mr-1.5 inline-flex items-center gap-0.5 rounded bg-brass/15 px-1 py-0.5 align-middle text-[10px] font-semibold uppercase tracking-wide text-brass"
+                                title={`Приоритетен продукт №${r.priorityRank} от списъка на Фрина`}
+                              >
+                                ★ топ
+                              </span>
+                            ) : null}
                             {r.productName}
                           </div>
                           {appliedInfo ? (
@@ -403,6 +580,23 @@ export function PriceMonitor({
                               {r.productSku ?? "—"}
                             </div>
                           )}
+                          <button
+                            type="button"
+                            onClick={() => toggleExpanded(r.productId)}
+                            aria-expanded={expanded}
+                            aria-controls={expanded ? offersId : undefined}
+                            className="-ml-1 mt-0.5 inline-flex min-h-8 cursor-pointer items-center whitespace-nowrap gap-1 rounded-md px-1 text-[12px] font-medium text-brass transition-colors hover:text-cream focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass/60"
+                          >
+                            <Icons.chevronDown
+                              className={cn(
+                                "size-3.5 transition-transform duration-200 motion-reduce:transition-none",
+                                expanded && "rotate-180",
+                              )}
+                              aria-hidden
+                            />
+                            {expanded ? "Скрий цените" : "Всички цени"} (
+                            {r.offers.length})
+                          </button>
                         </div>
                       </div>
                     </Td>
@@ -441,8 +635,33 @@ export function PriceMonitor({
                         ) : null}
                       </div>
                     </Td>
+                    {/* Меди Трейд reference price — shown before the market's
+                        lowest (Frina's rule), never part of its stats. */}
+                    <Td className="text-right tabular-nums">
+                      {r.mediTrediPrice == null ? (
+                        <span className="text-cream-faint">—</span>
+                      ) : r.mediTrediUrl ? (
+                        <a
+                          href={r.mediTrediUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-label={`Отвори офертата на Меди Трейд за ${r.productName}`}
+                          title="Меди Трейд (VM Club)"
+                          className="inline-flex items-center justify-end gap-1 font-semibold text-brass underline-offset-2 hover:underline"
+                        >
+                          {eur(r.mediTrediPrice)}
+                          <Icons.external className="size-3 shrink-0 opacity-60" aria-hidden />
+                        </a>
+                      ) : (
+                        <span className="font-semibold text-brass">
+                          {eur(r.mediTrediPrice)}
+                        </span>
+                      )}
+                    </Td>
                     <Td className="text-right tabular-nums text-cream-muted">
-                      {r.lowestShopUrl ? (
+                      {r.lowestPrice == null ? (
+                        <span className="text-cream-faint">—</span>
+                      ) : r.lowestShopUrl ? (
                         <a
                           href={r.lowestShopUrl}
                           target="_blank"
@@ -595,6 +814,20 @@ export function PriceMonitor({
                       )}
                     </Td>
                   </Tr>
+                  {expanded ? (
+                    <Tr className="hover:bg-transparent">
+                      <Td colSpan={TABLE_COLS} className="pt-0 pb-4">
+                        <CompetitorOffers
+                          id={offersId}
+                          productName={r.productName}
+                          ourPrice={r.ourPrice}
+                          offers={r.offers}
+                          anchorDate={anchorDate}
+                        />
+                      </Td>
+                    </Tr>
+                  ) : null}
+                  </React.Fragment>
                 );
               })}
             </TBody>

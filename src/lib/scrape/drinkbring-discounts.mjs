@@ -23,6 +23,65 @@ export const id = "drinkbring";
 export const domain = "drinkbring.com";
 const BASE = "https://drinkbring.com";
 
+// --- Storefront fetch: direct locally, via a reader proxy on blocked hosts ---
+// Cloudflare bot-management fronts our CloudCart storefront and serves DATACENTER
+// IPs (Vercel) a page WITHOUT the embedded {price,discount_price} JSON. A direct
+// fetch from the cron therefore parsed ZERO products and every prod run reported
+// ok while writing nothing (promo prices silently froze). A reader proxy
+// (r.jina.ai) fetches the page from its own un-blocked IP and returns the raw
+// HTML, which parseDiscounts reads unchanged. Local/dev keep fetching direct —
+// our residential IP is not blocked and direct is far faster.
+//
+//   STOREFRONT_FETCH = direct | reader   (override the auto-detect)
+//   STOREFRONT_READER_BASE               (default https://r.jina.ai/)
+//   JINA_API_KEY                         (optional: raises the proxy rate limit
+//                                         from ~20 to ~200 req/min → full sweep
+//                                         completes in one run instead of over
+//                                         a couple of rotated nights)
+//   STOREFRONT_READER_PACE_MS            (per-request pace through the proxy)
+const READER_BASE = process.env.STOREFRONT_READER_BASE || "https://r.jina.ai/";
+const READER_KEY = process.env.JINA_API_KEY || "";
+// Each proxied fetch is ~5s (the reader renders the page server-side), so a
+// sequential 120-page sweep would blow the 300s cap. Categories are independent,
+// so we sweep them with bounded concurrency and let that bound the request rate
+// (a key allows ~200 req/min; 6 concurrent × ~5s ≈ 72/min, comfortably under).
+// Without a key the reader is heavily rate-limited from datacenter IPs, so fall
+// back to slow-and-sequential there.
+const READER_PACE_MS =
+  Number(process.env.STOREFRONT_READER_PACE_MS) || (READER_KEY ? 0 : 2500);
+const READER_CONCURRENCY = Math.max(
+  1,
+  Number(process.env.STOREFRONT_READER_CONCURRENCY) || (READER_KEY ? 6 : 1),
+);
+const USE_READER =
+  process.env.STOREFRONT_FETCH === "reader" ||
+  (process.env.STOREFRONT_FETCH !== "direct" && !!process.env.VERCEL);
+
+// The prices live in one script element (CloudCart embeds a page-data blob at
+// #js-cc-page-data: {..."products":[{"type":"product","id":N,"price":..,
+// "discount_price":..}]}). Asking the reader for ONLY that element instead of
+// the whole rendered page cuts the billed tokens ~6x (≈126k → ≈22k per page),
+// which is what makes a nightly full sweep affordable.
+const READER_SELECTOR =
+  process.env.STOREFRONT_READER_SELECTOR || "#js-cc-page-data";
+
+/** Fetch one storefront HTML page, transparently proxied when USE_READER. */
+async function fetchStorefront(url) {
+  if (!USE_READER) return fetchHtml(url, { paceMs: 150 });
+  const headers = { "x-respond-with": "html" };
+  if (READER_SELECTOR) headers["x-target-selector"] = READER_SELECTOR;
+  if (READER_KEY) headers.Authorization = `Bearer ${READER_KEY}`;
+  return fetchHtml(`${READER_BASE}${url}`, {
+    paceMs: READER_PACE_MS,
+    timeoutMs: 60_000,
+    headers,
+  });
+}
+
+/** Concurrency used to sweep categories: parallel through the proxy, sequential
+ *  (polite) against our own origin when fetching direct. */
+const SWEEP_CONCURRENCY = USE_READER ? READER_CONCURRENCY : 1;
+
 /** All /category/<slug> URLs from the storefront sitemap index. */
 export async function listCategoryUrls() {
   const xml = await fetchHtml(`${BASE}/sitemap/category/1.xml`, { paceMs: 300 });
@@ -102,42 +161,61 @@ export async function collectDiscounts({ deadlineAt = Infinity, onCutoff } = {})
     }
   };
 
-  // Rotate the starting category each run. When the sweep can't finish inside
-  // the deadline (the catalog outgrew the 300s cap), a fixed order would starve
-  // the same tail categories forever; rotating means successive nights cover
-  // different slices, so the whole catalog refreshes over a few runs.
-  const shift = Math.floor(Date.now() / 86_400_000) % categories.length;
-  for (let n = 0; n < categories.length; n++) {
-    const base = categories[(n + shift) % categories.length];
-    if (Date.now() >= deadlineAt) {
-      log(`  drinkbring discounts: deadline reached, ${byId.size} products so far (partial)`);
+  let cutoff = false;
+  const flagCutoff = () => {
+    if (!cutoff) {
+      cutoff = true;
       if (onCutoff) onCutoff();
-      break;
     }
+  };
+
+  // Paginate one category to exhaustion, absorbing each page.
+  const sweepCategory = async (base) => {
     const seenHere = new Set(); // guard: a category that ignores ?page loops to p1
     for (let page = 1; page <= MAX_PAGES; page++) {
-      if (Date.now() >= deadlineAt) {
-        if (onCutoff) onCutoff();
-        break;
-      }
+      if (Date.now() >= deadlineAt) return flagCutoff();
       const url = page === 1 ? base : `${base}?page=${page}`;
       let html;
       try {
-        // Our own site — pace lightly so the full paginated sweep fits one
-        // 300s cron (partial writes are idempotent, but we'd rather complete).
-        html = await fetchHtml(url, { paceMs: 150 });
+        // Direct locally (fast); via the reader proxy on Vercel (Cloudflare
+        // blocks the datacenter IP). Partial writes are idempotent.
+        html = await fetchStorefront(url);
       } catch (e) {
         if (page === 1) log(`  ${url} failed: ${e.message}`);
-        break; // a failed/404 page ends this category
+        return; // a failed/404 page ends this category
       }
       const rows = parseDiscounts(html);
-      if (rows.length === 0) break; // past the last page
+      if (rows.length === 0) return; // past the last page
       const fresh = rows.filter((r) => !seenHere.has(r.cloudcartId));
-      if (fresh.length === 0) break; // repeated page ⇒ pagination exhausted/looping
+      if (fresh.length === 0) return; // repeated page ⇒ pagination exhausted/looping
       for (const r of fresh) seenHere.add(r.cloudcartId);
       absorb(rows);
-      if (rows.length < PAGE_FULL) break; // short page ⇒ last page
+      if (rows.length < PAGE_FULL) return; // short page ⇒ last page
     }
+  };
+
+  // Rotate the starting category each run so that if the deadline still cuts a
+  // slow run short, successive nights cover different slices rather than always
+  // starving the same tail. Categories are independent → sweep with bounded
+  // concurrency (essential through the ~5s/page reader proxy; a sequential sweep
+  // would blow the 300s cap).
+  const shift = Math.floor(Date.now() / 86_400_000) % categories.length;
+  const ordered = categories.map((_, n) => categories[(n + shift) % categories.length]);
+
+  let next = 0;
+  const worker = async () => {
+    while (next < ordered.length) {
+      if (Date.now() >= deadlineAt) return flagCutoff();
+      const base = ordered[next++];
+      await sweepCategory(base);
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(SWEEP_CONCURRENCY, ordered.length) }, () => worker()),
+  );
+
+  if (cutoff) {
+    log(`  drinkbring discounts: deadline reached, ${byId.size} products so far (partial)`);
   }
   return [...byId.values()];
 }

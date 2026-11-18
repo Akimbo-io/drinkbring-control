@@ -52,6 +52,9 @@ const STOPWORDS = new Set([
   // Container / accessory noise
   "бутилка", "кутия", "подарък", "чаша", "чаши", "тин", "тубус",
   "картонена", "коробка", "box", "tin", "tube",
+  // Pour-spout cap ("Финландия с дозатор") — packaging, not identity; rare
+  // enough in the catalog to otherwise count as an ultra-distinctive token.
+  "дозатор",
   // "label"/"етикет" themselves say nothing (every color variant has them).
   // The color WORDS are not stopworded — tokenize() canonicalizes them
   // (червен → red) so bilingual color SKUs still share a token, and the
@@ -94,6 +97,8 @@ const COLOR_CANON = new Map([
   ["сребърен", "silver"], ["сребърна", "silver"], ["силвър", "silver"], ["silver", "silver"],
   ["зелен", "green"], ["зелена", "green"], ["зелено", "green"], ["green", "green"],
   ["розов", "pink"], ["розова", "pink"], ["розово", "pink"], ["pink", "pink"],
+  // Cyrillic TRANSLITERATIONS (не преводи) — offer files write "Блек"/"Ред".
+  ["блек", "black"], ["блу", "blue"], ["ред", "red"], ["уайт", "white"], ["пинк", "pink"],
 ]);
 
 /**
@@ -186,7 +191,9 @@ function isBundle(name) {
     /(?:mini|мини)(?=\s|$|[.,)])/i.test(name) ||
     /чаш(?:а|и)/i.test(name) ||      // "с чаша", "+ 2 Чаши в Кутия"
     /\+\s*\d/.test(name) ||          // "0.700 + 2 ..."
-    /\d\s*[xх×]\s*\d/i.test(name)    // "2 х 1.0L"
+    /\s\+\s/.test(name) ||           // "Jack Daniels 700 ml + Jack Daniels honey"
+    /\d\s*[xх×]\s*\d/i.test(name) || // "2 х 1.0L", "6x200 мл"
+    /^\s*\d+\s*[xх×]\s/i.test(name)  // leading multiplier: "2 x Водка Beluga 1л."
   );
 }
 
@@ -231,13 +238,18 @@ function parseVintage(name) {
  * match stems on the original name.
  */
 const COLOR_STEMS = [
-  ["red",    /\bred\b|червен/i],
-  ["blue",   /\bblue\b|син(?:ьо|я|и)?(?=\s|$|[.,)])/i],
-  ["black",  /\bblack\b|черен|черна|(?:^|\s)чер(?=\s|$)/i],
+  // Cyrillic transliterations (Блек/Ред/Блу…) carry no ASCII \b — anchor them
+  // with explicit boundaries so "Редефайн"/"Блуум" don't false-positive.
+  ["red",    /\bred\b|червен|(?:^|\s)ред(?=\s|$|[.,)])/i],
+  ["blue",   /\bblue\b|син(?:ьо|я|и)?(?=\s|$|[.,)])|(?:^|\s)блу(?=\s|$|[.,)])/i],
+  ["black",  /\bblack\b|черен|черна|(?:^|\s)чер(?=\s|$)|(?:^|\s)блек(?=\s|$|[.,)])/i],
   ["green",  /\bgreen\b|зелен/i],
   ["gold",   /\bgold\b|злат|голд/i],
-  ["white",  /\bwhite\b|(?:^|\s)бял|бяла/i],
+  ["white",  /\bwhite\b|(?:^|\s)бял|бяла|(?:^|\s)уайт(?=\s|$|[.,)])/i],
   ["silver", /\bsilver\b|сребър|силвър/i],
+  // Pink was missing entirely — "Гордънс" happily matched "Gordon's Premium
+  // Pink" because the guard never saw pink as a color (2026-08-03).
+  ["pink",   /\bpink\b|розов|пинк/i],
 ];
 
 function colorSet(name) {
@@ -301,6 +313,29 @@ function parseVolumeMl(name) {
     const n = Number(l[1].replace(",", "."));
     if (Number.isFinite(n) && n > 0 && n < 10) return Math.round(n * 1000);
   }
+  // "0.7/40", "1/40", "0,700/37,5" — the volume/ABV slash pair Frina's sheets
+  // (and some catalog names) use. Liters < 5 and ABV 15–70 keep non-volume
+  // pairs out ("Pastis 12/12", "Black Bush 80/20 PX" are cask ratios).
+  const pair = name.match(/(?<!\d)(\d(?:[.,]\d{1,3})?)\s*\/\s*(\d{2}(?:[.,]\d)?)(?=\s|$|[.,);])/);
+  if (pair) {
+    const lit = Number(pair[1].replace(",", "."));
+    const abv = Number(pair[2].replace(",", "."));
+    if (lit > 0 && lit < 5 && abv >= 15 && abv <= 70) return Math.round(lit * 1000);
+  }
+  return null;
+}
+
+/**
+ * Still wine vs sparkling (champagne/prosecco/spumante): totally different
+ * products that share brand-ish tokens, and the worst kind of mismatch to show
+ * Frina. Classify ONLY on explicit words — sparkling wins over a stray "вино"
+ * ("Пенливо вино") and an unclassified name never rejects anything.
+ */
+function wineClass(name) {
+  if (/шампанск|champagne|просеко|prosecco|спуманте|spumante|пенлив|фризанте|frizzante/i.test(name)) {
+    return "sparkling";
+  }
+  if (/(?:^|\s)вино(?=\s|$|[.,)])|\bwine\b/i.test(name)) return "still";
   return null;
 }
 
@@ -327,6 +362,7 @@ export function buildIndex(products) {
       vintage: parseVintage(p.name),
       colors: colorSet(p.name),
       isMini: /\b(?:50|100|200|350)\s*(?:ml|мл)\b/i.test(p.name),
+      wineClass: wineClass(p.name),
     });
     for (const t of tokens) {
       if (!index.has(t)) index.set(t, new Set());
@@ -363,13 +399,23 @@ export function findMatches(rawName, rawVolumeMl, products, index, opts = {}) {
   // through. Higher threshold + stopword'd label colors handle most.
   const threshold = opts.threshold ?? 0.6;
   const volumeBonus = opts.volumeBonus ?? 0.15;
+  // Both default to 2 for scraped shop listings (long names, noise likely).
+  // Hand-typed short queries ("Hendrick's", "Beluga 1/40") legitimately carry
+  // ONE distinctive token — importers pass 1 to accept them.
+  const minTokens = opts.minTokens ?? 2;
+  const minDistinctive = opts.minDistinctive ?? 2;
+  // For TRUSTED-complete names (offer files, hand-typed lists): the name states
+  // the full product, so a color on the product side that's absent from the raw
+  // name means a DIFFERENT variant (plain "Гордънс" must not match "Gordon's
+  // Pink") — reject instead of the default soft penalty.
+  const strictColor = opts.strictColor ?? false;
 
   // Skip gift packs / multi-bottle bundles outright — they aren't comparable
   // to a single-bottle SKU on our side.
   if (isBundle(rawName)) return [];
 
   const rawTokens = new Set(tokenize(rawName));
-  if (rawTokens.size < 2) return [];
+  if (rawTokens.size < minTokens) return [];
 
   const rawAge = parseAge(rawName);
   const rawLead = leadTokens(rawName);
@@ -377,6 +423,7 @@ export function findMatches(rawName, rawVolumeMl, products, index, opts = {}) {
   const rawNo = variantNo(rawName);
   const rawVintage = parseVintage(rawName);
   const rawColors = colorSet(rawName);
+  const rawWine = wineClass(rawName);
   // If the scraper didn't store a volume (older rows / drinkstrade pre-fix),
   // parse it from the name ourselves so the volume guard still works.
   const effectiveRawVolume = rawVolumeMl ?? parseVolumeMl(rawName);
@@ -420,7 +467,7 @@ export function findMatches(rawName, rawVolumeMl, products, index, opts = {}) {
     const distinctiveShared = sharedWeights.filter(
       (w) => w >= MIN_RARE_WEIGHT,
     ).length;
-    if (distinctiveShared < 2) continue;
+    if (distinctiveShared < minDistinctive) continue;
 
     // Lead-token brand containment: the brand leads a spirit name, so one
     // side's lead token (or a brand alias of it) must appear in the other
@@ -441,7 +488,11 @@ export function findMatches(rawName, rawVolumeMl, products, index, opts = {}) {
     // vintages on exactly one side (or differing) = different bottling.
     const meta = index.productMeta.get(productId) ?? {
       variants: new Set(), no: null, vintage: null, colors: new Set(), isMini: false,
+      wineClass: null,
     };
+    // A still wine must never be priced against champagne/prosecco (Frina's
+    // guideline): both sides explicitly classified AND different → reject.
+    if (rawWine && meta.wineClass && rawWine !== meta.wineClass) continue;
     if (rawVariants.size !== meta.variants.size) continue;
     {
       let variantsMatch = true;
@@ -457,12 +508,14 @@ export function findMatches(rawName, rawVolumeMl, products, index, opts = {}) {
     }
 
     // Label colors: both declared and disjoint → different SKU of the same
-    // brand (Johnnie Walker Blue ≠ Red). One side only → mild uncertainty.
+    // brand (Johnnie Walker Blue ≠ Red). One side only → mild uncertainty,
+    // or a hard reject when the raw name is trusted-complete (strictColor).
     if (rawColors.size > 0 && meta.colors.size > 0) {
       let colorShared = false;
       for (const c of rawColors) if (meta.colors.has(c)) { colorShared = true; break; }
       if (!colorShared) continue;
     } else if (rawColors.size !== meta.colors.size) {
+      if (strictColor && meta.colors.size > rawColors.size) continue;
       score -= 0.15;
     }
 

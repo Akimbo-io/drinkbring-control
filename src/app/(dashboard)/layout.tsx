@@ -1,6 +1,7 @@
 import { LocaleProvider } from "@/components/layout/locale-provider";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Topbar } from "@/components/layout/topbar";
+import { RequestButton } from "@/components/requests/request-button";
 import { getQueueCounts } from "@/lib/pulse-metrics";
 import { isLiveMode } from "@/lib/app-settings";
 import { getCurrentProfile } from "@/lib/auth";
@@ -64,6 +65,8 @@ export default async function DashboardLayout({
           >
             <div className="mx-auto max-w-7xl space-y-8">{children}</div>
           </main>
+          {/* "Заяви промяна" on every screen: the team's way to ask for fixes and changes. */}
+          {userEmail ? <RequestButton /> : null}
         </div>
       </div>
     </LocaleProvider>

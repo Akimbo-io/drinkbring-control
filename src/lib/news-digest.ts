@@ -10,14 +10,14 @@
  */
 import { getSupabaseSystemClient } from "@/lib/supabase/system";
 import { fetchAllFeeds, type FeedFetchResult, type NewsItem } from "@/lib/news";
+import { callClaude } from "@/lib/anthropic";
 
 const MODEL = "claude-sonnet-4-6";
-const ANTHROPIC_VERSION = "2023-06-01";
 
 /** Items older than this never enter the prompt. */
 const MAX_AGE_DAYS = 4;
 /** Cap the prompt size; feeds together can return 200+ items. */
-const MAX_SCANNED_ITEMS = 60;
+const MAX_SCANNED_ITEMS = 72;
 /** How many past digests to check when deduping links. */
 const DEDUPE_DIGESTS = 3;
 
@@ -26,6 +26,7 @@ export const DIGEST_CATEGORIES = [
   "Конкуренция и търговия",
   "Регулации и акцизи",
   "Продукти и брандове",
+  "Социални мрежи и формати",
 ] as const;
 
 export type DigestItem = {
@@ -50,7 +51,7 @@ export type DigestRunSummary = {
 
 const SYSTEM_PROMPT = `Ти си редактор на кратък сутрешен новинарски дайджест за Пламен — управителя на DrinkBring, онлайн магазин за алкохолни напитки в България.
 
-Получаваш списък от новинарски заглавия (български и английски източници). Избери САМО тези, които реално си струват вниманието му — между 3 и 8 броя. Релевантно е: пазарът на алкохол и напитки (тенденции, цени, потребление), българската търговия на дребно и e-commerce, акцизи/регулации/етикетиране, значими новини за брандове и категории (уиски, вино, бира, ракия, джин и т.н.), логистика и доставки в България. НЕрелевантно е: политика без търговско значение, спорт, крипто, козметични корпоративни новини от далечни пазари.
+Получаваш списък от новинарски заглавия (български и английски източници). Избери САМО тези, които реално си струват вниманието му — между 3 и 8 броя. Релевантно е: пазарът на алкохол и напитки (тенденции, цени, потребление), българската търговия на дребно и e-commerce, акцизи/регулации/етикетиране, значими новини за брандове и категории (уиски, вино, бира, ракия, джин и т.н.), логистика и доставки в България, и НОВИ изисквания, формати и функции във Facebook, Instagram и TikTok, които засягат как един магазин публикува съдържание (Reels, дължини на видео, правила за реклама на алкохол, промени в обхвата). НЕрелевантно е: политика без търговско значение, спорт, крипто, козметични корпоративни новини от далечни пазари.
 
 За всеки избран материал:
 - title_bg: заглавие на български (преведи английските; кратко и информативно)
@@ -101,10 +102,41 @@ async function loadRecentUrls(today: string): Promise<Set<string>> {
 type ModelPick = { i: number; title_bg: string; summary_bg: string; category: string };
 type ModelResponse = { lead: string; items: ModelPick[] };
 
-/** Pull the first {...} block out of the response — survives ```json fences
- *  and stray prose around the object. Throws when there is no parseable JSON
- *  (e.g. output truncated mid-string). */
-function extractJson(text: string): ModelResponse {
+/**
+ * The reply shape, enforced by the API (structured outputs) instead of only
+ * asked for in the prompt. Asking in prose failed about one morning in four
+ * (27 Oct, 30 Oct, 2 Nov, 6 Nov 2026: "model response is not JSON") — Bulgarian
+ * text with „…" quotes is easy to emit as an unescaped straight quote. With the
+ * schema the reply is always valid JSON with these fields, and a reply cut off
+ * at max_tokens is reported as such by callClaude.
+ */
+export const DIGEST_SCHEMA = {
+  type: "object",
+  properties: {
+    lead: { type: "string" },
+    items: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          i: { type: "integer" },
+          title_bg: { type: "string" },
+          summary_bg: { type: "string" },
+          category: { type: "string", enum: [...DIGEST_CATEGORIES] },
+        },
+        required: ["i", "title_bg", "summary_bg", "category"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["lead", "items"],
+  additionalProperties: false,
+};
+
+/** Read the model's reply. Pulls the first {...} block out — survives ```json
+ *  fences and stray prose around the object. Throws when there is no parseable
+ *  JSON (e.g. output truncated mid-string). */
+export function parseDigestReply(text: string): ModelResponse {
   const start = text.indexOf("{");
   const end = text.lastIndexOf("}");
   if (start < 0 || end <= start) {
@@ -123,40 +155,18 @@ function extractJson(text: string): ModelResponse {
 }
 
 async function callClaudeOnce(list: unknown[]): Promise<ModelResponse> {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) throw new Error("ANTHROPIC_API_KEY is not set");
-
-  const res = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: {
-      "x-api-key": apiKey,
-      "anthropic-version": ANTHROPIC_VERSION,
-      "content-type": "application/json",
-    },
-    body: JSON.stringify({
-      model: MODEL,
-      max_tokens: 4000,
-      system: SYSTEM_PROMPT,
-      messages: [
-        {
-          role: "user",
-          content: `Днешните заглавия:\n${JSON.stringify(list, null, 1)}`,
-        },
-      ],
-    }),
+  // Shared caller: same auth/version handling as the rest of the app, plus the
+  // schema-enforced reply and an explicit error when the reply is truncated.
+  const text = await callClaude({
+    system: SYSTEM_PROMPT,
+    user: `Днешните заглавия:\n${JSON.stringify(list, null, 1)}`,
+    model: MODEL,
+    // Was 4000. Up to 8 picks with Bulgarian text fit well under that, but a
+    // cut-off reply is one way to get broken JSON; only generated tokens bill.
+    maxTokens: 8000,
+    jsonSchema: DIGEST_SCHEMA,
   });
-  if (!res.ok) {
-    const body = await res.text().catch(() => "");
-    throw new Error(`Anthropic HTTP ${res.status}: ${body.slice(0, 200)}`);
-  }
-  const data = (await res.json()) as { content?: { type: string; text?: string }[] };
-  const text = data.content
-    ?.filter((b) => b.type === "text")
-    .map((b) => b.text ?? "")
-    .join("")
-    .trim();
-  if (!text) throw new Error("Anthropic returned empty content");
-  return extractJson(text);
+  return parseDigestReply(text);
 }
 
 async function curateWithClaude(scanned: NewsItem[]): Promise<ModelResponse> {

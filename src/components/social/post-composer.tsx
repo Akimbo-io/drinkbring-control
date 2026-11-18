@@ -5,8 +5,9 @@
  * (see studio-surface.tsx). Pick a product, pick one of four styles (Витрина /
  * Сцена / Оферта / Разказ), write the caption, and generate. The server
  * (POST /api/social/generate-post) renders the style's scene FROM the real
- * product photo on gpt-image-2 (label locked) and composites the code brand
- * layer, then creates a draft per channel — which lands in Социални for the
+ * product photo (kie.ai by default, label locked) and composites the code brand
+ * layer, then creates a draft per channel. The render is submitted once and
+ * polled every 5s (scene-poll driver), so a slow kie queue never times out — which lands in Социални for the
  * normal „Одобри" flow. „Оферта" additionally shows the −XX% badge picker and
  * requires a product that is genuinely marked down.
  */
@@ -16,6 +17,9 @@ import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/button";
 import { Icons } from "@/components/ui/icons";
 import { InstagramIcon, FacebookIcon, TikTokIcon } from "@/components/ui/brand-icons";
+import { runAsyncScene, ScenePollFailure } from "@/lib/scene-poll";
+
+const POST_CEILING_MESSAGE = "Снимката не стана за 8 минути, kie.ai е натоварен. Пробвай пак след малко.";
 
 const CHANNELS = [
   { value: "instagram", label: "Instagram", icon: InstagramIcon },
@@ -248,29 +252,70 @@ export function PostComposer({ live }: { live: boolean }) {
       }
       scheduled_at = d.toISOString();
     }
-    try {
+    const payload = {
+      style,
+      sku: product.sku,
+      name: name.trim() || product.name,
+      caption: caption.trim(),
+      channels,
+      scheduled_at,
+      ...(isOffer ? { badge, tone } : {}),
+      ...(needsHeadline && headline.trim() ? { headline: headline.trim() } : {}),
+    };
+    type Resp = {
+      ok?: boolean;
+      status?: "submitted" | "pending" | "ready";
+      job?: string;
+      url?: string;
+      post_ids?: number[];
+      pct?: number;
+      error?: string;
+    };
+    /** Server-reported failure (final), as opposed to a network blip (retried). */
+    class ServerError extends Error {}
+    const send = async (extra: Record<string, unknown>): Promise<Resp> => {
       const res = await fetch("/api/social/generate-post", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          style,
-          sku: product.sku,
-          name: name.trim() || product.name,
-          caption: caption.trim(),
-          channels,
-          scheduled_at,
-          ...(isOffer ? { badge, tone } : {}),
-          ...(needsHeadline && headline.trim() ? { headline: headline.trim() } : {}),
-        }),
+        body: JSON.stringify({ ...payload, ...extra }),
       });
-      const data = (await res.json().catch(() => ({}))) as {
-        ok?: boolean;
-        url?: string;
-        post_ids?: number[];
-        pct?: number;
-        error?: string;
-      };
-      if (!res.ok || !data.ok || !data.url) throw new Error(data.error ?? `HTTP ${res.status}`);
+      let data: Resp;
+      try {
+        data = (await res.json()) as Resp;
+      } catch {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      if (!res.ok || !data.ok) throw new ServerError(data.error ?? `HTTP ${res.status}`);
+      return data;
+    };
+    let done: Resp | null = null;
+    try {
+      await runAsyncScene({
+        submit: async () => {
+          const d = await send({ mode: "submit" });
+          if (d.status === "ready") {
+            done = d; // OpenAI mode finished in one go
+            return { taskId: "ready" };
+          }
+          if (!d.job) throw new Error("Сървърът не върна задача за снимката. Пробвай пак.");
+          return { taskId: d.job };
+        },
+        poll: async (taskId) => {
+          if (taskId === "ready" && done) return { status: "ready", url: done.url ?? "" };
+          try {
+            const d = await send({ mode: "poll", job: taskId });
+            if (d.status !== "ready") return { status: "pending" };
+            done = d;
+            return { status: "ready", url: d.url ?? "" };
+          } catch (e) {
+            if (e instanceof ServerError) throw new ScenePollFailure(e.message);
+            throw e;
+          }
+        },
+        ceilingMessage: POST_CEILING_MESSAGE,
+      });
+      const data = done as Resp | null;
+      if (!data?.url) throw new Error("Снимката не се получи. Пробвай пак.");
       setResult({ url: data.url, count: data.post_ids?.length ?? channels.length, pct: data.pct });
     } catch (e) {
       setError(humanizeError((e as Error).message));
@@ -361,22 +406,65 @@ export function PostComposer({ live }: { live: boolean }) {
             <span className="mb-2.5 block text-[11px] font-semibold uppercase tracking-[0.14em] text-cream-faint">
               Стил
             </span>
+            {/* Gallery tiles: each style shows a mini-preview of the picked product
+                under that style's look, so the choice is never made blind. */}
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              {STYLES.map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => setStyle(s.id)}
-                  aria-pressed={style === s.id}
-                  className={cn(
-                    "rounded-lg border p-2.5 text-left transition-colors cursor-pointer",
-                    style === s.id ? "border-brass bg-brass/10" : "border-line-strong bg-surface hover:border-brass",
-                  )}
-                >
-                  <span className="block text-xs font-semibold text-cream">{s.name}</span>
-                  <span className="mt-0.5 block text-[10px] text-cream-faint">{s.hint}</span>
-                </button>
-              ))}
+              {STYLES.map((s) => {
+                const on = style === s.id;
+                const styleDark = s.id === "scena" || s.id === "razkaz";
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => setStyle(s.id)}
+                    aria-pressed={on}
+                    className={cn(
+                      "group overflow-hidden rounded-lg border text-left transition-colors cursor-pointer",
+                      on ? "border-brass ring-1 ring-brass" : "border-line-strong hover:border-brass",
+                    )}
+                  >
+                    <span className="relative block aspect-[4/3] w-full overflow-hidden">
+                      {product?.image ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={product.image} alt="" className="absolute inset-0 size-full object-cover" />
+                      ) : (
+                        <span
+                          className={cn(
+                            "absolute inset-0 grid place-items-center",
+                            styleDark
+                              ? "bg-gradient-to-br from-ink via-surface-3 to-ink"
+                              : "bg-gradient-to-br from-surface-3 via-surface to-surface-2",
+                          )}
+                        >
+                          <Icons.wine className={cn("size-4", styleDark ? "text-white/30" : "text-cream-faint")} />
+                        </span>
+                      )}
+                      <span
+                        className={cn(
+                          "absolute inset-x-0 bottom-0 h-2/3",
+                          styleDark
+                            ? "bg-gradient-to-t from-black/70 to-transparent"
+                            : "bg-gradient-to-t from-white/75 to-transparent",
+                        )}
+                      />
+                      {s.id === "oferta" ? (
+                        <span className="display absolute right-1 top-1 rounded bg-gradient-to-br from-[#e0623a] to-[#c2410c] px-1 py-0.5 text-[8px] font-bold text-white shadow">
+                          −{offer?.pct ?? "XX"}%
+                        </span>
+                      ) : null}
+                      {on ? (
+                        <span className="absolute left-1 top-1 grid size-4 place-items-center rounded-full bg-brass text-white shadow">
+                          <Icons.check className="size-2.5" />
+                        </span>
+                      ) : null}
+                    </span>
+                    <span className="block px-2 py-1.5">
+                      <span className="block text-xs font-semibold text-cream">{s.name}</span>
+                      <span className="mt-0.5 block text-[10px] leading-tight text-cream-faint">{s.hint}</span>
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -653,7 +741,7 @@ export function PostComposer({ live }: { live: boolean }) {
             </span>
             <Button size="lg" onClick={generate} disabled={!canGen}>
               {genBusy ? <Icons.loader className="animate-spin" /> : <Icons.sparkles />}
-              {genBusy ? "Генерирам… ~1 мин" : "Генерирай публикация"}
+              {genBusy ? "Генерирам… 1-5 мин" : "Генерирай публикация"}
             </Button>
           </div>
         </div>
@@ -661,7 +749,7 @@ export function PostComposer({ live }: { live: boolean }) {
         {/* Live preview */}
         <aside className="md:sticky md:top-4 md:self-start">
           <div className="mb-3 text-center text-[11px] uppercase tracking-[0.12em] text-cream-faint">Преглед</div>
-          <div className="mx-auto w-full max-w-[260px] overflow-hidden rounded-2xl border border-line-strong bg-surface shadow-xl">
+          <div className="mx-auto w-full max-w-[300px] overflow-hidden rounded-2xl border border-line-strong bg-surface shadow-xl">
             <div className="relative grid aspect-square place-items-center overflow-hidden bg-gradient-to-br from-surface-3 via-surface to-ink">
               {product?.image ? (
                 // eslint-disable-next-line @next/next/no-img-element
@@ -724,7 +812,7 @@ export function PostComposer({ live }: { live: boolean }) {
               </p>
             </div>
           </div>
-          <p className="mx-auto mt-3 max-w-[260px] text-center text-[10.5px] text-cream-faint">
+          <p className="mx-auto mt-3 max-w-[300px] text-center text-[10.5px] text-cream-faint">
             Прегледът е приблизителен. Готовата снимка се рисува с реалния етикет при генериране.
           </p>
         </aside>
