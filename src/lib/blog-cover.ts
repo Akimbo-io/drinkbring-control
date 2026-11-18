@@ -56,6 +56,31 @@ function wrapLines(ctx: SKRSContext2D, text: string, maxWidth: number): string[]
 }
 
 /**
+ * A catalog product photo as an article hero: the bottle centred on a white
+ * plate in the AI heroes' 3:2 shape, so a square or tall product shot does not
+ * become a 720px-tall picture inside the article. Shop photos are shot on
+ * white, so the plate blends into the photo's own background. Small photos are
+ * enlarged at most 1.6x (more looks blurry); they just sit smaller on the plate.
+ */
+export async function composeProductPlate(
+  baseImage: Buffer,
+  opts: { width?: number; height?: number } = {},
+): Promise<Buffer> {
+  const W = opts.width ?? 1536;
+  const H = opts.height ?? 1024;
+  const canvas = createCanvas(W, H);
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, W, H);
+  const img = await loadImage(sanitizePngForCanvas(baseImage));
+  const scale = Math.min((W * 0.9) / img.width, (H * 0.9) / img.height, 1.6);
+  const dw = img.width * scale;
+  const dh = img.height * scale;
+  ctx.drawImage(img, (W - dw) / 2, (H - dh) / 2, dw, dh);
+  return canvas.toBuffer("image/png");
+}
+
+/**
  * Compose a finished blog cover from a clean AI plate.
  * @param baseImage  PNG/JPEG bytes of the generated photographic plate
  * @param title      article title (Bulgarian / Cyrillic supported)

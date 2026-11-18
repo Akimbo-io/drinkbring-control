@@ -171,6 +171,8 @@ export function ProductPicker({
   const [q, setQ] = React.useState("");
   const [rows, setRows] = React.useState<SearchRow[]>([]);
   const [loading, setLoading] = React.useState(false);
+  // Photos the shop no longer has: such a product can't go into an article.
+  const [dead, setDead] = React.useState<Set<string>>(() => new Set());
   const inputId = React.useId();
 
   React.useEffect(() => {
@@ -205,23 +207,42 @@ export function ProductPicker({
     };
   }, [q]);
 
-  const Row = ({ p }: { p: PickedProduct }) => (
-    <button
-      type="button"
-      disabled={busy}
-      onClick={() => onPick(p)}
-      className="flex w-full cursor-pointer items-center gap-3 rounded-lg border border-transparent p-2 text-left transition-colors hover:border-line hover:bg-surface-2 disabled:opacity-50"
-    >
-      {/* eslint-disable-next-line @next/next/no-img-element -- catalog photos */}
-      <img src={p.image} alt="" className="size-12 shrink-0 rounded-md border border-line bg-white object-contain" />
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-[13px] text-cream">{p.name}</span>
-        {p.price != null ? (
-          <span className="mono-num text-[12px] text-cream-faint">{Number(p.price).toFixed(2)} €</span>
-        ) : null}
-      </span>
-    </button>
-  );
+  // A plain render function (not a nested component), so rows and their photos
+  // are not re-mounted on every keystroke in the search box.
+  const row = (p: PickedProduct) => {
+    const missing = dead.has(p.image);
+    return (
+      <button
+        key={p.url + p.image}
+        type="button"
+        disabled={busy || missing}
+        onClick={() => onPick(p)}
+        className="flex w-full cursor-pointer items-center gap-3 rounded-lg border border-transparent p-2 text-left transition-colors hover:border-line hover:bg-surface-2 disabled:cursor-default disabled:opacity-50 disabled:hover:border-transparent disabled:hover:bg-transparent"
+      >
+        {missing ? (
+          <span className="flex size-12 shrink-0 items-center justify-center rounded-md border border-line bg-surface-2 text-cream-faint">
+            <Icons.image className="size-4" />
+          </span>
+        ) : (
+          // eslint-disable-next-line @next/next/no-img-element -- catalog photos
+          <img
+            src={p.image}
+            alt=""
+            onError={() => setDead((s) => new Set(s).add(p.image))}
+            className="size-12 shrink-0 rounded-md border border-line bg-white object-contain"
+          />
+        )}
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[13px] text-cream">{p.name}</span>
+          {missing ? (
+            <span className="text-[12px] text-warning">Снимката липсва в магазина</span>
+          ) : p.price != null ? (
+            <span className="mono-num text-[12px] text-cream-faint">{Number(p.price).toFixed(2)} €</span>
+          ) : null}
+        </span>
+      </button>
+    );
+  };
 
   return (
     <Dialog.Root open={open} onOpenChange={(o) => !busy && onOpenChange(o)}>
@@ -241,9 +262,7 @@ export function ProductPicker({
             {quickPicks.length > 0 ? (
               <div className="space-y-1">
                 <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-cream-faint">{quickLabel}</p>
-                {quickPicks.map((p) => (
-                  <Row key={p.image} p={p} />
-                ))}
+                {quickPicks.map(row)}
               </div>
             ) : null}
             <div className="space-y-2">
@@ -266,9 +285,7 @@ export function ProductPicker({
                 <p className="text-[12px] text-cream-faint">Няма продукт със снимка за „{q.trim()}“.</p>
               ) : null}
               <div className="space-y-1">
-                {rows.map((r) => (
-                  <Row key={r.url as string} p={{ url: r.url as string, image: r.image as string, name: r.name, price: r.price }} />
-                ))}
+                {rows.map((r) => row({ url: r.url as string, image: r.image as string, name: r.name, price: r.price }))}
               </div>
             </div>
           </div>

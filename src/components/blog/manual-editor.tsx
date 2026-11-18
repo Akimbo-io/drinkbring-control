@@ -357,12 +357,35 @@ export const ManualArticleEditor = React.forwardRef<
       }
       d.execCommand("insertText", false, text);
     });
-    // Clicking a locked block (a photo, a card) selects it for its actions.
+    // Pressing on a locked part (a photo, a price, a product name) selects the
+    // block for its buttons. The browser would otherwise drop the caret next to
+    // the block (which un-selects it) or keep it where it was, so stray typing
+    // would land somewhere off-screen. No caret = typing goes nowhere.
+    root.addEventListener("mousedown", (e) => {
+      const t = e.target as Element | null;
+      const lockEl = t?.closest?.(`[${LOCK_ATTR}]`);
+      if (!lockEl || t?.closest(`[${LEAF_ATTR}]`)) return;
+      e.preventDefault();
+      // Also release focus: a still-focused text field (say a recipe cell typed
+      // into a moment ago) would take the next keystrokes even with no caret.
+      (d.activeElement as HTMLElement | null)?.blur?.();
+      d.getSelection()?.removeAllRanges();
+      const index = Number(lockEl.getAttribute(LOCK_ATTR));
+      setActive({ index, kind: kinds[index] ?? "other", inCell: false });
+    });
     root.addEventListener("click", (e) => {
-      const lockEl = (e.target as Element | null)?.closest?.(`[${LOCK_ATTR}]`);
+      const t = e.target as Element | null;
+      // A link inside the editor (e.g. „Купи сега“) must never navigate the article frame away.
+      if (t?.closest?.("a")) e.preventDefault();
+      const lockEl = t?.closest?.(`[${LOCK_ATTR}]`);
       if (!lockEl) return;
       const index = Number(lockEl.getAttribute(LOCK_ATTR));
-      setActive({ index, kind: kinds[index] ?? "other", inCell: !!(e.target as Element).closest(`[${LEAF_ATTR}]`) });
+      setActive({ index, kind: kinds[index] ?? "other", inCell: !!t?.closest(`[${LEAF_ATTR}]`) });
+    });
+    // Typing with no caret (after pressing on a locked part): say why nothing happens.
+    d.addEventListener("keydown", (e) => {
+      const sel = d.getSelection();
+      if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && (!sel || sel.rangeCount === 0)) lockToast();
     });
     // No dragging blocks or images around.
     root.addEventListener("dragstart", (e) => e.preventDefault());

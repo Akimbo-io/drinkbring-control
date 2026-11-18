@@ -41,7 +41,7 @@ import {
   extractBlogProducts,
   findCatalogProductImages,
 } from "@/lib/social-image";
-import { composeBlogCover } from "@/lib/blog-cover";
+import { composeBlogCover, composeProductPlate } from "@/lib/blog-cover";
 import { slugify } from "@/lib/blog-standard";
 import { rerenderPost } from "@/lib/blog-generate";
 import { setHeroImage } from "@/lib/blog-manual-edit";
@@ -359,7 +359,9 @@ export async function setCoverFromProductPhoto(
     return { ok: false, error: "Снимката трябва да е на продукт от каталога.", status: 422 };
   }
 
-  const heroUrl = await rehostImage(imageUrl, ctx.heroKey);
+  // Own file names (rehostImage overwrites a key): trying a product photo must
+  // never destroy the paid AI hero/cover files stored under heroKey/coverKey.
+  const heroUrl = await rehostImage(imageUrl, `${ctx.heroKey}-photo`, { transform: (buf) => composeProductPlate(buf) });
   if (heroUrl === imageUrl) {
     return {
       ok: false,
@@ -367,7 +369,7 @@ export async function setCoverFromProductPhoto(
       status: 502,
     };
   }
-  const coverUrl = await rehostImage(imageUrl, ctx.coverKey, {
+  const coverUrl = await rehostImage(imageUrl, `${ctx.heroKey}-photo-cover`, {
     transform: (buf) => composeBlogCover(buf, ctx.title),
   });
 

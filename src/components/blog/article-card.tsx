@@ -1068,8 +1068,9 @@ export function ArticleCard({
 
             {/* ── Body: settings rail (left) + the article (right) ─────── */}
             <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
-              {/* LEFT — Google, category + tags, cover, brief (folded). */}
-              <div className="w-full shrink-0 space-y-5 border-b border-line bg-ink p-4 lg:w-[360px] lg:overflow-y-auto lg:border-b-0 lg:border-r">
+              {/* LEFT — Google, category + tags, cover, brief (folded). On a
+                  phone it goes BELOW the article, so typing is the first thing. */}
+              <div className="order-last w-full shrink-0 space-y-5 border-t border-line bg-ink p-4 lg:order-first lg:w-[360px] lg:overflow-y-auto lg:border-r lg:border-t-0">
                 {isPublished ? (
                   <section className="space-y-2 rounded-xl border border-line bg-surface p-4 text-[11px]">
                     <p className={SECTION_CLS}>Публикувана статия</p>

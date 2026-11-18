@@ -53,6 +53,21 @@ export async function POST(req: Request) {
       { status: 422 },
     );
   }
+  // Our mirror can still hold a photo the shop has since removed (~1 in 30 old
+  // products, 18 Nov 2026 sample). Refuse only a definite "gone" answer: a
+  // timeout or a firewall hiccup must not block a good product.
+  try {
+    const res = await fetch(p.image, { signal: AbortSignal.timeout(8000) });
+    await res.body?.cancel();
+    if (res.status === 404 || res.status === 410) {
+      return NextResponse.json(
+        { error: "Снимката на този продукт вече я няма в магазина. Избери друг продукт." },
+        { status: 422 },
+      );
+    }
+  } catch {
+    /* network trouble: let it through, the photo is most likely fine */
+  }
   const html = productCard(
     { id: p.id, name: p.name, category: p.category ?? "", priceEur: Number(p.price), image: p.image, url: p.url },
     bestFor,
