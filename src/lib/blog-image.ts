@@ -333,3 +333,49 @@ export async function pollPostImages(postId: number, token: string): Promise<Pol
   const r = await finish(ctx, heroUrl, coverUrl, job.r === 1, job.n);
   return r.ok ? { ...r, status: "ready" } : r;
 }
+
+/* ── cover from a product photo („Смени корицата" → a catalog photo) ─────── */
+
+/**
+ * Use one of OUR catalog product photos as the article's images: the photo is
+ * copied into our storage (shop photo addresses die when the shop replaces a
+ * photo), becomes the in-article hero, and gets the title + logo composited on
+ * for the listing cover, exactly like an AI plate. No AI call, no charge.
+ * Only a URL that is a product image in our catalog is accepted, so the server
+ * never fetches an arbitrary address. The body keeps every hand edit (the hero
+ * is swapped in place).
+ */
+export async function setCoverFromProductPhoto(
+  postId: number,
+  imageUrl: string,
+): Promise<{ ok: true; heroUrl: string; coverUrl: string } | Fail> {
+  const ctx = await loadPost(postId);
+  if ("ok" in ctx) return ctx;
+  const sb = getSupabaseAdminClient();
+  if (!sb) return { ok: false, error: "needs SUPABASE_SERVICE_ROLE_KEY configured", status: 503 };
+
+  const { data: known } = await sb.from("products").select("id").eq("image", imageUrl).limit(1);
+  if (!known || known.length === 0) {
+    return { ok: false, error: "Снимката трябва да е на продукт от каталога.", status: 422 };
+  }
+
+  const heroUrl = await rehostImage(imageUrl, ctx.heroKey);
+  if (heroUrl === imageUrl) {
+    return {
+      ok: false,
+      error: "Снимката не можа да се копира (магазинът не я върна). Избери друга или опитай пак.",
+      status: 502,
+    };
+  }
+  const coverUrl = await rehostImage(imageUrl, ctx.coverKey, {
+    transform: (buf) => composeBlogCover(buf, ctx.title),
+  });
+
+  const rer = await putHeroIntoBody(sb, ctx, heroUrl);
+  if (!rer.ok) return { ok: false, error: rer.error ?? "снимката не влезе в статията", status: 500 };
+  await sb
+    .from("blog_posts")
+    .update({ cover_image_url: coverUrl === imageUrl ? heroUrl : coverUrl } as never)
+    .eq("id", postId);
+  return { ok: true, heroUrl, coverUrl: coverUrl === imageUrl ? heroUrl : coverUrl };
+}

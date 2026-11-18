@@ -359,7 +359,7 @@ function displayName(name: string): string {
   return stripped.trim() || name;
 }
 
-function productCard(p: ShortlistProduct, bestFor: string, rank: number): string {
+export function productCard(p: ShortlistProduct, bestFor: string, rank: number): string {
   const bgn = (p.priceEur * BGN_PER_EUR).toFixed(2);
   const name = displayName(p.name);
   // Rank badge tucked onto the photo's corner so it reads as "pick #N", not a

@@ -35,6 +35,10 @@ type PatchBody = {
   category?: string | null;
   tags?: unknown;
   body_html?: string;
+  /** The updated_at the editor last saw. When sent, the save only lands if the
+   *  row is still at that version (two tabs on one login can't silently
+   *  overwrite each other); a mismatch answers 409. */
+  expected_updated_at?: string;
 };
 
 /** Trim an optional text field; empty → null. Returns `false` on bad type/size. */
@@ -149,13 +153,26 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   }
 
   let q = sb.from("blog_posts").update(update as never).eq("id", postId);
+  if (typeof body.expected_updated_at === "string" && body.expected_updated_at) {
+    q = q.eq("updated_at", body.expected_updated_at);
+  }
   // Status flips are draft-only (published is reached only through publish);
   // content/SEO edits are allowed on published posts and go live via /update.
   if (update.status !== undefined) q = q.neq("status", "published");
   const { data, error } = await q
-    .select("id, status, meta_title, meta_description, category, tags, body_html, warnings, word_count")
+    .select("id, status, meta_title, meta_description, category, tags, body_html, warnings, word_count, updated_at")
     .maybeSingle();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (!data && typeof body.expected_updated_at === "string" && body.expected_updated_at) {
+    return NextResponse.json(
+      {
+        error:
+          "Статията е променена другаде (друг прозорец или нова снимка). Презареди я, за да не загубиш нечия промяна.",
+        conflict: true,
+      },
+      { status: 409 },
+    );
+  }
   if (!data) {
     return NextResponse.json(
       {

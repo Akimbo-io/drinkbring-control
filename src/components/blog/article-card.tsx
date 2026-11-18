@@ -33,7 +33,15 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Icons } from "@/components/ui/icons";
 import { ModeBanner } from "@/components/ui/mode-badge";
-import { ManualArticleEditor } from "@/components/blog/manual-editor";
+import { ManualArticleEditor, type ArticleEditorHandle } from "@/components/blog/manual-editor";
+import {
+  GooglePreview,
+  ProductPicker,
+  SaveStatus,
+  TagChips,
+  type PickedProduct,
+  type SaveState,
+} from "@/components/blog/editor-parts";
 import {
   CLUSTERS,
   POST_TYPES,
@@ -69,15 +77,6 @@ function humanizeError(raw: string | null | undefined, fallback: string): string
     return "Системата още не е настроена докрай. Свържи се с Anchor Media.";
   }
   return fallback;
-}
-
-function previewDoc(body: string): string {
-  return (
-    "<!doctype html><html lang='bg'><head><meta charset='utf-8'></head>" +
-    "<body style='background:#fff;font-family:-apple-system,Segoe UI,Arial,sans-serif;padding:20px;margin:0'>" +
-    body +
-    "</body></html>"
-  );
 }
 
 // Shared input idiom (same as the composer modal fields). On the white config
@@ -173,6 +172,53 @@ function ArticleMeta({ post }: { post: BlogPostRow }) {
   );
 }
 
+type MetaSnap = { metaTitle: string; metaDescription: string; category: string; tags: string };
+
+function metaSnapshot(p: {
+  meta_title: string | null;
+  meta_description: string | null;
+  category: string | null;
+  tags: string[] | null;
+}): MetaSnap {
+  return {
+    metaTitle: p.meta_title ?? "",
+    metaDescription: p.meta_description ?? "",
+    category: p.category ?? "",
+    tags: (p.tags ?? []).join(", "),
+  };
+}
+
+const parseTags = (s: string) =>
+  s
+    .split(",")
+    .map((t) => t.trim())
+    .filter(Boolean);
+
+type SavedRow = {
+  body_html: string;
+  meta_title: string | null;
+  meta_description: string | null;
+  category: string | null;
+  tags: string[] | null;
+  updated_at: string;
+};
+
+/** Product photos already in the article (its product cards), for the cover picker. */
+function articleProductPhotos(body: string): PickedProduct[] {
+  const out: PickedProduct[] = [];
+  const seen = new Set<string>();
+  for (const m of body.matchAll(/<img src="([^"]+)" alt="([^"]*)" style="width:132px/g)) {
+    const image = m[1].replace(/&amp;/g, "&");
+    if (seen.has(image)) continue;
+    seen.add(image);
+    const name = m[2].replace(/&amp;/g, "&").replace(/&quot;/g, '"');
+    out.push({ url: image, image, name });
+  }
+  return out;
+}
+
+const SECTION_CLS = "text-[11px] font-semibold uppercase tracking-[0.16em] text-brass";
+
 export function ArticleCard({
   post,
   publishLive,
@@ -191,23 +237,14 @@ export function ArticleCard({
   const [confirmOpen, setConfirmOpen] = React.useState(false);
   const [warningsReviewed, setWarningsReviewed] = React.useState(false);
 
-  // SEO + body drafts (pre-filled from the stored row). The body draft is what
-  // the [ДАННИ:] fill-in forms operate on, so unsaved manual edits are never
-  // clobbered by a fill — the whole draft is saved together.
+  // SEO fields (pre-filled from the stored row; saved together with the text).
   const [metaTitle, setMetaTitle] = React.useState(post.meta_title ?? "");
   const [metaDescription, setMetaDescription] = React.useState(post.meta_description ?? "");
   const [category, setCategory] = React.useState(post.category ?? "");
   const [tagsText, setTagsText] = React.useState((post.tags ?? []).join(", "));
-  const [bodyDraft, setBodyDraft] = React.useState(post.body_html);
 
-  // Free-text „Пренапиши с AI" instructions — how the operator wants the post
-  // rewritten. Cleared once a revision lands.
+  // Free-text „Пренапиши цялата статия" instructions. Cleared once a revision lands.
   const [rewrite, setRewrite] = React.useState("");
-
-  // „Редактирай ръчно" — the preview becomes a WYSIWYG editor. `manualDirty`
-  // guards closing the modal with unsaved hand edits.
-  const [manual, setManual] = React.useState(false);
-  const [manualDirty, setManualDirty] = React.useState(false);
 
   // Brief drafts — the regeneration inputs. `topic` and `typesFilter` live only
   // in the stored brief; everything else also has a top-level column fallback.
@@ -222,23 +259,214 @@ export function ArticleCard({
   const [cluster, setCluster] = React.useState(baseCluster);
   const [typesFilter, setTypesFilter] = React.useState<string[]>(baseTypes);
 
-  // The server re-renders the row outside this editor (regenerate, image step,
-  // save) — when the stored body moves, re-sync the whole form to server truth.
-  // React's "adjust state during render" pattern; same-value sets are no-ops.
+  // ── The article editor + one autosave for text and SEO fields ─────────────
+  // Drafts save by themselves ~1.5 s after the last change. Published articles
+  // keep an explicit „Запази" (their stored text goes live on „Обнови на сайта").
+  // Every save carries the version the window last saw, so two tabs on one
+  // login can't silently overwrite each other (the server answers 409).
+  const isPublished = post.status === "published";
+  const editable = !isPublished;
+  const autosave = editable;
+  const editorRef = React.useRef<ArticleEditorHandle>(null);
+  const [editorKey, setEditorKey] = React.useState(0);
+  // What the editor loads when it (re)mounts: the stored body, or a version we
+  // just saved ourselves (restore, a filled placeholder) before props catch up.
+  const [editorBody, setEditorBody] = React.useState(post.body_html);
+  const [saveState, setSaveState] = React.useState<SaveState>({ kind: "idle" });
+  const saveStateRef = React.useRef(saveState);
+  saveStateRef.current = saveState;
+  const lastSentBody = React.useRef(post.body_html);
+  const lastMeta = React.useRef<MetaSnap>(metaSnapshot(post));
+  const updatedAt = React.useRef(post.updated_at);
+  const expectBody = React.useRef<string | null>(null);
+  const savingNow = React.useRef(false);
+  const saveAgain = React.useRef(false);
+  const timer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const opened = React.useRef<{ body: string; meta: MetaSnap } | null>(null);
+  const pendingReload = React.useRef(false);
+  const [savedSinceOpen, setSavedSinceOpen] = React.useState(false);
+  const [picker, setPicker] = React.useState<
+    null | { mode: "cover" } | { mode: "product"; index: number; bestFor: string; rank: number }
+  >(null);
+  const [pickerBusy, setPickerBusy] = React.useState(false);
+
+  /** Put the server's version into the window (another tab, a regenerate, a
+   *  new cover, a restore): fields, version, and a fresh editor. */
+  const loadFromServer = (p: SavedRow) => {
+    lastSentBody.current = p.body_html;
+    lastMeta.current = metaSnapshot(p);
+    updatedAt.current = p.updated_at;
+    expectBody.current = null;
+    setMetaTitle(p.meta_title ?? "");
+    setMetaDescription(p.meta_description ?? "");
+    setCategory(p.category ?? "");
+    setTagsText((p.tags ?? []).join(", "));
+    setEditorBody(p.body_html);
+    setEditorKey((k) => k + 1);
+    setSaveState({ kind: "idle" });
+  };
+
+  // The server re-renders the row outside this window (regenerate, image step,
+  // another tab). React's "adjust state during render" pattern; our own
+  // autosave coming back is recognised and does NOT reload the editor.
   const [seenBody, setSeenBody] = React.useState(post.body_html);
-  if (post.body_html !== seenBody) {
+  const [seenUpdated, setSeenUpdated] = React.useState(post.updated_at);
+  if (post.body_html !== seenBody || (pendingReload.current && post.updated_at !== seenUpdated)) {
     setSeenBody(post.body_html);
-    setBodyDraft(post.body_html);
-    setMetaTitle(post.meta_title ?? "");
-    setMetaDescription(post.meta_description ?? "");
-    setCategory(post.category ?? "");
-    setTagsText((post.tags ?? []).join(", "));
-    setTopic(post.brief?.topic ?? post.title);
-    setKeyword(post.brief?.keyword ?? post.keyword);
-    setBriefType((post.brief?.type ?? post.post_type) as PostType);
-    setCluster(post.brief?.cluster ?? post.cluster ?? "");
-    setTypesFilter(post.brief?.typesFilter ?? []);
+    setSeenUpdated(post.updated_at);
+    if (!pendingReload.current && expectBody.current !== null && post.body_html === expectBody.current) {
+      expectBody.current = null;
+    } else {
+      pendingReload.current = false;
+      loadFromServer(post);
+      setTopic(post.brief?.topic ?? post.title);
+      setKeyword(post.brief?.keyword ?? post.keyword);
+      setBriefType((post.brief?.type ?? post.post_type) as PostType);
+      setCluster(post.brief?.cluster ?? post.cluster ?? "");
+      setTypesFilter(post.brief?.typesFilter ?? []);
+    }
+  } else if (post.updated_at !== seenUpdated) {
+    setSeenUpdated(post.updated_at);
+    const k = saveStateRef.current.kind;
+    if (k !== "dirty" && k !== "saving") updatedAt.current = post.updated_at;
   }
+
+  const fieldsRef = React.useRef({ metaTitle, metaDescription, category, tagsText });
+  fieldsRef.current = { metaTitle, metaDescription, category, tagsText };
+
+  /** Save whatever changed (text and/or SEO fields) right now. */
+  const saveNow = async (): Promise<boolean> => {
+    if (timer.current) {
+      clearTimeout(timer.current);
+      timer.current = null;
+    }
+    if (saveStateRef.current.kind === "conflict") return false;
+    if (savingNow.current) {
+      saveAgain.current = true;
+      return false;
+    }
+    const f = fieldsRef.current;
+    const l = lastMeta.current;
+    const html = editorRef.current?.getHtml() ?? null;
+    const patch: Record<string, unknown> = {};
+    const sent: MetaSnap = { ...l };
+    if (f.metaTitle !== l.metaTitle) {
+      patch.meta_title = f.metaTitle.trim() || null;
+      sent.metaTitle = f.metaTitle;
+    }
+    if (f.metaDescription !== l.metaDescription) {
+      patch.meta_description = f.metaDescription.trim() || null;
+      sent.metaDescription = f.metaDescription;
+    }
+    if (f.category !== l.category) {
+      patch.category = f.category.trim() || null;
+      sent.category = f.category;
+    }
+    if (parseTags(f.tagsText).join("|") !== parseTags(l.tags).join("|")) {
+      patch.tags = parseTags(f.tagsText);
+      sent.tags = f.tagsText;
+    }
+    if (html !== null && html !== lastSentBody.current) patch.body_html = html;
+    if (Object.keys(patch).length === 0) {
+      setSaveState((s) => (s.kind === "dirty" || s.kind === "error" ? { kind: "idle" } : s));
+      return true;
+    }
+    savingNow.current = true;
+    setSaveState({ kind: "saving" });
+    try {
+      const res = await fetch(`/api/blog/${post.id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ...patch, expected_updated_at: updatedAt.current }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        conflict?: boolean;
+        post?: SavedRow;
+      };
+      if (res.status === 409 && data.conflict) {
+        setSaveState({
+          kind: "conflict",
+          message: data.error ?? "Статията е променена другаде. Презареди я.",
+        });
+        return false;
+      }
+      if (!res.ok || !data.ok || !data.post) {
+        throw new Error(data.error ?? "Запазването не мина. Опитай пак след малко.");
+      }
+      if (patch.body_html !== undefined) {
+        lastSentBody.current = patch.body_html as string;
+        expectBody.current = data.post.body_html;
+      }
+      lastMeta.current = sent;
+      updatedAt.current = data.post.updated_at;
+      setSavedSinceOpen(true);
+      setSaveState({ kind: "saved", at: new Date() });
+      router.refresh();
+      return true;
+    } catch (e) {
+      setSaveState({
+        kind: "error",
+        message: humanizeError((e as Error).message, "Запазването не мина. Опитай пак след малко."),
+      });
+      return false;
+    } finally {
+      savingNow.current = false;
+      if (saveAgain.current) {
+        saveAgain.current = false;
+        void saveNowRef.current();
+      }
+    }
+  };
+  const saveNowRef = React.useRef(saveNow);
+  saveNowRef.current = saveNow;
+
+  /** Something changed: drafts save shortly after the last keystroke. */
+  const scheduleSave = React.useCallback(() => {
+    if (saveStateRef.current.kind === "conflict") return;
+    setSaveState({ kind: "dirty" });
+    if (!autosave) return;
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => void saveNowRef.current(), 1500);
+  }, [autosave]);
+
+  /** Wait for a running save, then save what's left. True = all stored. */
+  const flush = async (): Promise<boolean> => {
+    while (savingNow.current) await new Promise((r) => setTimeout(r, 150));
+    return saveNowRef.current();
+  };
+
+  // SEO fields join the same autosave.
+  React.useEffect(() => {
+    const l = lastMeta.current;
+    if (
+      metaTitle !== l.metaTitle ||
+      metaDescription !== l.metaDescription ||
+      category !== l.category ||
+      parseTags(tagsText).join("|") !== parseTags(l.tags).join("|")
+    ) {
+      scheduleSave();
+    }
+  }, [metaTitle, metaDescription, category, tagsText, scheduleSave]);
+
+  // Closing the tab / reloading with something unsaved asks first.
+  React.useEffect(() => {
+    if (!open) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      const k = saveStateRef.current.kind;
+      if (k === "dirty" || k === "saving" || k === "error" || k === "conflict") {
+        e.preventDefault();
+        e.returnValue = "";
+      }
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [open]);
+
+  React.useEffect(() => () => {
+    if (timer.current) clearTimeout(timer.current);
+  }, []);
 
   const metaTitleId = React.useId();
   const metaDescId = React.useId();
@@ -252,41 +480,33 @@ export function ArticleCard({
 
   const status = STATUS_META[post.status];
   const warnings = post.warnings ?? [];
-  // Published posts keep their brief (no regenerate: new products/cover would
-  // replace a live article wholesale), but SEO fields and „Пренапиши с AI“ stay
-  // open. Their edits sit in the panel until „Обнови на сайта“ pushes them.
-  const isPublished = post.status === "published";
-  const editable = !isPublished;
   const [confirmMode, setConfirmMode] = React.useState<"publish" | "update">("publish");
   // Unfilled "[ДАННИ: …]" placeholder = the draft is incomplete; publishing
   // is blocked entirely until it is filled in via the fill-in forms below.
   const hasUnfilledPlaceholder = post.body_html.includes("[ДАННИ:");
 
-  // Unique unfilled tokens in the CURRENT draft → one mini-form each.
+  // Unique unfilled tokens in the stored article → one mini-form each.
   const danniTokens = React.useMemo(() => {
     const seen = new Set<string>();
     const out: Array<{ token: string; hint: string }> = [];
-    for (const m of bodyDraft.matchAll(DANNI_RE)) {
+    for (const m of post.body_html.matchAll(DANNI_RE)) {
       if (seen.has(m[0])) continue;
       seen.add(m[0]);
       out.push({ token: m[0], hint: m[1].trim() });
     }
     return out;
-  }, [bodyDraft]);
+  }, [post.body_html]);
 
-  // Dirty tracking: the brief unlocks „Регенерирай"; SEO/HTML unlocks „Запази".
+  const coverPhotos = React.useMemo(() => articleProductPhotos(post.body_html), [post.body_html]);
+
+  // The brief unlocks „Регенерирай"; unsaved changes block „Обнови на сайта".
   const briefDirty =
     topic.trim() !== (baseTopic ?? "").trim() ||
     keyword.trim() !== (baseKeyword ?? "").trim() ||
     briefType !== baseType ||
     (cluster || "") !== (baseCluster || "") ||
     [...typesFilter].sort().join("|") !== [...baseTypes].sort().join("|");
-  const saveDirty =
-    metaTitle !== (post.meta_title ?? "") ||
-    metaDescription !== (post.meta_description ?? "") ||
-    category !== (post.category ?? "") ||
-    tagsText !== (post.tags ?? []).join(", ") ||
-    bodyDraft !== post.body_html;
+  const unsaved = ["dirty", "saving", "error", "conflict"].includes(saveState.kind);
 
   const call = async (
     label: string,
@@ -321,13 +541,88 @@ export function ArticleCard({
     }
   };
 
+  /** Open the window: the current stored version is the „open" snapshot. */
+  const openEditor = () => {
+    opened.current = { body: post.body_html, meta: metaSnapshot(post) };
+    lastSentBody.current = post.body_html;
+    lastMeta.current = metaSnapshot(post);
+    updatedAt.current = post.updated_at;
+    expectBody.current = null;
+    setMetaTitle(post.meta_title ?? "");
+    setMetaDescription(post.meta_description ?? "");
+    setCategory(post.category ?? "");
+    setTagsText((post.tags ?? []).join(", "));
+    setSavedSinceOpen(false);
+    setSaveState({ kind: "idle" });
+    setNotice(null);
+    setError(null);
+    setEditorBody(post.body_html);
+    setEditorKey((k) => k + 1);
+    setOpen(true);
+  };
+
+  /** Close: drafts store what's left first; unsaved published edits ask. */
+  const closeEditor = async () => {
+    const k = saveStateRef.current.kind;
+    if (k === "conflict") {
+      if (!window.confirm("Последните промени не са запазени, защото статията е променена другаде. Да затворя ли?")) return;
+    } else if (k === "dirty" || k === "saving" || k === "error") {
+      if (autosave) {
+        const ok = await flush();
+        if (!ok && !window.confirm("Последните промени не се запазиха. Да затворя ли все пак?")) return;
+      } else if (!window.confirm("Има незапазени промени. Да затворя ли без запазване?")) {
+        return;
+      }
+    }
+    setOpen(false);
+  };
+
+  /** After a 409: load the newest stored version (local unsaved edits are dropped). */
+  const reloadLatest = () => {
+    pendingReload.current = true;
+    loadFromServer(post);
+    router.refresh();
+  };
+
+  /** „Върни както беше при отварянето" — put back the version from when the window opened. */
+  const restoreOpened = async () => {
+    const snap = opened.current;
+    if (!snap) return;
+    if (!window.confirm("Да върна ли статията както беше, когато отвори прозореца? Промените след това ще се изгубят.")) return;
+    if (timer.current) clearTimeout(timer.current);
+    while (savingNow.current) await new Promise((r) => setTimeout(r, 150));
+    const data = await call("restore", {
+      url: `/api/blog/${post.id}`,
+      method: "PATCH",
+      body: {
+        body_html: snap.body,
+        meta_title: snap.meta.metaTitle.trim() || null,
+        meta_description: snap.meta.metaDescription.trim() || null,
+        category: snap.meta.category.trim() || null,
+        tags: parseTags(snap.meta.tags),
+      },
+    });
+    const saved = data?.post as SavedRow | undefined;
+    if (data?.ok && saved) {
+      loadFromServer(saved);
+      expectBody.current = saved.body_html;
+      setSavedSinceOpen(false);
+      setNotice("Върнато както беше при отварянето.");
+      router.refresh();
+    }
+  };
+
   // Submit, then poll every 5s until both images are stored (lib/blog-image-client),
   // so a slow kie.ai queue never times out one long request.
   const generateHero = async () => {
     if (busy) return;
+    if (!(await flush())) {
+      setError("Първо трябва да се запазят промените (виж съобщението горе).");
+      return;
+    }
     setBusy("hero");
     setError(null);
-    setNotice("Генерира се заглавно изображение (1–10 мин)…");
+    setNotice("Генерира се нова корица с AI (1–10 мин)…");
     try {
       await runBlogImages(post.id);
       setNotice(null);
@@ -340,84 +635,79 @@ export function ArticleCard({
     }
   };
 
-  /** Shared tail of every editor save: sync the draft to the SANITISED body
-   *  the server actually stored, confirm, refresh the server props. */
-  const afterSave = (data: Record<string, unknown>, fallbackBody: string) => {
-    const saved = data.post as { body_html?: unknown } | undefined;
-    setBodyDraft(typeof saved?.body_html === "string" ? saved.body_html : fallbackBody);
-    setNotice(
-      isPublished
-        ? "Запазено в панела. На сайта влиза след „Обнови на сайта“."
-        : "Запазено.",
-    );
-    router.refresh();
+  /** „Смени корицата" → a catalog product photo (no AI, no charge). */
+  const pickCover = async (p: PickedProduct) => {
+    setPickerBusy(true);
+    try {
+      if (!(await flush())) throw new Error("Първо трябва да се запазят промените.");
+      const res = await fetch(`/api/blog/${post.id}/cover`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ imageUrl: p.image }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      if (!res.ok || !data.ok) throw new Error(data.error ?? "Корицата не се смени.");
+      setPicker(null);
+      toast.success("Корицата е сменена.");
+      router.refresh();
+    } catch (e) {
+      toast.error(humanizeError((e as Error).message, "Корицата не се смени. Опитай пак."));
+    } finally {
+      setPickerBusy(false);
+    }
   };
 
-  /** One line about what the Bulgarian proofread changed before sending. */
+  /** „Смени продукта" → the card is rendered server-side from our catalog. */
+  const pickProduct = async (p: PickedProduct) => {
+    if (picker?.mode !== "product") return;
+    setPickerBusy(true);
+    try {
+      const res = await fetch("/api/blog/product-card", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ productUrl: p.url, bestFor: picker.bestFor, rank: picker.rank }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; html?: string; name?: string };
+      if (!res.ok || !data.ok || !data.html) throw new Error(data.error ?? "Продуктът не се смени.");
+      editorRef.current?.replaceBlock(picker.index, data.html);
+      setPicker(null);
+      toast.success(`Продуктът е сменен: ${data.name ?? p.name}.`);
+    } catch (e) {
+      toast.error(humanizeError((e as Error).message, "Продуктът не се смени. Опитай пак."));
+    } finally {
+      setPickerBusy(false);
+    }
+  };
+
+  /** One-line note about what the Bulgarian proofread changed before sending. */
   const proofreadNote = (data: Record<string, unknown>): string => {
     const n = Array.isArray(data.proofread_fixes) ? data.proofread_fixes.length : 0;
     return n > 0 ? ` Правописната проверка поправи ${n} ${n === 1 ? "място" : "места"}.` : "";
   };
 
-  const saveEdits = async () => {
-    const data = await call("save", {
-      url: `/api/blog/${post.id}`,
-      method: "PATCH",
-      body: {
-        meta_title: metaTitle.trim() || null,
-        meta_description: metaDescription.trim() || null,
-        category: category.trim() || null,
-        tags: tagsText.split(",").map((t) => t.trim()).filter(Boolean),
-        // Only when it changed: an SEO-only save must not round-trip the
-        // rendered body through the sanitiser (and then push it live on an update).
-        ...(bodyDraft !== post.body_html ? { body_html: bodyDraft } : {}),
-      },
-    });
-    if (data?.ok) afterSave(data, bodyDraft);
-  };
-
-  /** Replace ONE exact [ДАННИ: …] token (every occurrence of it) in the
-   *  current draft and persist the whole body in the same PATCH. */
+  /** Replace ONE exact [ДАННИ: …] token (every occurrence) in the article as it
+   *  is in the editor now, and store it. */
   const fillToken = async (token: string, value: string) => {
     const v = value.trim();
     if (!v) return;
-    const nextBody = bodyDraft.split(token).join(v);
+    if (!(await flush())) {
+      setError("Първо трябва да се запазят промените (виж съобщението горе).");
+      return;
+    }
+    const html = editorRef.current?.getHtml() ?? post.body_html;
+    const nextBody = html.split(token).join(v);
     const data = await call("save", {
       url: `/api/blog/${post.id}`,
       method: "PATCH",
-      body: { body_html: nextBody },
+      body: { body_html: nextBody, expected_updated_at: updatedAt.current },
     });
-    if (data?.ok) afterSave(data, nextBody);
-  };
-
-  /** „Редактирай ръчно" → „Запази": the editor hands back the full body (locked
-   *  blocks already restored verbatim); it goes through the same PATCH and
-   *  sanitiser as every other body save. Published posts: stored in the panel,
-   *  live only after „Обнови на сайта" (never pushed from here). */
-  const saveManual = async (html: string, restoredBlocks: number): Promise<boolean> => {
-    const data = await call("manual", {
-      url: `/api/blog/${post.id}`,
-      method: "PATCH",
-      body: { body_html: html },
-    });
-    if (!data?.ok) return false;
-    afterSave(data, html);
-    if (restoredBlocks > 0) {
-      setNotice(
-        (isPublished
-          ? "Запазено в панела. На сайта влиза след „Обнови на сайта“."
-          : "Запазено.") +
-          " Блоковете, които не се редактират ръчно (снимка, продукти), са върнати на мястото си.",
-      );
+    const saved = data?.post as SavedRow | undefined;
+    if (data?.ok && saved) {
+      loadFromServer(saved);
+      expectBody.current = saved.body_html;
+      setNotice("Попълнено и запазено.");
+      router.refresh();
     }
-    setManualDirty(false);
-    setManual(false);
-    return true;
-  };
-
-  const cancelManual = () => {
-    setManualDirty(false);
-    setManual(false);
   };
 
   const toggleType = (g: string) =>
@@ -425,9 +715,14 @@ export function ArticleCard({
 
   /** „Регенерирай" — rewrite the article from the edited brief, then repaint the
    *  cover/hero. Two requests (each AI step runs for minutes); progress rides a
-   *  non-blocking sonner toast so the modal stays usable. */
+   *  non-blocking sonner toast so the window stays usable. */
   const regenerate = async () => {
     if (busy || !briefDirty) return;
+    if (!window.confirm("Регенерирането пише статията наново по брифа и заменя целия текст (и ръчните ти промени). Продължавам ли?")) return;
+    if (!(await flush())) {
+      setError("Първо трябва да се запазят промените (виж съобщението горе).");
+      return;
+    }
     setBusy("regenerate");
     setError(null);
     setNotice(null);
@@ -460,17 +755,13 @@ export function ArticleCard({
       router.refresh();
       if (imgErr?.status === 402) {
         toast.error(
-          humanizeError(
-            imgErr.message,
-            "Статията е пренаписана, но няма кредити за изображението.",
-          ),
+          humanizeError(imgErr.message, "Статията е пренаписана, но няма кредити за изображението."),
           { id: tid },
         );
       } else if (imgErr) {
-        // Say WHY (the server sends a plain-Bulgarian reason, e.g. kie.ai busy).
         const why = humanizeError(imgErr.message, "");
         toast.warning(
-          `Статията е пренаписана, но изображението не се получи${why ? `: ${why}` : "."} Пробвай бутона „Заглавно изображение“.`,
+          `Статията е пренаписана, но изображението не се получи${why ? `: ${why}` : "."} Пробвай „Нова с AI“ при корицата.`,
           { id: tid, duration: 20_000 },
         );
       } else {
@@ -486,13 +777,16 @@ export function ArticleCard({
     }
   };
 
-  /** „Пренапиши с AI" — hand the current article + the operator's plain-language
-   *  instructions to the model and rewrite it in place. One request; the cover is
-   *  kept (a wording tweak shouldn't burn a fresh image). Progress rides a
-   *  non-blocking sonner toast so the modal stays usable. */
+  /** „Пренапиши цялата статия" — the model rewrites the article from its own
+   *  last version (the generator doc), so hand edits are NOT carried over: the
+   *  person is told so before it runs. */
   const revise = async () => {
     const instructions = rewrite.trim();
     if (busy || !instructions) return;
+    if (!(await flush())) {
+      setError("Първо трябва да се запазят промените (виж съобщението горе).");
+      return;
+    }
     setBusy("revise");
     setError(null);
     setNotice(null);
@@ -520,7 +814,7 @@ export function ArticleCard({
     }
   };
 
-  /** Append a one-tap starter to the rewrite box (comma-joined), then focus it. */
+  /** Append a one-tap starter to the rewrite box (comma-joined). */
   const addRewriteHint = (hint: string) =>
     setRewrite((cur) => {
       const t = cur.trim();
@@ -529,7 +823,11 @@ export function ArticleCard({
       return `${t.replace(/[.,\s]+$/, "")}, ${hint.toLowerCase()}`;
     });
 
-  const openPublishDialog = () => {
+  const openPublishDialog = async () => {
+    if (!(await flush())) {
+      setError("Първо трябва да се запазят промените (виж съобщението горе).");
+      return;
+    }
     setConfirmMode("publish");
     setWarningsReviewed(false);
     setConfirmOpen(true);
@@ -580,8 +878,10 @@ export function ArticleCard({
 
   const discard = async () => {
     if (!window.confirm(`Изтриване на черновата „${post.title}“?`)) return;
+    if (timer.current) clearTimeout(timer.current);
     const data = await call("delete", { url: `/api/blog/${post.id}`, method: "DELETE" });
     if (data?.ok) {
+      setSaveState({ kind: "idle" });
       setOpen(false);
       router.refresh();
     }
@@ -589,11 +889,11 @@ export function ArticleCard({
 
   const copyHtml = async () => {
     try {
-      await navigator.clipboard.writeText(post.body_html);
+      await navigator.clipboard.writeText(editorRef.current?.getHtml() ?? post.body_html);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      setError("Копирането се провали — селектирай ръчно от прегледа.");
+      setError("Копирането се провали — селектирай ръчно от статията.");
     }
   };
 
@@ -630,7 +930,7 @@ export function ArticleCard({
           </div>
           <div className="min-w-0 flex-1 p-5">
             <button
-              onClick={() => setOpen(true)}
+              onClick={() => openEditor()}
               aria-haspopup="dialog"
               className="block w-full cursor-pointer text-left"
             >
@@ -650,7 +950,7 @@ export function ArticleCard({
               <ArticleMeta post={post} />
             </div>
             <div className="mt-4 flex flex-wrap items-center gap-2">
-              <Button size="sm" onClick={() => setOpen(true)}>
+              <Button size="sm" onClick={() => openEditor()}>
                 <Icons.pen /> Прегледай и редактирай
               </Button>
               {post.status !== "published" && !post.cover_image_url ? (
@@ -676,7 +976,7 @@ export function ArticleCard({
            (real cover or placeholder), title + meta on the RIGHT. Pure drafts
            with no cover stay text-only — the visual comes once they advance. */
         <button
-          onClick={() => setOpen(true)}
+          onClick={() => openEditor()}
           aria-haspopup="dialog"
           className="flex w-full cursor-pointer text-left"
         >
@@ -703,7 +1003,7 @@ export function ArticleCard({
       ) : (
         /* Default compact list row. */
         <button
-          onClick={() => setOpen(true)}
+          onClick={() => openEditor()}
           aria-haspopup="dialog"
           className="w-full flex items-start justify-between gap-3 p-4 text-left cursor-pointer"
         >
@@ -723,104 +1023,183 @@ export function ArticleCard({
       )}
 
       {/* ----------------------------------------------------------------- */}
-      {/* Edit modal: master (config) / detail (preview) + bottom action bar */}
+      {/* Edit window: settings rail (left) + the article itself (right)     */}
       {/* ----------------------------------------------------------------- */}
       <Dialog.Root
         open={open}
         onOpenChange={(o) => {
           if (busy) return;
-          if (!o && manual) {
-            if (
-              manualDirty &&
-              !window.confirm("Има незапазени ръчни промени. Да затворя ли без запазване?")
-            ) {
-              return;
-            }
-            cancelManual();
-          }
-          setOpen(o);
+          if (!o) void closeEditor();
+          else setOpen(true);
         }}
       >
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-ink/80 backdrop-blur-sm" />
           <Dialog.Content
-            className="fixed left-1/2 top-1/2 z-50 flex h-[90dvh] w-[calc(100%-1.5rem)] max-w-6xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border border-line-strong bg-ink-2 shadow-2xl"
-            // While hand-editing, only the X (with an unsaved-changes check)
-            // or „Откажи" close the editor: no stray Esc / outside tap.
-            onInteractOutside={(e) => (busy || manual) && e.preventDefault()}
-            onEscapeKeyDown={(e) => (busy || manual) && e.preventDefault()}
+            className="fixed left-1/2 top-1/2 z-50 flex h-[94dvh] w-[calc(100%-1rem)] max-w-[1320px] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border border-line-strong bg-ink-2 shadow-2xl"
+            // Typing happens inside the article: a stray outside tap must not close it.
+            onInteractOutside={(e) => e.preventDefault()}
+            onEscapeKeyDown={(e) => busy && e.preventDefault()}
           >
             {/* ── Header ──────────────────────────────────────────────── */}
-            <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-5">
+            <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-5 py-2">
               <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-brass/10 text-brass">
                 <Icons.pen className="size-4" />
               </span>
               <Dialog.Title className="min-w-0 flex-1 truncate text-[15px] font-medium text-cream">
                 {post.title}
               </Dialog.Title>
+              <SaveStatus state={saveState} autosave={autosave} />
+              {!autosave && unsaved && saveState.kind !== "conflict" ? (
+                <Button size="sm" variant="secondary" onClick={() => void saveNow()} disabled={!!busy || saveState.kind === "saving"}>
+                  <Icons.check /> Запази
+                </Button>
+              ) : null}
               <div className="hidden shrink-0 items-center gap-2 sm:flex">{headerBadges}</div>
-              <Dialog.Close asChild>
-                <button
-                  aria-label="Затвори"
-                  disabled={!!busy}
-                  className="shrink-0 -m-2.5 p-2.5 text-cream-faint transition-colors hover:text-cream disabled:opacity-40"
-                >
-                  <Icons.x className="size-5" />
-                </button>
-              </Dialog.Close>
+              <button
+                aria-label="Затвори"
+                disabled={!!busy}
+                onClick={() => void closeEditor()}
+                className="-m-2.5 shrink-0 cursor-pointer p-2.5 text-cream-faint transition-colors hover:text-cream disabled:opacity-40"
+              >
+                <Icons.x className="size-5" />
+              </button>
             </header>
 
-            {/* ── Body: config rail (left) + live preview (right) ─────── */}
+            {/* ── Body: settings rail (left) + the article (right) ─────── */}
             <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
-              {/* LEFT — config rail: Бриф + SEO side by side (a container query,
-                  so they sit as two columns whenever the rail is wide enough and
-                  both stay visible without scrolling; they stack on narrow/mobile). */}
-              <div className="@container w-full shrink-0 border-b border-line bg-ink p-4 lg:w-[56%] lg:max-w-[680px] lg:overflow-y-auto lg:border-b-0 lg:border-r">
-                <div className="grid grid-cols-1 gap-4 @xl:grid-cols-2">
-                    {/* Published: a details card (the live URL never changes) in
-                        place of the brief, since regenerating would swap products
-                        and cover under a live article. */}
-                    {isPublished ? (
-                      <section className="space-y-2 self-start rounded-xl border border-line bg-surface p-4 text-[11px]">
-                        <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-brass">
-                          Публикувана статия
-                        </p>
-                        <Field label="Уеб адрес" value={post.slug} />
-                        {post.cloudcart_post_id ? (
-                          <Field label="Статия в CloudCart" value={`№${post.cloudcart_post_id}`} />
-                        ) : null}
-                        <p className="pt-1 leading-relaxed text-cream-faint">
-                          Промените в SEO полетата, ръчната редакция и „Пренапиши с AI“ се пазят тук.
-                          На сайта влизат след „Обнови на сайта“ (с правописна проверка).
-                        </p>
-                      </section>
+              {/* LEFT — Google, category + tags, cover, brief (folded). */}
+              <div className="w-full shrink-0 space-y-5 border-b border-line bg-ink p-4 lg:w-[360px] lg:overflow-y-auto lg:border-b-0 lg:border-r">
+                {isPublished ? (
+                  <section className="space-y-2 rounded-xl border border-line bg-surface p-4 text-[11px]">
+                    <p className={SECTION_CLS}>Публикувана статия</p>
+                    <Field label="Уеб адрес" value={post.slug} />
+                    {post.cloudcart_post_id ? (
+                      <Field label="Статия в CloudCart" value={`№${post.cloudcart_post_id}`} />
+                    ) : null}
+                    <p className="pt-1 leading-relaxed text-cream-faint">
+                      Промените се пазят тук с „Запази“. На сайта влизат след „Обнови на сайта“
+                      (с правописна проверка).
+                    </p>
+                  </section>
+                ) : null}
+
+                <section className="space-y-3">
+                  <p className={SECTION_CLS}>Как ще изглежда в Google</p>
+                  <GooglePreview title={metaTitle || post.title} description={metaDescription} slug={post.slug} />
+                  <div>
+                    <label htmlFor={metaTitleId} className="mb-1.5 flex items-baseline justify-between text-[12px] font-medium text-cream">
+                      Заглавие
+                      <span className={`mono-num text-[11px] font-normal ${metaTitle.length > 70 ? "text-warning" : metaTitle.length > 0 ? "text-success" : "text-cream-faint"}`}>
+                        {metaTitle.length} / 70
+                      </span>
+                    </label>
+                    <textarea
+                      id={metaTitleId}
+                      value={metaTitle}
+                      onChange={(e) => setMetaTitle(e.target.value.replace(/\n/g, " "))}
+                      rows={2}
+                      className={`${INPUT_CLS} resize-none leading-snug`}
+                    />
+                    {metaTitle.length > 70 ? (
+                      <p className="mt-1 text-[11px] text-warning">Google може да отреже заглавието.</p>
+                    ) : null}
+                  </div>
+                  <div>
+                    <label htmlFor={metaDescId} className="mb-1.5 flex items-baseline justify-between text-[12px] font-medium text-cream">
+                      Описание
+                      <span className={`mono-num text-[11px] font-normal ${metaDescription.length > 160 ? "text-warning" : metaDescription.length >= 120 ? "text-success" : "text-cream-faint"}`}>
+                        {metaDescription.length} / 160
+                      </span>
+                    </label>
+                    <textarea
+                      id={metaDescId}
+                      value={metaDescription}
+                      onChange={(e) => setMetaDescription(e.target.value.replace(/\n/g, " "))}
+                      rows={4}
+                      className={`${INPUT_CLS} resize-none leading-snug`}
+                    />
+                  </div>
+                </section>
+
+                <section className="space-y-3 border-t border-line pt-4">
+                  <p className={SECTION_CLS}>Категория и тагове</p>
+                  <div>
+                    <label htmlFor={categoryId} className={LABEL_CLS}>
+                      Категория
+                    </label>
+                    <input
+                      id={categoryId}
+                      value={category}
+                      onChange={(e) => setCategory(e.target.value)}
+                      className={INPUT_CLS}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor={tagsId} className={LABEL_CLS}>
+                      Тагове
+                    </label>
+                    <TagChips value={tagsText} onChange={setTagsText} inputId={tagsId} />
+                  </div>
+                </section>
+
+                {editable ? (
+                  <section className="space-y-3 border-t border-line pt-4">
+                    <p className={SECTION_CLS}>Корица</p>
+                    {post.cover_image_url ? (
+                      // eslint-disable-next-line @next/next/no-img-element -- storage cover
+                      <img
+                        src={post.cover_image_url}
+                        alt="Корицата на статията"
+                        className="aspect-[3/2] w-full rounded-lg border border-line object-cover"
+                      />
                     ) : (
-                    /* Бриф card — the regeneration inputs */
-                    <section className="space-y-3 self-start rounded-xl border border-line bg-surface p-4 shadow-[0_1px_2px_rgba(40,30,20,0.04)]">
-                      <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-brass">
-                        Бриф
+                      <CoverPlaceholder className="aspect-[3/2] w-full rounded-lg border border-line" />
+                    )}
+                    <div className="grid grid-cols-2 gap-2">
+                      <Button variant="secondary" size="sm" onClick={() => setPicker({ mode: "cover" })} disabled={!!busy}>
+                        <Icons.image /> Снимка на продукт
+                      </Button>
+                      <Button variant="secondary" size="sm" onClick={generateHero} disabled={!!busy}>
+                        {busy === "hero" ? <Icons.loader className="animate-spin" /> : <Icons.sparkles />}
+                        Нова с AI
+                      </Button>
+                    </div>
+                    <p className="text-[10px] leading-relaxed text-cream-faint">
+                      Снимка на продукт: веднага и без разход. Нова с AI: 1–10 мин, нов разход.
+                      Текстът и ръчните промени остават.
+                    </p>
+                  </section>
+                ) : null}
+
+                {editable ? (
+                  <details className="group border-t border-line pt-4">
+                    <summary className="flex cursor-pointer list-none items-center justify-between gap-3 [&::-webkit-details-marker]:hidden">
+                      <span className="min-w-0">
+                        <span className={`block ${SECTION_CLS}`}>Бриф</span>
+                        <span className="mt-0.5 block truncate text-[12px] text-cream-muted">
+                          {topic} · {postTypeLabel(briefType)}
+                          {cluster ? ` · ${cluster}` : ""}
+                        </span>
+                      </span>
+                      <Icons.chevronDown className="size-4 shrink-0 text-cream-faint transition-transform group-open:rotate-180" />
+                    </summary>
+                    <div className="mt-3 space-y-3">
+                      <p className="text-[11px] leading-relaxed text-cream-faint">
+                        Трябва само ако искаш статията да се напише наново. Регенерирането заменя
+                        целия текст, включително ръчните промени.
                       </p>
                       <div>
                         <label htmlFor={topicId} className={LABEL_CLS}>
                           Тема / работно заглавие
                         </label>
-                        <input
-                          id={topicId}
-                          value={topic}
-                          onChange={(e) => setTopic(e.target.value)}
-                          className={INPUT_CLS}
-                        />
+                        <input id={topicId} value={topic} onChange={(e) => setTopic(e.target.value)} className={INPUT_CLS} />
                       </div>
                       <div>
                         <label htmlFor={keywordId} className={LABEL_CLS}>
                           Основна ключова дума
                         </label>
-                        <input
-                          id={keywordId}
-                          value={keyword}
-                          onChange={(e) => setKeyword(e.target.value)}
-                          className={INPUT_CLS}
-                        />
+                        <input id={keywordId} value={keyword} onChange={(e) => setKeyword(e.target.value)} className={INPUT_CLS} />
                       </div>
                       <div>
                         <span id={typeLabelId} className={LABEL_CLS}>
@@ -833,7 +1212,7 @@ export function ArticleCard({
                               type="button"
                               onClick={() => setBriefType(t.value)}
                               aria-pressed={briefType === t.value}
-                              className={`min-h-10 rounded-md border px-2.5 py-1.5 text-xs transition-colors cursor-pointer lg:min-h-0 ${
+                              className={`min-h-10 cursor-pointer rounded-md border px-2.5 py-1.5 text-xs transition-colors lg:min-h-0 ${
                                 briefType === t.value
                                   ? "border-brass bg-brass text-white"
                                   : "border-line-strong bg-surface text-cream-muted hover:border-brass hover:text-brass-strong"
@@ -873,7 +1252,7 @@ export function ArticleCard({
                               type="button"
                               onClick={() => toggleType(g)}
                               aria-pressed={typesFilter.includes(g)}
-                              className={`min-h-10 rounded-full border px-2.5 py-1 text-[11px] transition-colors cursor-pointer lg:min-h-0 ${
+                              className={`min-h-10 cursor-pointer rounded-full border px-2.5 py-1 text-[11px] transition-colors lg:min-h-0 ${
                                 typesFilter.includes(g)
                                   ? "border-brass/40 bg-brass/10 text-brass-strong"
                                   : "border-line-strong bg-surface text-cream-muted hover:border-brass hover:text-brass-strong"
@@ -884,128 +1263,56 @@ export function ArticleCard({
                           ))}
                         </div>
                       </div>
-                      <Button
-                        size="sm"
-                        onClick={regenerate}
-                        disabled={!briefDirty || !!busy || manual}
-                        className="w-full"
-                      >
-                        {busy === "regenerate" ? (
-                          <Icons.loader className="animate-spin" />
-                        ) : (
-                          <Icons.sparkles />
-                        )}
+                      <Button size="sm" onClick={regenerate} disabled={!briefDirty || !!busy} className="w-full">
+                        {busy === "regenerate" ? <Icons.loader className="animate-spin" /> : <Icons.sparkles />}
                         Регенерирай статия и изображение
                       </Button>
                       <p className="text-[10px] leading-relaxed text-cream-faint">
                         {briefDirty
-                          ? "Пренаписва текста по новия бриф и прави ново заглавно изображение (1–4 мин, нов разход)."
+                          ? "Пише текста наново по брифа и прави ново заглавно изображение (1–4 мин, нов разход)."
                           : "Промени нещо в брифа, за да отключиш регенерирането."}
                       </p>
-                    </section>
-                    )}
-
-                    {/* SEO card — instant save, no regeneration */}
-                    <section className="space-y-3 self-start rounded-xl border border-line bg-surface p-4 shadow-[0_1px_2px_rgba(40,30,20,0.04)]">
-                      <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-brass">
-                        SEO
-                      </p>
-                      <div>
-                        <label htmlFor={metaTitleId} className={LABEL_CLS}>
-                          SEO заглавие
-                        </label>
-                        <input
-                          id={metaTitleId}
-                          value={metaTitle}
-                          onChange={(e) => setMetaTitle(e.target.value)}
-                          className={INPUT_CLS}
-                        />
-                        <p
-                          className={`mt-1 text-[10px] ${metaTitle.length > 70 ? "text-warning" : "text-cream-faint"}`}
-                        >
-                          {metaTitle.length}/70 знака
-                          {metaTitle.length > 70 ? " — Google може да отреже заглавието" : ""}
-                        </p>
-                      </div>
-                      <div>
-                        <label htmlFor={metaDescId} className={LABEL_CLS}>
-                          SEO описание
-                        </label>
-                        <textarea
-                          id={metaDescId}
-                          value={metaDescription}
-                          onChange={(e) => setMetaDescription(e.target.value)}
-                          rows={3}
-                          className={`${INPUT_CLS} resize-y`}
-                        />
-                        <p
-                          className={`mt-1 text-[10px] ${metaDescription.length > 160 ? "text-warning" : "text-cream-faint"}`}
-                        >
-                          {metaDescription.length}/160 знака
-                        </p>
-                      </div>
-                      <div>
-                        <label htmlFor={categoryId} className={LABEL_CLS}>
-                          Категория
-                        </label>
-                        <input
-                          id={categoryId}
-                          value={category}
-                          onChange={(e) => setCategory(e.target.value)}
-                          className={INPUT_CLS}
-                        />
-                      </div>
-                      <div>
-                        <label htmlFor={tagsId} className={LABEL_CLS}>
-                          Тагове (разделени със запетая)
-                        </label>
-                        <input
-                          id={tagsId}
-                          value={tagsText}
-                          onChange={(e) => setTagsText(e.target.value)}
-                          className={INPUT_CLS}
-                        />
-                      </div>
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={saveEdits}
-                        disabled={!saveDirty || !!busy}
-                        className="w-full"
-                      >
-                        {busy === "save" ? (
-                          <Icons.loader className="animate-spin" />
-                        ) : (
-                          <Icons.check />
-                        )}
-                        Запази промените
-                      </Button>
-                    </section>
-                </div>
-
+                    </div>
+                  </details>
+                ) : null}
               </div>
 
-              {/* RIGHT — review state, preview, advanced HTML */}
-              <div className="flex min-h-fit flex-1 flex-col gap-4 p-5 lg:min-h-0 lg:overflow-y-auto">
+              {/* RIGHT — state, then the article itself (always editable). */}
+              <div className="flex min-h-fit flex-1 flex-col gap-3 p-4 lg:min-h-0 lg:overflow-y-auto lg:p-5">
+                {saveState.kind === "conflict" ? (
+                  <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-danger/40 bg-danger/5 px-4 py-3 text-[13px] text-cream">
+                    <Icons.alert className="size-4 shrink-0 text-danger" />
+                    <span className="min-w-0 flex-1">{saveState.message}</span>
+                    <Button size="sm" variant="secondary" onClick={reloadLatest}>
+                      <Icons.refresh /> Зареди последната версия
+                    </Button>
+                  </div>
+                ) : saveState.kind === "error" ? (
+                  <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-danger/40 bg-danger/5 px-4 py-3 text-[13px] text-cream">
+                    <Icons.alert className="size-4 shrink-0 text-danger" />
+                    <span className="min-w-0 flex-1">{saveState.message}</span>
+                    <Button size="sm" variant="secondary" onClick={() => void saveNow()}>
+                      <Icons.refresh /> Опитай пак
+                    </Button>
+                  </div>
+                ) : null}
+
                 {warnings.length > 0 ? (
                   <div className="space-y-1.5">
                     {warnings.map((w) => (
-                      <div
-                        key={w}
-                        className="rounded-md border-l-2 border-warning bg-warning/5 px-3 py-2 text-[11px] text-cream-muted"
-                      >
+                      <div key={w} className="rounded-md border border-warning/30 bg-warning/5 px-3 py-2 text-[11px] text-cream-muted">
                         ⚠ {w}
                       </div>
                     ))}
                   </div>
                 ) : (
-                  <div className="flex items-center gap-2 rounded-lg border border-success/30 bg-success/5 px-3.5 py-2.5 text-xs font-medium text-success">
-                    <Icons.check className="size-4 shrink-0" aria-hidden />
-                    Преминава прегледа по стандарта
+                  <div className="flex items-center gap-2 self-start rounded-full border border-success/30 bg-success/5 px-3 py-1 text-[11px] font-medium text-success">
+                    <Icons.check className="size-3.5 shrink-0" aria-hidden />
+                    Минава прегледа по стандарта
                   </div>
                 )}
 
-                {editable && !manual && danniTokens.length > 0 ? (
+                {danniTokens.length > 0 ? (
                   <div className="space-y-3 rounded-md border border-warning/40 bg-warning/5 p-3">
                     <p className="text-[11px] leading-relaxed text-cream">
                       Непопълнени данни в текста ({danniTokens.length}). Агентът не измисля
@@ -1022,123 +1329,72 @@ export function ArticleCard({
                   </div>
                 ) : null}
 
-                {manual ? (
-                  <ManualArticleEditor
-                    body={bodyDraft}
-                    title={post.title}
-                    saving={busy === "manual"}
-                    onSave={saveManual}
-                    onCancel={cancelManual}
-                    onDirtyChange={setManualDirty}
-                  />
-                ) : (
-                  <>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-cream-faint">
-                        Преглед
-                      </p>
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => {
-                          setError(null);
-                          setNotice(null);
-                          setManual(true);
-                        }}
-                        disabled={!!busy}
-                      >
-                        <Icons.edit /> Редактирай ръчно
-                      </Button>
-                    </div>
-                    <iframe
-                      srcDoc={previewDoc(bodyDraft)}
-                      sandbox=""
-                      title={`Преглед: ${post.title}`}
-                      className="min-h-[260px] w-full flex-1 rounded-lg border border-line bg-white"
-                    />
-                  </>
-                )}
+                <ManualArticleEditor
+                  key={editorKey}
+                  ref={editorRef}
+                  body={editorBody}
+                  title={post.title}
+                  disabled={!!busy || saveState.kind === "conflict"}
+                  onChange={scheduleSave}
+                  onSwapProduct={(index, bestFor, rank) => setPicker({ mode: "product", index, bestFor, rank })}
+                  onChangeCover={editable ? () => setPicker({ mode: "cover" }) : null}
+                />
 
-                {/* „Пренапиши с AI" — the modal's signature control. Tell it in
-                    plain words how to change the post; it rewrites the article in
-                    place (keeping the cover + product cards). Replaces the old raw
-                    HTML editor — the operator never touches markup. Hidden while
-                    hand-editing so the two can't overwrite each other. */}
-                {!manual && (editable || isPublished) ? (
-                  <section className="rounded-xl border border-brass/35 bg-brass/[0.06] p-4">
-                    <div className="mb-1.5 flex items-center gap-2">
-                      <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-brass/15 text-brass">
-                        <Icons.sparkles className="size-3.5" />
-                      </span>
-                      <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-brass">
-                        Пренапиши с AI
-                      </p>
-                    </div>
-                    <p className="mb-2 text-[11px] leading-relaxed text-cream-faint">
-                      Кажи с думи какво да променя в статията, останалото е автоматично.
+                {/* The whole-article AI rewrite stays, folded: it starts from the
+                    AI's last version, so hand edits are lost — said plainly. */}
+                <details className="group rounded-xl border border-line bg-surface">
+                  <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 [&::-webkit-details-marker]:hidden">
+                    <Icons.sparkles className="size-4 text-brass" />
+                    <span className="flex-1 text-[13px] font-medium text-cream">Пренапиши цялата статия с AI</span>
+                    <Icons.chevronDown className="size-4 text-cream-faint transition-transform group-open:rotate-180" />
+                  </summary>
+                  <div className="space-y-2 border-t border-line px-4 pb-4 pt-3">
+                    <p className="rounded-md border border-warning/40 bg-warning/5 px-3 py-2 text-[11px] leading-relaxed text-cream">
+                      Пише цялата статия наново от последната AI версия. Ръчните промени, сменените
+                      продукти и редакциите в таблиците НЕ се пазят. За малки промени пиши направо в текста.
                     </p>
                     <textarea
                       value={rewrite}
                       onChange={(e) => setRewrite(e.target.value)}
                       onKeyDown={(e) => {
-                        if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && rewrite.trim() && !busy) {
-                          revise();
-                        }
+                        if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && rewrite.trim() && !busy) revise();
                       }}
                       rows={2}
                       disabled={!!busy}
                       placeholder="напр. Скъси увода, добави абзац за температура на сервиране и направи тона по-топъл."
                       className={`${INPUT_CLS} resize-y`}
                     />
-                    <div className="mt-2 flex flex-wrap gap-1.5">
+                    <div className="flex flex-wrap gap-1.5">
                       {REWRITE_HINTS.map((h) => (
                         <button
                           key={h}
                           type="button"
                           onClick={() => addRewriteHint(h)}
                           disabled={!!busy}
-                          className="rounded-full border border-line-strong bg-surface px-2.5 py-1 text-[11px] text-cream-muted transition-colors hover:border-brass hover:text-brass-strong disabled:opacity-50"
+                          className="cursor-pointer rounded-full border border-line-strong bg-surface px-2.5 py-1 text-[11px] text-cream-muted transition-colors hover:border-brass hover:text-brass-strong disabled:opacity-50"
                         >
                           {h}
                         </button>
                       ))}
                     </div>
-                    <Button
-                      size="sm"
-                      onClick={revise}
-                      disabled={!rewrite.trim() || !!busy}
-                      className="mt-3 w-full"
-                    >
-                      {busy === "revise" ? (
-                        <Icons.loader className="animate-spin" />
-                      ) : (
-                        <Icons.sparkles />
-                      )}
-                      Пренапиши статията
+                    <Button size="sm" onClick={revise} disabled={!rewrite.trim() || !!busy} className="w-full">
+                      {busy === "revise" ? <Icons.loader className="animate-spin" /> : <Icons.sparkles />}
+                      Пренапиши цялата статия
                     </Button>
-                    <p className="mt-1.5 text-[10px] leading-relaxed text-cream-faint">
-                      Запазва заглавното изображение и продуктите, освен ако не поискаш друго
-                      (1–3 мин, нов разход).
+                    <p className="text-[10px] leading-relaxed text-cream-faint">
+                      Запазва корицата и продуктите, освен ако не поискаш друго (1–3 мин, нов разход).
                     </p>
-                  </section>
-                ) : null}
+                  </div>
+                </details>
 
                 {notice ? (
-                  <div
-                    role="status"
-                    className="rounded-md border border-brass/30 bg-brass/5 p-3 text-xs text-cream-muted"
-                  >
-                    {busy ? (
-                      <Icons.loader className="mr-1.5 inline size-3.5 animate-spin text-brass" />
-                    ) : null}
+                  <div role="status" className="rounded-md border border-brass/30 bg-brass/5 p-3 text-xs text-cream-muted">
+                    {busy ? <Icons.loader className="mr-1.5 inline size-3.5 animate-spin text-brass" /> : null}
                     {notice}
                   </div>
                 ) : null}
                 {error ? (
-                  <div
-                    role="alert"
-                    className="rounded-md border border-danger/30 bg-danger/5 p-3 text-xs text-cream-muted"
-                  >
+                  <div role="alert" className="rounded-md border border-danger/30 bg-danger/5 p-3 text-xs text-cream-muted">
                     <Icons.x className="mr-1.5 inline size-3.5 text-danger" />
                     {error}
                   </div>
@@ -1146,7 +1402,7 @@ export function ArticleCard({
               </div>
             </div>
 
-            {/* ── Persistent action bar ───────────────────────────────── */}
+            {/* ── Action bar ──────────────────────────────────────────── */}
             <footer className="flex shrink-0 flex-wrap items-center gap-2 border-t border-line bg-ink-2 px-5 py-3">
               {post.status !== "published" ? (
                 <Button
@@ -1160,24 +1416,19 @@ export function ArticleCard({
                   Изтрий
                 </Button>
               ) : null}
+              {savedSinceOpen ? (
+                <Button variant="ghost" size="sm" onClick={restoreOpened} disabled={!!busy}>
+                  {busy === "restore" ? <Icons.loader className="animate-spin" /> : <Icons.undo />}
+                  Върни както беше при отварянето
+                </Button>
+              ) : null}
               <div className="ml-auto flex flex-wrap items-center gap-2">
-                {post.status !== "published" && !post.cover_image_url ? (
-                  <Button variant="ghost" size="sm" onClick={generateHero} disabled={!!busy}>
-                    {busy === "hero" ? <Icons.loader className="animate-spin" /> : <Icons.image />}
-                    Заглавно изображение
-                  </Button>
-                ) : null}
                 <Button variant="ghost" size="sm" onClick={copyHtml}>
                   {copied ? <Icons.check /> : <Icons.copy />}
                   {copied ? "Копирано" : "Копирай HTML"}
                 </Button>
                 {post.status !== "published" ? (
-                  <Button
-                    size="sm"
-                    onClick={openPublishDialog}
-                    disabled={!!busy || manual}
-                    title={manual ? "Първо запази или откажи ръчната редакция" : undefined}
-                  >
+                  <Button size="sm" onClick={() => void openPublishDialog()} disabled={!!busy || saveState.kind === "conflict"}>
                     {busy === "publish" ? <Icons.loader className="animate-spin" /> : <Icons.upload />}
                     {publishLive ? "Публикувай в CloudCart" : "Тестово публикуване"}
                   </Button>
@@ -1185,14 +1436,8 @@ export function ArticleCard({
                   <Button
                     size="sm"
                     onClick={openUpdateDialog}
-                    disabled={!!busy || saveDirty || manual}
-                    title={
-                      manual
-                        ? "Първо запази или откажи ръчната редакция"
-                        : saveDirty
-                          ? "Първо запази промените"
-                          : undefined
-                    }
+                    disabled={!!busy || unsaved}
+                    title={unsaved ? "Първо запази промените" : undefined}
                   >
                     {busy === "update" ? <Icons.loader className="animate-spin" /> : <Icons.upload />}
                     {publishLive ? "Обнови на сайта" : "Тестово обновяване"}
@@ -1204,6 +1449,20 @@ export function ArticleCard({
         </Dialog.Portal>
       </Dialog.Root>
 
+      <ProductPicker
+        open={picker !== null}
+        onOpenChange={(o) => !o && setPicker(null)}
+        busy={pickerBusy}
+        title={picker?.mode === "product" ? "Смени продукта" : "Смени корицата"}
+        description={
+          picker?.mode === "product"
+            ? "Избери бутилка от каталога. Снимката, името, цената и линкът идват от магазина. Редът „Най-добър за“ остава."
+            : "Избери снимка на продукт. Тя става снимката в статията и корицата в списъка (с името на статията и логото). Без разход."
+        }
+        quickPicks={picker?.mode === "cover" ? coverPhotos : []}
+        quickLabel="Продуктите в статията"
+        onPick={(p) => void (picker?.mode === "product" ? pickProduct(p) : pickCover(p))}
+      />
       <Dialog.Root open={confirmOpen} onOpenChange={setConfirmOpen}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-[60] bg-ink/80 backdrop-blur-sm" />

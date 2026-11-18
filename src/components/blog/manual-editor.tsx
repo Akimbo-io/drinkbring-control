@@ -1,46 +1,68 @@
 "use client";
 
 /**
- * „Редактирай ръчно“ — direct WYSIWYG editing of a blog article, for the small
- * fixes that don't deserve an AI rewrite: change a word, fix a sentence,
- * delete a paragraph.
+ * The blog article editor: the article itself, always open for typing.
  *
- * The article renders in the same white iframe as the preview, but with
- * `sandbox="allow-same-origin"` (still NO scripts) so this component can make
- * its root contentEditable and drive the formatting commands. The operator
- * never sees or types markup: the raw-HTML editor stays removed.
+ * The article renders in a white iframe with `sandbox="allow-same-origin"`
+ * (still NO scripts) so this component can make its root contentEditable and
+ * drive the formatting commands. The operator never sees or types markup.
  *
- * Structure safety (see src/lib/blog-manual-edit.ts): the cover, table of
- * contents, product and recipe cards, trust block, font links and JSON-LD are
- * locked placeholders (contenteditable=false, dashed outline). Deleting across
- * them is blocked live, and on save every locked block is swapped back for the
- * original, byte for byte (re-inserted if it somehow went missing). The parent
- * saves the result through the same PATCH /api/blog/[id] (server sanitiser) as
- * every other editor save.
+ * What can be typed into (see src/lib/blog-manual-edit.ts):
+ *  - all prose: paragraphs, headings, lists, quotes;
+ *  - the TEXT fields of locked blocks: table cells, a product card's
+ *    „Най-добър за…“ line, a recipe's name, ingredients and steps.
+ * Everything else in those blocks (layout, photos, prices, links) stays locked;
+ * the table of contents follows the headings by itself; a product can be
+ * swapped for another catalog product (its card is rendered server-side from
+ * our catalog, so prices and links stay real). Untouched blocks go back byte
+ * for byte; a touched one is rebuilt from its text fields.
+ *
+ * The parent owns saving: it is told when something changed (`onChange`) and
+ * reads the rebuilt body through the imperative handle (`getHtml`). Saves go
+ * through the same PATCH /api/blog/[id] (server sanitiser) as everything else.
  */
 import * as React from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Icons } from "@/components/ui/icons";
 import {
+  LEAF_SELECTORS,
   LOCK_ATTR,
   LOCK_HIDDEN_ATTR,
   PROSE_STYLES,
+  bestForInner,
+  buildToc,
+  classifyLock,
+  cleanInline,
   mergeEdited,
   splitForEditing,
+  type LockKind,
 } from "@/lib/blog-manual-edit";
+import { slugify } from "@/lib/blog-standard";
 
 const ROOT_ATTR = "data-db-root";
+const KIND_ATTR = "data-db-kind";
+const LEAF_ATTR = "data-db-leaf";
 
 /** Editor-only CSS inside the iframe (never saved: it lives in <head>). */
 const EDITOR_CSS = `
 html,body{margin:0;background:#fff}
-body{font-family:-apple-system,Segoe UI,Arial,sans-serif;padding:20px;-webkit-text-size-adjust:100%}
-@media (max-width:640px){body{padding:14px}}
+body{font-family:-apple-system,Segoe UI,Arial,sans-serif;padding:24px 28px 80px;-webkit-text-size-adjust:100%}
+@media (max-width:640px){body{padding:14px 14px 60px}}
 [${ROOT_ATTR}]{outline:none;caret-color:#c63d12;min-height:240px;overflow-wrap:anywhere}
 [${ROOT_ATTR}] a{cursor:text}
-[${LOCK_ATTR}]{cursor:default;user-select:none;-webkit-user-select:none;border-radius:12px;outline:1px dashed rgba(138,101,40,.55);outline-offset:4px;margin:14px 0;padding-top:2px}
-[${LOCK_ATTR}]::before{content:"Не се редактира тук";display:block;width:max-content;margin:0 0 6px auto;font:600 10px/1 -apple-system,Segoe UI,Arial,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#8a6528;background:#fbf9f5;border:1px solid #ecdcbf;border-radius:999px;padding:4px 8px}
+[${LOCK_ATTR}]{cursor:default;user-select:none;-webkit-user-select:none;border-radius:12px;outline:1px dashed rgba(138,101,40,.45);outline-offset:4px;margin:14px 0;padding-top:2px}
+[${LOCK_ATTR}]::before{display:block;width:max-content;max-width:100%;margin:0 0 6px auto;font:600 10px/1.3 -apple-system,Segoe UI,Arial,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:#8a6528;background:#fbf9f5;border:1px solid #ecdcbf;border-radius:999px;padding:4px 9px;content:"Не се редактира тук"}
+[${KIND_ATTR}="table"]::before{content:"Таблица: пиши направо в клетките"}
+[${KIND_ATTR}="product"]::before{content:"Продукт: цената и линкът идват от магазина"}
+[${KIND_ATTR}="recipe"]::before{content:"Рецепта: пиши в името, съставките и стъпките"}
+[${KIND_ATTR}="toc"]::before{content:"Съдържание: обновява се само от заглавията"}
+[${KIND_ATTR}="cover"]::before{content:"Корица: смени я от бутона „Смени корицата“"}
+[${KIND_ATTR}="trust"]::before{content:"Стандартен текст на магазина"}
+[${KIND_ATTR}].db-active{outline:2px solid #c2410c}
+[${LEAF_ATTR}]{cursor:text;user-select:text;-webkit-user-select:text;outline:1px dashed rgba(194,65,12,.35);outline-offset:1px;border-radius:3px}
+[${LEAF_ATTR}]:hover{background:rgba(194,65,12,.05)}
+[${LEAF_ATTR}]:focus{outline:2px solid #c2410c;background:#fff8f3}
 [${LOCK_HIDDEN_ATTR}]{display:none}
 `;
 
@@ -68,9 +90,21 @@ type ToolState = {
   ul: boolean;
   ol: boolean;
   link: boolean;
+  /** Caret is inside a table cell / card / recipe field: inline tools only. */
+  inLeaf: boolean;
 };
 
-const EMPTY_STATE: ToolState = { bold: false, italic: false, block: "", ul: false, ol: false, link: false };
+const EMPTY_STATE: ToolState = { bold: false, italic: false, block: "", ul: false, ol: false, link: false, inLeaf: false };
+
+/** The locked block the person is on (clicked or has the caret in). */
+type ActiveBlock = { index: number; kind: LockKind; inCell: boolean } | null;
+
+export type ArticleEditorHandle = {
+  /** The full article body as it should be saved now (null until loaded). */
+  getHtml: () => string | null;
+  /** Put a new block (e.g. a swapped product card) in place of locked block `index`. */
+  replaceBlock: (index: number, html: string) => void;
+};
 
 /** http(s), mailto, tel, site-relative or bare-domain → a safe href, else null. */
 function normalizeHref(raw: string): string | null {
@@ -117,26 +151,35 @@ function Sep() {
   return <span aria-hidden className="mx-0.5 hidden h-6 w-px shrink-0 bg-line sm:block" />;
 }
 
-export function ManualArticleEditor({
-  body,
-  title,
-  saving,
-  onSave,
-  onCancel,
-  onDirtyChange,
-}: {
-  body: string;
-  title: string;
-  saving: boolean;
-  /** Persist the full rebuilt body. Resolves true when the server stored it. */
-  onSave: (html: string, restoredBlocks: number) => Promise<boolean>;
-  onCancel: () => void;
-  onDirtyChange: (dirty: boolean) => void;
-}) {
-  // Split once per editing session: the body at open time is the baseline. A
-  // background refresh of the post must not reload the iframe mid-edit.
+/** Visible heading list (id + text) of the prose, for the table of contents. */
+function proseHeadings(root: HTMLElement): HTMLHeadingElement[] {
+  return Array.from(root.querySelectorAll<HTMLHeadingElement>("h2")).filter(
+    (h) => !h.closest(`[${LOCK_ATTR}]`) && (h.textContent ?? "").trim() !== "",
+  );
+}
+function headingKey(root: HTMLElement): string {
+  return JSON.stringify(proseHeadings(root).map((h) => [h.id, (h.textContent ?? "").trim()]));
+}
+
+export const ManualArticleEditor = React.forwardRef<
+  ArticleEditorHandle,
+  {
+    body: string;
+    title: string;
+    /** Read-only moments (a save of the whole article, publishing). */
+    disabled?: boolean;
+    onChange: () => void;
+    /** „Смени продукта“ on product block `index` (its current tag text and rank). */
+    onSwapProduct?: (index: number, bestFor: string, rank: number) => void;
+    /** „Смени корицата“ (shown when the cover is selected), null = not allowed here. */
+    onChangeCover?: (() => void) | null;
+  }
+>(function ManualArticleEditor({ body, title, disabled = false, onChange, onSwapProduct, onChangeCover }, ref) {
+  // Split once per mount: the body at open time is the baseline. The parent
+  // remounts this editor (new key) when the article changes from elsewhere.
   const [baseline] = React.useState(body);
   const split = React.useMemo(() => splitForEditing(baseline), [baseline]);
+  const kinds = React.useMemo(() => split.parts.locks.map((l) => classifyLock(l)), [split]);
   const srcDoc = React.useMemo(
     () => editorDoc(split.parts.prefix, split.parts.rootOpen, split.editorHtml, split.parts.rootClose),
     [split],
@@ -146,42 +189,56 @@ export function ManualArticleEditor({
   const rootRef = React.useRef<HTMLElement | null>(null);
   const savedRange = React.useRef<Range | null>(null);
   const lastLockToast = React.useRef(0);
+  const touched = React.useRef<Set<number>>(new Set());
+  const initialHeadings = React.useRef<string>("");
+  const onChangeRef = React.useRef(onChange);
+  onChangeRef.current = onChange;
   const [ready, setReady] = React.useState(false);
-  const [dirty, setDirty] = React.useState(false);
   const [tools, setTools] = React.useState<ToolState>(EMPTY_STATE);
+  const [active, setActive] = React.useState<ActiveBlock>(null);
   const [linkOpen, setLinkOpen] = React.useState(false);
   const [linkValue, setLinkValue] = React.useState("");
   const [linkError, setLinkError] = React.useState<string | null>(null);
   const linkInputId = React.useId();
   const hintId = React.useId();
 
-  const markDirty = React.useCallback(() => setDirty(true), []);
-  React.useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
-  React.useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
-
-  // Closing the tab / reloading with unsaved edits asks first.
-  React.useEffect(() => {
-    if (!dirty) return;
-    const warn = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = "";
-    };
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
+  const changed = React.useCallback(() => onChangeRef.current(), []);
 
   const doc = () => frameRef.current?.contentDocument ?? null;
+
+  /** Mark the typeable text fields of one locked block element. */
+  const markLeaves = React.useCallback((lockEl: Element, kind: LockKind) => {
+    lockEl.setAttribute(KIND_ATTR, kind);
+    const sel = LEAF_SELECTORS[kind];
+    if (!sel) return;
+    lockEl.querySelectorAll<HTMLElement>(sel).forEach((leaf) => {
+      leaf.setAttribute("contenteditable", "true");
+      leaf.setAttribute(LEAF_ATTR, "");
+      leaf.setAttribute("spellcheck", "true");
+    });
+  }, []);
 
   const refreshTools = React.useCallback(() => {
     const d = frameRef.current?.contentDocument;
     if (!d) return;
-    // Only a caret inside editable prose has a formatting state to show.
     const at = d.getSelection()?.anchorNode ?? null;
     const atEl = at && (at.nodeType === 1 ? (at as Element) : at.parentElement);
-    if (!atEl || !rootRef.current?.contains(atEl) || atEl.closest(`[${LOCK_ATTR}]`)) {
+    const root = rootRef.current;
+    if (!atEl || !root?.contains(atEl)) {
       setTools(EMPTY_STATE);
       return;
     }
+    const lockEl = atEl.closest(`[${LOCK_ATTR}]`);
+    const leaf = atEl.closest(`[${LEAF_ATTR}]`);
+    if (lockEl) {
+      const index = Number(lockEl.getAttribute(LOCK_ATTR));
+      setActive({ index, kind: kinds[index] ?? "other", inCell: !!leaf });
+    }
+    if (lockEl && !leaf) {
+      setTools(EMPTY_STATE);
+      return;
+    }
+    if (!lockEl) setActive(null);
     const q = (cmd: string) => {
       try {
         return d.queryCommandState(cmd);
@@ -195,24 +252,31 @@ export function ManualArticleEditor({
     } catch {
       block = "";
     }
-    const anchor = d.getSelection()?.anchorNode ?? null;
-    const el = anchor && (anchor.nodeType === 1 ? (anchor as Element) : anchor.parentElement);
     setTools({
       bold: q("bold"),
       italic: q("italic"),
       block,
       ul: q("insertUnorderedList"),
       ol: q("insertOrderedList"),
-      link: !!el?.closest("a"),
+      link: !!atEl.closest("a"),
+      inLeaf: !!leaf,
     });
-  }, []);
+  }, [kinds]);
 
   const lockToast = React.useCallback(() => {
     const now = Date.now();
     if (now - lastLockToast.current < 2500) return;
     lastLockToast.current = now;
-    toast.info("Снимката, продуктите и другите блокове с пунктир не се променят тук.");
+    toast.info("Снимките, цените и оформлението на блоковете с пунктир не се пипат. Текстът в тях се пише направо.");
   }, []);
+
+  // Highlight the selected locked block (editor-only class, never saved).
+  React.useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    root.querySelectorAll(".db-active").forEach((n) => n.classList.remove("db-active"));
+    if (active) root.querySelector(`[${LOCK_ATTR}="${active.index}"]`)?.classList.add("db-active");
+  }, [active]);
 
   /** Wire up the iframe document once it has loaded. */
   const onFrameLoad = React.useCallback(() => {
@@ -228,12 +292,40 @@ export function ManualArticleEditor({
       /* older engines: defaults are fine */
     }
 
-    const locks = () => Array.from(root.querySelectorAll(`[${LOCK_ATTR}]`));
-    const touchesLock = (r: Range) => !r.collapsed && locks().some((l) => r.intersectsNode(l));
+    root.querySelectorAll(`[${LOCK_ATTR}]`).forEach((el) => {
+      const i = Number(el.getAttribute(LOCK_ATTR));
+      markLeaves(el, kinds[i] ?? "other");
+    });
+    initialHeadings.current = headingKey(root);
 
-    // Block any delete/typing whose range would eat a locked block.
+    const locks = () => Array.from(root.querySelectorAll(`[${LOCK_ATTR}]`));
+    const leafOf = (n: Node | null) => {
+      const el = n && (n.nodeType === 1 ? (n as Element) : n.parentElement);
+      return el?.closest(`[${LEAF_ATTR}]`) ?? null;
+    };
+    /** A range that stays inside ONE text field is fine; anything else that
+     *  touches a locked block would eat structure. */
+    const touchesLock = (r: Range) => {
+      const leaf = leafOf(r.startContainer);
+      if (leaf && leaf === leafOf(r.endContainer)) return false;
+      if (r.collapsed) {
+        // A caret in a locked block but outside its text fields: no typing there.
+        const at = r.startContainer.nodeType === 1 ? (r.startContainer as Element) : r.startContainer.parentElement;
+        return !!at?.closest(`[${LOCK_ATTR}]`);
+      }
+      return locks().some((l) => r.intersectsNode(l));
+    };
+
     root.addEventListener("beforeinput", (e: InputEvent) => {
-      if (!/^(delete|insert)/.test(e.inputType)) return;
+      if (!/^(delete|insert|format)/.test(e.inputType)) return;
+      const sel = d.getSelection();
+      const r0 = sel && sel.rangeCount > 0 ? sel.getRangeAt(0) : null;
+      // Enter inside a table cell / card field = a line break, never a new block.
+      if (e.inputType === "insertParagraph" && r0 && leafOf(r0.startContainer)) {
+        e.preventDefault();
+        d.execCommand("insertLineBreak");
+        return;
+      }
       const ranges: Range[] = [];
       for (const sr of e.getTargetRanges?.() ?? []) {
         const r = d.createRange();
@@ -241,15 +333,16 @@ export function ManualArticleEditor({
         r.setEnd(sr.endContainer, sr.endOffset);
         ranges.push(r);
       }
-      const sel = d.getSelection();
-      if (sel && sel.rangeCount > 0) ranges.push(sel.getRangeAt(0));
+      if (r0) ranges.push(r0);
       if (ranges.some(touchesLock)) {
         e.preventDefault();
         lockToast();
       }
     });
-    root.addEventListener("input", () => {
-      markDirty();
+    root.addEventListener("input", (e) => {
+      const lockEl = (e.target as Element | null)?.closest?.(`[${LOCK_ATTR}]`);
+      if (lockEl) touched.current.add(Number(lockEl.getAttribute(LOCK_ATTR)));
+      changed();
       refreshTools();
     });
     // Paste = plain text only (no Word/Docs markup sneaking in).
@@ -264,13 +357,73 @@ export function ManualArticleEditor({
       }
       d.execCommand("insertText", false, text);
     });
+    // Clicking a locked block (a photo, a card) selects it for its actions.
+    root.addEventListener("click", (e) => {
+      const lockEl = (e.target as Element | null)?.closest?.(`[${LOCK_ATTR}]`);
+      if (!lockEl) return;
+      const index = Number(lockEl.getAttribute(LOCK_ATTR));
+      setActive({ index, kind: kinds[index] ?? "other", inCell: !!(e.target as Element).closest(`[${LEAF_ATTR}]`) });
+    });
     // No dragging blocks or images around.
     root.addEventListener("dragstart", (e) => e.preventDefault());
     root.addEventListener("drop", (e) => e.preventDefault());
     d.addEventListener("selectionchange", refreshTools);
     d.addEventListener("keyup", refreshTools);
     setReady(true);
-  }, [lockToast, markDirty, refreshTools]);
+  }, [changed, kinds, lockToast, markLeaves, refreshTools]);
+
+  /** Rebuild the full body from the editor right now. */
+  const getHtml = React.useCallback((): string | null => {
+    const root = rootRef.current;
+    if (!root) return null;
+    const replacements: Record<number, string> = {};
+
+    // Table of contents follows the headings (only when they changed).
+    const tocIdx = kinds.indexOf("toc");
+    if (tocIdx >= 0 && headingKey(root) !== initialHeadings.current) {
+      const used = new Set<string>();
+      const items = proseHeadings(root).map((h) => {
+        const text = (h.textContent ?? "").trim();
+        let id = h.id || `s-${slugify(text)}`;
+        while (used.has(id)) id = `${id}-2`;
+        used.add(id);
+        if (h.id !== id) h.id = id;
+        return { id, text };
+      });
+      replacements[tocIdx] = buildToc(items);
+    }
+
+    // Locked blocks whose text fields were edited (or swapped) are rebuilt.
+    for (const i of touched.current) {
+      const el = root.querySelector(`[${LOCK_ATTR}="${i}"]`);
+      if (!el) continue;
+      const clone = el.cloneNode(true) as HTMLElement;
+      clone.querySelectorAll(`[${LEAF_ATTR}]`).forEach((leaf) => {
+        leaf.innerHTML = kinds[i] === "product" ? bestForInner(leaf.innerHTML) : cleanInline(leaf.innerHTML);
+        leaf.removeAttribute(LEAF_ATTR);
+        leaf.removeAttribute("contenteditable");
+        leaf.removeAttribute("spellcheck");
+      });
+      clone.querySelectorAll("[contenteditable]").forEach((n) => n.removeAttribute("contenteditable"));
+      clone.querySelectorAll(".db-active").forEach((n) => n.classList.remove("db-active"));
+      replacements[i] = clone.innerHTML.trim();
+    }
+    return mergeEdited(root.innerHTML, split.parts, { replacements }).html;
+  }, [kinds, split]);
+
+  const replaceBlock = React.useCallback(
+    (index: number, html: string) => {
+      const el = rootRef.current?.querySelector(`[${LOCK_ATTR}="${index}"]`);
+      if (!el) return;
+      el.innerHTML = html;
+      markLeaves(el, kinds[index] ?? "other");
+      touched.current.add(index);
+      changed();
+    },
+    [changed, kinds, markLeaves],
+  );
+
+  React.useImperativeHandle(ref, () => ({ getHtml, replaceBlock }), [getHtml, replaceBlock]);
 
   /** Keep the selection inside the article before running a command. */
   const focusEditor = () => {
@@ -284,7 +437,6 @@ export function ManualArticleEditor({
       sel.addRange(savedRange.current);
       savedRange.current = null;
     } else if (sel && (sel.rangeCount === 0 || !root.contains(sel.anchorNode))) {
-      // Nothing selected yet: put the caret at the end of the article.
       const r = d.createRange();
       r.selectNodeContents(root);
       r.collapse(false);
@@ -294,7 +446,7 @@ export function ManualArticleEditor({
     return d;
   };
 
-  /** The block element around the caret, inside the editable root. */
+  /** The block element around the caret, inside editable prose. */
   const caretBlock = (d: Document, selector: string): HTMLElement | null => {
     const node = d.getSelection()?.anchorNode ?? null;
     const el = node && (node.nodeType === 1 ? (node as Element) : node.parentElement);
@@ -312,6 +464,13 @@ export function ManualArticleEditor({
     }
   };
 
+  const noteTouchAtCaret = (d: Document) => {
+    const node = d.getSelection()?.anchorNode ?? null;
+    const el = node && (node.nodeType === 1 ? (node as Element) : node.parentElement);
+    const lockEl = el?.closest(`[${LOCK_ATTR}]`);
+    if (lockEl) touched.current.add(Number(lockEl.getAttribute(LOCK_ATTR)));
+  };
+
   const run = (cmd: string, value?: string) => {
     const d = focusEditor();
     if (!d) return;
@@ -320,7 +479,8 @@ export function ManualArticleEditor({
     } catch {
       /* unsupported command: ignore */
     }
-    markDirty();
+    noteTouchAtCaret(d);
+    changed();
     refreshTools();
   };
 
@@ -330,7 +490,7 @@ export function ManualArticleEditor({
     const next = tools.block === tag ? "p" : tag;
     d.execCommand("formatBlock", false, `<${next}>`);
     restyle(caretBlock(d, next));
-    markDirty();
+    changed();
     refreshTools();
   };
 
@@ -339,8 +499,64 @@ export function ManualArticleEditor({
     if (!d) return;
     d.execCommand(kind === "ul" ? "insertUnorderedList" : "insertOrderedList");
     restyle(caretBlock(d, kind));
-    markDirty();
+    changed();
     refreshTools();
+  };
+
+  /** Table rows: the row at the caret (header rows are never removed). */
+  const caretRow = (): { tr: HTMLTableRowElement; table: HTMLTableElement; index: number } | null => {
+    const d = doc();
+    const node = d?.getSelection()?.anchorNode ?? null;
+    const el = node && (node.nodeType === 1 ? (node as Element) : node.parentElement);
+    const tr = el?.closest("tr") as HTMLTableRowElement | null;
+    const lockEl = el?.closest(`[${LOCK_ATTR}]`);
+    const table = tr?.closest("table") as HTMLTableElement | null;
+    if (!tr || !table || !lockEl || kinds[Number(lockEl.getAttribute(LOCK_ATTR))] !== "table") return null;
+    return { tr, table, index: Number(lockEl.getAttribute(LOCK_ATTR)) };
+  };
+
+  const addRow = () => {
+    const at = caretRow();
+    if (!at) {
+      toast.info("Първо щракни в клетка на таблицата.");
+      return;
+    }
+    const template = at.tr.querySelector("th")
+      ? (at.table.querySelector("td")?.closest("tr") as HTMLTableRowElement | null) ?? at.tr
+      : at.tr;
+    const row = template.cloneNode(true) as HTMLTableRowElement;
+    row.querySelectorAll("th, td").forEach((c) => {
+      c.innerHTML = "";
+    });
+    at.tr.after(row);
+    touched.current.add(at.index);
+    changed();
+  };
+
+  const removeRow = () => {
+    const at = caretRow();
+    if (!at) {
+      toast.info("Първо щракни в клетка на реда, който да махнеш.");
+      return;
+    }
+    const bodyRows = Array.from(at.table.querySelectorAll("tr")).filter((r) => !r.querySelector("th"));
+    if (at.tr.querySelector("th") || bodyRows.length <= 1) {
+      toast.info("Заглавният ред и последният ред с данни остават.");
+      return;
+    }
+    at.tr.remove();
+    touched.current.add(at.index);
+    changed();
+  };
+
+  const swapProduct = () => {
+    if (!active || active.kind !== "product" || !onSwapProduct) return;
+    const el = rootRef.current?.querySelector(`[${LOCK_ATTR}="${active.index}"]`);
+    const tagText = (el?.querySelector(`[${LEAF_ATTR}]`)?.textContent ?? "").replace(/^[\s ★]+/, "").trim();
+    const rank = Number(
+      el?.querySelector<HTMLElement>('span[style*="border-radius:50%"]')?.textContent?.trim() ?? "1",
+    );
+    onSwapProduct(active.index, tagText, Number.isFinite(rank) && rank > 0 ? rank : 1);
   };
 
   const openLink = () => {
@@ -379,7 +595,7 @@ export function ManualArticleEditor({
         .forEach((a) => a.setAttribute("style", PROSE_STYLES.a));
     }
     setLinkOpen(false);
-    markDirty();
+    changed();
     refreshTools();
   };
 
@@ -396,38 +612,17 @@ export function ManualArticleEditor({
     }
     d.execCommand("unlink");
     setLinkOpen(false);
-    markDirty();
+    changed();
     refreshTools();
   };
 
-  const save = async () => {
-    const root = rootRef.current;
-    if (!root || saving) return;
-    const { html, restored } = mergeEdited(root.innerHTML, split.parts);
-    const ok = await onSave(html, restored);
-    if (ok) setDirty(false);
-  };
-
-  const cancel = () => {
-    if (
-      dirty &&
-      !window.confirm("Да отменя ли ръчните промени? Незапазеното ще се изгуби.")
-    ) {
-      return;
-    }
-    setDirty(false);
-    onCancel();
-  };
-
-  const toolsOff = !ready || saving;
+  const toolsOff = !ready || disabled;
+  const blockOff = toolsOff || tools.inLeaf;
 
   return (
-    <section
-      aria-label="Ръчна редакция"
-      className="flex min-h-0 flex-1 flex-col gap-2"
-    >
+    <section aria-label="Статията" className="flex min-h-0 flex-1 flex-col gap-2">
       <div className="sticky top-0 z-10 -mx-1 space-y-2 bg-ink-2/95 px-1 pb-1 pt-0.5 backdrop-blur-sm lg:static lg:bg-transparent lg:backdrop-blur-none">
-        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-brass/35 bg-surface p-1.5 shadow-[0_1px_2px_rgba(40,30,20,0.04)]">
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-surface p-1.5 shadow-[0_1px_2px_rgba(40,30,20,0.04)]">
           <div
             role="toolbar"
             aria-label="Форматиране"
@@ -441,46 +636,50 @@ export function ManualArticleEditor({
               <Icons.italic />
             </Tool>
             <Sep />
-            <Tool label="Заглавие (H2)" pressed={tools.block === "h2"} disabled={toolsOff} onClick={() => setBlock("h2")}>
+            <Tool label="Заглавие (H2)" pressed={tools.block === "h2"} disabled={blockOff} onClick={() => setBlock("h2")}>
               <Icons.heading2 />
             </Tool>
-            <Tool label="Подзаглавие (H3)" pressed={tools.block === "h3"} disabled={toolsOff} onClick={() => setBlock("h3")}>
+            <Tool label="Подзаглавие (H3)" pressed={tools.block === "h3"} disabled={blockOff} onClick={() => setBlock("h3")}>
               <Icons.heading3 />
             </Tool>
             <Sep />
-            <Tool label="Списък с точки" pressed={tools.ul} disabled={toolsOff} onClick={() => toggleList("ul")}>
+            <Tool label="Списък с точки" pressed={tools.ul} disabled={blockOff} onClick={() => toggleList("ul")}>
               <Icons.list />
             </Tool>
-            <Tool label="Номериран списък" pressed={tools.ol} disabled={toolsOff} onClick={() => toggleList("ol")}>
+            <Tool label="Номериран списък" pressed={tools.ol} disabled={blockOff} onClick={() => toggleList("ol")}>
               <Icons.listOrdered />
             </Tool>
             <Sep />
-            <Tool label="Линк" pressed={tools.link || linkOpen} disabled={toolsOff} onClick={openLink}>
+            <Tool label="Линк" pressed={tools.link || linkOpen} disabled={blockOff} onClick={openLink}>
               <Icons.link />
             </Tool>
             <Tool label="Отмени последното" disabled={toolsOff} onClick={() => run("undo")}>
               <Icons.undo />
             </Tool>
           </div>
-          <div className="flex w-full items-center gap-2 sm:ml-auto sm:w-auto">
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={cancel}
-              disabled={saving}
-              className="flex-1 sm:flex-none"
-            >
-              Откажи
-            </Button>
-            <Button
-              size="sm"
-              onClick={save}
-              disabled={!ready || !dirty || saving}
-              className="flex-1 sm:flex-none"
-            >
-              {saving ? <Icons.loader className="animate-spin" /> : <Icons.check />}
-              Запази
-            </Button>
+
+          {/* Actions for the selected block (a table, a product, the cover). */}
+          <div className="flex flex-wrap items-center gap-1.5 sm:ml-auto">
+            {active?.kind === "table" ? (
+              <>
+                <Button variant="ghost" size="sm" disabled={toolsOff} onMouseDown={(e) => e.preventDefault()} onClick={addRow}>
+                  <Icons.plus /> Ред
+                </Button>
+                <Button variant="ghost" size="sm" disabled={toolsOff} onMouseDown={(e) => e.preventDefault()} onClick={removeRow}>
+                  <Icons.x /> Ред
+                </Button>
+              </>
+            ) : null}
+            {active?.kind === "product" && onSwapProduct ? (
+              <Button variant="secondary" size="sm" disabled={toolsOff} onClick={swapProduct}>
+                <Icons.refresh /> Смени продукта
+              </Button>
+            ) : null}
+            {active?.kind === "cover" && onChangeCover ? (
+              <Button variant="secondary" size="sm" disabled={toolsOff} onClick={onChangeCover}>
+                <Icons.image /> Смени корицата
+              </Button>
+            ) : null}
           </div>
         </div>
 
@@ -537,8 +736,8 @@ export function ManualArticleEditor({
         ) : null}
 
         <p id={hintId} className="px-1 text-[11px] leading-relaxed text-cream-faint">
-          Пиши направо в статията. Снимката, продуктите и другите блокове с пунктир не се
-          променят. {dirty ? "Има незапазени промени." : ""}
+          Щракни където и да е в текста и пиши. В таблиците, рецептите и реда „Най-добър за“ също се пише.
+          Снимките, цените и линковете към продуктите идват от магазина.
         </p>
       </div>
 
@@ -549,9 +748,9 @@ export function ManualArticleEditor({
         // forms, popups or navigation inside the article.
         sandbox="allow-same-origin"
         onLoad={onFrameLoad}
-        title={`Ръчна редакция: ${title}`}
-        className="h-[65dvh] w-full shrink-0 rounded-lg border border-brass/40 bg-white lg:h-auto lg:min-h-[420px] lg:flex-1"
+        title={`Статията: ${title}`}
+        className="h-[70dvh] w-full shrink-0 rounded-lg border border-line bg-white lg:h-auto lg:min-h-[480px] lg:flex-1"
       />
     </section>
   );
-}
+});
