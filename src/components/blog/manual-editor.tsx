@@ -43,6 +43,7 @@ import { slugify } from "@/lib/blog-standard";
 const ROOT_ATTR = "data-db-root";
 const KIND_ATTR = "data-db-kind";
 const LEAF_ATTR = "data-db-leaf";
+const STYLE_ATTR = "data-db-style";
 
 /** Editor-only CSS inside the iframe (never saved: it lives in <head>). */
 const EDITOR_CSS = `
@@ -209,6 +210,13 @@ export const ManualArticleEditor = React.forwardRef<
   /** Mark the typeable text fields of one locked block element. */
   const markLeaves = React.useCallback((lockEl: Element, kind: LockKind) => {
     lockEl.setAttribute(KIND_ATTR, kind);
+    // Remember every original inline style: typing makes the browser rewrite a
+    // field's style ("color:#e9e1d2" -> "color: rgb(233, 225, 210)"), and the
+    // field finders (LEAF_SELECTORS) match the original text, so a rewritten
+    // style would make the field un-typeable the next time the article opens.
+    lockEl.querySelectorAll("[style]").forEach((n) => {
+      if (!n.hasAttribute(STYLE_ATTR)) n.setAttribute(STYLE_ATTR, n.getAttribute("style") ?? "");
+    });
     const sel = LEAF_SELECTORS[kind];
     if (!sel) return;
     lockEl.querySelectorAll<HTMLElement>(sel).forEach((leaf) => {
@@ -428,6 +436,10 @@ export const ManualArticleEditor = React.forwardRef<
         leaf.removeAttribute("spellcheck");
       });
       clone.querySelectorAll("[contenteditable]").forEach((n) => n.removeAttribute("contenteditable"));
+      clone.querySelectorAll(`[${STYLE_ATTR}]`).forEach((n) => {
+        n.setAttribute("style", n.getAttribute(STYLE_ATTR) ?? "");
+        n.removeAttribute(STYLE_ATTR);
+      });
       clone.querySelectorAll(".db-active").forEach((n) => n.classList.remove("db-active"));
       replacements[i] = clone.innerHTML.trim();
     }

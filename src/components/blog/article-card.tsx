@@ -188,6 +188,13 @@ function metaSnapshot(p: {
   };
 }
 
+/** Is version stamp `a` later than `b`? (Unparseable stamps: any change counts.) */
+function isNewer(a: string, b: string): boolean {
+  const x = Date.parse(a);
+  const y = Date.parse(b);
+  return Number.isNaN(x) || Number.isNaN(y) ? a !== b : x > y;
+}
+
 const parseTags = (s: string) =>
   s
     .split(",")
@@ -278,7 +285,10 @@ export function ArticleCard({
   const lastSentBody = React.useRef(post.body_html);
   const lastMeta = React.useRef<MetaSnap>(metaSnapshot(post));
   const updatedAt = React.useRef(post.updated_at);
-  const expectBody = React.useRef<string | null>(null);
+  // Every body this window stored itself. Its echo from the server (router
+  // refresh) must never reload the editor, even an OLDER one arriving after a
+  // newer save: that would put back older text and an older version stamp.
+  const ownBodies = React.useRef<Set<string>>(new Set());
   const savingNow = React.useRef(false);
   const saveAgain = React.useRef(false);
   const timer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -296,7 +306,7 @@ export function ArticleCard({
     lastSentBody.current = p.body_html;
     lastMeta.current = metaSnapshot(p);
     updatedAt.current = p.updated_at;
-    expectBody.current = null;
+    ownBodies.current = new Set();
     setMetaTitle(p.meta_title ?? "");
     setMetaDescription(p.meta_description ?? "");
     setCategory(p.category ?? "");
@@ -314,8 +324,8 @@ export function ArticleCard({
   if (post.body_html !== seenBody || (pendingReload.current && post.updated_at !== seenUpdated)) {
     setSeenBody(post.body_html);
     setSeenUpdated(post.updated_at);
-    if (!pendingReload.current && expectBody.current !== null && post.body_html === expectBody.current) {
-      expectBody.current = null;
+    if (!pendingReload.current && ownBodies.current.has(post.body_html)) {
+      // Our own save coming back (maybe a late, older one): keep the editor as it is.
     } else {
       pendingReload.current = false;
       loadFromServer(post);
@@ -328,7 +338,11 @@ export function ArticleCard({
   } else if (post.updated_at !== seenUpdated) {
     setSeenUpdated(post.updated_at);
     const k = saveStateRef.current.kind;
-    if (k !== "dirty" && k !== "saving") updatedAt.current = post.updated_at;
+    // Only ever move the version stamp forward: a late echo of an older save
+    // would otherwise make the next save fail as a conflict.
+    if (k !== "dirty" && k !== "saving" && isNewer(post.updated_at, updatedAt.current)) {
+      updatedAt.current = post.updated_at;
+    }
   }
 
   const fieldsRef = React.useRef({ metaTitle, metaDescription, category, tagsText });
@@ -397,7 +411,7 @@ export function ArticleCard({
       }
       if (patch.body_html !== undefined) {
         lastSentBody.current = patch.body_html as string;
-        expectBody.current = data.post.body_html;
+        ownBodies.current.add(data.post.body_html);
       }
       lastMeta.current = sent;
       updatedAt.current = data.post.updated_at;
@@ -547,7 +561,7 @@ export function ArticleCard({
     lastSentBody.current = post.body_html;
     lastMeta.current = metaSnapshot(post);
     updatedAt.current = post.updated_at;
-    expectBody.current = null;
+    ownBodies.current = new Set();
     setMetaTitle(post.meta_title ?? "");
     setMetaDescription(post.meta_description ?? "");
     setCategory(post.category ?? "");
@@ -605,7 +619,7 @@ export function ArticleCard({
     const saved = data?.post as SavedRow | undefined;
     if (data?.ok && saved) {
       loadFromServer(saved);
-      expectBody.current = saved.body_html;
+      ownBodies.current.add(saved.body_html);
       setSavedSinceOpen(false);
       setNotice("Върнато както беше при отварянето.");
       router.refresh();
@@ -704,7 +718,7 @@ export function ArticleCard({
     const saved = data?.post as SavedRow | undefined;
     if (data?.ok && saved) {
       loadFromServer(saved);
-      expectBody.current = saved.body_html;
+      ownBodies.current.add(saved.body_html);
       setNotice("Попълнено и запазено.");
       router.refresh();
     }
@@ -783,8 +797,17 @@ export function ArticleCard({
   const revise = async () => {
     const instructions = rewrite.trim();
     if (busy || !instructions) return;
-    if (!(await flush())) {
-      setError("Първо трябва да се запазят промените (виж съобщението горе).");
+    if (autosave) {
+      if (!(await flush())) {
+        setError("Първо трябва да се запазят промените (виж съобщението горе).");
+        return;
+      }
+    } else if (
+      // A published article never saves by itself (its text goes live on
+      // „Обнови на сайта“), so unsaved hand edits are not stored first.
+      unsaved &&
+      !window.confirm("Имаш незапазени ръчни промени. Пренаписването ще ги замени. Продължавам ли?")
+    ) {
       return;
     }
     setBusy("revise");
