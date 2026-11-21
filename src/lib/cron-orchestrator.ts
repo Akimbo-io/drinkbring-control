@@ -193,10 +193,20 @@ async function scrapeOne(
  * match after it always fits Vercel's 300s kill. Shops still running at the
  * wall are cut mid-list (kept partial), never left to blow the whole run.
  */
+/**
+ * Row cap per shop. The time wall above is what bounds the run, so the cap only
+ * stops shops that would otherwise finish early. At 2000 it cut the three big
+ * shops (partydrinks, sid, didico: exactly 2000 each and not marked cutoff,
+ * nights 14-18 Nov 2026) while nokov kept reading until the wall; their tail
+ * prices then aged out of the 7-day window. Shops read in parallel up to the
+ * same wall, so a higher cap does not lengthen the run.
+ */
+const MAX_ROWS_PER_SHOP = 6000;
+
 async function stageScrape(stopAt?: number): Promise<CronStageResult> {
   const t0 = Date.now();
   const deadlineAt = stopAt ?? t0 + SCRAPE_BUDGET_MS;
-  const results = await Promise.all(ADAPTERS.map((a) => scrapeOne(a, 2000, deadlineAt)));
+  const results = await Promise.all(ADAPTERS.map((a) => scrapeOne(a, MAX_ROWS_PER_SHOP, deadlineAt)));
   const totals = results.reduce(
     (acc, r) => {
       acc.scraped += r.scraped;
