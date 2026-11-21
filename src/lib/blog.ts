@@ -42,16 +42,29 @@ export type BlogPostRow = {
 const LIST_COLUMNS =
   "id, slug, title, keyword, post_type, cluster, category, tags, author, meta_title, meta_description, body_html, cover_image_url, status, warnings, word_count, cloudcart_post_id, published_at, created_at, updated_at, brief";
 
+/**
+ * The newest `limit` posts PLUS every published one, newest first. A live
+ * article must stay reachable however old it is (to fix a dead photo and send
+ * it again): with the newest 25 only, the three June articles (ids 3, 5, 6)
+ * had silently dropped off the /blog screen by Nov 2026.
+ */
 export async function getBlogPosts(limit = 50): Promise<BlogPostRow[]> {
   try {
     const sb = await getSupabaseServerClient();
-    const { data, error } = await sb
-      .from("blog_posts")
-      .select(LIST_COLUMNS)
-      .order("created_at", { ascending: false })
-      .limit(limit);
-    if (error) return [];
-    return (data ?? []) as BlogPostRow[];
+    const [recent, published] = await Promise.all([
+      sb.from("blog_posts").select(LIST_COLUMNS).order("created_at", { ascending: false }).limit(limit),
+      sb
+        .from("blog_posts")
+        .select(LIST_COLUMNS)
+        .eq("status", "published")
+        .order("created_at", { ascending: false })
+        .limit(500),
+    ]);
+    if (recent.error) return [];
+    const rows = [...(recent.data ?? []), ...(published.error ? [] : (published.data ?? []))] as BlogPostRow[];
+    const byId = new Map<number, BlogPostRow>();
+    for (const r of rows) byId.set(r.id, r);
+    return [...byId.values()].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
   } catch {
     return [];
   }
