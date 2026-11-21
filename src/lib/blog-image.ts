@@ -41,9 +41,10 @@ import {
   extractBlogProducts,
   findCatalogProductImages,
 } from "@/lib/social-image";
-import { composeBlogCover } from "@/lib/blog-cover";
+import { composeBlogCover, composeProductPlate } from "@/lib/blog-cover";
 import { slugify } from "@/lib/blog-standard";
 import { rerenderPost } from "@/lib/blog-generate";
+import { setHeroImage } from "@/lib/blog-manual-edit";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { costOfUsd, UNIT_USD, type Charge } from "@/lib/credits/pricing";
 import { imageAiProvider, OPENAI_FAST_FAIL_MS } from "@/lib/image-ai-provider";
@@ -121,6 +122,35 @@ function prompts(ctx: PostCtx, hasRefs: boolean) {
 }
 
 /**
+ * Put the new hero into the article as it is NOW (read fresh: a kie render can
+ * take minutes, and the team may have edited meanwhile). Re-rendering from the
+ * generator doc would wipe every hand edit, product swap and filled [ДАННИ:],
+ * so the image is swapped in place (lib/blog-manual-edit setHeroImage). Only a
+ * body with no recognisable article root falls back to the full re-render.
+ */
+async function putHeroIntoBody(
+  sb: NonNullable<ReturnType<typeof getSupabaseAdminClient>>,
+  ctx: PostCtx,
+  heroUrl: string,
+): Promise<{ ok: boolean; warnings?: string[]; error?: string }> {
+  const { data, error } = await sb
+    .from("blog_posts")
+    .select("body_html, title")
+    .eq("id", ctx.postId)
+    .maybeSingle();
+  if (error || !data) return { ok: false, error: error?.message ?? "статията не е намерена" };
+  const row = data as { body_html: string | null; title: string | null };
+  const next = setHeroImage(row.body_html ?? "", heroUrl, row.title ?? ctx.title);
+  if (next == null) return rerenderPost(ctx.postId, { heroUrl });
+  const { error: updErr } = await sb
+    .from("blog_posts")
+    .update({ body_html: next } as never)
+    .eq("id", ctx.postId);
+  if (updErr) return { ok: false, error: updErr.message };
+  return { ok: true };
+}
+
+/**
  * Store the result: inject the hero into the body, stamp cover_image_url, and
  * compute the real charge. `coverOk` false = the cover fell back to the hero.
  * Charge: 1 image if the cover fell back, 2 if both rendered; the ref surcharge
@@ -137,7 +167,7 @@ async function finish(
 ): Promise<PostImagesResult> {
   const sb = getSupabaseAdminClient();
   if (!sb) return { ok: false, error: "needs SUPABASE_SERVICE_ROLE_KEY configured", status: 503 };
-  const rer = await rerenderPost(ctx.postId, { heroUrl });
+  const rer = await putHeroIntoBody(sb, ctx, heroUrl);
   if (!rer.ok) {
     return {
       ok: false,
@@ -302,4 +332,52 @@ export async function pollPostImages(postId: number, token: string): Promise<Pol
       : null;
   const r = await finish(ctx, heroUrl, coverUrl, job.r === 1, job.n);
   return r.ok ? { ...r, status: "ready" } : r;
+}
+
+/* ── cover from a product photo („Смени корицата" → a catalog photo) ─────── */
+
+/**
+ * Use one of OUR catalog product photos as the article's images: the photo is
+ * copied into our storage (shop photo addresses die when the shop replaces a
+ * photo), becomes the in-article hero, and gets the title + logo composited on
+ * for the listing cover, exactly like an AI plate. No AI call, no charge.
+ * Only a URL that is a product image in our catalog is accepted, so the server
+ * never fetches an arbitrary address. The body keeps every hand edit (the hero
+ * is swapped in place).
+ */
+export async function setCoverFromProductPhoto(
+  postId: number,
+  imageUrl: string,
+): Promise<{ ok: true; heroUrl: string; coverUrl: string } | Fail> {
+  const ctx = await loadPost(postId);
+  if ("ok" in ctx) return ctx;
+  const sb = getSupabaseAdminClient();
+  if (!sb) return { ok: false, error: "needs SUPABASE_SERVICE_ROLE_KEY configured", status: 503 };
+
+  const { data: known } = await sb.from("products").select("id").eq("image", imageUrl).limit(1);
+  if (!known || known.length === 0) {
+    return { ok: false, error: "Снимката трябва да е на продукт от каталога.", status: 422 };
+  }
+
+  // Own file names (rehostImage overwrites a key): trying a product photo must
+  // never destroy the paid AI hero/cover files stored under heroKey/coverKey.
+  const heroUrl = await rehostImage(imageUrl, `${ctx.heroKey}-photo`, { transform: (buf) => composeProductPlate(buf) });
+  if (heroUrl === imageUrl) {
+    return {
+      ok: false,
+      error: "Снимката не можа да се копира (магазинът не я върна). Избери друга или опитай пак.",
+      status: 502,
+    };
+  }
+  const coverUrl = await rehostImage(imageUrl, `${ctx.heroKey}-photo-cover`, {
+    transform: (buf) => composeBlogCover(buf, ctx.title),
+  });
+
+  const rer = await putHeroIntoBody(sb, ctx, heroUrl);
+  if (!rer.ok) return { ok: false, error: rer.error ?? "снимката не влезе в статията", status: 500 };
+  await sb
+    .from("blog_posts")
+    .update({ cover_image_url: coverUrl === imageUrl ? heroUrl : coverUrl } as never)
+    .eq("id", postId);
+  return { ok: true, heroUrl, coverUrl: coverUrl === imageUrl ? heroUrl : coverUrl };
 }
