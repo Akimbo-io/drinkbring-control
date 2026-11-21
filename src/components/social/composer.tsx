@@ -235,10 +235,10 @@ function humanizeError(raw: string | null | undefined): string {
   const msg = (raw ?? "").trim();
   if (/[А-Яа-я]/.test(msg)) return msg;
   if (msg.includes("SUPABASE_SERVICE_ROLE_KEY")) {
-    return "Системата още не е настроена докрай. Свържи се с Anchor Media.";
+    return "Системата още не е настроена докрай. Свържи се с човека, който поддържа таблото.";
   }
   if (msg.includes("ANTHROPIC_API_KEY")) {
-    return "AI ключът липсва, текстът не може да се генерира. Свържи се с Anchor Media.";
+    return "AI ключът липсва, текстът не може да се генерира. Свържи се с човека, който поддържа таблото.";
   }
   if (msg.toLowerCase().includes("credit")) {
     return "Кредитите не достигат за AI текста. Зареди от Кредити.";

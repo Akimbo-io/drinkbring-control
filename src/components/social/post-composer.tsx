@@ -69,7 +69,7 @@ function humanizeError(raw: string | null | undefined): string {
   const msg = (raw ?? "").trim();
   if (/[А-Яа-я]/.test(msg)) return msg;
   if (msg.includes("SUPABASE") || msg.includes("OPENAI"))
-    return "Системата още не е настроена докрай. Свържи се с Anchor Media.";
+    return "Системата още не е настроена докрай. Свържи се с човека, който поддържа таблото.";
   if (msg.toLowerCase().includes("credit")) return "Кредитите не достигат. Зареди от Кредити.";
   return "Нещо не се получи. Провери връзката и опитай пак.";
 }

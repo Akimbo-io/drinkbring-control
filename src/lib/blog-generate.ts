@@ -19,6 +19,7 @@
  *   - hero images come from kie.ai (same engine as /social) in a second step
  */
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
+import { CLAUDE_NO_KEY, ClaudeAccountError, claudeAccountProblem } from "@/lib/anthropic";
 import {
   BANNED_PHRASES,
   POST_TYPES,
@@ -270,7 +271,7 @@ function extractJson(text: string): BlogDoc {
 
 async function callClaude(system: string, user: string): Promise<BlogDoc> {
   const key = process.env.ANTHROPIC_API_KEY;
-  if (!key) throw new Error("ANTHROPIC_API_KEY not configured");
+  if (!key) throw new Error(CLAUDE_NO_KEY);
 
   // STREAMING is load-bearing here, not an optimization: a 1,500–2,800-word
   // Bulgarian article generates for 2–4 minutes, and a non-streaming request
@@ -294,6 +295,8 @@ async function callClaude(system: string, user: string): Promise<BlogDoc> {
   });
   if (!res.ok || !res.body) {
     const body = await res.text().catch(() => "");
+    const reason = claudeAccountProblem(res.status, body);
+    if (reason) throw new ClaudeAccountError(res.status, body, reason);
     throw new Error(`anthropic HTTP ${res.status}: ${body.slice(0, 200)}`);
   }
 
@@ -769,7 +772,7 @@ export async function generateBlogPost(brief: BlogBrief): Promise<GenerateResult
     try {
       doc = await callClaude(system, user);
     } catch (e) {
-      if (e instanceof TruncatedError) throw e; // retrying won't help
+      if (e instanceof TruncatedError || e instanceof ClaudeAccountError) throw e; // retrying won't help
       // one retry — long Bulgarian JSON occasionally arrives malformed
       console.warn("blog generate: first attempt failed, retrying:", (e as Error).message);
       doc = await callClaude(system, user);
@@ -955,7 +958,7 @@ export async function regenerateBlogPost(
     try {
       doc = await callClaude(system, user);
     } catch (e) {
-      if (e instanceof TruncatedError) throw e;
+      if (e instanceof TruncatedError || e instanceof ClaudeAccountError) throw e;
       console.warn("blog regenerate: first attempt failed, retrying:", (e as Error).message);
       doc = await callClaude(system, user);
     }
@@ -1149,7 +1152,7 @@ export async function reviseBlogPost(
     try {
       doc = await callClaude(system, user);
     } catch (e) {
-      if (e instanceof TruncatedError) throw e;
+      if (e instanceof TruncatedError || e instanceof ClaudeAccountError) throw e;
       console.warn("blog revise: first attempt failed, retrying:", (e as Error).message);
       doc = await callClaude(system, user);
     }
