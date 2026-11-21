@@ -353,7 +353,10 @@ export function LogFeed({
                   let detail: React.ReactNode = null;
                   if (entry.kind === "price" && (entry.before || entry.after)) {
                     detail = (
-                      <span className="inline-flex items-center gap-1.5 tabular-nums whitespace-nowrap">
+                      // Wraps instead of nowrap: price-kind rows can carry a text
+                      // "after" („Маркирано като грешно съвпадение: …“) that pushed
+                      // the log 81 px past a 390 px phone screen.
+                      <span className="inline-flex min-w-0 flex-wrap items-center gap-x-1.5 tabular-nums [overflow-wrap:anywhere]">
                         <span className="text-cream-faint line-through">
                           {entry.before ?? "?"}
                         </span>
