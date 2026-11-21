@@ -50,7 +50,7 @@ function humanizeError(raw: string | null | undefined): string {
   const msg = (raw ?? "").trim();
   if (/[А-Яа-я]/.test(msg)) return msg;
   if (msg.includes("SUPABASE_SERVICE_ROLE_KEY"))
-    return "Системата още не е настроена докрай. Свържи се с Anchor Media.";
+    return "Системата още не е настроена докрай. Свържи се с човека, който поддържа таблото.";
   if (msg.toLowerCase().includes("credit"))
     return "Кредитите не достигат за AI текста. Зареди от Кредити.";
   if (msg.includes("caption too long"))

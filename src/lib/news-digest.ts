@@ -10,7 +10,7 @@
  */
 import { getSupabaseSystemClient } from "@/lib/supabase/system";
 import { fetchAllFeeds, type FeedFetchResult, type NewsItem } from "@/lib/news";
-import { callClaude } from "@/lib/anthropic";
+import { ClaudeAccountError, callClaude } from "@/lib/anthropic";
 
 const MODEL = "claude-sonnet-4-6";
 
@@ -184,6 +184,7 @@ async function curateWithClaude(scanned: NewsItem[]): Promise<ModelResponse> {
   try {
     return await callClaudeOnce(list);
   } catch (first) {
+    if (first instanceof ClaudeAccountError) throw first; // a retry cannot top up the account
     try {
       return await callClaudeOnce(list);
     } catch {

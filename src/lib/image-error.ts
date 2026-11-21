@@ -16,9 +16,9 @@ export function imageErrorBg(raw: string | null | undefined): string {
 
   let human: string;
   if (m.includes("kie_api_key not configured")) {
-    human = "Генерирането на снимки през kie.ai не е настроено (липсва ключ). Свържи се с Anchor Media.";
+    human = "Генерирането на снимки през kie.ai не е настроено (липсва ключ). Свържи се с човека, който поддържа таблото.";
   } else if (m.includes("openai_api_key not configured")) {
-    human = "OpenAI не е настроен (липсва ключ). Свържи се с Anchor Media.";
+    human = "OpenAI не е настроен (липсва ключ). Свържи се с човека, който поддържа таблото.";
   } else if (m.includes("timed out")) {
     human = "kie.ai не върна снимката навреме, вероятно е натоварен. Пробвай пак след няколко минути.";
   } else if (/credit|insufficient|balance|quota|\b402\b/.test(m)) {

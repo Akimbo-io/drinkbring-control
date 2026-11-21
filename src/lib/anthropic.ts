@@ -29,6 +29,44 @@ export class AnthropicHttpError extends Error {
   }
 }
 
+// What the team sees when the Claude ACCOUNT is the problem. Every route
+// forwards `error.message` and every screen passes Bulgarian text through, so
+// these reach the person who pressed the button instead of „опитай пак“.
+export const CLAUDE_NO_CREDIT =
+  "AI сметката (Claude) е без кредит, затова това не стана. Повторен опит няма да помогне: собственикът на сметката трябва да я зареди. Това не е „Баланс“ в таблото.";
+export const CLAUDE_BAD_KEY =
+  "Ключът за AI (Claude) не е валиден, затова това не стана. Човекът, който поддържа таблото, трябва да сложи нов ключ.";
+export const CLAUDE_NO_KEY =
+  "AI (Claude) не е настроен: липсва ключ. Човекът, който поддържа таблото, трябва да го добави.";
+
+/**
+ * Plain-Bulgarian reason when the account itself is the problem (empty
+ * prepaid credit, rejected key), else null. Matched on the reply text, not the
+ * status alone: an empty account is a plain 400, the same status as a
+ * malformed request.
+ */
+export function claudeAccountProblem(status: number, body: string): string | null {
+  if (/credit balance/i.test(body)) return CLAUDE_NO_CREDIT;
+  if (status === 401 || /authentication_error|invalid x-api-key/i.test(body)) return CLAUDE_BAD_KEY;
+  return null;
+}
+
+/** An AnthropicHttpError (same status/body, so vision-check etc. read it as
+ *  before) whose message is the plain-Bulgarian reason. Retrying never helps. */
+export class ClaudeAccountError extends AnthropicHttpError {
+  constructor(status: number, body: string, reason: string) {
+    super(status, body);
+    this.message = reason;
+    this.name = "ClaudeAccountError";
+  }
+}
+
+/** The error to throw for a non-2xx Messages API answer. */
+export function anthropicError(status: number, body: string): AnthropicHttpError {
+  const reason = claudeAccountProblem(status, body);
+  return reason ? new ClaudeAccountError(status, body, reason) : new AnthropicHttpError(status, body);
+}
+
 export async function callClaude(opts: {
   system: string;
   user: string;
@@ -47,7 +85,7 @@ export async function callClaude(opts: {
   images?: ClaudeImage[];
 }): Promise<string> {
   const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) throw new Error("ANTHROPIC_API_KEY is not set");
+  if (!apiKey) throw new Error(CLAUDE_NO_KEY);
 
   const outputConfig: Record<string, unknown> = {};
   if (opts.effort) outputConfig.effort = opts.effort;
@@ -87,7 +125,7 @@ export async function callClaude(opts: {
 
   if (!res.ok) {
     const body = await res.text().catch(() => "");
-    throw new AnthropicHttpError(res.status, body);
+    throw anthropicError(res.status, body);
   }
 
   const data = (await res.json()) as {

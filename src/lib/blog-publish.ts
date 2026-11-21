@@ -24,6 +24,7 @@
  * (mode "на живо"; metadata.autonomous flags the unattended path).
  */
 import { createBlogPost, updateBlogPost } from "@/lib/cloudcart";
+import { ClaudeAccountError } from "@/lib/anthropic";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { logActivity } from "@/lib/activity-log";
 import { isLiveMode } from "@/lib/app-settings";
@@ -129,10 +130,12 @@ async function prepareForShop(sb: Sb, post: PostRow): Promise<ShopReady> {
     fixes = await findCorrections(polished);
   } catch (e) {
     console.error("blog proofread failed:", (e as Error).message);
+    // An empty or rejected Claude account will not fix itself: say so instead
+    // of „опитай пак след малко“, which only makes people press it again.
+    const account = e instanceof ClaudeAccountError ? ` ${e.message}` : " Опитай пак след малко.";
     return {
       ok: false,
-      error:
-        "Правописната проверка не мина, затова статията НЕ е изпратена към магазина. Опитай пак след малко.",
+      error: `Правописната проверка не мина, затова статията НЕ е изпратена към магазина.${account}`,
       status: 502,
     };
   }

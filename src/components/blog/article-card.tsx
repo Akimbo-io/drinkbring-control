@@ -74,7 +74,7 @@ function humanizeError(raw: string | null | undefined, fallback: string): string
   const msg = (raw ?? "").trim();
   if (/[А-Яа-я]/.test(msg)) return msg;
   if (msg.includes("SUPABASE_SERVICE_ROLE_KEY")) {
-    return "Системата още не е настроена докрай. Свържи се с Anchor Media.";
+    return "Системата още не е настроена докрай. Свържи се с човека, който поддържа таблото.";
   }
   return fallback;
 }
