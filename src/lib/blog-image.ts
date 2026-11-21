@@ -370,7 +370,7 @@ export async function setCoverFromProductPhoto(
     };
   }
   const coverUrl = await rehostImage(imageUrl, `${ctx.heroKey}-photo-cover`, {
-    transform: (buf) => composeBlogCover(buf, ctx.title),
+    transform: (buf) => composeBlogCover(buf, ctx.title, { productPhoto: true }),
   });
 
   const rer = await putHeroIntoBody(sb, ctx, heroUrl);
