@@ -1,39 +1,17 @@
 /**
  * Pulse (home page) price KPIs + approval-queue counts (sidebar badges).
  *
- * The dashboard tile needs the REAL undercut count across all matched
- * competitor pairs — not a 5-row sample. This loader fetches every product
- * that has at least one latest competitor price (minimal columns, high limit)
- * and reduces it to the numbers the Пулс page shows.
- *
- * Query + EUR normalization mirror src/lib/competitors.ts getCompetitorPriceRows.
+ * The price tiles come from the SAME loader as /competitors
+ * (getCompetitorPriceData), so the home page and the Ценови монитор can never
+ * disagree. The old private loader here skipped the product window
+ * (isRecentProduct) and its own rules drifted: on 21 Nov 2026 the home page said
+ * "242 под цена / 441 наблюдавани" while /competitors said 107 of 229.
  */
 import { countNewRequests } from "@/lib/change-requests";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getPendingPushCount } from "@/lib/push";
 import { getReviewQueueRemaining } from "@/lib/review-batches";
-import { getWrongMatchKeys, dismissalKey } from "@/lib/competitors";
-
-/** Statutory BGN→EUR rate (fixed by law at the 2026 euro switch). */
-const BGN_PER_EUR = 1.95583;
-
-/**
- * Offers below half our price are almost always a wrong match (a 50ml
- * miniature against a 700ml bottle). The suggestion engine quarantines them
- * (price-rules.ts minPlausibleRatio); the home-page KPI and top-5 must apply
- * the same credibility bar or bogus pairs dominate the "largest undercuts".
- */
-const MIN_PLAUSIBLE_RATIO = 0.5;
-
-/**
- * All comparison math runs in EUR (our CloudCart catalog's currency).
- * Straggler BGN rows are normalized on read — same rule as competitors.ts.
- */
-function toEur(price: number | null, currency: string | null): number | null {
-  if (price == null) return null;
-  if (currency === "BGN") return Math.round((price / BGN_PER_EUR) * 100) / 100;
-  return price;
-}
+import { dismissalKey, getCompetitorPriceData, getPriceDismissals } from "@/lib/competitors";
 
 export type PulseUndercut = {
   productId: number;
@@ -47,11 +25,11 @@ export type PulseUndercut = {
 };
 
 export type PulsePriceMetrics = {
-  /** Products with at least one matched competitor price. */
+  /** Products with at least one matched competitor price (= /competitors total). */
   tracked: number;
-  /** Products where the lowest competitor price beats ours. */
+  /** Products where the lowest competitor price beats ours (= the „Под нас“ tab). */
   undercutCount: number;
-  /** The five largest undercuts, biggest difference first. */
+  /** The first rows of the „Под нас“ tab, in its order (Frina's pins, surest match, biggest gap). */
   top5: PulseUndercut[];
   /** Newest scrape_date seen across the data (YYYY-MM-DD), or null. */
   lastScrapeDate: string | null;
@@ -74,86 +52,30 @@ async function client() {
 }
 
 export async function getPulsePriceMetrics(): Promise<PulsePriceMetrics> {
-  const sb = await client();
-  if (!sb) return EMPTY;
-
-  // Pairs flagged as a wrong match (db/034) must not count here either, or the
-  // home tile would report a "tracked"/"undercut" the operator already rejected.
-  const wrongMatch = await getWrongMatchKeys(sb);
-
-  // All products with at least one latest competitor offer. ~847 matched
-  // pairs today; the 2000 cap leaves ample headroom while bounding the query.
-  const { data, error } = await sb
-    .from("products")
-    .select(
-      `id, name, sku, price,
-       competitor_prices_latest!inner (
-         shop_id, price, currency, scrape_date,
-         competitor_shops ( name )
-       )`,
-    )
-    .limit(2000);
-  if (error || !data) return EMPTY;
-
-  type Row = {
-    id: number;
-    name: string;
-    sku: string | null;
-    price: number | null;
-    competitor_prices_latest: Array<{
-      shop_id: string;
-      price: number | null;
-      currency: string | null;
-      scrape_date: string | null;
-      competitor_shops: { name: string } | null;
-    }>;
-  };
-
-  let tracked = 0;
-  let lastScrapeDate: string | null = null;
-  const undercuts: PulseUndercut[] = [];
-
-  for (const p of data as unknown as Row[]) {
-    let lowest: number | null = null;
-    let lowestShopName: string | null = null;
-    for (const c of p.competitor_prices_latest) {
-      if (c.scrape_date && (!lastScrapeDate || c.scrape_date > lastScrapeDate)) {
-        lastScrapeDate = c.scrape_date;
-      }
-      if (wrongMatch.has(dismissalKey(p.id, c.shop_id))) continue;
-      const eur = toEur(c.price, c.currency);
-      if (eur == null) continue;
-      // Skip implausible offers (wrong product/volume matches).
-      if (p.price != null && p.price > 0 && eur / p.price < MIN_PLAUSIBLE_RATIO) {
-        continue;
-      }
-      if (lowest == null || eur < lowest) {
-        lowest = eur;
-        lowestShopName = c.competitor_shops?.name ?? null;
-      }
-    }
-    if (lowest == null) continue;
-    tracked += 1;
-    if (p.price != null && lowest < p.price) {
-      undercuts.push({
-        productId: p.id,
-        productName: p.name,
-        productSku: p.sku,
-        ourPrice: p.price,
-        lowestPrice: lowest,
-        lowestShopName,
-        diff: p.price - lowest,
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL) return EMPTY;
+  try {
+    // Same arguments as the /competitors page, so the first row here is the
+    // first row the „Започни прегледа“ button lands on.
+    const dismissals = await getPriceDismissals();
+    const dismissedPairs = new Set(dismissals.map((d) => dismissalKey(d.productId, d.shopId)));
+    const data = await getCompetitorPriceData({ limit: 5, stage: "undercut", dismissedPairs });
+    const top5: PulseUndercut[] = [];
+    for (const r of data.rows) {
+      if (r.ourPrice == null || r.lowestPrice == null || r.ourPrice <= r.lowestPrice) continue;
+      top5.push({
+        productId: r.productId,
+        productName: r.productName,
+        productSku: r.productSku,
+        ourPrice: r.ourPrice,
+        lowestPrice: r.lowestPrice,
+        lowestShopName: r.lowestShopName,
+        diff: r.ourPrice - r.lowestPrice,
       });
     }
+    return { tracked: data.total, undercutCount: data.undercut, top5, lastScrapeDate: data.anchorDate };
+  } catch {
+    return EMPTY;
   }
-
-  undercuts.sort((a, b) => b.diff - a.diff);
-  return {
-    tracked,
-    undercutCount: undercuts.length,
-    top5: undercuts.slice(0, 5),
-    lastScrapeDate,
-  };
 }
 
 /**

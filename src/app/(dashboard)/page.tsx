@@ -200,7 +200,7 @@ export default async function PulsePage() {
 
             <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2">
               <Button asChild>
-                <Link href="/competitors">
+                <Link href="/competitors?stage=undercut">
                   Започни прегледа
                   <Icons.arrowUpRight />
                 </Link>
