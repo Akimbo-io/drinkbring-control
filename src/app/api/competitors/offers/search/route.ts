@@ -64,6 +64,16 @@ const SIMILAR_CAP = 60;
  *  forgiving of typos but noisier. Tuned against live data (db/050). */
 const SIM_THRESHOLD = 0.4;
 
+/** Miniatures / samples (under 500 ml) are noise in a price comparison, so they
+ *  rank BELOW full-size bottles within the same relevance tier. Otherwise a 50 ml
+ *  or 200 ml sample sorts above the 0.7 l and 1 l the worker actually wants (it is
+ *  the cheapest, and the tie-break is price). Unknown volume counts as full-size,
+ *  so an unparsed bottle is never demoted. */
+const MINI_ML = 500;
+function sizeRank(volumeMl: number | null): number {
+  return volumeMl != null && volumeMl < MINI_ML ? 1 : 0;
+}
+
 /** A token plus its cyrillic→latin alias (stemmed), for the ranking boost. */
 function tokenForms(t: string): string[] {
   const a = aliasFor(t)?.[0] as string | undefined;
@@ -177,12 +187,14 @@ export async function GET(req: Request) {
     return { offer, boost };
   });
 
-  // More matched extra-words first; cheapest within each tier (the worker's
-  // chosen sort), nulls last; scraped_at breaks remaining ties.
+  // More matched extra-words first; then full-size bottles before miniatures;
+  // then cheapest within each tier (the worker's chosen sort), nulls last;
+  // scraped_at breaks remaining ties.
   scored.sort(
     (a, b) =>
       TIER_RANK[a.offer.match] - TIER_RANK[b.offer.match] ||
       b.boost - a.boost ||
+      sizeRank(a.offer.volumeMl) - sizeRank(b.offer.volumeMl) ||
       (a.offer.priceEur == null
         ? 1
         : b.offer.priceEur == null
