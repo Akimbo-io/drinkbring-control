@@ -80,3 +80,5 @@ DrinkBring-*.pdf
 
 # one-off repair backups (scripts/blog-repair-published.mts) — local only
 .repair-backups/
+# Claude Code agent worktrees
+.claude/worktrees/

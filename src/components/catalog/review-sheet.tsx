@@ -1,7 +1,9 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -10,11 +12,15 @@ import { Icons } from "@/components/ui/icons";
 import { Table, THead, TBody, Tr, Th, Td } from "@/components/ui/table";
 import { eur } from "@/lib/format";
 import { toMetaDescription } from "@/lib/seo-text";
+import { stockNotice } from "@/lib/catalog-stock";
 import { resolveCategoryId, applyCategoryNamePrefix } from "@/lib/category-map";
 import type { CcCategory } from "@/lib/cloudcart";
 import type { DuplicateMatch } from "@/lib/catalog-dedup";
+import { oldProductLabel } from "@/lib/product-window";
 import { CategorySelect } from "@/components/catalog/category-select";
 import { ProductThumb } from "@/components/ui/product-thumb";
+import { CheckBox } from "@/components/catalog/check-box";
+import { ReviewSelectionBar } from "@/components/catalog/review-selection-bar";
 import {
   readStored,
   saveState,
@@ -22,12 +28,66 @@ import {
   rowGroup,
   rowDrift,
   rowHasContent,
+  rowVolume,
+  dedupState,
   flaggedImages,
   type ReviewRow,
   type ReviewState,
   type RowStatus,
   type RowGroup,
 } from "@/lib/sheet-review-store";
+import { runAsyncScene, ScenePollFailure, type SceneDriverResult } from "@/lib/scene-poll";
+
+/* ---------------------------------------------------------------------------
+   Async scene (kie.ai). Submit once, then poll every ~5s until ready, failed,
+   or the 8-minute ceiling (src/lib/scene-poll.ts). Each request is short, so a
+   slow kie render never times out a request. `sourceRef` is the same source the
+   fast slides used, so the bottle stays consistent.
+--------------------------------------------------------------------------- */
+async function generateSceneAsync(
+  product: { name: string; sku?: string | null; category?: string | null },
+  productId: number | null,
+  sourceRef: string | undefined,
+): Promise<SceneDriverResult> {
+  type Resp = {
+    ok?: boolean;
+    error?: string;
+    taskId?: string;
+    refUsed?: string;
+    sourceImage?: string;
+    status?: "pending" | "ready";
+    url?: string;
+  };
+  const post = async (payload: Record<string, unknown>) => {
+    const res = await fetch("/api/catalog/generate-images", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ product, productId, ...payload }),
+    });
+    const data = (await res.json().catch(() => null)) as Resp | null;
+    return { res, data };
+  };
+  return runAsyncScene({
+    submit: async () => {
+      const { res, data } = await post({ mode: "scene-submit", ...(sourceRef ? { sourceRef } : {}) });
+      if (!res.ok || !data?.ok || !data.taskId) throw new Error(data?.error || `HTTP ${res.status}`);
+      return { taskId: data.taskId, refUsed: data.refUsed, sourceImage: data.sourceImage };
+    },
+    poll: async (taskId) => {
+      const { res, data } = await post({ mode: "scene-poll", taskId });
+      if (res.ok && data?.ok) {
+        if (data.status === "ready" && data.url) return { status: "ready", url: data.url };
+        return { status: "pending" };
+      }
+      // Our route answered with a reason (kie failed, not allowed, ...): final.
+      // A bare HTTP error with no JSON (gateway blip, cold start) is retried.
+      if (data?.error || res.status === 401 || res.status === 402) {
+        throw new ScenePollFailure(data?.error || `HTTP ${res.status}`);
+      }
+      throw new Error(`HTTP ${res.status}`);
+    },
+  });
+}
 
 /* ---------------------------------------------------------------------------
    Status presentation
@@ -63,7 +123,7 @@ function StatusBadge({ status }: { status: RowStatus }) {
    the most actionable on top, so Frina's already-in-shop changes never drown
    among hundreds of new products.
 --------------------------------------------------------------------------- */
-const GROUP_ORDER: RowGroup[] = ["changed", "ready", "new", "existing", "created"];
+const GROUP_ORDER: RowGroup[] = ["changed", "ready", "new", "possible", "duplicate", "existing", "created"];
 
 const GROUP_META: Record<
   RowGroup,
@@ -80,9 +140,19 @@ const GROUP_META: Record<
     dot: "bg-success",
   },
   new: { title: "Нови продукти", hint: "още ги няма в магазина", dot: "bg-brass" },
+  possible: {
+    title: "Възможен дубликат",
+    hint: "прилича на продукт от магазина, провери преди да създадеш",
+    dot: "bg-warning/60",
+  },
+  duplicate: {
+    title: "Дубликати",
+    hint: "вече ги има в магазина, под друго име или без Код. Не ги създавай",
+    dot: "bg-cream-muted",
+  },
   existing: {
     title: "Вече в магазина, без промяна",
-    hint: "вече са качени — не ги създавай наново",
+    hint: "вече са качени, не ги създавай наново",
     dot: "bg-cream-faint",
   },
   created: { title: "Създадени", dot: "bg-success" },
@@ -107,7 +177,16 @@ function SectionHeaderRow({
           <span className="text-[13px] font-semibold text-cream">{m.title}</span>
           <span className="tabular-nums text-[12px] text-cream-faint">· {count}</span>
           {m.hint ? (
-            <span className="text-[11px] text-cream-faint">— {m.hint}</span>
+            <span className="text-[11px] text-cream-faint">({m.hint})</span>
+          ) : null}
+          {group === "changed" ? (
+            // The day-fresh comparison of these rows with the live shop.
+            <Link
+              href="/catalog/queue?tab=za-redakcia"
+              className="ml-auto inline-flex min-h-9 items-center gap-1 rounded-md px-1.5 text-[12px] font-medium text-brass underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass"
+            >
+              Виж в „За редакция“ <Icons.chevronRight className="size-3.5" />
+            </Link>
           ) : null}
         </div>
       </Td>
@@ -218,7 +297,13 @@ export function ReviewSheet({
   const isBatch = !!batchId;
   // undefined = not loaded yet, null = nothing to review, object = loaded.
   const [state, setState] = React.useState<ReviewState | null | undefined>(undefined);
-  const [pendingDelete, setPendingDelete] = React.useState<string | null>(null);
+  // Bulk selection (row ids), the ledger search, the „Скрити" view and the
+  // duplicate re-check. All local UI state; the rows themselves only change
+  // through patchRow.
+  const [selected, setSelected] = React.useState<Set<string>>(() => new Set());
+  const [query, setQuery] = React.useState("");
+  const [showHidden, setShowHidden] = React.useState(false);
+  const [checking, setChecking] = React.useState(false);
   // The one row whose review drawer is open. One at a time by design: the panel
   // is a focus mode over the ledger, not an inline accordion.
   const [openId, setOpenId] = React.useState<string | null>(null);
@@ -243,7 +328,7 @@ export function ReviewSheet({
       const next = initialState ?? null;
       // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time seed from server prop
       setState(next);
-      const firstPending = next?.rows.find((r) => r.status !== "created");
+      const firstPending = next?.rows.find((r) => r.status !== "created" && !r.hidden);
       if (firstPending) setOpenId(firstPending.id);
       return;
     }
@@ -285,7 +370,7 @@ export function ReviewSheet({
     setState(next);
     // Open the first unreviewed product straight away — you land on this page to
     // work through the sheet, so the drawer is the destination, not a detour.
-    const firstPending = next?.rows.find((r) => r.status !== "created");
+    const firstPending = next?.rows.find((r) => r.status !== "created" && !r.hidden);
     if (firstPending) setOpenId(firstPending.id);
     // `categories` is intentionally NOT a dependency: it's a mount-stable server
     // prop, and re-running this one-time init would wipe the operator's edits.
@@ -334,11 +419,122 @@ export function ReviewSheet({
     [],
   );
 
-  const removeRow = React.useCallback((id: string) => {
-    setState((prev) => (prev ? { ...prev, rows: prev.rows.filter((r) => r.id !== id) } : prev));
-    setPendingDelete(null);
-    setOpenId((cur) => (cur === id ? null : cur));
-  }, []);
+  /* --- hide / restore / mark: flags on the review rows, never a delete --- */
+  // „Премахни" only sets `hidden` on the row (kept in the batch JSON, listed
+  // under „Скрити", restorable). Nothing is deleted and the shop is not touched.
+  const restoreRows = React.useCallback(
+    (ids: string[]) => {
+      for (const id of ids) patchRow(id, { hidden: false, hiddenAt: undefined });
+    },
+    [patchRow],
+  );
+
+  const hideRows = React.useCallback(
+    (ids: string[]) => {
+      if (!ids.length) return;
+      const at = new Date().toISOString();
+      for (const id of ids) patchRow(id, { hidden: true, hiddenAt: at });
+      setSelected((prev) => {
+        const next = new Set(prev);
+        ids.forEach((id) => next.delete(id));
+        return next;
+      });
+      setOpenId((cur) => (cur && ids.includes(cur) ? null : cur));
+      toast(
+        ids.length === 1 ? "Редът е скрит от списъка" : `${ids.length} реда са скрити от списъка`,
+        {
+          description: "Нищо не е изтрито. Виж ги в „Скрити“.",
+          action: { label: "Върни", onClick: () => restoreRows(ids) },
+        },
+      );
+    },
+    [patchRow, restoreRows],
+  );
+
+  const markRows = React.useCallback(
+    (ids: string[], mark: "duplicate" | "not-duplicate") => {
+      if (!ids.length) return;
+      // Remember each row's previous call so „Върни" puts exactly that back.
+      const before = new Map(
+        ids.map((id) => [id, state?.rows.find((r) => r.id === id)?.dedupMark] as const),
+      );
+      for (const id of ids) patchRow(id, { dedupMark: mark });
+      setSelected(new Set());
+      const n = ids.length;
+      toast(
+        mark === "duplicate"
+          ? n === 1
+            ? "Маркиран като дубликат"
+            : `${n} реда са маркирани като дубликати`
+          : n === 1
+            ? "Отбелязан като нов продукт"
+            : `${n} реда са отбелязани като нови`,
+        {
+          description:
+            mark === "duplicate"
+              ? "Преместени са в „Дубликати“ и няма да бъдат създадени."
+              : "Преместени са в „Нови продукти“.",
+          action: {
+            label: "Върни",
+            onClick: () => {
+              for (const [id, prev] of before) patchRow(id, { dedupMark: prev });
+            },
+          },
+        },
+      );
+    },
+    [patchRow, state],
+  );
+
+  /* --- re-run the duplicate check against the live shop (read-only) --- */
+  // For rows already in a review, including batches saved before the stricter
+  // name rules. The server only READS the shop; the answer is applied here.
+  const recheckDuplicates = React.useCallback(async () => {
+    if (!state || checking) return;
+    const rows = state.rows.filter((r) => r.status !== "created");
+    if (!rows.length) return;
+    setChecking(true);
+    try {
+      const res = await fetch("/api/catalog/dedup-check", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          rows: rows.map((r) => ({ id: r.id, name: r.name, sku: r.sku, volume: rowVolume(r) })),
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        results?: Array<{
+          id: string;
+          duplicate: DuplicateMatch | null;
+          alternatives: DuplicateMatch[];
+          live?: ReviewRow["live"];
+        }>;
+        source?: "live" | "mirror";
+        error?: string;
+      };
+      if (!res.ok || !data.results) throw new Error(data.error || `HTTP ${res.status}`);
+      let same = 0;
+      let possible = 0;
+      for (const r of data.results) {
+        const patch: Partial<ReviewRow> = { duplicate: r.duplicate, alternatives: r.alternatives };
+        // `live` absent = the Код check couldn't run this time: keep what we had.
+        if (r.live !== undefined) patch.live = r.live;
+        patchRow(r.id, patch);
+        if (r.live) continue;
+        if (r.duplicate?.verdict === "same") same++;
+        else if (r.duplicate) possible++;
+      }
+      toast.success("Проверката за дубликати е готова", {
+        description:
+          `${same} вече са в магазина, ${possible} за преглед.` +
+          (data.source === "mirror" ? " Имената са от копието на каталога (до 1 ден назад)." : ""),
+      });
+    } catch (e) {
+      toast.error("Проверката не успя", { description: (e as Error).message });
+    } finally {
+      setChecking(false);
+    }
+  }, [state, checking, patchRow]);
 
   const getRow = React.useCallback(
     (id: string) => state?.rows.find((r) => r.id === id),
@@ -427,6 +623,8 @@ export function ReviewSheet({
         imageError: undefined,
         imageSlots: {},
         imageUrls: undefined,
+        brandSlideSource: undefined,
+        brandSlideLabel: undefined,
       });
 
       type GenResp = {
@@ -435,6 +633,8 @@ export function ReviewSheet({
         warnings?: string[];
         sourceImage?: string;
         refUsed?: string;
+        brandSource?: ReviewRow["brandSlideSource"];
+        brandLabel?: string;
         error?: string;
         /** Async scene fields (mode "scene-submit" / "scene-poll"). */
         taskId?: string;
@@ -462,20 +662,24 @@ export function ReviewSheet({
           ...(manualRef ? { sourceRef: manualRef } : {}),
         });
         patchSlots(id, a.slides ?? {});
-        patchRow(id, { imageSource: a.sourceImage });
+        patchRow(id, {
+          imageSource: a.sourceImage,
+          ...(a.slides?.brand ? { brandSlideSource: a.brandSource, brandSlideLabel: a.brandLabel } : {}),
+        });
 
-        // Scene — one synchronous gpt-image-2 render (~60-90s) against the SAME
-        // source A found, so the bottle stays consistent. It fits inside a single
-        // request now, so there's no submit/poll dance and no timeout window to
-        // lose (the old kie async path is gone from here).
+        // Scene — async kie.ai render (submit, then poll every ~5s, 8 min ceiling)
+        // against the SAME source A found, so the bottle stays consistent. No
+        // single request is held open, so a slow kie queue can't time it out.
+        // The studio + brand tiles are already in and viewable meanwhile.
         try {
-          const b = await call({ product, productId, slides: ["scene"], sourceRef: a.refUsed });
-          patchSlots(id, b.slides ?? {});
-          const warn = [...(a.warnings ?? []), ...(b.warnings ?? [])];
+          const b = await generateSceneAsync(product, productId, a.refUsed ?? manualRef);
+          patchSlots(id, { scene: b.url });
+          const warn = a.warnings ?? [];
           patchRow(id, { imageStatus: "ready", imageError: warn.length ? warn.join(" · ") : undefined });
         } catch (e) {
           // Fast slides are in; only the scene failed — keep them, flag the scene.
-          patchRow(id, { imageStatus: "ready", imageError: `сцена: ${(e as Error).message}` });
+          const msg = (e as Error).message;
+          patchRow(id, { imageStatus: "ready", imageError: msg.startsWith("Сцената") ? msg : `сцена: ${msg}` });
         }
       } catch (e) {
         patchRow(id, { imageStatus: "error", imageError: (e as Error).message });
@@ -504,6 +708,19 @@ export function ReviewSheet({
         (slide === "scene" ? row.imageSlots?.clean : undefined) ||
         undefined;
       try {
+        if (slide === "scene") {
+          // Async kie.ai scene (submit + poll). The panel keeps spinning only
+          // this tile (busySlot) while it polls.
+          const s = await generateSceneAsync(product, row.productId ?? null, sourceRef);
+          patchSlots(id, { scene: s.url });
+          // Same row update as the synchronous slide path below.
+          patchRow(id, {
+            imageStatus: "ready",
+            imageError: undefined,
+            ...(s.sourceImage ? { imageSource: s.sourceImage } : {}),
+          });
+          return;
+        }
         const res = await fetch("/api/catalog/generate-images", {
           method: "POST",
           headers: { "content-type": "application/json" },
@@ -519,6 +736,8 @@ export function ReviewSheet({
           slides?: Partial<Record<SlotKey, string>>;
           sourceImage?: string;
           warnings?: string[];
+          brandSource?: ReviewRow["brandSlideSource"];
+          brandLabel?: string;
           error?: string;
         };
         if (!res.ok || !data.ok || !data.slides?.[slide]) {
@@ -529,6 +748,9 @@ export function ReviewSheet({
           imageStatus: "ready",
           imageError: data.warnings?.length ? data.warnings.join(" · ") : undefined,
           ...(data.sourceImage ? { imageSource: data.sourceImage } : {}),
+          ...(slide === "brand"
+            ? { brandSlideSource: data.brandSource, brandSlideLabel: data.brandLabel }
+            : {}),
         });
       } catch (e) {
         // Surface on the row (the panel clears its own per-slot spinner). Flip to
@@ -579,6 +801,48 @@ export function ReviewSheet({
     [getRow, patchRow],
   );
 
+  /* --- upload the brand's real logo (once per brand), redraw this row's Марка --- */
+  // The server stores the logo under the brand (brand-logos/<slug>.png), where
+  // every later brand slide of that brand finds it, and returns this product's
+  // recomposed Марка slide so the operator sees it straight away.
+  const uploadBrandLogo = React.useCallback(
+    async (id: string, file: File): Promise<void> => {
+      const row = getRow(id);
+      if (!row) throw new Error("Няма такъв ред.");
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("name", row.name);
+      if (row.sku) fd.append("sku", row.sku);
+      if (row.productId != null) fd.append("productId", String(row.productId));
+      try {
+        const res = await fetch("/api/catalog/upload-brand-logo", { method: "POST", body: fd });
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          brand?: string;
+          slideUrl?: string;
+          error?: string;
+        };
+        if (!res.ok || !data.ok || !data.slideUrl) throw new Error(data.error || `HTTP ${res.status}`);
+        patchSlots(id, { brand: data.slideUrl });
+        patchRow(id, {
+          brandSlideSource: "uploaded",
+          brandSlideLabel: data.brand,
+          ...(row.imageStatus === "generating" ? {} : { imageStatus: "ready" as const, imageError: undefined }),
+        });
+      } catch (e) {
+        // Same surfacing as uploadSource: keep a "ready" panel, show the warning.
+        patchRow(
+          id,
+          row.imageStatus === "ready"
+            ? { imageError: (e as Error).message }
+            : { imageStatus: "error", imageError: (e as Error).message },
+        );
+        throw e;
+      }
+    },
+    [getRow, patchRow, patchSlots],
+  );
+
   /* --- confirm (create product + variant) --- */
   const confirmCreate = React.useCallback(
     async (id: string) => {
@@ -586,7 +850,7 @@ export function ReviewSheet({
       if (!row) return;
       // Where to go once this one lands: the next row still awaiting review.
       // Captured before the patch, while this row is still in the queue.
-      const queue = state?.rows.filter((r) => r.status !== "created") ?? [];
+      const queue = state?.rows.filter((r) => r.status !== "created" && !r.hidden) ?? [];
       const nextId = queue[queue.findIndex((r) => r.id === id) + 1]?.id ?? null;
       patchRow(id, { status: "creating", error: undefined });
       // Generated slides to attach as product photos: clean (→ main), brand,
@@ -617,7 +881,8 @@ export function ReviewSheet({
               category: row.category,
               price: row.price,
               quantity: row.quantity ?? null,
-              trackStock: row.trackStock ?? true,
+// Tracking is ON unless she ticked „Продавай и без наличност".
+              sellWithoutStock: row.sellWithoutStock === true,
               description: row.description,
               subheading: row.subheading || null,
               // Omitted when the operator never overrode it — the server then
@@ -631,6 +896,8 @@ export function ReviewSheet({
               vendorId: row.vendorId ?? null,
               brand: row.brand ?? null,
               categoryName: categories.find((c) => c.id === row.categoryId)?.name ?? null,
+              // Fact line (region, vintage, volume…) feeds the search-tag rules.
+              specs: row.specs ?? null,
             },
           }),
         });
@@ -675,9 +942,9 @@ export function ReviewSheet({
     (id: string) => {
       const row = getRow(id);
       // The „create anyway?" guard is about the NAME-based duplicate flag on a
-      // NEW product. A row already in the shop (matched by Код) is an update, not
-      // a create, so the guard doesn't apply — go straight through.
-      if (row?.live == null && row?.duplicate?.tier === "likely" && dupConfirmId !== id) {
+      // NEW product (sure, possible, or marked by hand). A row already in the
+      // shop (matched by Код) is an update, not a create, so it goes straight through.
+      if (row && row.live == null && dedupState(row) !== "none" && dupConfirmId !== id) {
         setDupConfirmId(id);
         return;
       }
@@ -728,31 +995,47 @@ export function ReviewSheet({
     );
   }
 
-  const total = state.rows.length;
-  const created = state.rows.filter((r) => r.status === "created").length;
-  const errored = state.rows.filter((r) => r.status === "error").length;
+  // Hidden rows („Премахни") stay in the state but leave every count, group and
+  // the drawer queue; they're listed only in the „Скрити" view.
+  const activeRows = state.rows.filter((r) => !r.hidden);
+  const hiddenRows = state.rows.filter((r) => r.hidden);
+  const hiddenView = showHidden && hiddenRows.length > 0;
+  const total = activeRows.length;
+  const created = activeRows.filter((r) => r.status === "created").length;
+  const errored = activeRows.filter((r) => r.status === "error").length;
   const remaining = total - created;
-  const possibleDup = state.rows.filter((r) => r.duplicate && r.status !== "created").length;
-  const flaggedCount = state.rows.filter((r) => flaggedImages(r).length).length;
+  const possibleDup = activeRows.filter(
+    (r) => r.live == null && r.status !== "created" && dedupState(r) === "possible",
+  ).length;
+  const flaggedCount = activeRows.filter((r) => flaggedImages(r).length).length;
   // A flag filter with nothing flagged is meaningless — fall back to showing all.
   const showFlaggedOnly = flaggedOnly && flaggedCount > 0;
 
   // The drawer walks the still-unreviewed rows, so „3 от 12“ counts work left
   // rather than sheet position, and ‹ › skip everything already created.
-  const queue = state.rows.filter((r) => r.status !== "created");
+  const queue = activeRows.filter((r) => r.status !== "created");
   const openRow = state.rows.find((r) => r.id === openId) ?? null;
   const qIndex = openRow ? queue.findIndex((r) => r.id === openRow.id) : -1;
+
+  // Search narrows every view (name, Код, or the shop product it resembles).
+  const q = query.trim().toLowerCase();
+  const matchesQuery = (r: ReviewRow) =>
+    !q ||
+    r.name.toLowerCase().includes(q) ||
+    (r.sku ?? "").toLowerCase().includes(q) ||
+    (r.duplicate?.name ?? "").toLowerCase().includes(q);
+  // Keep each row's sheet position for the „#" column.
+  const indexed = state.rows.map((row, i) => ({ row, i }));
+  const activeIndexed = indexed.filter(({ row }) => !row.hidden && matchesQuery(row));
 
   // Group the rows into piles (layout „Б"). The live check only runs when a Код
   // matched the shop, so a file with no matches lands everything in „new" — a
   // single pile — and we skip the headers to keep that common case clean.
-  const inShop = state.rows.filter((r) => r.live != null).length;
-  const changed = state.rows.filter((r) => rowGroup(r) === "changed").length;
+  const inShop = activeRows.filter((r) => r.live != null).length;
+  const changed = activeRows.filter((r) => rowGroup(r) === "changed").length;
   const grouped = GROUP_ORDER.map((group) => ({
     group,
-    items: state.rows
-      .map((row, i) => ({ row, i }))
-      .filter(({ row }) => rowGroup(row) === group),
+    items: activeIndexed.filter(({ row }) => rowGroup(row) === group),
   })).filter((g) => g.items.length > 0);
   const hasGroups = grouped.length > 1;
   // The active filter only means something while there's more than one group.
@@ -766,25 +1049,55 @@ export function ReviewSheet({
     activeFilter === "all" ? grouped : grouped.filter((g) => g.group === activeFilter);
   // Headers label each pile when several are shown at once; with a single group
   // on screen (filtered, or only one pile exists) the tab already names it.
-  const showHeaders = activeFilter === "all" && hasGroups;
+  const showHeaders = activeFilter === "all" && hasGroups && !hiddenView;
   type LedgerItem =
     | { kind: "header"; group: RowGroup; count: number }
     | { kind: "row"; row: ReviewRow; i: number };
-  const ledger: LedgerItem[] = showFlaggedOnly
-    ? // Flagged-only view cuts across the groups — a flat list of just the
-      // problems, so they can be worked in one pass regardless of pile.
-      state.rows
-        .map((row, i) => ({ row, i }))
-        .filter(({ row }) => flaggedImages(row).length)
+  const ledger: LedgerItem[] = hiddenView
+    ? indexed
+        .filter(({ row }) => row.hidden && matchesQuery(row))
         .map(({ row, i }) => ({ kind: "row" as const, row, i }))
-    : hasGroups
-      ? visibleGroups.flatMap((g) => [
-          ...(showHeaders
-            ? [{ kind: "header" as const, group: g.group, count: g.items.length }]
-            : []),
-          ...g.items.map(({ row, i }) => ({ kind: "row" as const, row, i })),
-        ])
-      : state.rows.map((row, i) => ({ kind: "row" as const, row, i }));
+    : showFlaggedOnly
+      ? // Flagged-only view cuts across the groups — a flat list of just the
+        // problems, so they can be worked in one pass regardless of pile.
+        activeIndexed
+          .filter(({ row }) => flaggedImages(row).length)
+          .map(({ row, i }) => ({ kind: "row" as const, row, i }))
+      : hasGroups
+        ? visibleGroups.flatMap((g) => [
+            ...(showHeaders
+              ? [{ kind: "header" as const, group: g.group, count: g.items.length }]
+              : []),
+            ...g.items.map(({ row, i }) => ({ kind: "row" as const, row, i })),
+          ])
+        : activeIndexed.map(({ row, i }) => ({ kind: "row" as const, row, i }));
+
+  // Bulk selection works on what's on screen: rows not created and not busy.
+  const ledgerRows = ledger.flatMap((it) => (it.kind === "row" ? [it.row] : []));
+  const isSelectable = (r: ReviewRow) =>
+    r.status !== "created" && r.status !== "describing" && r.status !== "creating";
+  const selectableIds = ledgerRows.filter(isSelectable).map((r) => r.id);
+  const selectedIds = selectableIds.filter((id) => selected.has(id));
+  const allSelected = selectableIds.length > 0 && selectedIds.length === selectableIds.length;
+  const headerState: "checked" | "mixed" | "empty" = allSelected
+    ? "checked"
+    : selectedIds.length
+      ? "mixed"
+      : "empty";
+  const toggleRow = (id: string) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const toggleAll = () => setSelected(allSelected ? new Set() : new Set(selectableIds));
+  // Changing the view drops the selection, so a bulk action never reaches rows
+  // that are no longer on screen.
+  const changeView = (fn: () => void) => {
+    setSelected(new Set());
+    fn();
+  };
 
   return (
     <div className="space-y-5">
@@ -797,13 +1110,11 @@ export function ReviewSheet({
           {errored ? <Stat label="Грешки" value={errored} tone="danger" /> : null}
           {inShop ? <Stat label="Вече в магазина" value={inShop} tone="brass" /> : null}
           {changed ? <Stat label="С промяна" value={changed} tone="warning" /> : null}
-          {!inShop && possibleDup ? (
-            <Stat label="Възм. дубликати" value={possibleDup} tone="warning" />
-          ) : null}
+          {possibleDup ? <Stat label="Възм. дубликати" value={possibleDup} tone="warning" /> : null}
           {flaggedCount ? (
             <button
               type="button"
-              onClick={() => setFlaggedOnly((v) => !v)}
+              onClick={() => changeView(() => setFlaggedOnly((v) => !v))}
               aria-pressed={showFlaggedOnly}
               title={showFlaggedOnly ? "Покажи всички" : "Покажи само с проблем"}
               className={cn(
@@ -824,13 +1135,25 @@ export function ReviewSheet({
           ) : null}
           <span className="hidden text-[12px] text-cream-faint sm:inline">· {state.fileName}</span>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <div className="hidden h-1.5 w-40 overflow-hidden rounded-full bg-surface-2 md:block">
             <div
               className="h-full rounded-full bg-success transition-all duration-500"
-              style={{ width: `${Math.round((created / total) * 100)}%` }}
+              style={{ width: `${total ? Math.round((created / total) * 100) : 0}%` }}
             />
           </div>
+          {/* Re-run the duplicate check against the shop as it is now. Read-only:
+              it reads the shop and only updates the flags on these rows. */}
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => void recheckDuplicates()}
+            disabled={checking || remaining === 0}
+            title="Сравнява редовете с магазина отново (само чете, нищо не променя в магазина)"
+          >
+            {checking ? <Icons.loader className="size-3.5 animate-spin" /> : <Icons.search />}
+            {checking ? "Проверявам…" : "Провери за дубликати"}
+          </Button>
           {isBatch ? (
             <Button variant="secondary" size="sm" onClick={newFile}>
               <Icons.chevronLeft /> Към списъка
@@ -848,41 +1171,105 @@ export function ReviewSheet({
         </div>
       </div>
 
-      {/* Group filter — jump straight to a pile instead of scrolling. Sticky so
-          it stays reachable down a long sheet. Only shown when there's more than
-          one pile to switch between. */}
-      {hasGroups ? (
-        <div
-          role="tablist"
-          aria-label="Филтър по група"
-          className="sticky top-2 z-20 -mx-1 flex flex-wrap gap-1.5 rounded-xl border border-line card-varnish px-2 py-2"
-        >
-          <GroupTab
-            label="Всички"
-            count={total}
-            active={activeFilter === "all"}
-            onClick={() => setGroupFilter("all")}
-          />
-          {grouped.map((g) => (
-            <GroupTab
-              key={g.group}
-              label={GROUP_META[g.group].title}
-              count={g.items.length}
-              dot={GROUP_META[g.group].dot}
-              active={activeFilter === g.group}
-              onClick={() => setGroupFilter(g.group)}
+      {/* Group filter + search — jump straight to a pile instead of scrolling,
+          or find rows by name/Код. Sticky so it stays reachable down a long
+          sheet. „Скрити" opens the rows removed from the list. */}
+      <div className="-mx-1 rounded-xl border border-line card-varnish px-2 py-2 sm:sticky sm:top-2 sm:z-20">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {hasGroups && !hiddenView ? (
+            // Phone: one scrollable row of tabs instead of a tall wrapped block.
+            <div
+              role="tablist"
+              aria-label="Филтър по група"
+              className="flex w-full min-w-0 gap-1.5 overflow-x-auto pb-0.5 sm:w-auto sm:flex-wrap sm:overflow-visible sm:pb-0 [&>button]:shrink-0"
+            >
+              <GroupTab
+                label="Всички"
+                count={activeIndexed.length}
+                active={activeFilter === "all"}
+                onClick={() => changeView(() => setGroupFilter("all"))}
+              />
+              {grouped.map((g) => (
+                <GroupTab
+                  key={g.group}
+                  label={GROUP_META[g.group].title}
+                  count={g.items.length}
+                  dot={GROUP_META[g.group].dot}
+                  active={activeFilter === g.group}
+                  onClick={() => changeView(() => setGroupFilter(g.group))}
+                />
+              ))}
+            </div>
+          ) : null}
+          {hiddenView ? (
+            <span className="inline-flex min-h-11 items-center gap-1.5 px-2 text-[13px] font-semibold text-cream">
+              <Icons.eyeOff className="size-4 text-cream-faint" /> Скрити редове
+              <span className="tabular-nums text-[12px] font-normal text-cream-faint">· {hiddenRows.length}</span>
+            </span>
+          ) : null}
+          <div className="grow" />
+          {hiddenRows.length ? (
+            <button
+              type="button"
+              aria-pressed={hiddenView}
+              onClick={() => changeView(() => setShowHidden((v) => !v))}
+              className={cn(
+                "inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-[12.5px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass",
+                hiddenView
+                  ? "border-brass/50 bg-brass/10 font-semibold text-cream"
+                  : "border-line bg-surface text-cream-muted hover:border-cream-faint hover:bg-surface-2 hover:text-cream",
+              )}
+            >
+              {hiddenView ? (
+                <>
+                  <Icons.chevronLeft className="size-3.5" /> Обратно към списъка
+                </>
+              ) : (
+                <>
+                  <Icons.eyeOff className="size-3.5" /> Скрити
+                  <span className="tabular-nums text-[11px] text-cream-faint">{hiddenRows.length}</span>
+                </>
+              )}
+            </button>
+          ) : null}
+          <div className="relative w-full sm:w-64">
+            <Icons.search
+              aria-hidden
+              className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-cream-faint"
             />
-          ))}
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => changeView(() => setQuery(e.target.value))}
+              aria-label="Търси по име или Код"
+              placeholder="Търси по име или Код…"
+              className="h-11 w-full rounded-[9px] border border-line bg-surface-2 pl-9 pr-3 text-base text-cream placeholder:text-cream-faint focus:border-brass focus:outline-none sm:text-[13px]"
+            />
+          </div>
+        </div>
+      </div>
+
+      {ledger.length === 0 ? (
+        <div className="rounded-xl border border-line card-varnish px-6 py-10 text-center text-sm text-cream-muted">
+          {q ? `Няма редове за „${query.trim()}“.` : "Няма редове в този изглед."}
         </div>
       ) : null}
 
       {/* The ledger — a dense table for tablet/desktop. Hidden on phones, where
           the same rows render as a card stack below (a 7-column table is
           unreadable at 390px). */}
-      <div className="hidden overflow-hidden rounded-xl border border-line card-varnish sm:block">
+      <div className={cn("hidden overflow-hidden rounded-xl border border-line card-varnish sm:block", !ledger.length && "sm:hidden")}>
         <Table>
           <THead className="bg-surface/95 backdrop-blur">
             <Tr className="hover:bg-transparent">
+              <Th className="w-11 px-3.5">
+                <CheckBox
+                  state={headerState}
+                  onChange={toggleAll}
+                  disabled={!selectableIds.length}
+                  label="Избери всички в списъка"
+                />
+              </Th>
               <Th className="hidden w-10 text-center text-cream-faint sm:table-cell">#</Th>
               <Th className="min-w-0 break-words md:min-w-[16rem]">Наименование</Th>
               <Th className="w-28 hidden sm:table-cell">Код</Th>
@@ -900,17 +1287,33 @@ export function ReviewSheet({
                     key={`h-${item.group}`}
                     group={item.group}
                     count={item.count}
-                    colSpan={7}
+                    colSpan={8}
                   />
                 );
               }
               const { row, i } = item;
               const done = row.status === "created";
               const busy = row.status === "describing" || row.status === "creating";
-              const editable = !done && !busy;
+              const editable = !done && !busy && !row.hidden;
+              const isSelected = selected.has(row.id);
               return (
                 <React.Fragment key={row.id}>
-                  <Tr className={cn(done && "bg-success/5", row.status === "error" && "bg-danger/5")}>
+                  <Tr
+                    className={cn(
+                      done && "bg-success/5",
+                      row.status === "error" && "bg-danger/5",
+                      isSelected && "bg-brass/8 hover:bg-brass/12",
+                    )}
+                  >
+                    <Td className="px-3.5">
+                      {isSelectable(row) ? (
+                        <CheckBox
+                          state={isSelected ? "checked" : "empty"}
+                          onChange={() => toggleRow(row.id)}
+                          label={`Избери ${row.name}`}
+                        />
+                      ) : null}
+                    </Td>
                     <Td className="hidden text-center tabular-nums text-cream-faint sm:table-cell">{i + 1}</Td>
 
                     {/* Name */}
@@ -972,18 +1375,16 @@ export function ReviewSheet({
                       <RowAction
                         row={row}
                         open={openId === row.id}
-                        pendingDelete={pendingDelete === row.id}
                         onOpen={() => setOpenId(row.id)}
-                        onAskDelete={() => setPendingDelete(row.id)}
-                        onConfirmDelete={() => removeRow(row.id)}
-                        onCancelDelete={() => setPendingDelete(null)}
+                        onHide={() => hideRows([row.id])}
+                        onRestore={() => restoreRows([row.id])}
                       />
                     </Td>
                   </Tr>
 
                   {done && row.warn ? (
                     <Tr className="hover:bg-transparent">
-                      <Td colSpan={7} className="bg-warning/5 py-2">
+                      <Td colSpan={8} className="bg-warning/5 py-2">
                         <p className="flex items-start gap-1.5 px-2 text-[12px] text-warning">
                           <Icons.alert className="mt-px size-3.5 shrink-0" /> {row.warn}
                         </p>
@@ -993,7 +1394,7 @@ export function ReviewSheet({
 
                   {done && (row.linked ?? 0) > 0 ? (
                     <Tr className="hover:bg-transparent">
-                      <Td colSpan={7} className="bg-success/5 py-2">
+                      <Td colSpan={8} className="bg-success/5 py-2">
                         <p className="flex items-start gap-1.5 px-2 text-[12px] text-success">
                           <Icons.link className="mt-px size-3.5 shrink-0" /> Свързани {row.linked}{" "}
                           {row.linked === 1 ? "продукт" : "продукта"}
@@ -1012,6 +1413,12 @@ export function ReviewSheet({
       {/* Mobile ledger — the same `ledger` array (headers + rows) as a card
           stack, so nothing is squeezed by table columns. Only below `sm`. */}
       <div className="space-y-2.5 sm:hidden">
+        {selectableIds.length ? (
+          <div className="flex min-h-11 items-center gap-3 px-1">
+            <CheckBox state={headerState} onChange={toggleAll} label="Избери всички в списъка" />
+            <span className="text-[12.5px] text-cream-muted">Избери всички ({selectableIds.length})</span>
+          </div>
+        ) : null}
         {ledger.map((item) => {
           if (item.kind === "header") {
             const m = GROUP_META[item.group];
@@ -1025,6 +1432,7 @@ export function ReviewSheet({
           }
           const { row } = item;
           const done = row.status === "created";
+          const isSelected = selected.has(row.id);
           return (
             <div
               key={row.id}
@@ -1032,9 +1440,19 @@ export function ReviewSheet({
                 "rounded-xl border border-line card-varnish p-3",
                 done && "bg-success/5",
                 row.status === "error" && "border-danger/40 bg-danger/5",
+                isSelected && "border-brass/50 bg-brass/8",
               )}
             >
               <div className="flex items-start justify-between gap-2">
+                {isSelectable(row) ? (
+                  <span className="mt-0.5">
+                    <CheckBox
+                      state={isSelected ? "checked" : "empty"}
+                      onChange={() => toggleRow(row.id)}
+                      label={`Избери ${row.name}`}
+                    />
+                  </span>
+                ) : null}
                 {/* Read-only, wrapping — long names must be fully visible. The
                     name stays editable in the drawer's „Заглавие" field. */}
                 <span className="min-w-0 flex-1 text-[14px] font-medium leading-snug text-cream">
@@ -1077,17 +1495,36 @@ export function ReviewSheet({
                   row={row}
                   fullWidth
                   open={openId === row.id}
-                  pendingDelete={pendingDelete === row.id}
                   onOpen={() => setOpenId(row.id)}
-                  onAskDelete={() => setPendingDelete(row.id)}
-                  onConfirmDelete={() => removeRow(row.id)}
-                  onCancelDelete={() => setPendingDelete(null)}
+                  onHide={() => hideRows([row.id])}
+                  onRestore={() => restoreRows([row.id])}
                 />
               </div>
             </div>
           );
         })}
       </div>
+
+      {selectedIds.length ? (
+        <ReviewSelectionBar
+          count={selectedIds.length}
+          hiddenView={hiddenView}
+          allSelected={allSelected}
+          selectableTotal={selectableIds.length}
+          onSelectAll={() => setSelected(new Set(selectableIds))}
+          onMarkDuplicate={() => markRows(selectedIds, "duplicate")}
+          onMarkNew={() => markRows(selectedIds, "not-duplicate")}
+          onHide={() => hideRows(selectedIds)}
+          onRestore={() => {
+            restoreRows(selectedIds);
+            setSelected(new Set());
+            toast(
+              selectedIds.length === 1 ? "Редът е върнат в списъка" : `${selectedIds.length} реда са върнати в списъка`,
+            );
+          }}
+          onClear={() => setSelected(new Set())}
+        />
+      ) : null}
 
       <p className="text-[11px] text-cream-faint">
         Продуктите се създават като <strong className="text-cream-muted">чернови</strong> (скрити в магазина). Валентин
@@ -1116,6 +1553,7 @@ export function ReviewSheet({
             onGenerateImages={(src?: string) => startImages(openRow.id, src)}
             onGenerateSlide={(slide, src) => startSlide(openRow.id, slide, src)}
             onUploadSource={(file) => uploadSource(openRow.id, file)}
+            onUploadBrandLogo={(file) => uploadBrandLogo(openRow.id, file)}
             onChange={(v) => editDescription(openRow.id, v)}
             onSubheadingChange={(v) => editSubheading(openRow.id, v)}
             onConfirm={() => requestCreate(openRow.id)}
@@ -1362,31 +1800,56 @@ function ReviewDialog({
 function RowSignals({ row }: { row: ReviewRow }) {
   const drift = rowDrift(row);
   const flags = flaggedImages(row);
-  if (!row.duplicate && !drift && !flags.length) return null;
+  // A Код match is shown by its own group/drift chips; the duplicate chip is
+  // about rows the shop has under another name or without a Код.
+  const dedup = row.live != null ? "none" : dedupState(row);
+  const dup = row.duplicate;
+  const markedByHand = row.dedupMark === "duplicate";
+  // New products only (an update keeps the live product's stock settings).
+  const noQty = row.live == null && stockNotice(row) === "unknown";
+  if (dedup === "none" && !drift && !flags.length && !noQty) return null;
   return (
     <>
-      {row.duplicate ? (
+      {noQty ? (
+        <span
+          className="ml-2 inline-flex items-center gap-1 rounded bg-warning/15 px-1.5 py-0.5 text-[10px] font-medium text-warning"
+          title="Няма количество във файла: продуктът ще излезе като изчерпан (0 бр.), докато не въведеш наличност."
+        >
+          <Icons.alert className="size-3 shrink-0" />
+          Без количество
+        </span>
+      ) : null}
+      {dedup !== "none" ? (
         <div>
           <span
             className={cn(
               "ml-2 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium",
-              row.duplicate.tier === "likely"
-                ? "bg-warning/15 text-warning"
-                : "bg-surface-2 text-cream-faint",
+              dedup === "duplicate" ? "bg-surface-3 text-cream-muted" : "bg-warning/15 text-warning",
             )}
-            title={`Прилича на: ${row.duplicate.name} (${row.duplicate.confidence.toFixed(2)})`}
+            title={
+              dup
+                ? `${dedup === "duplicate" ? "В магазина" : "Прилича на"}: ${dup.name}` +
+                  (dup.oldSince ? ` · ${oldProductLabel(dup.oldSince)}` : "") +
+                  (dup.reasons?.length ? `\n${dup.reasons.join(", ")}` : "")
+                : undefined
+            }
           >
-            {row.duplicate.tier === "likely" ? (
+            {dedup === "duplicate" ? (
+              <>
+                <Icons.copy className="size-3 shrink-0" />
+                {markedByHand ? "Маркиран като дубликат" : "Вече в магазина"}
+              </>
+            ) : (
               <>
                 <Icons.alert className="size-3 shrink-0" /> Възможен дубликат
               </>
-            ) : (
-              "Прилича на съществуващ"
             )}
           </span>
-          <span className="ml-2 mt-0.5 line-clamp-1 text-[10px] text-cream-faint md:hidden">
-            {row.duplicate.name}
-          </span>
+          {dup ? (
+            <span className="ml-2 mt-0.5 line-clamp-1 text-[10px] text-cream-faint">
+              {dup.name}
+            </span>
+          ) : null}
         </div>
       ) : null}
       {drift ? (
@@ -1433,31 +1896,32 @@ function RowSignals({ row }: { row: ReviewRow }) {
 function RowAction({
   row,
   open,
-  pendingDelete,
   fullWidth,
   onOpen,
-  onAskDelete,
-  onConfirmDelete,
-  onCancelDelete,
+  onHide,
+  onRestore,
 }: {
   row: ReviewRow;
   open: boolean;
-  pendingDelete: boolean;
   /** Stretch the primary button to fill its container (mobile card layout). */
   fullWidth?: boolean;
   onOpen: () => void;
-  onAskDelete: () => void;
-  onConfirmDelete: () => void;
-  onCancelDelete: () => void;
+  /** Hide the row from the list (a flag, never a delete; undo in the toast). */
+  onHide: () => void;
+  /** Bring a hidden row back. */
+  onRestore: () => void;
 }) {
-  if (pendingDelete) {
+  if (row.hidden) {
     return (
-      <div className={cn("flex items-center gap-1.5", fullWidth ? "justify-between" : "justify-end")}>
-        <span className="text-[12px] text-cream-muted">Изтрий?</span>
-        <span className="flex items-center gap-1.5">
-          <Button variant="danger" size="sm" onClick={onConfirmDelete}>Да</Button>
-          <Button variant="ghost" size="sm" onClick={onCancelDelete}>Не</Button>
-        </span>
+      <div className={cn("flex items-center gap-2", fullWidth ? "" : "justify-end")}>
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={onRestore}
+          className={cn(fullWidth && "flex-1 justify-center")}
+        >
+          <Icons.undo className="size-3.5" /> Върни
+        </Button>
       </div>
     );
   }
@@ -1479,7 +1943,7 @@ function RowAction({
   // an existing product — and one that already has a description or slides is
   // past creating, so both read „Прегледай". A glance down the list then shows
   // what's left to make vs what's already there.
-  const started = row.live != null || rowHasContent(row);
+  const started = row.live != null || rowHasContent(row) || dedupState(row) === "duplicate";
   const label =
     row.status === "error" ? "Поправи" : started ? "Прегледай" : "Създай";
 
@@ -1511,16 +1975,17 @@ function RowAction({
       {!busy ? (
         <button
           type="button"
-          onClick={onAskDelete}
-          aria-label="Изтрий реда"
+          onClick={onHide}
+          aria-label="Скрий реда от списъка"
+          title="Скрий от списъка (нищо не се изтрива)"
           className={cn(
-            "grid shrink-0 place-items-center rounded-md text-cream-faint transition-colors hover:bg-danger/10 hover:text-danger",
+            "grid shrink-0 cursor-pointer place-items-center rounded-md text-cream-faint transition-colors hover:bg-surface-2 hover:text-cream focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass",
             fullWidth
               ? "size-10 border border-line"
               : "-m-1.5 size-10 lg:m-0 lg:size-auto lg:p-1.5",
           )}
         >
-          <Icons.trash className="size-3.5" />
+          <Icons.eyeOff className="size-3.5" />
         </button>
       ) : null}
     </div>
@@ -1696,6 +2161,7 @@ function ProductPanel({
   onGenerateImages,
   onGenerateSlide,
   onUploadSource,
+  onUploadBrandLogo,
   onChange,
   onSubheadingChange,
   onConfirm,
@@ -1720,6 +2186,8 @@ function ProductPanel({
   /** Upload the operator's own source photo; returns the stored URL after it is
    *  persisted as the row's source. */
   onUploadSource: (file: File) => Promise<string>;
+  /** Upload the brand's real logo (stored once per brand) and redraw Марка. */
+  onUploadBrandLogo: (file: File) => Promise<void>;
   onChange: (v: string) => void;
   onSubheadingChange: (v: string) => void;
   onConfirm: () => void;
@@ -1797,9 +2265,19 @@ function ProductPanel({
             {/* Read-only sheet facts — the exact data the description AI is handed. */}
             {row.specs ? <SpecsCard specs={row.specs} /> : null}
 
-            {/* Possible duplicate — an existing product this row looks like. */}
-            {row.duplicate ? (
-              <DuplicateCallout dup={row.duplicate} alternatives={row.alternatives} offerPrice={row.price} />
+            {/* Duplicate check: an existing product this row looks like (or the
+                reviewer's own mark), with the buttons to settle it. A Код match
+                is covered by the shop callout above. */}
+            {!inShop && (row.duplicate || row.dedupMark) ? (
+              <DuplicateCallout
+                dup={row.duplicate ?? null}
+                alternatives={row.alternatives}
+                offerPrice={row.price}
+                state={dedupState(row)}
+                mark={row.dedupMark}
+                disabled={busy}
+                onMark={(dedupMark) => onPatch({ dedupMark })}
+              />
             ) : null}
 
             {/* What actually gets uploaded, kept separate from the offer facts
@@ -1882,21 +2360,38 @@ function ProductPanel({
                 </Field>
               </div>
 
-              <label className="mt-1 flex cursor-pointer select-none items-start gap-2.5 text-[12.5px] text-cream-muted">
-                <input
-                  type="checkbox"
-                  checked={row.trackStock ?? true}
-                  disabled={busy}
-                  onChange={(e) => onPatch({ trackStock: e.target.checked })}
-                  className="mt-0.5 size-4 shrink-0 accent-brass"
-                />
-                <span>
-                  Брои наличността (спира продажбата при 0)
-                  <span className="text-cream-faint">
-                    {" "}· както при останалите продукти в магазина; без отметка магазинът показва ∞
-                  </span>
-                </span>
-              </label>
+{/* Stock tracking only matters on create: an update in place never
+                  touches the existing product's tracking setting. */}
+              {row.live == null ? (
+                <>
+                  {stockNotice(row) ? (
+                    <p className="flex items-start gap-1.5 rounded-md bg-warning/10 px-2.5 py-2 text-[12px] text-warning">
+                      <Icons.alert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+                      <span>
+                        {stockNotice(row) === "unknown"
+                          ? "Няма количество във файла. Продуктът ще излезе в магазина като изчерпан (0 бр.), докато не въведеш наличност тук или в CloudCart."
+                          : "Количеството е 0. Продуктът ще излезе в магазина като изчерпан и няма да може да се поръча."}
+                      </span>
+                    </p>
+                  ) : null}
+                  <label className="mt-1 flex cursor-pointer select-none items-start gap-2.5 text-[12.5px] text-cream-muted">
+                    <input
+                      type="checkbox"
+                      checked={row.sellWithoutStock === true}
+                      disabled={busy}
+                      onChange={(e) => onPatch({ sellWithoutStock: e.target.checked })}
+                      className="mt-0.5 size-4 shrink-0 accent-brass"
+                    />
+                    <span>
+                      Продавай и без наличност
+                      <span className="text-cream-faint">
+                        {" "}· по подразбиране магазинът следи количеството и спира продажбата при 0 бр.
+                        Отметни само ако продуктът се поръчва при доставчика.
+                      </span>
+                    </span>
+                  </label>
+                </>
+              ) : null}
             </section>
 
             {/* The fields the shop renders, in the order it renders them, plus
@@ -2040,6 +2535,7 @@ function ProductPanel({
               onGenerate={onGenerateImages}
               onGenerateSlide={onGenerateSlide}
               onUploadSource={onUploadSource}
+              onUploadBrandLogo={onUploadBrandLogo}
               onPatch={onPatch}
             />
           </div>
@@ -2062,9 +2558,11 @@ function ProductPanel({
           <p className="flex items-start gap-1.5 text-[12px] text-danger">
             <Icons.alert className="mt-px size-3.5 shrink-0" /> {row.error}
           </p>
-        ) : awaitingDupConfirm && row.duplicate ? (
+        ) : awaitingDupConfirm ? (
           <p className="text-[12px] text-warning">
-            Изглежда, че вече съществува: „{row.duplicate.name}“. Създай нов въпреки това?
+            {row.duplicate
+              ? <>Изглежда, че вече съществува: „{row.duplicate.name}“. Създай нов въпреки това?</>
+              : "Маркиран е като дубликат. Създай нов въпреки това?"}
           </p>
         ) : inShop ? (
           <span className="text-[11.5px] text-cream-faint">
@@ -2435,81 +2933,123 @@ function DuplicateCallout({
   dup,
   alternatives,
   offerPrice,
+  state,
+  mark,
+  disabled,
+  onMark,
 }: {
-  dup: DuplicateMatch;
+  dup: DuplicateMatch | null;
   alternatives?: DuplicateMatch[];
   offerPrice: number | null;
+  /** dedupState(row): the verdict after the reviewer's own mark. */
+  state: "duplicate" | "possible" | "none";
+  mark?: ReviewRow["dedupMark"];
+  disabled?: boolean;
+  /** Set or clear the reviewer's mark (undefined = back to the automatic check). */
+  onMark: (mark: ReviewRow["dedupMark"]) => void;
 }) {
-  const likely = dup.tier === "likely";
+  const strong = state !== "none";
   // % the offer price sits above/below the price we already list. A wide gap is
   // the tell-tale of a false positive (e.g. a €12 wine matched to a €40 bottle).
   const delta =
-    offerPrice != null && dup.price != null && dup.price !== 0
+    dup && offerPrice != null && dup.price != null && dup.price !== 0
       ? Math.round(((offerPrice - dup.price) / dup.price) * 100)
       : null;
-  const pct = Math.round(dup.confidence * 100);
+  const pct = dup ? Math.round(dup.confidence * 100) : null;
+  const title =
+    mark === "duplicate"
+      ? "Маркиран като дубликат"
+      : mark === "not-duplicate"
+        ? "Отбелязан като нов продукт"
+        : state === "duplicate"
+          ? "Вече го има в магазина"
+          : "Възможен дубликат: провери";
 
   return (
     <div
       className={cn(
         "flex items-start gap-3 rounded-xl border px-3.5 py-3",
-        likely ? "border-warning/40 bg-warning/5" : "border-line bg-surface",
+        state === "possible" ? "border-warning/40 bg-warning/5" : "border-line bg-surface",
       )}
     >
       <div
         className={cn(
           "mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full",
-          likely ? "bg-warning/15 text-warning" : "bg-surface-2 text-cream-faint",
+          state === "possible" ? "bg-warning/15 text-warning" : "bg-surface-2 text-cream-muted",
         )}
       >
-        {likely ? <Icons.alert className="size-3.5" /> : <Icons.search className="size-3.5" />}
+        {state === "duplicate" ? (
+          <Icons.copy className="size-3.5" />
+        ) : state === "possible" ? (
+          <Icons.alert className="size-3.5" />
+        ) : (
+          <Icons.check className="size-3.5" />
+        )}
       </div>
 
-      <div className="min-w-0 flex-1 space-y-1">
+      <div className="min-w-0 flex-1 space-y-1.5">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span className={cn("text-[12px] font-semibold", likely ? "text-warning" : "text-cream-muted")}>
-            {likely ? "Възможно вече съществува в магазина" : "Прилича на съществуващ продукт"}
-          </span>
           <span
             className={cn(
-              "mono-num rounded-full px-2 py-px text-[10.5px] font-medium",
-              likely ? "bg-warning/15 text-warning" : "bg-surface-2 text-cream-faint",
+              "text-[12px] font-semibold",
+              state === "possible" ? "text-warning" : strong ? "text-cream" : "text-cream-muted",
             )}
           >
-            {pct}% сходство
+            {title}
           </span>
-        </div>
-
-        {dup.url ? (
-          <a
-            href={dup.url}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex max-w-full items-center gap-1 text-[13px] font-medium text-cream underline-offset-2 hover:text-brass hover:underline"
-          >
-            <span className="truncate">{dup.name}</span>
-            <Icons.external className="size-3 shrink-0 text-cream-faint" />
-          </a>
-        ) : (
-          <p className="truncate text-[13px] font-medium text-cream">{dup.name}</p>
-        )}
-
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px]">
-          <span className="text-cream-muted">
-            в магазина <span className="mono-num font-medium text-cream">{eur(dup.price)}</span>
-          </span>
-          {offerPrice != null ? (
-            <span className="text-cream-muted">
-              в офертата <span className="mono-num font-medium text-cream">{eur(offerPrice)}</span>
+          {pct != null && dup?.by !== "code" ? (
+            <span className="mono-num rounded-full bg-surface-2 px-2 py-px text-[10.5px] font-medium text-cream-faint">
+              {pct}% съвпадение на думите
             </span>
           ) : null}
-          {delta != null ? (
-            <span className="mono-num rounded bg-surface-2 px-1.5 py-0.5 text-[11px] text-cream-muted">
-              {delta > 0 ? "+" : ""}
-              {delta}% разлика
+          {dup?.oldSince ? (
+            <span
+              className="rounded-full bg-surface-2 px-2 py-px text-[10.5px] font-medium text-cream-faint"
+              title={`Последна промяна в магазина: ${dup.oldSince}. Ботовете не обработват този продукт, но той съществува, затова не го създавай наново.`}
+            >
+              {oldProductLabel(dup.oldSince)}
             </span>
           ) : null}
         </div>
+
+        {dup ? (
+          <>
+            {dup.url ? (
+              <a
+                href={dup.url}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex max-w-full items-center gap-1 text-[13px] font-medium text-cream underline-offset-2 hover:text-brass hover:underline"
+              >
+                <span className="truncate">{dup.name}</span>
+                <Icons.external className="size-3 shrink-0 text-cream-faint" />
+              </a>
+            ) : (
+              <p className="truncate text-[13px] font-medium text-cream">{dup.name}</p>
+            )}
+
+            {state === "possible" && dup.reasons?.length ? (
+              <p className="text-[11.5px] text-cream-muted">Разлика: {dup.reasons.join(", ")}</p>
+            ) : null}
+
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px]">
+              <span className="text-cream-muted">
+                в магазина <span className="mono-num font-medium text-cream">{eur(dup.price)}</span>
+              </span>
+              {offerPrice != null ? (
+                <span className="text-cream-muted">
+                  в офертата <span className="mono-num font-medium text-cream">{eur(offerPrice)}</span>
+                </span>
+              ) : null}
+              {delta != null ? (
+                <span className="mono-num rounded bg-surface-2 px-1.5 py-0.5 text-[11px] text-cream-muted">
+                  {delta > 0 ? "+" : ""}
+                  {delta}% разлика
+                </span>
+              ) : null}
+            </div>
+          </>
+        ) : null}
 
         {alternatives && alternatives.length > 0 ? (
           <div className="text-[11px] text-cream-faint">
@@ -2533,6 +3073,26 @@ function DuplicateCallout({
             ))}
           </div>
         ) : null}
+
+        {/* The reviewer settles it. Only a flag on this review row: nothing is
+            deleted and the shop is not touched. */}
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          {state !== "duplicate" ? (
+            <Button variant="secondary" size="sm" disabled={disabled} onClick={() => onMark("duplicate")}>
+              <Icons.copy className="size-3.5" /> Маркирай като дубликат
+            </Button>
+          ) : null}
+          {state !== "none" ? (
+            <Button variant="ghost" size="sm" disabled={disabled} onClick={() => onMark("not-duplicate")}>
+              <Icons.packagePlus className="size-3.5" /> Не е дубликат, нов е
+            </Button>
+          ) : null}
+          {mark ? (
+            <Button variant="ghost" size="sm" disabled={disabled} onClick={() => onMark(undefined)}>
+              <Icons.undo className="size-3.5" /> Махни моята отметка
+            </Button>
+          ) : null}
+        </div>
       </div>
     </div>
   );
@@ -2566,12 +3126,14 @@ function ImagePanel({
   onGenerate,
   onGenerateSlide,
   onUploadSource,
+  onUploadBrandLogo,
   onPatch,
 }: {
   row: ReviewRow;
   onGenerate: (manualSource?: string) => void;
   onGenerateSlide: (slide: SlotKey, manualSource?: string) => Promise<void>;
   onUploadSource: (file: File) => Promise<string>;
+  onUploadBrandLogo: (file: File) => Promise<void>;
   onPatch: (patch: Partial<ReviewRow>) => void;
 }) {
   const status = row.imageStatus ?? "idle";
@@ -2587,6 +3149,7 @@ function ImagePanel({
   const [asIs, setAsIs] = React.useState(false);
   const [uploading, setUploading] = React.useState(false);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
+  const logoInputRef = React.useRef<HTMLInputElement>(null);
   // Which image the operator is writing a problem note about (null = editor
   // closed). Clicking a photo's flag opens its note field below the grid.
   const [flagSlot, setFlagSlot] = React.useState<SlotKey | null>(null);
@@ -2662,6 +3225,24 @@ function ImagePanel({
       setUploading(false);
     }
   };
+
+  // Upload the brand's real logo. Only the Марка tile spins (busySlot); the
+  // studio and scene slides are untouched.
+  const onPickLogo = async (file: File | undefined) => {
+    if (!file || uploading || busySlot || generating) return;
+    setUploading(true);
+    setBusySlot("brand");
+    try {
+      await onUploadBrandLogo(file);
+    } catch {
+      // Surfaced on the row (imageError) by onUploadBrandLogo.
+    } finally {
+      setBusySlot(null);
+      setUploading(false);
+    }
+  };
+  // The Марка slide is only the brand name typed in a font: ask for the real logo.
+  const brandIsTyped = Boolean(slots.brand) && row.brandSlideSource === "typed";
 
   return (
     <section className="md:sticky md:top-0">
@@ -2778,6 +3359,53 @@ function ImagePanel({
             </div>
           );
         })}
+      </div>
+
+      {/* Истинското лого на марката: качва се веднъж и се ползва за всички
+          продукти от тази марка (brand-logos/<марка>.png). Жълто, когато
+          слайдът „Марка" е само името, написано с шрифт. */}
+      <div
+        className={cn(
+          "mt-3 space-y-2 rounded-lg border p-2.5",
+          brandIsTyped
+            ? "border-warning/40 bg-warning/5"
+            : "border-dashed border-line-strong bg-surface-2/20",
+        )}
+      >
+        <input
+          ref={logoInputRef}
+          type="file"
+          accept="image/png,image/svg+xml,image/jpeg,image/webp,.svg"
+          className="hidden"
+          onChange={(e) => {
+            onPickLogo(e.target.files?.[0]);
+            e.target.value = "";
+          }}
+        />
+        {brandIsTyped ? (
+          <p className="flex items-start gap-1.5 text-[11px] leading-snug text-warning">
+            <Icons.alert className="mt-px size-3.5 shrink-0" />
+            Не намерихме истинското лого, качи го веднъж и ще се ползва за всички продукти от тази марка.
+          </p>
+        ) : null}
+        <button
+          type="button"
+          disabled={uploading || busySlot != null || generating}
+          onClick={() => logoInputRef.current?.click()}
+          className="inline-flex min-h-9 w-full items-center justify-center gap-1.5 rounded-md border border-line-strong bg-surface-2/60 px-2 py-1.5 text-[11px] font-medium uppercase tracking-[0.08em] text-cream-muted transition-colors hover:border-brass hover:text-brass focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass disabled:opacity-50 sm:min-h-0"
+        >
+          {uploading && busySlot === "brand" ? (
+            <Icons.loader className="size-3.5 animate-spin" />
+          ) : (
+            <Icons.stamp className="size-3.5" />
+          )}
+          Качи лого на марката
+        </button>
+        <p className="text-[10.5px] leading-snug text-cream-faint">
+          {row.brandSlideSource === "uploaded" && row.brandSlideLabel
+            ? `Ползва се каченото лого на „${row.brandSlideLabel}“ за всички продукти от марката.`
+            : "PNG, SVG, JPG или WebP, най-добре тъмно лого на прозрачен или бял фон."}
+        </p>
       </div>
 
       {/* Качи своя снимка, прегенерира студийната снимка и сцената от нея.
@@ -2910,7 +3538,7 @@ function ImagePanel({
             </p>
           ) : null}
           <p className="text-[10.5px] leading-snug text-cream-faint">
-            Студио и Марка излизат веднага, Сцена (AI) отнема ~1 мин. Без връзка снимката се търси по име (работи локално).
+            Студио и Марка излизат веднага, Сцена (AI) отнема няколко минути. Без връзка снимката се търси по име (работи локално).
           </p>
         </div>
       ) : (
@@ -2924,7 +3552,7 @@ function ImagePanel({
             {generating ? (
               <>
                 <Icons.loader className="mt-px size-3 shrink-0 animate-spin text-brass" />
-                Студио и Марка са готови. Сцената (AI) се генерира, обикновено 1 до 3 минути.
+                Студио и Марка са готови. Сцената (AI) се генерира, обикновено 1 до 5 минути (най-много 8).
               </>
             ) : (
               <>

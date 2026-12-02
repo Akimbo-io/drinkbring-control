@@ -57,3 +57,12 @@ test("a malformed URL is not treated as unusable", () => {
   // is not evidence of a watermark.
   assert.equal(isUnusableSource("not a url"), false);
 });
+
+test("our own CloudCart CDN images are rejected, other CloudCart shops are not", () => {
+  // DrinkBring is store 15618; its photos already carry our badge.
+  assert.equal(isUnusableSource("https://cdncloudcart.com/15618/products/images/123/uiski-chivas.png"), true);
+  assert.equal(isUnusableSource("https://drinkbring.com/product/uiski-chivas"), true);
+  // A competitor shop on the same CDN is a normal candidate.
+  assert.equal(isUnusableSource("https://cdncloudcart.com/41234/products/images/9/chivas-regal-18.png"), false);
+  assert.equal(isUnusableSource("https://cdncloudcart.com/156180/products/images/9/x.png"), false);
+});

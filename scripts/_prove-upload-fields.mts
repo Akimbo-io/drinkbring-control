@@ -26,7 +26,7 @@ const check = (c: boolean, m: string) => {
   if (!c) ok = false;
 };
 
-// Mirror the route: create (shipping yes, tracking no) → variant (weight) → vendor.
+// Mirror the route: create (shipping yes, tracking yes) → variant (weight) → vendor.
 const created = await createProduct(
   {
     name: `ZZ FIELDS PROOF ${Date.now()} (delete me)`,
@@ -34,7 +34,7 @@ const created = await createProduct(
     categoryId: 274, // Италианско червено вино
     active: "no",
     draft: "yes",
-    tracking: "no",
+    tracking: "yes",
     shipping: "yes",
   },
   Date.now(),
@@ -64,7 +64,7 @@ try {
   const v = (pr?.included ?? []).find((x: { type: string }) => x.type === "variants")?.attributes ?? {};
   console.log(`  read: shipping=${a.shipping} vendor=${vendorRel} weight=${v.weight}`);
   check(a.shipping === "yes", "shipping is yes");
-  check(a.tracking === "no", "tracking is no (intended)");
+  check(a.tracking === "yes", "tracking is yes (default since 28 Oct 2026)");
   check(String(vendorRel) === "1115", "vendor is Tagaro (1115)");
   check(Number(v.weight) === 1050, "variant weight is 1050g");
 } finally {

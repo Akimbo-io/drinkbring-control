@@ -22,6 +22,7 @@ import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { hasPlaceholder } from "@/lib/blog";
 import { extractJsonObject } from "@/lib/json-repair";
 import { collectTextFields, inlineHtml, levaMentions, polishDoc, stripTags } from "@/lib/blog-polish";
+import { CLAUDE_NO_KEY, ClaudeAccountError, claudeAccountProblem } from "@/lib/anthropic";
 import {
   BANNED_PHRASES,
   POST_TYPES,
@@ -35,6 +36,9 @@ import {
   type PostType,
   type ShortlistProduct,
 } from "@/lib/blog-standard";
+import { cleanBlogDoc, polishBlogHtml } from "@/lib/blog-text";
+import { RECENT_PRODUCT_SELECT, isRecentProduct, type ProductRecency } from "@/lib/product-window";
+import { getProductWindowMonths } from "@/lib/product-window-settings";
 
 const MODEL = "claude-sonnet-4-6";
 const ANTHROPIC_VERSION = "2023-06-01";
@@ -142,7 +146,7 @@ export async function shortlist(typeGroups: string[]): Promise<ShortlistProduct[
   const patterns = typeGroups.flatMap((g) => TYPE_GROUPS[g] ?? []);
   let q = sb
     .from("products")
-    .select("id, name, category, price, image, url")
+    .select(`id, name, category, price, image, url, ${RECENT_PRODUCT_SELECT}`)
     .not("image", "is", null)
     .gt("price", 0)
     .eq("availability", "InStock");
@@ -151,10 +155,13 @@ export async function shortlist(typeGroups: string[]): Promise<ShortlistProduct[
   }
   const { data, error } = await q.order("price", { ascending: true }).limit(2000);
   if (error) throw new Error(`shortlist query failed: ${error.message}`);
+  const months = await getProductWindowMonths();
 
-  type Row = { id: number; name: string | null; category: string | null; price: number; image: string | null; url: string | null };
-  const pool: ShortlistProduct[] = ((data ?? []) as Row[])
-    .filter((r) => r.name && r.url)
+  type Row = { id: number; name: string | null; category: string | null; price: number; image: string | null; url: string | null } & ProductRecency;
+  const pool: ShortlistProduct[] = ((data ?? []) as unknown as Row[])
+    // Recent-product window (client rule 2026-10-28): only products changed in
+    // the window or in stock are picked for articles (src/lib/product-window.ts).
+    .filter((r) => r.name && r.url && isRecentProduct(r, { months }))
     .map((r) => ({
       id: r.id,
       name: r.name as string,
@@ -189,12 +196,14 @@ function extractJson(text: string): BlogDoc {
   if (typeof parsed.title !== "string" || !Array.isArray(parsed.blocks)) {
     throw new Error("model JSON missing title/blocks");
   }
-  return parsed;
+  // Frina's rules before anything renders or is stored: „ – “ dashes, no
+  // <strong> markup in the plain-text fields the renderer escapes (FAQ, snippet).
+  return cleanBlogDoc(parsed);
 }
 
 async function callClaude(system: string, user: string): Promise<BlogDoc> {
   const key = process.env.ANTHROPIC_API_KEY;
-  if (!key) throw new Error("ANTHROPIC_API_KEY not configured");
+  if (!key) throw new Error(CLAUDE_NO_KEY);
 
   // STREAMING is load-bearing here, not an optimization: a 1,500–2,800-word
   // Bulgarian article generates for 2–4 minutes, and a non-streaming request
@@ -218,6 +227,8 @@ async function callClaude(system: string, user: string): Promise<BlogDoc> {
   });
   if (!res.ok || !res.body) {
     const body = await res.text().catch(() => "");
+    const reason = claudeAccountProblem(res.status, body);
+    if (reason) throw new ClaudeAccountError(res.status, body, reason);
     throw new Error(`anthropic HTTP ${res.status}: ${body.slice(0, 200)}`);
   }
 
@@ -283,7 +294,7 @@ function displayName(name: string): string {
   return stripped.trim() || name;
 }
 
-function productCard(p: ShortlistProduct, bestFor: string, rank: number): string {
+export function productCard(p: ShortlistProduct, bestFor: string, rank: number): string {
   const bgn = (p.priceEur * BGN_PER_EUR).toFixed(2);
   const name = displayName(p.name);
   // Rank badge tucked onto the photo's corner so it reads as "pick #N", not a
@@ -638,7 +649,9 @@ export function renderArticle(
       pubDate: opts.pubDate ?? new Date().toISOString().slice(0, 10),
     }),
   );
-  const html = parts.join("\n");
+  // Final deterministic pass over the whole body (dashes, stray <strong>, the
+  // known spelling slips) — also covers docs stored before this pass existed.
+  const html = polishBlogHtml(parts.join("\n"));
 
   // --- review gate (the standard's checklist) -----------------------------
   const words = wordCount(html);
@@ -706,7 +719,7 @@ export async function generateBlogPost(brief: BlogBrief): Promise<GenerateResult
     try {
       doc = await callClaude(system, user);
     } catch (e) {
-      if (e instanceof TruncatedError) throw e; // retrying won't help
+      if (e instanceof TruncatedError || e instanceof ClaudeAccountError) throw e; // retrying won't help
       // one retry — long Bulgarian JSON occasionally arrives malformed
       console.warn("blog generate: first attempt failed, retrying:", (e as Error).message);
       doc = await callClaude(system, user);
@@ -973,7 +986,7 @@ export async function regenerateBlogPost(
     try {
       doc = await callClaude(system, user);
     } catch (e) {
-      if (e instanceof TruncatedError) throw e;
+      if (e instanceof TruncatedError || e instanceof ClaudeAccountError) throw e;
       console.warn("blog regenerate: first attempt failed, retrying:", (e as Error).message);
       doc = await callClaude(system, user);
     }
@@ -1101,7 +1114,8 @@ meta_description, category, tags, intro_html, snippet_answer, blocks, faq, closi
  * Rewrite an existing DRAFT from free-text instructions — the „Пренапиши с AI"
  * action in the edit modal. Same render/update path as regenerate, but the model
  * revises the CURRENT doc instead of writing a new one, and the cover is KEPT
- * (a wording tweak shouldn't burn a fresh image). Published posts are refused.
+ * (a wording tweak shouldn't burn a fresh image). Published posts are allowed:
+ * the slug stays, and the live shop changes only through the update gate.
  */
 export async function reviseBlogPost(
   postId: number,
@@ -1131,8 +1145,9 @@ export async function reviseBlogPost(
       created_at: string;
       cover_image_url: string | null;
     };
-    // Published posts are allowed since 2026-09: the slug never changes below,
-    // and the route that calls this syncs the new body into the shop.
+// Published posts may be revised too (slug and cover are kept): the new
+    // text stays in the panel until „Обнови на сайта" (/api/blog/[id]/update).
+    // The route that calls this syncs the new body into the shop.
     if (!r.doc || !Array.isArray(r.doc.blocks)) {
       return { ok: false, ...empty, error: "липсва запазена структура на статията — регенерирай я първо" };
     }
@@ -1170,7 +1185,7 @@ export async function reviseBlogPost(
     try {
       doc = await callClaude(system, user);
     } catch (e) {
-      if (e instanceof TruncatedError) throw e;
+      if (e instanceof TruncatedError || e instanceof ClaudeAccountError) throw e;
       console.warn("blog revise: first attempt failed, retrying:", (e as Error).message);
       doc = await callClaude(system, user);
     }

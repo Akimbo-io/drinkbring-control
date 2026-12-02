@@ -29,8 +29,12 @@ import {
   patchVariantPrice,
   patchVariantQuantity,
   patchProductDescription,
+  patchProductTags,
+  getExistingProductTags,
 } from "@/lib/cloudcart";
+import { generateProductTags, mergeTags, dedupeTags } from "@/lib/product-tags";
 import { toMetaDescription } from "@/lib/seo-text";
+import { createQuantityFor, stockTrackingFor, updateQuantityFor } from "@/lib/catalog-stock";
 import { getBrandSiblings } from "@/lib/products";
 import { resolveCategoryId } from "@/lib/category-map";
 import { getAuthUser, unauthorized } from "@/lib/auth";
@@ -94,13 +98,15 @@ type ProductPayload = {
    *  column and is editable in the review drawer. Was previously hardcoded to 0
    *  on create, which is why new products landed in the shop showing no stock. */
   quantity?: number | null;
-  /** Stock tracking for a created product. Default / true = tracked (the admin
-   *  shows the count, out-of-stock at 0, like the rest of the shop). Only an
-   *  explicit false creates an untracked, always-buyable product. */
-  trackStock?: boolean;
+  /** Explicit opt-out of stock tracking: true = the product stays buyable at any
+   *  quantity. Absent / false = tracking ON, out of stock at 0 (client decision
+   *  28 Oct 2026). The old `trackStock` field is deliberately ignored: older
+   *  clients sent `trackStock: false` by default, which must not switch
+   *  tracking off any more. */
+  sellWithoutStock?: boolean;
   description?: string | null;
   /** Storefront subheading (CloudCart short_description) — plain text, shop
-   *  convention „Уиски Аберлор 10 г. 700 мл 40%“. Generated with the
+   *  convention „Уиски Аберлор 10 г. 700 мл 40%". Generated with the
    *  description; editable in the review sheet before create. */
   subheading?: string | null;
   /** SEO meta description (≤160). Omit to let createProduct derive one from the
@@ -125,7 +131,24 @@ type ProductPayload = {
   /** CloudCart vendor (= brand) the panel resolved alongside the picks, so the
    *  create path doesn't repeat the lookup just to assign it. */
   vendorId?: string | null;
+  /** Search tags edited by the operator. Absent → generated from name, brand,
+   *  category and specs (src/lib/product-tags.ts). */
+  tags?: string[] | null;
 };
+
+/** The tags this product should get: the operator's list when sent, else the
+ *  deterministic generator. Never throws. */
+function tagsFor(p: ProductPayload): string[] {
+  if (Array.isArray(p.tags) && p.tags.length > 0) {
+    return dedupeTags(p.tags.filter((t): t is string => typeof t === "string"));
+  }
+  return generateProductTags({
+    name: p.name ?? "",
+    category: p.categoryName ?? p.category ?? null,
+    brand: p.brand ?? null,
+    specs: p.specs ?? null,
+  });
+}
 
 export async function POST(req: Request) {
   if (!(await getAuthUser())) return unauthorized();
@@ -224,22 +247,20 @@ export async function POST(req: Request) {
       }
     }
 
-    // Stock — the sheet's „Количество", only when it differs from the live
-    // variant. Until 2026-09-26 the update path skipped stock entirely, so a row
-    // whose only change was the count came back „обновен" while the shop kept
-    // the old number (Frina's Au Vodka, 2026-09-25: dashboard said updated,
-    // shop still 0).
+    // Stock — the sheet's „Количество", only when it is a real number that
+    // differs from the live variant. A blank cell writes nothing, so it can
+    // never zero out a product. Until this was added the update path skipped
+    // stock entirely: a row whose only change was the count came back „обновен"
+    // while the shop kept the old number.
     let stockUpdated = false;
-    if (p.quantity != null && Number.isFinite(Number(p.quantity))) {
-      const qty = Math.max(0, Math.round(Number(p.quantity)));
-      if (qty !== matches[0].quantity) {
-        const res = await patchVariantQuantity(variantId, qty).catch((e: Error) => ({
-          status: 0,
-          body: e.message,
-        }));
-        if (res.status >= 200 && res.status < 300) stockUpdated = true;
-        else warns.push(`наличността не се обнови (${ccErrorMessage(res.body, res.status)})`);
-      }
+    const newQuantity = updateQuantityFor(p.quantity, matches[0].quantity);
+    if (newQuantity != null) {
+      const res = await patchVariantQuantity(variantId, newQuantity).catch((e: Error) => ({
+        status: 0,
+        body: e.message,
+      }));
+      if (res.status >= 200 && res.status < 300) stockUpdated = true;
+      else warns.push(`наличността не се обнови (${ccErrorMessage(res.body, res.status)})`);
     }
 
     // Text — only when the reviewer actually has a description to write (a row
@@ -256,6 +277,27 @@ export async function POST(req: Request) {
       else warns.push(`текстът не се обнови (${ccErrorMessage(res.body, res.status)})`);
     }
 
+    // Search tags, MERGED into whatever the product already has (manual tags
+    // are never dropped). If the current tags can't be read we skip rather than
+    // risk overwriting ones we couldn't see.
+    let tagsAdded: string[] = [];
+    if (productId != null) {
+      const existing = await getExistingProductTags(productId).catch(() => null);
+      if (!existing) {
+        warns.push("таговете не се обновиха (не можах да прочета текущите)");
+      } else {
+        const { tags, added } = mergeTags(existing.tags, tagsFor(p));
+        if (added.length > 0) {
+          const res = await patchProductTags(productId, tags).catch((e: Error) => ({
+            status: 0,
+            body: e.message,
+          }));
+          if (res.status >= 200 && res.status < 300) tagsAdded = added;
+          else warns.push(`без тагове (${ccErrorMessage(res.body, res.status)})`);
+        }
+      }
+    }
+
     const warn = warns.length ? warns.join(" · ") : undefined;
     await logActivity({
       action: "catalog.update",
@@ -263,9 +305,9 @@ export async function POST(req: Request) {
       entityId: productId ?? undefined,
       entityLabel: p.name,
       status: "updated",
-      metadata: { warn: warn ?? null, code, textUpdated, stockUpdated },
+      metadata: { warn: warn ?? null, code, textUpdated, stockUpdated, tagsAdded },
     });
-    return json({ productId, updated: true, warn });
+    return json({ productId, updated: true, warn, tagsAdded, stockUpdated });
   }
 
   if (action === "create") {
@@ -286,14 +328,10 @@ export async function POST(req: Request) {
           // Publish straight to the storefront (not a hidden draft) — reviewed
           // rows are ready to sell once created.
           draft: "no",
-          // Stock tracking ON by default, like the rest of the shop: the admin
-          // shows the real count and the product goes out-of-stock at 0. The
-          // July default was "no" on the belief that untracked was the shop's
-          // norm; counted 2026-09-26, 2,937 of 2,947 products track stock and
-          // the 10 that didn't were all ours (the admin listed them as ∞ —
-          // Frina's complaint 2026-09-25). The reviewer can still untick a
-          // product that is sold without counting.
-          tracking: p.trackStock === false ? "no" : "yes",
+          // Stock tracking ON by default („Проследяване на количеството"): the
+          // shop sells only what is in stock and blocks the sale at 0. The
+          // reviewer can opt a single product out (sell without stock).
+          tracking: stockTrackingFor(p),
           // Every product in the shop is shippable; without this CloudCart
           // defaults a new product to shipping:"no" (not-shippable bottle).
           shipping: "yes",
@@ -330,12 +368,10 @@ export async function POST(req: Request) {
           productId: result.productId,
           price: p.price != null ? Math.round(Number(p.price) * 100) : undefined,
           sku: p.sku ?? null,
-          // Real showroom stock from the review drawer (was hardcoded 0). Clamp to
-          // a non-negative integer; a missing/blank value keeps the old 0.
-          quantity:
-            p.quantity != null && Number.isFinite(Number(p.quantity))
-              ? Math.max(0, Math.round(Number(p.quantity)))
-              : 0,
+          // Real showroom stock from the sheet / review drawer, clamped to a
+          // non-negative integer. Unknown = 0, i.e. out of stock while tracking
+          // is on (the review drawer warns about this before create).
+          quantity: createQuantityFor(p),
           // Weight-tiered shipping needs a per-variant weight; estimate from the
           // bottle volume in the name/spec line (the shop sets one on every
           // variant, so a null here would leave the courier price uncomputable).
@@ -395,6 +431,20 @@ export async function POST(req: Request) {
         warns.push("марката няма доставчик в магазина — задай я ръчно");
       }
 
+      // Search tags for the site search (Frina, 11 Sep). A brand-new product has
+      // no manual tags yet, so the generated list is the whole list. Fail-soft
+      // like the rest: a tag hiccup is a warn, never a failed create.
+      const tags = tagsFor(p);
+      let tagsSet = false;
+      if (tags.length > 0) {
+        const res = await patchProductTags(result.productId, tags).catch((e: Error) => ({
+          status: 0,
+          body: e.message,
+        }));
+        if (res.status >= 200 && res.status < 300) tagsSet = true;
+        else warns.push(`без тагове (${ccErrorMessage(res.body, res.status)})`);
+      }
+
       const warn = warns.length ? warns.join(" · ") : undefined;
 
       await logActivity({
@@ -403,9 +453,9 @@ export async function POST(req: Request) {
         entityId: result.productId,
         entityLabel: p.name,
         status: "created",
-        metadata: { warn: warn ?? null, images: images.length, linked, vendorSet },
+        metadata: { warn: warn ?? null, images: images.length, linked, vendorSet, tags, tagsSet },
       });
-      return json({ productId: result.productId, warn, linked });
+      return json({ productId: result.productId, warn, linked, tags: tagsSet ? tags : [] });
     } catch (e) {
       return json({ error: (e as Error).message }, 502);
     }

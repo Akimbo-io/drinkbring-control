@@ -310,13 +310,58 @@ export async function getNextFreeSku(): Promise<number | null> {
   }
 }
 
+/** One live product as the duplicate check needs it. */
+export type LiveProductName = {
+  id: number;
+  name: string;
+  /** Lowest variant price in EUR, null if unset. */
+  price: number | null;
+  /** Storefront link built from the url handle. */
+  url: string | null;
+  /** CloudCart last-change dates, for the recent-product window label. */
+  date_modified?: string | null;
+  date_added?: string | null;
+};
+
+/**
+ * Every live product's id + name (+ price, link), for the catalog duplicate
+ * check. ~3000 products in 100-row pages through the rate-limited fetcher, no
+ * sideloads. Read-only; touches nothing. Soft-deleted products are skipped.
+ */
+export async function listProductNames(): Promise<LiveProductName[]> {
+  const e = env();
+  const shop = e.base.replace(/\/api\/v2$/, "");
+  const out: LiveProductName[] = [];
+  for (let page = 1; page <= 80; page++) {
+    const data = await fetchJSON<CcListResponse<CcProductAttrs>>(
+      `${e.base}/products?page%5Bsize%5D=100&page%5Bnumber%5D=${page}`,
+      e.key,
+    );
+    for (const p of data.data) {
+      const a = p.attributes;
+      if (!a?.name || a.deleted_at) continue;
+      out.push({
+        id: Number(p.id),
+        name: a.name,
+        price: a.price_from != null ? a.price_from / 100 : null,
+        url: a.url_handle ? `${shop}/product/${a.url_handle}` : null,
+        date_modified: a.date_modified ?? null,
+        date_added: a.date_added ?? null,
+      });
+    }
+    const last = data.meta?.page?.["last-page"] ?? 1;
+    if (page >= last || data.data.length === 0) break;
+  }
+  return out;
+}
+
 /** One live variant, keyed by its SKU (= Frina's Microinvest КОД). */
 export type LiveVariant = {
   sku: string;
   /** Selling price in euro cents (3170 = 31.70 EUR), null if unset. */
   priceCents: number | null;
   /** Current stock count. <= 0 means the storefront shows it out of stock
-   *  (all products track stock — `tracking:"no"` is 0% of the catalog). */
+   *  for products that track stock (the default for dashboard-created ones). */
   quantity: number | null;
   /** Parent CloudCart product id (from the variant's `item_id`). */
   productId: number | null;
@@ -362,6 +407,89 @@ export async function getVariantIndexBySku(): Promise<{
     if (page >= last || data.data.length === 0) break;
   }
   return { bySku, dupeSkus };
+}
+
+/** A live product's name and CloudCart dates, for the „За редакция“ window rule. */
+export type LiveProductMeta = {
+  name: string;
+  dateAdded: string | null;
+  dateModified: string | null;
+};
+
+/** Everything the „За редакция“ list needs from the live shop in one pass. */
+export type LiveCatalogSnapshot = {
+  /** Variants by SKU (first seen wins; reused codes go to `dupeSkus`). */
+  bySku: Map<string, LiveVariant>;
+  dupeSkus: Set<string>;
+  /** The first variant of each product (also SKU-less ones), for rows matched
+   *  to a shop product by name rather than by Код. */
+  byProductId: Map<number, LiveVariant>;
+  /** How many variants each product has (a multi-variant product can't be
+   *  compared by name safely). */
+  variantCount: Map<number, number>;
+  /** Non-deleted products: name + dates. */
+  products: Map<number, LiveProductMeta>;
+};
+
+/**
+ * One read-only pass over every live variant (~31 pages) and every product
+ * (~31 pages) through the rate-limited fetcher. About a minute at 100 req/min.
+ * GET only; touches nothing.
+ */
+export async function getLiveCatalogSnapshot(): Promise<LiveCatalogSnapshot> {
+  const e = env();
+  const bySku = new Map<string, LiveVariant>();
+  const dupeSkus = new Set<string>();
+  const byProductId = new Map<number, LiveVariant>();
+  const variantCount = new Map<number, number>();
+  for (let page = 1; page <= 80; page++) {
+    const data = await fetchJSON<CcListResponse<CcVariantAttrs>>(
+      `${e.base}/variants?page%5Bsize%5D=100&page%5Bnumber%5D=${page}`,
+      e.key,
+    );
+    for (const v of data.data) {
+      const sku = (v.attributes?.sku ?? "").toString().trim();
+      const productId = v.attributes?.item_id != null ? Number(v.attributes.item_id) : null;
+      const lv: LiveVariant = {
+        sku,
+        priceCents: v.attributes?.price ?? null,
+        quantity: v.attributes?.quantity ?? null,
+        productId,
+      };
+      if (productId != null) {
+        variantCount.set(productId, (variantCount.get(productId) ?? 0) + 1);
+        if (!byProductId.has(productId)) byProductId.set(productId, lv);
+      }
+      if (!sku) continue;
+      if (bySku.has(sku)) {
+        dupeSkus.add(sku);
+        continue;
+      }
+      bySku.set(sku, lv);
+    }
+    const last = data.meta?.page?.["last-page"] ?? 1;
+    if (page >= last || data.data.length === 0) break;
+  }
+
+  const products = new Map<number, LiveProductMeta>();
+  for (let page = 1; page <= 80; page++) {
+    const data = await fetchJSON<CcListResponse<CcProductAttrs>>(
+      `${e.base}/products?page%5Bsize%5D=100&page%5Bnumber%5D=${page}`,
+      e.key,
+    );
+    for (const p of data.data) {
+      const a = p.attributes;
+      if (!a || a.deleted_at) continue;
+      products.set(Number(p.id), {
+        name: a.name ?? "",
+        dateAdded: a.date_added || null,
+        dateModified: a.date_modified || null,
+      });
+    }
+    const last = data.meta?.page?.["last-page"] ?? 1;
+    if (page >= last || data.data.length === 0) break;
+  }
+  return { bySku, dupeSkus, byProductId, variantCount, products };
 }
 
 /** One variant found by its exact SKU, with the parent product id. */
@@ -412,14 +540,14 @@ export async function patchVariantPrice(
   }
   return patchVariant(variantId, { price: priceCents });
 }
-
 /**
- * PATCH one variant's stock count. Used by the update-in-place path so a sheet
- * row whose only change is the „Количество" column actually reaches the shop
- * (until 2026-09-26 the update path wrote price + text and silently kept the
- * old stock). Whether the storefront SHOWS the number is the product's
- * `tracking` flag, not this — with tracking "no" the admin lists ∞ regardless.
- * Verified 2026-09-26: `PATCH /variants/{id}` with `quantity` → 200.
+ * PATCH one variant's stock count. Only called from the update-in-place path
+ * (a reviewed sheet row whose Код is already in the shop), one variant per
+ * call, never bulk. Without it a row whose only change was „Количество" came
+ * back „обновен" while the shop kept the old number (Iva, Sep-Oct 2026:
+ * Au Vodka stayed at 0). Whether the storefront SHOWS the count is the
+ * product's `tracking` flag, not this.
+* `PATCH /variants/{id}` with `quantity` answered 200 when probed 2026-09-26.
  */
 export async function patchVariantQuantity(
   variantId: string | number,
@@ -533,6 +661,137 @@ export async function patchProductDescription(
     return { status: res.status, body };
   }
   throw new Error("CloudCart PATCH: exhausted 429 retries");
+}
+
+// --- Product tags (storefront search tags, /tags/<slug>) ----------------------
+//
+// UNVERIFIED API SHAPE. The public v2 docs (developers.cloudcart.com/2.0/products)
+// list no tag field on products, yet the storefront renders product tags
+// (`<div class="_tags">` → links to /tags/<slug>) and third-party CloudCart
+// connectors send product tags as a `tags` string array. So:
+//   - write: PATCH attributes.tags = string[] (the FULL merged list, so whether
+//     CloudCart replaces or appends, no manual tag is lost)
+//   - read: attributes.tags when the API returns it (array or comma string);
+//     otherwise the public storefront page is the fallback source of truth.
+// The backfill verifies the first write by reading it back and aborts if the
+// tags did not stick. Change TAGS_ATTRIBUTE here if the live probe says otherwise.
+const TAGS_ATTRIBUTE = "tags";
+
+/** Tags from a product resource, or null when the API doesn't expose them (so
+ *  "no tags" and "can't tell" are never confused). */
+export function readTagsFromResource(p: { attributes?: unknown } | null | undefined): string[] | null {
+  const raw = (p?.attributes as Record<string, unknown> | undefined)?.[TAGS_ATTRIBUTE];
+  if (raw == null) return null;
+  const list = Array.isArray(raw)
+    ? raw.map((t) =>
+        typeof t === "string"
+          ? t
+          : String((t as { name?: string; tag?: string })?.name ?? (t as { tag?: string })?.tag ?? ""),
+      )
+    : typeof raw === "string"
+      ? raw.split(",")
+      : [];
+  return list.map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean);
+}
+
+/** Decode the few HTML entities CloudCart puts in tag link text. */
+function decodeEntities(s: string): string {
+  return s
+    .replace(/&#0?39;|&apos;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&nbsp;/g, " ");
+}
+
+/**
+ * Tags as the PUBLIC storefront shows them on the product page. Read-only, no
+ * API key, so it also works while the API is blocked. Returns null when the
+ * page can't be read (hidden/draft product, network error) — callers must treat
+ * that as "unknown", never as "no tags".
+ */
+export async function fetchStorefrontTags(urlHandle: string): Promise<string[] | null> {
+  if (!urlHandle) return null;
+  try {
+    const res = await fetch(`https://drinkbring.com/product/${encodeURIComponent(urlHandle)}`, {
+      headers: { "User-Agent": "Mozilla/5.0 (drinkbring-dashboard tag backfill)" },
+      redirect: "follow",
+    });
+    if (!res.ok) return null;
+    const html = await res.text();
+    // A product page always has the product-name markup; without it we got a
+    // redirect to a listing or an error page, not "a product with no tags".
+    if (!/class="_product-details-info"/.test(html)) return null;
+    const at = html.indexOf('class="_tags"');
+    if (at < 0) return [];
+    const block = html.slice(at, at + 4000);
+    const tags: string[] = [];
+    for (const m of block.matchAll(/href="https?:\/\/[^"]*\/tags\/[^"]+"[^>]*>([\s\S]*?)<\/a>/g)) {
+      const text = decodeEntities(m[1].replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim();
+      if (text) tags.push(text);
+    }
+    return tags;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A product's current tags from the best available source: the API attribute
+ * if exposed, else the storefront page. null = unknown (the caller must then
+ * NOT write, or it could overwrite manual tags it couldn't see).
+ */
+export async function getExistingProductTags(
+  productId: number | string,
+  urlHandle?: string | null,
+): Promise<{ tags: string[]; source: "api" | "storefront" } | null> {
+  let handle = urlHandle ?? null;
+  try {
+    const { data } = await getProduct(productId);
+    const fromApi = readTagsFromResource(data);
+    if (fromApi) return { tags: fromApi, source: "api" };
+    handle = handle ?? data.attributes?.url_handle ?? null;
+  } catch {
+    // fall through to the storefront
+  }
+  if (!handle) return null;
+  const fromShop = await fetchStorefrontTags(handle);
+  return fromShop ? { tags: fromShop, source: "storefront" } : null;
+}
+
+/**
+ * PATCH a product's tags. Always send the COMPLETE list (existing + new): we
+ * don't know yet whether CloudCart replaces or appends, and a full list is
+ * correct either way. Same 429 retry posture as the other PATCHes.
+ */
+export async function patchProductTags(
+  productId: number | string,
+  tags: string[],
+): Promise<{ status: number; body: unknown }> {
+  const clean = [...new Set(tags.map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean))];
+  if (clean.length === 0) return { status: 204, body: null };
+  const e = env();
+  const payload = {
+    data: { type: "products", id: String(productId), attributes: { [TAGS_ATTRIBUTE]: clean } },
+  };
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    await awaitSlot();
+    const res = await fetch(`${e.base}/products/${productId}`, {
+      method: "PATCH",
+      headers: authHeaders(e.key),
+      body: JSON.stringify(payload),
+    });
+    parseHeaders(res.headers);
+    if (res.status === 429 && attempt < 3) {
+      const wait = Number(res.headers.get("retry-after") ?? "30");
+      await sleep((wait + 1) * 1000);
+      continue;
+    }
+    const body = await res.json().catch(() => ({}));
+    return { status: res.status, body };
+  }
+  throw new Error("CloudCart tags PATCH: exhausted 429 retries");
 }
 
 /**
@@ -700,14 +959,44 @@ export type CcProductCreateInput = {
   /** "yes" = hidden draft, "no" = live on the storefront. The catalog flow
    *  publishes live ("no"); left unset, CloudCart defaults to a draft. */
   draft?: "yes" | "no";
-  /** Stock tracking. "no" = always available (buyable regardless of quantity);
-   *  "yes" = enforce variant stock. Left unset, CloudCart defaults to "no". */
+  /** Stock tracking („Проследяване на количеството"). "yes" = enforce variant
+   *  stock (out of stock at 0); "no" = always available regardless of quantity.
+   *  Left unset we send "yes" (DEFAULT_PRODUCT_TRACKING): CloudCart's own
+   *  default is "no", which made every dashboard product infinitely buyable. */
   tracking?: "yes" | "no";
   /** Whether the product is shippable. Every product in the shop is "yes"; left
    *  unset, CloudCart defaults to "no", which leaves a physical bottle marked as
    *  not-shippable. The upload flow always sends "yes". */
   shipping?: "yes" | "no";
 };
+
+/** Stock tracking for every product the dashboard creates unless the caller
+ *  explicitly opts out (client decision, 28 Oct 2026). */
+export const DEFAULT_PRODUCT_TRACKING = "yes" as const;
+
+/**
+ * The product attributes createProduct sends (minus `url_handle`). Pure, no
+ * network: exported so the defaults can be unit-tested.
+ */
+export function buildProductCreateAttrs(input: CcProductCreateInput): Record<string, unknown> {
+  const attrs: Record<string, unknown> = {
+    name: input.name,
+    active: input.active ?? "yes",
+    draft: input.draft ?? "yes",
+    tracking: input.tracking ?? DEFAULT_PRODUCT_TRACKING,
+  };
+  if (input.description) attrs.description = input.description;
+  if (input.shortDescription) {
+    attrs.short_description = toShortDescriptionHtml(input.shortDescription);
+  }
+  if (input.shipping) attrs.shipping = input.shipping;
+  // Always ship a short, valid SEO meta (≤160). Derived from the body copy when
+  // not given explicitly, so CloudCart never auto-generates an over-long one.
+  const metaSource = input.seoDescription ?? input.description ?? input.name;
+  const meta = toMetaDescription(metaSource);
+  if (meta) attrs.seo_description = meta;
+  return attrs;
+}
 
 /**
  * Create a new product in CloudCart.
@@ -728,22 +1017,7 @@ export async function createProduct(
   urlSeed: number,
 ): Promise<{ status: number; body: unknown; productId: number | null }> {
   const e = env();
-  const attrs: Record<string, unknown> = {
-    name: input.name,
-    active: input.active ?? "yes",
-    draft: input.draft ?? "yes",
-  };
-  if (input.description) attrs.description = input.description;
-  if (input.shortDescription) {
-    attrs.short_description = toShortDescriptionHtml(input.shortDescription);
-  }
-  if (input.tracking) attrs.tracking = input.tracking;
-  if (input.shipping) attrs.shipping = input.shipping;
-  // Always ship a short, valid SEO meta (≤160). Derived from the body copy when
-  // not given explicitly, so CloudCart never auto-generates an over-long one.
-  const metaSource = input.seoDescription ?? input.description ?? input.name;
-  const meta = toMetaDescription(metaSource);
-  if (meta) attrs.seo_description = meta;
+  const attrs = buildProductCreateAttrs(input);
 
   // One POST for a given handle, with 429 back-off retries.
   const postWithHandle = async (url_handle: string) => {
@@ -799,7 +1073,8 @@ export type CcVariantCreateInput = {
   /** Price in euro cents (1750 = 17.50 EUR). */
   price?: number;
   sku?: string | null;
-  /** Showroom/stock quantity. Drafts default to 0 — Valentin sets real stock. */
+  /** Showroom/stock quantity. Pass the real sheet value; unset = 0, which with
+   *  stock tracking on (the default) shows the product as out of stock. */
   quantity?: number;
   /** Shipping weight in GRAMS. The shop sets one on every variant (a 700ml
    *  bottle is ~1000g) and shipping cost is weight-based, so a null weight leaves
@@ -988,17 +1263,14 @@ export async function createBlogPost(
   throw new Error("CloudCart posts POST: exhausted 429 retries");
 }
 
-/** The fields an edit may change on a LIVE article. `url_handle` is deliberately
- *  absent: the address of a published article never changes from here. */
-export type CcBlogPostUpdate = Partial<
-  Pick<CcBlogPostAttrs, "name" | "seo_title" | "seo_description" | "content" | "active">
->;
+/** Fields of an existing article we may change after it went live. Never the
+ *  url_handle (the live URL and its SEO must stay stable), never `active`. */
+export type CcBlogPostUpdate = Partial<Pick<CcBlogPostAttrs, "name" | "seo_title" | "seo_description" | "content">>;
 
 /**
- * Update a live blog article in place (Marketing → Blog → Articles → edit).
- * `PATCH /posts/{id}` per developers.cloudcart.com/2.0/blog-posts-update. Used
- * by the sync that follows any edit of a published post in the dashboard, so
- * a typo fix reaches the shop without touching CloudCart admin.
+ * Update one already-published blog article in place — the „Обнови на сайта“
+ * path from /api/blog/[id]/update. JSON:API PATCH on /posts/{id} with only the
+ * changed attributes (same endpoint the publish step uses for the thumbnail).
  */
 export async function updateBlogPost(
   postId: number,
@@ -1019,7 +1291,7 @@ export async function updateBlogPost(
       await sleep((wait + 1) * 1000);
       continue;
     }
-    const body: unknown = await res.json().catch(() => ({}));
+const body = (await res.json().catch(() => ({}))) as unknown;
     return { status: res.status, body };
   }
   throw new Error("CloudCart posts PATCH: exhausted 429 retries");

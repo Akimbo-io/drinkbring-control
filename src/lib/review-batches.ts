@@ -12,6 +12,7 @@
  */
 import { getSupabaseSystemClient } from "@/lib/supabase/system";
 import type { ReviewState } from "@/lib/sheet-review-store";
+import { isGoodsSheet } from "@/lib/za-redakcia";
 
 /** One card in Frina's queue — counts only, never the (large) state blob. */
 export type ReviewBatchSummary = {
@@ -217,4 +218,42 @@ export async function getReviewQueueRemaining(): Promise<number> {
     (sum, r) => sum + (r.remaining_count || 0),
     0,
   );
+}
+
+/** created_at of the newest saved batch, or null. Cheap: no state blob. */
+export async function getNewestBatchCreatedAt(): Promise<string | null> {
+  const sb = await client();
+  if (!sb) return null;
+  const { data, error } = await sb
+    .from("catalog_review_batches")
+    .select("created_at")
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error || !data) return null;
+  return (data as { created_at: string }).created_at;
+}
+
+/**
+ * The newest batch that is a goods sheet (has products already in the shop),
+ * for „За редакция“. Walks the newest batches one state blob at a time and
+ * stops at the first hit, so normally only one blob is read. Read-only.
+ */
+export async function getLatestGoodsSheetBatch(lookback = 15): Promise<ReviewBatch | null> {
+  const sb = await client();
+  if (!sb) return null;
+  const { data, error } = await sb
+    .from("catalog_review_batches")
+    .select("id")
+    .order("created_at", { ascending: false })
+    .limit(lookback);
+  if (error || !data) {
+    if (error && !isMissing(error)) console.error("getLatestGoodsSheetBatch failed:", error.message);
+    return null;
+  }
+  for (const { id } of data as { id: string }[]) {
+    const batch = await getReviewBatch(id);
+    if (batch && isGoodsSheet(batch.state)) return batch;
+  }
+  return null;
 }

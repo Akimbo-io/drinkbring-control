@@ -18,7 +18,10 @@ import fs from "node:fs";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { findLogoImage } from "@/lib/image-search";
 import { generateImageFromRef } from "@/lib/social-image";
+import { catalogAiProvider } from "@/lib/catalog-ai-provider";
+import { askVisionYesNo, visionCheckConfigured } from "@/lib/vision-check";
 import { sanitizePngForCanvas } from "@/lib/png-sanitize";
+import { BRAND_LOGO_DIR, pickUploadedLogoFile } from "@/lib/brand-logo-key";
 
 const BRANDFETCH_CDN = "https://cdn.brandfetch.io";
 const MEDIA_BUCKET = "media";
@@ -234,6 +237,10 @@ type LogoAnalysis = {
   sh: number;
   /** False when this logo cannot sit on a white plate (see analyzeLogo). */
   onWhite: boolean;
+  /** The border is transparent (the ink IS the content). */
+  transparent: boolean;
+  /** Nothing but one flat colour: there is no mark to show at all. */
+  empty: boolean;
 };
 
 /**
@@ -297,7 +304,7 @@ function analyzeLogo(logo: import("@napi-rs/canvas").Image): LogoAnalysis {
   }
   if (maxX < 0) {
     // Whole image is one flat colour — there is no mark in here to show.
-    return { sx: 0, sy: 0, sw: w, sh: h, onWhite: false };
+    return { sx: 0, sy: 0, sw: w, sh: h, onWhite: false, transparent: transparentBorder, empty: true };
   }
   const pad = Math.round(Math.min(w, h) * 0.015);
   const sx = Math.max(0, minX - pad);
@@ -319,7 +326,12 @@ function analyzeLogo(logo: import("@napi-rs/canvas").Image): LogoAnalysis {
         inkLumSum += lumRGB(data[i], data[i + 1], data[i + 2]);
       }
     }
-    return { sx, sy, sw, sh, onWhite: opaque > 0 && inkLumSum / opaque <= 140 };
+    return {
+      sx, sy, sw, sh,
+      onWhite: opaque > 0 && inkLumSum / opaque <= 140,
+      transparent: true,
+      empty: false,
+    };
   }
 
   // Opaque file. Distinguish two cases that used to be lumped together and
@@ -348,7 +360,12 @@ function analyzeLogo(logo: import("@napi-rs/canvas").Image): LogoAnalysis {
       if (data[i + 3] >= 250 && lumRGB(data[i], data[i + 1], data[i + 2]) >= 240) whitePx++;
     }
   }
-  return { sx, sy, sw, sh, onWhite: cropPx > 0 && whitePx / cropPx >= 0.55 };
+  return {
+    sx, sy, sw, sh,
+    onWhite: cropPx > 0 && whitePx / cropPx >= 0.55,
+    transparent: false,
+    empty: false,
+  };
 }
 
 /**
@@ -449,7 +466,27 @@ export function stripCheckerboard(logo: import("@napi-rs/canvas").Image): Buffer
   return c.toBuffer("image/png");
 }
 
-export async function composeBrandSlide(logoBuf: Buffer): Promise<Buffer> {
+/** Why composeBrandSlide refused a logo, so the upload route can explain it. */
+export class LogoRefusedError extends Error {
+  constructor(public reason: "empty" | "light-on-transparent" | "coloured-background") {
+    super(`logo does not read on a white plate (${reason})`);
+  }
+}
+
+/**
+ * Compose the Марка slide from a logo file.
+ *
+ * `trusted` = the operator uploaded this exact file as the brand's logo. A
+ * scraped logo on a coloured/dark card is refused (it is usually a photo of a
+ * label, see analyzeLogo), but an operator who uploads a logo that genuinely
+ * sits in a coloured box knows what the brand looks like, so it is drawn as-is.
+ * A light wordmark on a transparent background is still refused even when
+ * trusted: on the white plate it would be invisible.
+ */
+export async function composeBrandSlide(
+  logoBuf: Buffer,
+  opts: { trusted?: boolean } = {},
+): Promise<Buffer> {
   const SIZE = 1024;
   const canvas = createCanvas(SIZE, SIZE);
   const ctx = canvas.getContext("2d");
@@ -459,8 +496,12 @@ export async function composeBrandSlide(logoBuf: Buffer): Promise<Buffer> {
 
   // Trim the border, and refuse anything that can't sit on white. Throwing is
   // the signal: generateBrandSlide catches it and falls through to the AI path.
-  const { sx, sy, sw, sh, onWhite } = analyzeLogo(logo);
-  if (!onWhite) throw new Error("logo does not read on a white plate");
+  const { sx, sy, sw, sh, onWhite, transparent, empty } = analyzeLogo(logo);
+  if (empty) throw new LogoRefusedError("empty");
+  if (!onWhite) {
+    if (transparent) throw new LogoRefusedError("light-on-transparent");
+    if (!opts.trusted) throw new LogoRefusedError("coloured-background");
+  }
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, SIZE, SIZE);
 
@@ -557,70 +598,50 @@ function sniffMime(buf: Buffer): string {
 /**
  * Vision gate for a found "logo": image search (now that SerpAPI is keyed,
  * especially) returns junk for obscure brands — a movie poster came back for
- * "Domaine Guillaman". Ask gpt-4o-mini whether it's actually a logo/wordmark and
- * not a poster, photo, chart, or a clearly different company. Rejecting sends the
+ * "Domaine Guillaman". Ask a cheap vision model (gpt-4o-mini, falling back to
+ * Claude, see vision-check.ts) whether it's actually a logo/wordmark and not a
+ * poster, photo, chart, or a clearly different company. Rejecting sends the
  * slide to the typographic brand card instead.
  *
- * FAILS CLOSED with no gate (no OPENAI_API_KEY): an un-vetted scraped image is
- * exactly how an Xbox logo got cached as „Belvedere" — the search returns a wrong
- * image and, with the gate disabled, nothing catches it before it's written to
- * the per-brand cache and shown on every product of that brand. A keyless env
- * (e.g. a preview deploy where OPENAI_API_KEY is Production-scoped) therefore
- * gets the typographic card, which is always correct. Only a non-raster SVG still
- * passes ungated — it's usually a genuine vector logo and vision can't read it
- * anyway. A configured gate that ERRORS also falls closed. ~$0.001 / ~1-2s.
+ * FAILS CLOSED with no gate (neither OPENAI_API_KEY nor ANTHROPIC_API_KEY): an
+ * un-vetted scraped image is exactly how an Xbox logo got cached as „Belvedere" —
+ * the search returns a wrong image and, with the gate disabled, nothing catches
+ * it before it's written to the per-brand cache and shown on every product of
+ * that brand. A keyless env (e.g. a preview deploy where the keys are
+ * Production-scoped) therefore gets the typographic card, which is always
+ * correct. Only a non-raster SVG still passes ungated — it's usually a genuine
+ * vector logo and vision can't read it anyway. A configured gate where every
+ * provider ERRORS also falls closed. ~$0.001 / ~1-2s.
  */
 async function isUsableLogo(buf: Buffer, brand: string): Promise<boolean> {
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) return false;
+  if (!visionCheckConfigured()) return false;
   const mime = sniffMime(buf);
   if (mime !== "image/png" && mime !== "image/jpeg" && mime !== "image/webp" && mime !== "image/gif") {
     return true; // SVG/unknown — pass through (typically a real vector logo)
   }
-  const dataUrl = `data:${mime};base64,${buf.toString("base64")}`;
-  try {
-    const res = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: "gpt-4o-mini",
-        max_tokens: 3,
-        temperature: 0,
-        messages: [
-          {
-            role: "user",
-            content: [
-              {
-                type: "text",
-                text:
-                  `This image is supposed to be the official brand logo or wordmark of the drinks brand "${brand}". ` +
-                  `Answer "yes" ONLY if the brand name / wordmark visible in the image clearly reads as "${brand}" — ` +
-                  `its own logo, emblem, or wordmark on a plain background. ` +
-                  `Answer "no" if the visible wordmark is a DIFFERENT name or a different company (even a similar-sounding one), ` +
-                  `or if it is a movie/product poster, a photograph of people/scenery/a bottle, a screenshot, or a chart. ` +
-                  `When in doubt, answer "no". Reply with ONLY "yes" or "no".`,
-              },
-              { type: "image_url", image_url: { url: dataUrl, detail: "low" } },
-            ],
-          },
-        ],
-      }),
-    });
-    if (!res.ok) {
-      console.warn(`logo gate: OpenAI answered ${res.status} — falling back to the brand card`);
-      return false; // configured but broken → never pass an unchecked image through
-    }
-    const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
-    const ans = (data?.choices?.[0]?.message?.content ?? "").trim().toLowerCase();
-    return !ans.startsWith("n"); // only a clear "no" rejects
-  } catch {
-    return false; // ditto — the typographic card beats a wrong image
-  }
+  const prompt =
+    `This image is supposed to be the official brand logo or wordmark of the drinks brand "${brand}". ` +
+    `Answer "yes" ONLY if the brand name / wordmark visible in the image clearly reads as "${brand}" — ` +
+    `its own logo, emblem, or wordmark on a plain background. ` +
+    `Answer "no" if the visible wordmark is a DIFFERENT name or a different company (even a similar-sounding one), ` +
+    `or if it is a movie/product poster, a photograph of people/scenery/a bottle, a screenshot, or a chart. ` +
+    `When in doubt, answer "no". Reply with ONLY "yes" or "no".`;
+  const r = await askVisionYesNo({ prompt, buf, contentType: mime, label: "logo gate" });
+  // Every provider failed → never pass an unchecked image through (brand card).
+  if (!r.answered) return false;
+  return r.verdict !== false; // only a clear "no" rejects
 }
 
 /** `paid` marks a slide that spent an AI render (the gpt-image-2 brand-mark
  *  extraction), so the route meters it like the clean/scene slides. */
-export type BrandSlideResult = { url: string; paid?: boolean } | { error: string };
+/** Where the slide came from: the operator's uploaded logo, a found standalone
+ *  logo, the mark lifted off the product's own label (AI), or the typed name
+ *  card. The review panel uses "typed" to ask for the real logo. */
+export type BrandSlideSource = "uploaded" | "logo" | "label" | "typed";
+
+export type BrandSlideResult =
+  | { url: string; paid?: boolean; source?: BrandSlideSource; brand?: string }
+  | { error: string };
 
 /** Prompt to lift the real brand mark off the product's own label — the wordmark
  *  and any emblem/crest — onto a clean white card. Passing the known brand name
@@ -657,8 +678,54 @@ function deriveBrandLabel(productName: string): string {
   return s || productName.trim();
 }
 
+/**
+ * The brand a product's Марка slide is keyed on: the Claude brand extract
+ * ("Johnnie Walker"), else the code-derived producer label. The upload route
+ * uses this same function, so a logo uploaded from one row is stored under the
+ * name every later row of that brand resolves to.
+ */
+export async function resolveBrandLabel(
+  productName: string,
+): Promise<{ brand: string; label: string }> {
+  const brand = await extractBrandName(productName);
+  return { brand, label: brand || deriveBrandLabel(productName) };
+}
+
+/**
+ * The operator-uploaded logo for this product's brand, if there is one.
+ *
+ * Deliberately NOT cached in-process. Vercel runs several instances; a cached
+ * "no logo for Johnnie Walker" on one of them would keep serving the typed card
+ * after the team uploaded the real logo on another. One storage listing plus
+ * one download per brand slide is cheap next to the logo search it replaces.
+ */
+export async function findUploadedBrandLogo(c: {
+  brand: string;
+  label: string;
+  productName: string;
+}): Promise<{ buf: Buffer; file: string } | null> {
+  const sb = getSupabaseAdminClient();
+  if (!sb) return null;
+  try {
+    const { data, error } = await sb.storage
+      .from(MEDIA_BUCKET)
+      .list(BRAND_LOGO_DIR, { limit: 1000, sortBy: { column: "name", order: "asc" } });
+    if (error || !data?.length) return null;
+    const file = pickUploadedLogoFile(
+      data.map((o) => o.name),
+      c,
+    );
+    if (!file) return null;
+    const dl = await sb.storage.from(MEDIA_BUCKET).download(`${BRAND_LOGO_DIR}/${file}`);
+    if (dl.error || !dl.data) return null;
+    return { buf: Buffer.from(await dl.data.arrayBuffer()), file };
+  } catch {
+    return null; // storage hiccup: fall through to the automatic lookup
+  }
+}
+
 /** Upload composed PNG bytes to the brand slide's storage key, cache-busted. */
-async function uploadBrandPng(buf: Buffer, storageKeyBase: string): Promise<BrandSlideResult> {
+export async function uploadBrandPng(buf: Buffer, storageKeyBase: string): Promise<BrandSlideResult> {
   const sb = getSupabaseAdminClient();
   if (!sb) return { url: `data:image/png;base64,${buf.toString("base64")}` };
   const key = `${storageKeyBase}.png`;
@@ -672,6 +739,8 @@ async function uploadBrandPng(buf: Buffer, storageKeyBase: string): Promise<Bran
 
 /**
  * Brand slide, best-to-safest:
+ *   0. The logo the team uploaded for this brand (review panel, „Качи лого на
+ *      марката"), stored once per brand under brand-logos/<slug>.png.
  *   1. A real standalone logo (Brandfetch/image search), vision-gated, and only
  *      if it reads on white — best for brands that publish a clean wordmark.
  *   2. Else, if we have the product's own photo, lift the REAL brand mark off its
@@ -704,10 +773,29 @@ export async function generateBrandSlide(
   storageKeyBase: string,
   refImageUrl?: string,
 ): Promise<BrandSlideResult> {
-  const brand = await extractBrandName(productName);
   // Label: LLM brand, else code-derived producer ("Le Petit Balthazar", not the
   // whole "… - Viognier & Sauvignon blanc" listing).
-  const label = brand || deriveBrandLabel(productName);
+  const { brand, label } = await resolveBrandLabel(productName);
+  const tag = (r: BrandSlideResult, source: BrandSlideSource): BrandSlideResult =>
+    "url" in r ? { ...r, source, brand: label } : r;
+
+  // 0. The logo the team uploaded for this brand („Качи лого на марката").
+  //    Checked before every automatic source: a human chose this file, so it
+  //    beats any search. It is the brand's own logo (not one variant's label),
+  //    so sharing it across the brand's products is safe, unlike the old
+  //    brand-scoped slide cache described above. The slide itself is still
+  //    composed and stored per product.
+  const uploaded = await findUploadedBrandLogo({ brand, label, productName });
+  if (uploaded) {
+    try {
+      return tag(
+        await uploadBrandPng(await composeBrandSlide(uploaded.buf, { trusted: true }), storageKeyBase),
+        "uploaded",
+      );
+    } catch {
+      // unreadable file → fall through to the automatic lookup
+    }
+  }
 
   // 1. Real standalone logo — only if the vision gate agrees it's this brand's
   //    logo (not a movie poster / photo / different company).
@@ -715,23 +803,28 @@ export async function generateBrandSlide(
     const logo = await fetchBrandLogo(brand);
     if (logo && (await isUsableLogo(logo, brand))) {
       try {
-        return await uploadBrandPng(await composeBrandSlide(logo), storageKeyBase);
+        return tag(await uploadBrandPng(await composeBrandSlide(logo), storageKeyBase), "logo");
       } catch {
         // checkerboard / not-on-white / compose failure → fall through
       }
     }
   }
 
-  // 2. Lift the real brand mark off the product's own label.
-  if (refImageUrl && label) {
+  // 2. Lift the real brand mark off the product's own label. gpt-image-2 only,
+  //    and only when the catalog is switched to OpenAI (CATALOG_AI_PROVIDER /
+  //    IMAGE_AI_PROVIDER = "openai"). On the kie default this tier is skipped:
+  //    the OpenAI account has no credit (every call answered 429 and fell through
+  //    to tier 3 anyway), and a synchronous kie render here would slow the "fast"
+  //    clean + brand call of the review screen by minutes.
+  if (refImageUrl && label && catalogAiProvider() === "openai") {
     const g = await generateImageFromRef(brandMarkPrompt(label), storageKeyBase, refImageUrl);
-    if ("url" in g) return { url: g.url, paid: true };
+    if ("url" in g) return { url: g.url, paid: true, source: "label", brand: label };
   }
 
   // 3. Typographic brand card fallback.
   if (!label) return { error: "не разпознах марката" };
   try {
-    return await uploadBrandPng(await composeBrandNameSlide(label), storageKeyBase);
+    return tag(await uploadBrandPng(await composeBrandNameSlide(label), storageKeyBase), "typed");
   } catch (e) {
     return { error: `композиране на марка пропадна: ${(e as Error).message}` };
   }

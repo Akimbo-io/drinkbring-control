@@ -17,9 +17,22 @@ Every product gets exactly three slides, in this order. Slide 1 is the hero.
 
 | # | Slide | What it is | Built by | House-style knobs |
 |---|-------|------------|----------|-------------------|
-| 1 | **СТУДИО** | The real bottle, clean, on a white studio plate with a short contact mirror + soft contact shadow so clear glass doesn't dissolve into the background | **Live path:** `generateProductImages` → `composeStudioNoKey` (`src/lib/studio-nokey.ts`) first — keeps clear glass, adds the contact shadow; its base line comes from `detectBaseLine` (`src/lib/studio-base.ts`), which strips a baked-in reflection or shadow puddle from the source so the bottle stands on its real bottom (test: `npx tsx --test scripts/_studio-base.test.mts`, local render: `scripts/_render-nokey.mts`); falls back to `composeCleanStudio` (`catalog-images.ts`) then an AI render. Both self-reject non-white sources via the same corner guard. | `CATALOG_STUDIO_MAXW`/`_TOP`/`_BASE` (geometry), `CATALOG_STUDIO_SHADOW` (contact shadow, default ON), `CATALOG_STUDIO_BADGE_DODGE` |
-| 2 | **МАРКА** | The brand logo on an **always-white** plate. Cached once per brand at `catalog/brands/<slug>` (keyed on `extractBrandName`) so a brand renders one time | `composeBrandSlide` (real logo) or `generateBrandSlide` (tier-2 AI label-lift) | Opaque logo files are refused → fall to AI lift. One render per brand |
-| 3 | **СЦЕНА** | A lifestyle pour shot — the bottle slightly right of centre, a poured glass of its serve to the left, ambiance chosen by category. **Badge-free** (the studio slide already carries the mark) | `submitCatalogScene` + `pollCatalogScene` with `buildScenePrompt` (`catalog-images.ts`); category ambiance from the `SCENES` map, uncovered categories → `DEFAULT_SCENE` | Composition „E" (intimate pour close-up). `pollCatalogScene` no longer stamps the badge |
+| 1 | **СТУДИО** | The real bottle, clean, on a white studio plate with a short contact mirror + soft contact shadow so clear glass doesn't dissolve into the background | **Live path:** `generateProductImages` → `composeStudioNoKey` (`src/lib/studio-nokey.ts`) first — keeps clear glass, adds the contact shadow; its base line comes from `detectBaseLine` (`src/lib/studio-base.ts`), which strips a baked-in reflection or shadow puddle from the source so the bottle stands on its real bottom (test: `npx tsx --test scripts/_studio-base.test.mts`, local render: `scripts/_render-nokey.mts`); falls back to `composeCleanStudio` (`catalog-images.ts`) then an AI render. Both self-reject non-white sources via the same corner guard. | `CATALOG_STUDIO_MAXW`/`_TOP`/`_BASE` (tall-bottle geometry), `CATALOG_STUDIO_WIDE_FROM`/`_FULL` (aspect range where sets blend to the wide layout, default 0.58 to 0.85), `CATALOG_STUDIO_WIDE_MAXW`/`_TOP`/`_BASE`/`_SETTLE` (wide geometry), `CATALOG_STUDIO_MAX_PX`/`_MIN_PX` (output canvas, 1254 to 2000), `CATALOG_STUDIO_SHADOW` (contact shadow, default ON), `CATALOG_STUDIO_BADGE_DODGE` / `CATALOG_SCENE_BADGE_DODGE` (default OFF: badge pinned) |
+| 2 | **МАРКА** | The brand logo on an **always-white** plate, composed per product (`catalog/<id>-brand.png`). Order in `generateBrandSlide`: (0) the logo the team uploaded for the brand („Качи лого на марката", stored once per brand at `brand-logos/<brand-slug>.png`, matched by `pickUploadedLogoFile` in `src/lib/brand-logo-key.ts`), (1) Brandfetch (only with `BRANDFETCH_CLIENT_ID`) / image search, vision-gated, (2) AI lift of the mark off the label, (3) the typed name card | `composeBrandSlide` (real or uploaded logo), `generateImageFromRef` (tier-2 label-lift), `composeBrandNameSlide` (typed card) | Scraped logos on a coloured card are refused → fall to AI lift; an uploaded one is drawn as-is. A light logo on transparent is always refused (invisible on white). When the slide is the typed card the review panel asks for the real logo. Test: `npx tsx --test scripts/_brand-logo-upload.test.mts` |
+| 3 | **СЦЕНА** | A lifestyle pour shot — the bottle slightly right of centre, a poured glass of its serve to the left, ambiance chosen by category. DrinkBring badge bottom-right, same as the other slides (client rule, Oct 2026) | `submitCatalogScene` + `pollCatalogScene` with `buildScenePrompt` (`catalog-images.ts`); category ambiance from the `SCENES` map, uncovered categories → `DEFAULT_SCENE` | Composition „E" (intimate pour close-up). Rendered async on kie.ai (review screen submits, then polls every ~5 s, 8 min ceiling: `src/lib/scene-poll.ts`). `pollCatalogScene` stamps the badge like the sync path |
+
+**Wide products and the logo (Frina, Oct 2026).** Layout is shared by both studio
+composers in `src/lib/studio-layout.ts` (test: `npx tsx --test scripts/_studio-layout.test.mts`):
+- The trimmed subject's aspect ratio (w/h) decides the layout. Tall bottles (below
+  ~0.58) keep the old guides exactly; gift sets, boxes and bottle + glasses (from ~0.85)
+  fill the frame (up to 92% wide, 6% to 87% tall); in between blends smoothly.
+- The DrinkBring badge is always the same size in the same bottom-right place, also
+  when a set reaches under it. Corner dodging is off on every slide (env opt-in only).
+- Every studio slide, sets included, gets the same soft fading contact shadow plus the
+  short mirror, whichever composer drew it.
+- Quality: the canvas grows with the source (1254 to 2000px) instead of squeezing every
+  bottle to ~800px, and all resampling (product, mirror, badge) uses the high-quality
+  filter (`@napi-rs/canvas` defaults to "low").
 
 **Why these choices:** the studio slide is the trustworthy product truth; the brand
 slide is the recognisable label; the scene is the aspirational lifestyle. The scene
@@ -54,12 +67,26 @@ pass `sku` so the CTA variant is stable per product.
    (`getVariantIndexBySku`) — the authoritative, language-proof key. This is what a
    name-only match missed: „АРДБЕГ УИЙ БИЙСТИ" scored 0 against „Ardbeg Wee Beastie"
    even though Код 23484 matched perfectly.
-2. **Fuzzy name/volume/brand** fallback for rows with no Код or a Код the shop
-   doesn't carry yet.
+2. **Strict name rules** (`src/lib/catalog-dedup-rules.ts`, since 28 Oct 2026) for
+   rows whose Код the shop doesn't carry. Many live products have NO Код on their
+   variant („Коняк Hennessy XO 700ml"), so this is what keeps them out of „Нови
+   продукти". Names are compared on a spelling skeleton (Cyrillic transliterated,
+   Хенеси = Hennessy), and a row is `same` only when brand + line + age + size
+   (+ XO/VSOP, vintage, colour, drink type, gift set) all agree; a near miss is
+   `possible` („Възможен дубликат"); a hard conflict (other size/age/grade) is no
+   match. The old competitor matcher is no longer used here.
 
 The upload route (`/api/catalog/upload-sheet`) fetches the variant index **before**
-dedup and passes it in. Код is on the **variant** (`variant.sku` → `item_id` →
-product), never the unreliable mirror `products.sku`.
+dedup and passes it in; names come from the Supabase mirror (keyed by
+`cloudcart_id`). „Провери за дубликати" on the review screen
+(`/api/catalog/dedup-check`, read-only) re-runs both steps against the live shop
+for rows already in a review. Код is on the **variant** (`variant.sku` → `item_id`
+→ product), never the unreliable mirror `products.sku`.
+
+On the review screen the reviewer can override per row or in bulk („Маркирай като
+дубликат" / „Не е дубликат", `ReviewRow.dedupMark`) and hide rows („Премахни",
+`ReviewRow.hidden`, undo + „Скрити" list). Both are flags in the batch JSON:
+nothing is deleted and the shop is never touched.
 
 ---
 
@@ -81,3 +108,25 @@ clobbering Frina's edits).
 resumable foreground `timeout 480` chunks. kie throughput ≈ 15–18 renders per
 8-minute chunk regardless of client concurrency. Validate JSON key counts with a
 real `JSON.parse`, not `grep -c`.
+
+## 4. Search tags (site search)
+
+Every product gets CloudCart search tags (the storefront `/tags/<slug>` links),
+generated deterministically by `generateProductTags` (`src/lib/product-tags.ts`,
+no AI): brand Latin + curated Cyrillic spelling (from `brand-aliases.mjs`), type
+BG + EN, category + its English pair („руска водка" / „russian vodka"), region,
+age, notable variants (cask strength, XO, gift box…), volume („700ml", „0.7л").
+Lowercase, deduped, max 15 generated.
+
+- **Create:** `/api/catalog/approve-product` sets them right after the product is
+  created (fail-soft warn).
+- **Update by Код:** merged into the product's current tags; skipped with a warn
+  if the current tags can't be read. Manual tags are never removed.
+- **Backfill all products:** `scripts/backfill-product-tags.mts` (dry-run by
+  default, `--apply` to write, verifies the first writes and aborts if they
+  didn't stick). Test: `npx tsx --test scripts/_product-tags.test.mts`.
+
+NB: CloudCart's public v2 docs don't document product tags. We write
+`attributes.tags` (string array, full merged list) and read existing tags from
+the API attribute or, failing that, the public product page. Confirm on the
+first live run (`TAGS_ATTRIBUTE` in `src/lib/cloudcart.ts`).

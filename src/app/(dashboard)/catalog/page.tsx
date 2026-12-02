@@ -18,6 +18,8 @@ import {
   getProductsByCloudcartIds,
 } from "@/lib/products";
 import { EnrichButton } from "@/components/catalog/enrich-button";
+import { ProductWindowNote } from "@/components/ui/product-window-note";
+import { getProductWindowMonths } from "@/lib/product-window-settings";
 import { EnrichAllButton } from "@/components/catalog/enrich-all-button";
 import { SheetUploadCard } from "@/components/catalog/sheet-upload-card";
 import {
@@ -71,13 +73,14 @@ export default async function CatalogPage({
 
   // Counts are always fetched — they drive the stage tabs regardless of which
   // stage is active. Real loaders only, no fabricated totals.
-  const [facets, descStatus, lastSync, pendingPushCount, approvedCount] =
+  const [facets, descStatus, lastSync, pendingPushCount, approvedCount, windowMonths] =
     await Promise.all([
       getProductFacets(),
       getProductDescriptionStatus(),
       getProductsLastSync(),
       getPendingPushCount(),
       getPendingApprovedCount(),
+      getProductWindowMonths(),
     ]);
 
   const liveEnabled = await isLivePushEnabled();
@@ -188,8 +191,8 @@ export default async function CatalogPage({
         actions={
           <>
             <Button asChild variant="ghost">
-              <Link href="/catalog/reconcile">
-                <Icons.radar /> Сверка с файл
+              <Link href="/catalog/queue?tab=za-redakcia">
+                <Icons.edit /> За редакция
               </Link>
             </Button>
             <ImportSheetButton />
@@ -221,6 +224,7 @@ export default async function CatalogPage({
           </Link>
         </span>
       </div>
+      <ProductWindowNote months={windowMonths} />
 
       {/* Competitor price lookup — search ANY bottle across every competitor,
           even ones we don't stock. Distinct from the in-stage filter inside

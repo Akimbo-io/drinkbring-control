@@ -23,8 +23,18 @@
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { SEED_CALENDAR, type BlogBrief } from "@/lib/blog-standard";
 import { generateBlogPost } from "@/lib/blog-generate";
-import { generatePostImages } from "@/lib/blog-image";
+import { generatePostImages, pollPostImages, submitPostImages } from "@/lib/blog-image";
+import { decodeBlogJob } from "@/lib/blog-image-job";
+import { imageAiProvider } from "@/lib/image-ai-provider";
 import type { Charge } from "@/lib/credits/pricing";
+import {
+  COVER_HEAL_WINDOW_MS,
+  HEAL_JOB_MAX_AGE_MS,
+  failuresFromCronRuns,
+  inflightJobs,
+  pickHealCandidate,
+  type HealRow,
+} from "@/lib/cover-heal-backoff";
 
 export type AutoDraftSummary = {
   ok: boolean;
@@ -42,11 +52,21 @@ export type AutoDraftSummary = {
    *  auto-draft is never born coverless. Fail-soft: a failure here still ships the
    *  draft (text-only). `charge` is the real image spend the cron route meters as
    *  system spend. */
-  image?: { ok: boolean; imagesOk?: number; charge?: Charge; error?: string };
+  image?: { ok: boolean; imagesOk?: number; charge?: Charge; error?: string; deferred?: string };
   /** Self-heal: a prior run killed at the 300s cap can leave an AI draft
    *  coverless. When one exists, this run repairs it INSTEAD of drafting a new
    *  article (one image job per invocation is what fits the cap). */
-  healed?: { id: number; title: string | null; ok: boolean; imagesOk?: number; charge?: Charge; error?: string };
+  healed?: {
+    id: number;
+    title: string | null;
+    ok: boolean;
+    imagesOk?: number;
+    charge?: Charge;
+    error?: string;
+    /** kie job submitted / still rendering: the next run polls `job` (no resubmit). */
+    pending?: boolean;
+    job?: string;
+  };
 };
 
 function sofiaDate(): string {
@@ -104,36 +124,104 @@ export function pickSeedBrief(
 export type CoverHealResult = NonNullable<AutoDraftSummary["healed"]>;
 
 /**
- * Repair the OLDEST auto-draft with no cover image, if any. Generates its hero +
- * cover with a fresh serverless budget for JUST the two images — the drafting
- * run does article + images serially and can blow the 300s cap mid-cover (that
- * is exactly how a draft is born coverless); this dedicated pass never races the
- * article, so it has the whole budget. Returns null when nothing needs healing.
+ * Repair one coverless auto-draft per call. kie.ai renders outlast a request, so
+ * this works ACROSS runs, with the state in the run's own cron_runs row
+ * (summary.healed, see src/lib/cover-heal-backoff.ts):
+ *   1. a draft with an in-flight job (latest row pending) is POLLED: still
+ *      rendering → pending again; done → images stored, draft gets its cover;
+ *      older than 45 min or failed → a failure (backoff applies);
+ *   2. otherwise the oldest draft not in backoff gets its hero + cover SUBMITTED
+ *      (logged as pending; finished by a later run, ~15 min apart).
+ * In "openai" mode submit renders synchronously and finishes in the same call.
+ * Returns null when nothing needs healing. Callers meter `charge` (only set
+ * when images were actually stored) as system spend.
  *
- * Shared by the twice-weekly drafting cron (self-correcting) AND the frequent
- * blog-cover-heal cron (fast recovery). Callers meter `charge` as system spend.
+ * Shared by the twice-weekly drafting cron AND the frequent blog-cover-heal cron.
  */
 export async function healOldestCoverlessDraft(): Promise<CoverHealResult | null> {
+  return (await healOldestCoverlessDraftDetailed()).healed;
+}
+
+/** Same as healOldestCoverlessDraft, plus how many coverless drafts were
+ *  skipped because they are in backoff after failed tries (for the cron log). */
+export async function healOldestCoverlessDraftDetailed(): Promise<{
+  healed: CoverHealResult | null;
+  waiting: number;
+}> {
   const sb = getSupabaseAdminClient();
-  if (!sb) return null;
-  const { data: baldRow } = await sb
+  if (!sb) return { healed: null, waiting: 0 };
+  const { data: baldRows } = await sb
     .from("blog_posts")
     .select("id, title")
     .eq("status", "draft")
     .eq("source", "ai")
     .is("cover_image_url", null)
     .order("created_at", { ascending: true })
-    .limit(1)
-    .maybeSingle();
-  const bald = baldRow as { id: number; title: string | null } | null;
-  if (!bald) return null;
+    .limit(20);
+  const drafts = (baldRows ?? []) as Array<{ id: number; title: string | null }>;
+  if (drafts.length === 0) return { healed: null, waiting: 0 };
+
+  // The last 24h of heal rows from the cron log (only the `healed` part of the
+  // summary is selected). If the log can't be read we proceed without backoff
+  // or in-flight jobs (same as before this existed) rather than leave every
+  // draft coverless.
+  let rows: HealRow[] = [];
   try {
-    const img = await generatePostImages(bald.id);
-    return img.ok
-      ? { id: bald.id, title: bald.title, ok: true, imagesOk: img.meta.imagesOk, charge: img.charge }
-      : { id: bald.id, title: bald.title, ok: false, error: img.error };
+    const { data: runs, error } = await sb
+      .from("cron_runs")
+      .select("started_at, healed:summary->healed")
+      .gte("started_at", new Date(Date.now() - COVER_HEAL_WINDOW_MS).toISOString())
+      .order("started_at", { ascending: false })
+      .limit(1000);
+    if (error) console.error(`cover-heal: cron_runs read failed: ${error.message}`);
+    rows = ((runs ?? []) as HealRow[]).filter((r) => r.healed != null);
   } catch (e) {
-    return { id: bald.id, title: bald.title, ok: false, error: (e as Error).message };
+    console.error(`cover-heal: cron_runs read threw: ${(e as Error).message}`);
+  }
+
+  // 1. Finish an in-flight job first (polling is free; it was already paid for).
+  const inflight = inflightJobs(rows);
+  for (const d of drafts) {
+    const job = inflight.get(d.id);
+    if (job) return { healed: await pollOne(d, job), waiting: 0 };
+  }
+
+  // 2. Submit the oldest draft not in backoff.
+  const { pick, waiting } = pickHealCandidate(drafts, failuresFromCronRuns(rows), Date.now());
+  if (!pick) return { healed: null, waiting };
+  return { healed: await submitOne(pick), waiting };
+}
+
+type Draft = { id: number; title: string | null };
+
+async function submitOne(d: Draft): Promise<CoverHealResult> {
+  try {
+    const r = await submitPostImages(d.id);
+    if (!r.ok) return { id: d.id, title: d.title, ok: false, error: r.error };
+    if (r.status === "submitted") return { id: d.id, title: d.title, ok: true, pending: true, job: r.job };
+    return { id: d.id, title: d.title, ok: true, imagesOk: r.meta.imagesOk, charge: r.charge };
+  } catch (e) {
+    return { id: d.id, title: d.title, ok: false, error: (e as Error).message };
+  }
+}
+
+async function pollOne(d: Draft, job: string): Promise<CoverHealResult> {
+  const submittedAt = decodeBlogJob(job)?.t ?? 0;
+  if (Date.now() - submittedAt > HEAL_JOB_MAX_AGE_MS) {
+    return {
+      id: d.id,
+      title: d.title,
+      ok: false,
+      error: "kie.ai не върна снимките за 45 минути. Ще пробвам пак по-късно. [heal job expired]",
+    };
+  }
+  try {
+    const r = await pollPostImages(d.id, job);
+    if (!r.ok) return { id: d.id, title: d.title, ok: false, error: r.error };
+    if (r.status === "pending") return { id: d.id, title: d.title, ok: true, pending: true, job: r.job };
+    return { id: d.id, title: d.title, ok: true, imagesOk: r.meta.imagesOk, charge: r.charge };
+  } catch (e) {
+    return { id: d.id, title: d.title, ok: false, error: (e as Error).message };
   }
 }
 
@@ -157,7 +245,9 @@ export async function generateDailyDraft(
   // blog-cover-heal cron does this every few minutes too; this keeps the
   // twice-weekly run self-correcting even if that cron is ever disabled).
   const healed = await healOldestCoverlessDraft();
-  if (healed) {
+  // A kie job that was only submitted / is still rendering costs this run
+  // nothing more, so drafting a new article can go ahead.
+  if (healed && !healed.pending) {
     return {
       ok: healed.ok,
       enabled,
@@ -165,6 +255,9 @@ export async function generateDailyDraft(
       healed,
     };
   }
+  // Keep a pending job in this run's cron_runs row so the next heal run polls
+  // it instead of submitting again.
+  const withHeal = (sum: AutoDraftSummary): AutoDraftSummary => (healed ? { ...sum, healed } : sum);
 
   // Recent posts: enough history to know which seed topics are covered and to
   // detect today's auto-draft. 500 rows >> the 24-entry calendar.
@@ -174,19 +267,19 @@ export async function generateDailyDraft(
     .order("created_at", { ascending: false })
     .limit(500);
   if (error) {
-    return { ok: false, enabled, error: `couldn't read blog_posts: ${error.message}` };
+    return withHeal({ ok: false, enabled, error: `couldn't read blog_posts: ${error.message}` });
   }
   const rows = (data ?? []) as ExistingRow[];
 
   // Idempotency: one auto-draft per Sofia-day.
   if (!opts.force && rows.some((r) => r.brief?.autoDate === today)) {
-    return { ok: true, enabled, skipped: "вече има авто-чернова за днес" };
+    return withHeal({ ok: true, enabled, skipped: "вече има авто-чернова за днес" });
   }
 
   // Pick the brief (shared with the on-demand „Нова статия" button).
   const pick = pickSeedBrief(rows);
   if (!pick) {
-    return { ok: false, enabled, error: "SEED_CALENDAR е празен" };
+    return withHeal({ ok: false, enabled, error: "SEED_CALENDAR е празен" });
   }
 
   const brief: BlogBrief = {
@@ -208,7 +301,11 @@ export async function generateDailyDraft(
   // timeout on Hobby) degrades to a text-only draft the operator can illustrate
   // from the card. Spend is metered as SYSTEM spend by the cron route, not blocked.
   let image: AutoDraftSummary["image"];
-  if (result.ok && result.id != null) {
+  if (result.ok && result.id != null && imageAiProvider("blog") === "kie") {
+    // kie renders can outlast what is left of this request after the article,
+    // so the blog-cover-heal cron (every ~15 min) submits and finishes them.
+    image = { ok: true, deferred: "корицата се прави от blog-cover-heal (kie.ai)" };
+  } else if (result.ok && result.id != null) {
     try {
       const img = await generatePostImages(result.id);
       image = img.ok
@@ -219,7 +316,7 @@ export async function generateDailyDraft(
     }
   }
 
-  return {
+  return withHeal({
     ok: result.ok,
     enabled,
     brief: { topic: pick.topic, keyword: pick.keyword },
@@ -231,5 +328,5 @@ export async function generateDailyDraft(
     warnings: result.warnings,
     error: result.error,
     image,
-  };
+  });
 }

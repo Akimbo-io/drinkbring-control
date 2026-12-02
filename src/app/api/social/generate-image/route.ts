@@ -7,8 +7,9 @@
  * - Reads the post's caption + linked product to build the prompt.
  * - Uses the service-role client: social_posts has no anon write policy, and a
  *   service-role write is server-only (the key never reaches the browser).
- * - Synchronous submit→poll (bounded to fit maxDuration). For higher volume,
- *   move to the studio_jobs async pattern.
+ * - Synchronous submit→poll (bounded to fit maxDuration: kie's 230s budget). For
+ *   higher volume, move to the studio_jobs async pattern. Always kie.ai (this
+ *   route never used OpenAI). Failures come back in plain Bulgarian.
  *
  * Cost note: each call spends kie.ai credits. Gated today by the dashboard
  * middleware (same as /api/catalog/enrich and /api/studio/generate); harden
@@ -22,6 +23,7 @@ import { logActivity } from "@/lib/activity-log";
 import { canAfford, insufficientCredits, recordUsage } from "@/lib/credits";
 import { costOf } from "@/lib/credits/pricing";
 import { startJob, finishJob, failJob } from "@/lib/jobs";
+import { imageErrorBg } from "@/lib/image-error";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -118,8 +120,10 @@ export async function POST(req: Request) {
     const prompt = buildPrompt(productName, post.caption);
     const result = await generateImage(prompt);
     if ("error" in result) {
-      if (jobId) await failJob(jobId, result.error);
-      return NextResponse.json({ error: result.error }, { status: 502 });
+      console.error(`social image failed (post ${postId}): ${result.error}`);
+      const msg = imageErrorBg(result.error);
+      if (jobId) await failJob(jobId, msg);
+      return NextResponse.json({ error: msg }, { status: 502 });
     }
 
     // Re-host the temporary kie.ai URL to durable Storage before persisting it —

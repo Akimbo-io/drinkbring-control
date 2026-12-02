@@ -16,12 +16,15 @@ import {
   dismissalKey,
 } from "@/lib/competitors";
 import { parseStage } from "@/lib/competitor-stage";
+import { cleanSearchQuery } from "@/lib/competitor-search";
 import { suggestPrice, DEFAULT_RULES } from "@/lib/price-rules";
 import { isLivePushEnabled } from "@/lib/push";
 import { PriceMonitor, type SuggestionRow } from "@/components/competitors/price-monitor";
 import { PricePager } from "@/components/competitors/price-pager";
 import { QuarantineStrip } from "@/components/competitors/quarantine-strip";
 import { DismissedList } from "@/components/competitors/dismissed-list";
+import { getProductWindowMonths } from "@/lib/product-window-settings";
+import { productWindowNote } from "@/lib/product-window";
 
 const PAGE_SIZE = 50;
 
@@ -54,6 +57,10 @@ export default async function CompetitorsPage({
   // paginating, so each tab pages through only its own rows.
   const stageParam = Array.isArray(sp.stage) ? sp.stage[0] : sp.stage;
   const stage = parseStage(stageParam);
+  // Product search (?q=): the server filters the WHOLE set (every stage) by
+  // name and Код before paginating. Blank = the normal stage view.
+  const qParam = Array.isArray(sp.q) ? sp.q[0] : sp.q;
+  const q = cleanSearchQuery(qParam) || null;
 
   // Dismissed pairs first ("Отхвърли", db/030) — the suggestion engine must
   // skip them. Defensive: returns an empty set while the migration is absent.
@@ -62,13 +69,23 @@ export default async function CompetitorsPage({
     dismissals.map((d) => dismissalKey(d.productId, d.shopId)),
   );
 
-  const [data, shops, outliers] = await Promise.all([
-    getCompetitorPriceData({ limit: PAGE_SIZE, offset, stage, dismissedPairs }),
+  const [data, shops, outliers, windowMonths] = await Promise.all([
+    getCompetitorPriceData({ limit: PAGE_SIZE, offset, stage, dismissedPairs, q }),
     getCompetitorShops(),
     getPriceOutliers(),
+    getProductWindowMonths(),
   ]);
-  const { rows, total, undercut, even, aboveStrict, avgDiff, filteredTotal, anchorDate } =
-    data;
+  const {
+    rows,
+    total,
+    undercut,
+    even,
+    aboveStrict,
+    avgDiff,
+    filteredTotal,
+    anchorDate,
+    search,
+  } = data;
 
   const shopsCount = shops.length;
   const stale = anchorDate != null && anchorDate < todaySofia();
@@ -137,6 +154,9 @@ export default async function CompetitorsPage({
         {shopsCount.toLocaleString("bg-BG")}
       </b>{" "}
       магазина · последна проверка {formatScrapeDate(anchorDate)}
+      <span className="mt-0.5 block text-[11px] text-cream-faint">
+        {productWindowNote(windowMonths)}
+      </span>
     </>
   ) : (
     <>
@@ -170,6 +190,9 @@ export default async function CompetitorsPage({
         activeStage={stage}
         outliersCount={outliers.length}
         liveEnabled={liveEnabled}
+        searchQuery={search}
+        searchTotal={search ? filteredTotal : 0}
+        anchorDate={anchorDate}
       />
 
       {/* ── Freshness line: slim status (the metric strip now lives up top in
@@ -201,13 +224,15 @@ export default async function CompetitorsPage({
       ) : null}
 
       {/* ── Pager: REAL ?page navigation re-windowing the server query. Pages
-          through the ACTIVE stage's rows (filteredTotal), preserving ?stage. ── */}
+          through the ACTIVE stage's rows (filteredTotal), or the search
+          results while ?q= is set, preserving ?stage and ?q. ── */}
       <PricePager
-        offset={offset}
+        offset={data.offset}
         pageSize={PAGE_SIZE}
         total={filteredTotal}
         undercut={undercut}
         stage={stage}
+        q={search}
       />
 
       {/* ── Quarantine "За проверка" ── */}

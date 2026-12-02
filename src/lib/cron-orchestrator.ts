@@ -18,6 +18,8 @@
  * Designed to fit Vercel Hobby's 300s function cap. If a stage exceeds its
  * own internal budget the caller still gets back a partial summary; nothing
  * is lost because writes are idempotent and the next day's run reconverges.
+ * The scrape's wall is set from the time LEFT in the run (cron-budget.ts), so
+ * a slow sync shortens the scrape instead of pushing the match past the kill.
  */
 import { runCloudcartSync } from "@/lib/cloudcart-sync";
 import { getSupabaseSystemClient } from "@/lib/supabase/system";
@@ -27,12 +29,22 @@ import * as sid from "@/lib/scrape/sid-shop.mjs";
 import * as whiskeybrands from "@/lib/scrape/whiskeybrands.mjs";
 import * as didico from "@/lib/scrape/didico.mjs";
 import * as whiskystore from "@/lib/scrape/whiskystore.mjs";
-// nokov ("Ноков и Син") retired 2026-08-03 (db/053): their "per bottle" price
-// is really the whole-carton price, which poisons the comparison (Frina).
+// nokov ("Ноков и Син"): retired 2026-08-03 (db/053) because the carton
+// ("на едро") rate leaked in as the per-bottle price; back 2026-10-22 (db/058)
+// with the adapter reading the retail single-bottle price structurally.
+import * as nokov from "@/lib/scrape/nokov.mjs";
 import * as avanti from "@/lib/scrape/avanti.mjs";
 import { buildIndex, findMatches } from "@/lib/scrape/matcher.mjs";
 import { collectDiscounts } from "@/lib/scrape/drinkbring-discounts.mjs";
 import { getWrongMatchKeys, dismissalKey, MEDI_TREDI_SHOP_ID } from "@/lib/competitors";
+import {
+  RECENT_PRODUCT_SELECT,
+  keepRecentMatch,
+  recentProductIds,
+  type ProductRecency,
+} from "@/lib/product-window";
+import { getProductWindowMonths } from "@/lib/product-window-settings";
+import { SCRAPE_BUDGET_MS, scrapeDeadline } from "@/lib/cron-budget";
 
 type Adapter = {
   id: string;
@@ -46,6 +58,7 @@ const ADAPTERS: Adapter[] = [
   whiskeybrands as unknown as Adapter,
   didico as unknown as Adapter,
   whiskystore as unknown as Adapter,
+  nokov as unknown as Adapter,
   avanti as unknown as Adapter,
 ];
 
@@ -174,17 +187,26 @@ async function scrapeOne(
 }
 
 /**
- * Scrape budget within one serverless invocation. The whole nightly run must
- * fit Vercel Hobby's 300s kill: sync (~30s) runs before, match (~35s) after,
- * so the parallel scrape gets a hard 200s wall. Shops still running at the
+ * Scrape budget within one serverless invocation. The parallel scrape gets a
+ * hard wall: 200s on its own (the on-demand refresh), or less in the nightly
+ * run when the catalog sync before it ran long (see cron-budget.ts) so the
+ * match after it always fits Vercel's 300s kill. Shops still running at the
  * wall are cut mid-list (kept partial), never left to blow the whole run.
  */
-const SCRAPE_BUDGET_MS = 200_000;
+/**
+ * Row cap per shop. The time wall above is what bounds the run, so the cap only
+ * stops shops that would otherwise finish early. At 2000 it cut the three big
+ * shops (partydrinks, sid, didico: exactly 2000 each and not marked cutoff,
+ * nights 14-18 Nov 2026) while nokov kept reading until the wall; their tail
+ * prices then aged out of the 7-day window. Shops read in parallel up to the
+ * same wall, so a higher cap does not lengthen the run.
+ */
+const MAX_ROWS_PER_SHOP = 6000;
 
-async function stageScrape(): Promise<CronStageResult> {
+async function stageScrape(stopAt?: number): Promise<CronStageResult> {
   const t0 = Date.now();
-  const deadlineAt = t0 + SCRAPE_BUDGET_MS;
-  const results = await Promise.all(ADAPTERS.map((a) => scrapeOne(a, 2000, deadlineAt)));
+  const deadlineAt = stopAt ?? t0 + SCRAPE_BUDGET_MS;
+  const results = await Promise.all(ADAPTERS.map((a) => scrapeOne(a, MAX_ROWS_PER_SHOP, deadlineAt)));
   const totals = results.reduce(
     (acc, r) => {
       acc.scraped += r.scraped;
@@ -198,12 +220,18 @@ async function stageScrape(): Promise<CronStageResult> {
     stage: "scrape",
     ok: totals.errors.length === 0,
     durationMs: Date.now() - t0,
-    details: { byShop: results, totals: { scraped: totals.scraped, upserted: totals.upserted } },
+    details: {
+      byShop: results,
+      totals: { scraped: totals.scraped, upserted: totals.upserted },
+      // How long the shops were given. Under 200s = the catalog sync ran long
+      // and the scrape was shortened to keep the match inside the run.
+      budgetMs: Math.max(0, deadlineAt - t0),
+    },
     error: totals.errors.length ? totals.errors.join(" | ") : undefined,
   };
 }
 
-type SbProduct = { id: number; name: string };
+type SbProduct = { id: number; name: string } & ProductRecency;
 type SbRaw = {
   id: number;
   shop_id: string;
@@ -244,7 +272,7 @@ async function loadAllProducts(): Promise<SbProduct[]> {
   for (;;) {
     const { data, error } = await sb
       .from("products")
-      .select("id, name")
+      .select(`id, name, ${RECENT_PRODUCT_SELECT}`)
       .order("id", { ascending: true })
       .range(from, from + size - 1);
     if (error) throw new Error(`load products: ${error.message}`);
@@ -309,9 +337,17 @@ async function stageMatch(): Promise<CronStageResult> {
   const t0 = Date.now();
   let matched = 0;
   let written = 0;
+  let skippedOld = 0;
   let error: string | undefined;
   try {
+    // The matcher index is built over the FULL catalog on purpose: if old
+    // products were left out, a competitor listing of an old bottle could
+    // fuzzy-match a DIFFERENT (recent) product instead. We match against all,
+    // then only record prices for products inside the recent window
+    // (src/lib/product-window.ts: changed in the window, default 24 months and
+    // owner-set in Настройки → Ботове, or in stock).
     const products = await loadAllProducts();
+    const recentIds = recentProductIds(products, { months: await getProductWindowMonths() });
     const raw = await loadRawForMatch();
     const index = buildIndex(products);
 
@@ -350,9 +386,15 @@ async function stageMatch(): Promise<CronStageResult> {
             );
       if (candidates.length === 0) continue;
       // Take the best candidate that isn't a rejected wrong match for this shop.
-      const top = candidates.find(
+      const best = candidates.find(
         (c) => !wrongMatch.has(dismissalKey(c.productId, r.shop_id)),
       );
+      // Old, untouched, sold-out product: matched correctly, but the bots
+      // don't process it (no price snapshot, no suggestion), and the offer is
+      // NOT re-routed to another product (keepRecentMatch).
+      const kept = keepRecentMatch(best, recentIds);
+      if (kept.skippedOld) skippedOld += 1;
+      const top = kept.match;
       if (!top) continue;
       matched += 1;
       const priceEur = rawPriceEur(r);
@@ -409,7 +451,7 @@ async function stageMatch(): Promise<CronStageResult> {
     stage: "match",
     ok: !error,
     durationMs: Date.now() - t0,
-    details: { matched, written },
+    details: { matched, written, skippedOld },
     error,
   };
 }
@@ -442,7 +484,9 @@ export async function runDailyCron(
   }
 
   stages.push(await stageSync()); await emit();
-  stages.push(await stageScrape()); await emit();
+  // The scrape stops early when the sync ran long, so the match (the step that
+  // writes competitor prices) is never the one the 300s kill cuts off.
+  stages.push(await stageScrape(scrapeDeadline(t0, Date.now()))); await emit();
   stages.push(await stageMatch()); await emit();
 
   return {

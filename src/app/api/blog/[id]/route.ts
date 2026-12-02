@@ -3,9 +3,9 @@
  *                         + inline-editor saves: meta_title, meta_description,
  *                         category, tags, body_html (sanitised server-side,
  *                         word_count recomputed, [ДАННИ:] warning reconciled).
- *                         Field edits are allowed on PUBLISHED rows too and are
- *                         synced into the shop (status flips are not).
- * DELETE /api/blog/[id] — discard a draft (published posts are kept).
+*                         Field edits are allowed on PUBLISHED rows too and are
+ *                         synced into the shop. Text fields get the blog polish
+ *                         („ – “ dashes, no stray <strong>) on every save.
  */
 import { NextResponse } from "next/server";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
@@ -14,6 +14,7 @@ import { logActivity } from "@/lib/activity-log";
 import { MAX_BLOG_BODY_LENGTH, hasPlaceholder, sanitizeBlogHtml } from "@/lib/blog";
 import { wordCount } from "@/lib/blog-generate";
 import { syncPublishedPost } from "@/lib/blog-publish";
+import { cleanBlogPlainText, polishBlogHtml } from "@/lib/blog-text";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -33,13 +34,17 @@ type PatchBody = {
   category?: string | null;
   tags?: unknown;
   body_html?: string;
+  /** The updated_at the editor last saw. When sent, the save only lands if the
+   *  row is still at that version (two tabs on one login can't silently
+   *  overwrite each other); a mismatch answers 409. */
+  expected_updated_at?: string;
 };
 
 /** Trim an optional text field; empty → null. Returns `false` on bad type/size. */
 function textField(v: string | null | undefined, max: number): string | null | false {
   if (v === null || v === undefined) return null;
   if (typeof v !== "string" || v.length > max) return false;
-  return v.trim() || null;
+  return cleanBlogPlainText(v).trim() || null;
 }
 
 export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
@@ -118,7 +123,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
     if (typeof body.body_html !== "string" || body.body_html.length > MAX_BLOG_BODY_LENGTH) {
       return NextResponse.json({ error: "Съдържанието е прекалено дълго." }, { status: 413 });
     }
-    const clean = sanitizeBlogHtml(body.body_html);
+    const clean = sanitizeBlogHtml(polishBlogHtml(body.body_html));
     if (!clean) {
       return NextResponse.json({ error: "Статията не може да остане без съдържание." }, { status: 422 });
     }
@@ -146,18 +151,38 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
     return NextResponse.json({ error: "Няма какво да се запази." }, { status: 400 });
   }
 
-  // Status flips stay a draft-side thing; text/SEO edits may land on a
+// Status flips stay a draft-side thing; text/SEO edits may land on a
   // published row (they are synced into the shop below).
-  let query = sb.from("blog_posts").update(update as never).eq("id", postId);
-  if (body.status !== undefined) query = query.neq("status", "published");
-  const { data, error } = await query
-    .select("id, status, meta_title, meta_description, category, tags, body_html, warnings, word_count")
+  let q = sb.from("blog_posts").update(update as never).eq("id", postId);
+  if (typeof body.expected_updated_at === "string" && body.expected_updated_at) {
+    q = q.eq("updated_at", body.expected_updated_at);
+  }
+  // Status flips are draft-only (published is reached only through publish);
+  // content/SEO edits are allowed on published posts and go live via the sync below.
+  if (update.status !== undefined) q = q.neq("status", "published");
+  const { data, error } = await q
+    .select("id, status, meta_title, meta_description, category, tags, body_html, warnings, word_count, updated_at")
     .maybeSingle();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (!data && typeof body.expected_updated_at === "string" && body.expected_updated_at) {
+    return NextResponse.json(
+      {
+        error:
+          "Статията е променена другаде (друг прозорец или нова снимка). Презареди я, за да не загубиш нечия промяна.",
+        conflict: true,
+      },
+      { status: 409 },
+    );
+  }
   if (!data) {
     return NextResponse.json(
-      { error: "статията не е намерена или вече е публикувана" },
-      { status: 409 },
+      {
+        error:
+          update.status !== undefined
+            ? "статията не е намерена или вече е публикувана"
+            : "статията не е намерена",
+      },
+      { status: update.status !== undefined ? 409 : 404 },
     );
   }
 

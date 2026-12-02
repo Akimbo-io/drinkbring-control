@@ -28,11 +28,20 @@ import {
   submitKieJob,
   pollKieJob,
 } from "@/lib/social-image";
-import { findProductSourceImage } from "@/lib/image-search";
+import { findProductSourceImageDetailed } from "@/lib/image-search";
+import { competitorPhotoCandidates, supabaseCompetitorPhotoDb } from "@/lib/competitor-photos";
+import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { composeStudioNoKey } from "@/lib/studio-nokey";
-import { generateBrandSlide } from "@/lib/brand-logo";
+import { generateBrandSlide, type BrandSlideSource } from "@/lib/brand-logo";
+import { catalogAiProvider } from "@/lib/catalog-ai-provider";
 import { sanitizePngForCanvas } from "@/lib/png-sanitize";
 import { drawBadge } from "@/lib/badge";
+import {
+  drawContactShadow,
+  placeSubject,
+  studioCanvasSize,
+  studioGeometry,
+} from "@/lib/studio-layout";
 
 /**
  * How the clean studio slide is produced:
@@ -41,15 +50,17 @@ import { drawBadge } from "@/lib/badge";
  *     back to "ai" automatically when the source isn't a bottle-on-white.
  *   "ai" — the original behaviour: kie.ai img2img cleans + upscales the source.
  * Flip via env CATALOG_CLEAN_STUDIO_MODE=ai (or change the default here) to fully
- * revert to the AI-only studio. The scene slide is always kie.ai.
+ * revert to the AI-only studio. Which AI provider (kie.ai or OpenAI) is chosen by
+ * CATALOG_AI_PROVIDER, see src/lib/catalog-ai-provider.ts.
  */
 const CLEAN_STUDIO_MODE: "code" | "ai" =
   process.env.CATALOG_CLEAN_STUDIO_MODE === "ai" ? "ai" : "code";
 
 /**
  * How the lifestyle scene slide is produced:
- *   "ai" (default) — gpt-image-2 places the product into a category lifestyle
- *     scene. The look the catalog shipped with and that Frina expects.
+ *   "ai" (default) — an AI render places the product into a category lifestyle
+ *     scene. The look the catalog shipped with and that Frina expects. The review
+ *     screen renders it async on kie.ai (submitCatalogScene / pollCatalogScene).
  *   "glossy" — no AI: isolate the product off its white studio background in
  *     code, stand it on a dark reflective floor, and mirror it (bottle + box).
  *     Deterministic and free, but reads as "product on a black background" and
@@ -110,11 +121,14 @@ const STUDIO_BASE = Math.min(0.999, num(process.env.CATALOG_STUDIO_BASE, 0.89));
 /** Widest the product may go, as a fraction of the frame. Only bites on squat
  *  products; a normal bottle is height-limited by the guides above. */
 const STUDIO_MAXW = Math.min(0.99, num(process.env.CATALOG_STUDIO_MAXW, 0.86));
-/** Badge dodges to bottom-left on a wide/off-centre bottle (PR #80, to avoid the
- *  mark landing ON the glass). Set CATALOG_STUDIO_BADGE_DODGE=0 to pin it
- *  bottom-right — safe once the bottle is small enough to clear that corner, and
- *  Frina prefers a consistent right corner to the mark hopping sides. */
-const STUDIO_BADGE_DODGE = process.env.CATALOG_STUDIO_BADGE_DODGE !== "0";
+/** Badge corner-dodging (PR #80) is OFF: the client's rule since Oct 2026 is the
+ *  same logo, same size, same bottom-right place on every image, even when a
+ *  frame-filling gift set reaches under it. CATALOG_STUDIO_BADGE_DODGE=1 opts
+ *  back into hopping to the calmer corner. Same default as studio-nokey.ts. */
+const STUDIO_BADGE_DODGE = process.env.CATALOG_STUDIO_BADGE_DODGE === "1";
+/** Same rule for the AI lifestyle scene: the badge stays bottom-right (the scene
+ *  prompt already keeps that corner clear of the glass). =1 re-enables dodging. */
+const SCENE_BADGE_DODGE = process.env.CATALOG_SCENE_BADGE_DODGE === "1";
 /** Opacity where the reflection meets the bottle. */
 const STUDIO_REFL_OP = Math.min(1, num(process.env.CATALOG_STUDIO_REFL_OP, 0.55));
 /** How fast it dies away, as a fraction of the bottle's height: the reflection
@@ -247,7 +261,6 @@ function buildScenePrompt(scene: string): string {
  * as it did before the reflection existed.
  */
 export async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null> {
-  const SIZE = 1254;
   const src = await loadImage(sanitizePngForCanvas(srcBuf));
   const w = src.width;
   const h = src.height;
@@ -546,6 +559,12 @@ export async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null>
   // keyed out, box 394x1254 → refused).
   if (!cutout && keyedOut < w * h * 0.02) return null;
 
+  // Wide subjects (gift sets, boxes, bottle + glasses) fill the frame; a tall
+  // bottle keeps the guides below; in between blends (studio-layout.ts). The
+  // canvas grows with the source so a sharp photo keeps its detail.
+  const geo = studioGeometry({ maxW: STUDIO_MAXW, top: STUDIO_TOP, base: STUDIO_BASE }, bw, bh);
+  const SIZE = studioCanvasSize(bw, bh, geo);
+
   const canvas = createCanvas(SIZE, SIZE);
   const ctx = canvas.getContext("2d");
   ctx.fillStyle = "#ffffff";
@@ -573,11 +592,16 @@ export async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null>
   // SHORTER than the guides and we bottom-align it, so the contact line stays put
   // even though the cap falls short of the top rule. A consistent floor matters
   // more than a consistent ceiling: the floor is where the mirror attaches.
-  const sc = Math.min((SIZE * STUDIO_MAXW) / bw, (SIZE * (STUDIO_BASE - STUDIO_TOP)) / bh);
-  const th = Math.round(bh * sc);
-  const targetW = Math.round(bw * sc);
-  const px = Math.round((SIZE - targetW) / 2);
-  const py = Math.round(SIZE * STUDIO_BASE) - th;
+  //
+  // Wide subjects are the exception (Frina, Oct 2026): a gift set squeezed into
+  // the bottle guides ended up a small island, so they get the frame-filling
+  // geometry and sit a touch below centre instead (placeSubject).
+  const place = placeSubject(bw, bh, SIZE, geo);
+  const sc = place.sc;
+  const th = Math.round(place.th);
+  const targetW = Math.round(place.tw);
+  const px = Math.round(place.px);
+  const py = Math.round(place.py + place.th) - th;
 
   // Two separate lengths, and conflating them is what once kept the mirror
   // invisible:
@@ -668,14 +692,27 @@ export async function composeCleanStudio(srcBuf: Buffer): Promise<Buffer | null>
   rctx.putImageData(rimg, 0, 0);
   ctx.drawImage(rc, 0, 0, bw, bh + reflSrcH, px, py, targetW, Math.round((bh + reflSrcH) * sc));
 
+  // The same soft fading contact shadow as the no-key composer, so EVERY studio
+  // slide is grounded the same way whichever composer drew it. Width follows the
+  // footprint: the widest opaque row in the bottom 3% of the product.
+  {
+    let footW = 0;
+    for (let y = Math.max(minY, maxY - Math.round(bh * 0.03)); y <= maxY; y++) {
+      let n = 0;
+      for (let x = minX; x <= maxX; x++) if (d[(y * w + x) * 4 + 3] > 128) n++;
+      if (n > footW) footW = n;
+    }
+    const footPx = Math.max(targetW * 0.35, Math.min(targetW, footW * sc));
+    drawContactShadow(ctx, px + targetW / 2, py + th, footPx, th, SIZE);
+  }
+
   // Product upright, over the tucked seam.
   ctx.drawImage(work, minX, minY, bw, bh, px, py, targetW, th);
 
-  // DrinkBring badge in the emptier bottom corner. A wide or off-centre bottle
-  // reaches into the default bottom-right and the mark landed ON the glass —
-  // Frina: "sticker overlapping the product, must never happen". avoidBusyCorner
-  // moves it to bottom-left when that corner is decisively calmer (a centred
-  // narrow bottle leaves both corners white, so it stays bottom-right as before).
+  // DrinkBring badge: same size, same bottom-right place on every slide, even
+  // when a frame-filling gift set reaches under it (client decision, Oct 2026;
+  // it replaces the earlier "never overlap the product" corner dodge, which is
+  // still available behind CATALOG_STUDIO_BADGE_DODGE=1).
   if (fs.existsSync(LOGO_PATH)) {
     drawBadge(ctx, await loadImage(LOGO_PATH), SIZE, SIZE, { avoidBusyCorner: STUDIO_BADGE_DODGE });
   }
@@ -886,6 +923,12 @@ export type CatalogImagesResult = {
   /** Slides that actually cost kie.ai money (scene always; clean when it fell
    *  back from the free code studio). The route meters exactly these. */
   paidSlides: SlideLabel[];
+  /** Where the Марка slide came from (only when it was generated). "typed" =
+   *  the name-in-a-font fallback card; the review panel then asks the team to
+   *  upload the real logo. */
+  brandSource?: BrandSlideSource;
+  /** The brand label the Марка slide was keyed on (e.g. "Johnnie Walker"). */
+  brandLabel?: string;
   error?: string;
 };
 
@@ -934,7 +977,7 @@ function isOwnStorageUrl(url: string): boolean {
 
 /** Stable per-product object-key base. When the product isn't in CloudCart yet
  *  (productId null), key off the SKU/slug so a re-click overwrites the same files. */
-function catalogKeyBase(
+export function catalogKeyBase(
   product: { name: string; sku?: string | null },
   productId?: number | null,
 ): string {
@@ -947,9 +990,10 @@ function catalogKeyBase(
  *  none was given. kie's servers must be able to fetch whatever we pass as the
  *  scene reference, or the render fails with "Image fetch failed". */
 async function resolveKieRef(
-  product: { name: string; category?: string | null },
+  product: { name: string; sku?: string | null; category?: string | null },
   sourceRef: string | undefined,
   keyBase: string,
+  productId?: number | null,
 ): Promise<{ externalRef: string; refImageUrl: string } | { error: string }> {
   if (sourceRef) {
     const refImageUrl = isOwnStorageUrl(sourceRef)
@@ -963,8 +1007,22 @@ async function resolveKieRef(
   // "Four Roses" pulls US-market variants and ranking lands on Single Barrel.
   // The spirit-aware noun in sourceSearchQuery is what removes the wrong-category
   // pool (the „4 роси" flower shops), and it keeps the right product.
-  const found = await findProductSourceImage(product.name.trim(), product.category);
-  if (!found) return { error: "Не намерих източникова снимка. Опитай с по-точно име." };
+  // The detailed variant says WHY nothing was found (search blocked, SerpAPI out
+  // of credits, photo check down, ...) so the operator sees an actionable reason.
+  // Competitor-shop photos go first: free, the exact product, and reachable
+  // from Vercel. No DB env (local demo) → the step is skipped, web search runs.
+  const admin = getSupabaseAdminClient();
+  const search = await findProductSourceImageDetailed(product.name.trim(), product.category, {
+    firstSource: () =>
+      competitorPhotoCandidates(
+        { name: product.name.trim(), sku: product.sku ?? null, productId: productId ?? null },
+        admin ? supabaseCompetitorPhotoDb(admin) : null,
+      ),
+  });
+  const found = search.url;
+  if (!found) {
+    return { error: search.message ?? "Не намерих снимка. Постави линк към снимка или качи своя." };
+  }
   return { externalRef: found, refImageUrl: await rehostImage(found, `${keyBase}-ref`) };
 }
 
@@ -982,7 +1040,7 @@ export async function generateProductImages(
   // Source: reuse a ref handed in from an earlier partial call, or find + rehost.
   // The found source is the crisp Bing render (always fetchable); rehosting gives
   // a stable URL we reuse for the code clean-studio AND kie's scene reference.
-  const ref = await resolveKieRef(product, opts.sourceRef, keyBase);
+  const ref = await resolveKieRef(product, opts.sourceRef, keyBase, productId);
   if ("error" in ref) {
     return { ok: false, urls: [], slides: {}, warnings: [], paidSlides: [], error: ref.error };
   }
@@ -992,13 +1050,15 @@ export async function generateProductImages(
 
   // Slides that actually spent kie.ai money (a successful generateImage call).
   const paid = new Set<SlideLabel>();
+  let brandSource: BrandSlideSource | undefined;
+  let brandLabel: string | undefined;
 
   // The lifestyle scene is the one slide where the model (not our code) places
   // the glass, so its badge is allowed to dodge the busier bottom corner. The
   // studio / brand slides keep the fixed bottom-right mark.
   const badgeTransform = (label: SlideLabel) =>
     label === "scene"
-      ? (buf: Buffer) => stampDrinkBringBadge(buf, { avoidBusyCorner: true })
+      ? (buf: Buffer) => stampDrinkBringBadge(buf, { avoidBusyCorner: SCENE_BADGE_DODGE })
       : stampDrinkBringBadge;
 
   // A kie.ai slide (fallback only now): generate from the reference, rehost, and
@@ -1016,17 +1076,19 @@ export async function generateProductImages(
     return { label, url: durable };
   };
 
-  // An AI slide: OpenAI gpt-image-2 primary (reliable, keeps the label/box
-  // faithful), kie.ai only as an automatic fallback. Used for the lifestyle scene
-  // AND for the clean studio when the free code white-key can't handle the source.
-  // Both slides used to ride kie's gpt4o-image reseller, which slows to a crawl
-  // and rejects jobs under load ("server busy, queue N") — that's what made the
-  // scene fail AND made the clean fallback time out (~230s) on busy sources.
-  // gpt-image-2 stamps the badge on upload; the kie fallback stamps it via rehost.
+  // An AI slide. Used for the lifestyle scene AND for the clean studio when the
+  // free code white-key can't handle the source. CATALOG_AI_PROVIDER picks the
+  // provider (src/lib/catalog-ai-provider.ts):
+  //   "kie" (default since Oct 2026): straight to kie.ai, no OpenAI attempt. The
+  //     OpenAI account has no credit, so trying it first only burned request time.
+  //   "openai": gpt-image-2 primary (keeps the label/box faithful), kie.ai only as
+  //     an automatic fallback. gpt-image-2 stamps the badge on upload; kie stamps
+  //     it via rehost.
   const aiSlide = async (
     label: Exclude<SlideLabel, "brand">,
     prompt: string,
   ): Promise<SlideResult> => {
+    if (catalogAiProvider() === "kie") return kieSlide(label, prompt);
     const g = await generateImageFromRef(prompt, `${keyBase}-${label}`, refImageUrl, {
       transform: badgeTransform(label),
     });
@@ -1071,6 +1133,8 @@ export async function generateProductImages(
     const b = await generateBrandSlide(name, `${keyBase}-brand`, refImageUrl);
     if ("url" in b) {
       if (b.paid) paid.add("brand"); // gpt-image-2 brand-mark extraction billed one render
+      brandSource = b.source;
+      brandLabel = b.brand;
       return { label: "brand", url: b.url };
     }
     return { label: "brand", error: b.error };
@@ -1125,6 +1189,8 @@ export async function generateProductImages(
     sourceImage: externalRef,
     refUsed: refImageUrl,
     paidSlides: [...paid],
+    ...(brandSource ? { brandSource } : {}),
+    ...(brandLabel ? { brandLabel } : {}),
     // Surface the real per-slide reasons (e.g. kie "Image fetch failed") so the
     // operator can act, instead of a blind generic message.
     error:
@@ -1154,7 +1220,7 @@ export async function submitCatalogScene(
   const name = product.name.trim();
   if (!name) return { ok: false, error: "Липсва име на продукт." };
   const keyBase = catalogKeyBase(product, productId);
-  const ref = await resolveKieRef(product, sourceRef, keyBase);
+  const ref = await resolveKieRef(product, sourceRef, keyBase, productId);
   if ("error" in ref) return { ok: false, error: ref.error };
 
   // Glossy scene is deterministic and fast — compose it right here and hand back
@@ -1206,8 +1272,12 @@ export async function pollCatalogScene(
   if ("pending" in r) return { ok: true, status: "pending" };
   if ("error" in r) return { ok: false, error: r.error };
   const keyBase = catalogKeyBase(product, productId);
-  // No DrinkBring badge on the scene: it's a clean lifestyle shot and the studio
-  // slide already carries the shop mark, so a sticker here just clutters it.
-  const url = await rehostImage(r.url, `${keyBase}-scene`);
+  // Same badge as the synchronous scene path (aiSlide/kieSlide), so moving the
+  // review screen onto this async path changes nothing visible: the client's rule
+  // since Oct 2026 is the same logo, same size, same bottom-right place on every
+  // slide (corner dodging only with CATALOG_SCENE_BADGE_DODGE=1).
+  const url = await rehostImage(r.url, `${keyBase}-scene`, {
+    transform: (buf: Buffer) => stampDrinkBringBadge(buf, { avoidBusyCorner: SCENE_BADGE_DODGE }),
+  });
   return { ok: true, status: "ready", url, paid: true };
 }

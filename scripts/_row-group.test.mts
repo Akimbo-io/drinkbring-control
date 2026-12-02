@@ -1,7 +1,8 @@
 /** Unit test: row grouping + drift for the review screen (layout „Б").
  *  Pure functions, no DOM, no network.  npx tsx scripts/_row-group.test.mts */
 import assert from "node:assert/strict";
-import { rowGroup, rowDrift, type ReviewRow } from "../src/lib/sheet-review-store";
+import { rowGroup, rowDrift, dedupState, rowVolume, type ReviewRow } from "../src/lib/sheet-review-store";
+import type { DuplicateMatch } from "../src/lib/catalog-dedup";
 
 function row(over: Partial<ReviewRow>): ReviewRow {
   return {
@@ -64,5 +65,40 @@ assert.equal(
   rowGroup(row({ price: 5, description: "d", live: { price: 6, qty: 1, productId: 1 } })),
   "changed",
 );
+
+// --- Duplicate check (28 Oct 2026): „Нови продукти" holds only genuinely new rows.
+function dup(over: Partial<DuplicateMatch>): DuplicateMatch {
+  return { productId: 5, name: "Коняк Hennessy XO 700ml. 40%", price: 300, url: null, confidence: 1, tier: "likely", ...over };
+}
+// Strict name match (no Код match) → "duplicate", never "new".
+assert.equal(rowGroup(row({ live: null, duplicate: dup({ verdict: "same", by: "name" }) })), "duplicate");
+// Near miss → "possible" („Възможен дубликат").
+assert.equal(
+  rowGroup(row({ live: null, duplicate: dup({ verdict: "possible", tier: "possible", confidence: 0.5 }) })),
+  "possible",
+);
+// Rows saved before the strict check (no verdict) with any old match → "possible", not "new".
+assert.equal(rowGroup(row({ live: null, duplicate: dup({ tier: "likely", confidence: 0.72 }) })), "possible");
+assert.equal(dedupState(row({ duplicate: dup({ tier: "possible", confidence: 0.5 }) })), "possible");
+// The reviewer's own call beats the automatic check, both ways.
+assert.equal(rowGroup(row({ live: null, dedupMark: "duplicate" })), "duplicate");
+assert.equal(
+  rowGroup(row({ live: null, duplicate: dup({ verdict: "same" }), dedupMark: "not-duplicate" })),
+  "new",
+);
+// A hand-marked duplicate leaves „ready" even with a description…
+assert.equal(rowGroup(row({ description: "d", dedupMark: "duplicate" })), "duplicate");
+// …but an automatic name match on a row someone already worked on stays „ready".
+assert.equal(rowGroup(row({ description: "d", duplicate: dup({ verdict: "same" }) })), "ready");
+// A Код match always wins over a name match.
+assert.equal(
+  rowGroup(row({ price: 20, live: { price: 20, qty: 5, productId: 1 }, duplicate: dup({ verdict: "possible" }) })),
+  "existing",
+);
+// Hidden rows keep their group (the screen filters them; nothing is removed).
+assert.equal(rowGroup(row({ live: null, hidden: true })), "new");
+// The sheet volume cell is read back out of the specs line.
+assert.equal(rowVolume({ specs: "Регион: Риоха · Обем: 0,75 л · Алкохол: 13%" }), "0,75 л");
+assert.equal(rowVolume({ specs: null }), null);
 
 console.log("✅ row-group: all assertions passed");

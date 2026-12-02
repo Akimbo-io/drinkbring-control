@@ -89,13 +89,13 @@ const TABS: { id: TabId; label: string; statuses: PostStatus[] }[] = [
 function humanizeError(raw: string | null | undefined, fallback: string): string {
   const msg = (raw ?? "").trim();
   if (msg.includes("BUFFER_API_KEY")) {
-    return "Каналите за публикуване още не са свързани. Свържи се с Anchor Media.";
+    return "Каналите за публикуване още не са свързани. Свържи се с човека, който поддържа таблото.";
   }
   if (msg.includes("KIE_API_KEY")) {
     return "Генерирането на изображения още не е настроено.";
   }
   if (msg.includes("SUPABASE_SERVICE_ROLE_KEY")) {
-    return "Системата още не е настроена докрай. Свържи се с Anchor Media.";
+    return "Системата още не е настроена докрай. Свържи се с човека, който поддържа таблото.";
   }
   return msg || fallback;
 }

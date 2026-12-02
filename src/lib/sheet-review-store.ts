@@ -64,13 +64,16 @@ export type ReviewRow = {
   categoryId: number;
   price: number | null;
   /** Showroom stock from the sheet's „Количество" column, when it had one.
-   *  Used only to tell „изчерпан онлайн, но го имам" apart from a genuine zero. */
+   *  Sent as the variant quantity on create (unknown = 0 = out of stock while
+   *  tracking is on), and tells „изчерпан онлайн, но го имам" apart from a
+   *  genuine zero. */
   quantity?: number | null;
-  /** Stock tracking for the created product. Default / true = tracked: the admin
-   *  shows the count and the shop blocks the sale at 0, like 2,937 of the shop's
-   *  2,947 products (counted 2026-09-26). false = untracked, always buyable, and
-   *  the admin lists it as ∞. Set per-product in the review drawer. */
-  trackStock?: boolean;
+/** Opt-out: when true, the created product does NOT track stock and stays
+   *  buyable at any quantity. Default / false = tracking on, out of stock at 0
+   *  (client decision 28 Oct 2026). Set per-product in the review drawer.
+   *  Replaces the old `trackStock` flag, which older saved batches may still
+   *  carry and which is now ignored. */
+  sellWithoutStock?: boolean;
   /** Live shop price/stock for this Код (see LiveMatch). Absent = not checked;
    *  null = checked, not in the shop; object = already in the shop. */
   live?: LiveMatch | null;
@@ -82,6 +85,16 @@ export type ReviewRow = {
    *  and when nothing matched. */
   duplicate?: DuplicateMatch | null;
   alternatives?: DuplicateMatch[];
+  /** The reviewer's own call on duplicates, which beats the automatic check:
+   *  "duplicate" = it's already in the shop, don't create it („Маркирай като
+   *  дубликат"); "not-duplicate" = the match is wrong, it IS new. */
+  dedupMark?: "duplicate" | "not-duplicate";
+  /** Removed from the list by the reviewer („Премахни"). Only hides the row on
+   *  this screen: nothing is deleted, nothing touches the shop, and „Върни"
+   *  brings it back. */
+  hidden?: boolean;
+  /** ISO time the row was hidden, for the „Скрити" list. */
+  hiddenAt?: string;
   status: RowStatus;
   /** AI description, editable before push. */
   description: string;
@@ -125,6 +138,13 @@ export type ReviewRow = {
    *  the slow AI scene) so finished slides render while the scene is still going. */
   imageSlots?: Partial<Record<"clean" | "scene" | "brand", string>>;
   imageError?: string;
+  /** Where the Марка slide came from: the team's uploaded logo, a found logo,
+   *  the mark lifted off the label, or "typed" (the brand name in a font, the
+   *  fallback when no real logo was found). Absent on rows generated before
+   *  this was tracked. */
+  brandSlideSource?: "uploaded" | "logo" | "label" | "typed";
+  /** Brand the Марка slide and an uploaded logo are keyed on ("Johnnie Walker"). */
+  brandSlideLabel?: string;
   /** Source reference photo DDG found, kept for diagnostics. */
   imageSource?: string;
 };
@@ -236,20 +256,63 @@ export function rowDrift(row: ReviewRow): RowDrift | null {
   return { price, oos };
 }
 
-export type RowGroup = "changed" | "ready" | "new" | "existing" | "created";
+/**
+ * Is this row already in the shop by NAME (not by Код)?
+ *   duplicate — the reviewer marked it, or the strict name check is sure
+ *               (same brand + line + age + size): not new, don't create it.
+ *   possible  — a near match a human should look at („Възможен дубликат").
+ *               Rows saved before the strict check have no verdict; any old
+ *               match on them lands here, never straight in „Нови".
+ *   none      — nothing in the shop looks like it (or the reviewer said so).
+ * A Код match is separate (`row.live`) and always wins in rowGroup.
+ */
+export type DedupState = "duplicate" | "possible" | "none";
+
+export function dedupState(row: ReviewRow): DedupState {
+  if (row.dedupMark === "duplicate") return "duplicate";
+  if (row.dedupMark === "not-duplicate") return "none";
+  const d = row.duplicate;
+  if (!d) return "none";
+  if (d.verdict === "same") return "duplicate";
+  return "possible";
+}
+
+export type RowGroup =
+  | "changed"
+  | "ready"
+  | "new"
+  | "possible"
+  | "duplicate"
+  | "existing"
+  | "created";
 
 /**
  * Single-membership bucket for a row, in priority order:
- *   created  — already pushed to CloudCart (drops to the bottom)
- *   changed  — matched in the shop by Код, with a price/stock difference
- *   ready    — has a generated description or slides, waiting for approval
- *   existing — matched in the shop, nothing changed (skip: recreating duplicates it)
- *   new      — not in the shop → create it
+ *   created   — already pushed to CloudCart (drops to the bottom)
+ *   changed   — matched in the shop by Код, with a price/stock difference
+ *   duplicate — the reviewer marked it as a duplicate (beats „ready")
+ *   ready     — has a generated description or slides, waiting for approval
+ *   existing  — matched in the shop by Код, nothing changed
+ *   duplicate — no Код match, but the strict name check is sure it's in the shop
+ *   possible  — looks like a shop product, a human should decide
+ *   new       — nothing in the shop like it → create it
+ * Hidden rows keep their group; the screen filters them out separately.
  */
 export function rowGroup(row: ReviewRow): RowGroup {
   if (row.status === "created") return "created";
   if (rowDrift(row)) return "changed";
+  if (row.dedupMark === "duplicate") return "duplicate";
   if (rowHasContent(row)) return "ready";
   if (row.live != null) return "existing";
+  const dedup = dedupState(row);
+  if (dedup === "duplicate") return "duplicate";
+  if (dedup === "possible") return "possible";
   return "new";
+}
+
+/** The sheet volume cell the parser folded into `specs` („Обем: 0,75 л“), for
+ *  the duplicate check's size rule. Null when the sheet had no volume column. */
+export function rowVolume(row: Pick<ReviewRow, "specs">): string | null {
+  const m = row.specs?.match(/Обем:\s*([^·]+)/);
+  return m ? m[1].trim() : null;
 }

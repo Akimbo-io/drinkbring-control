@@ -11,6 +11,15 @@ import {
   aboveOpportunityScore,
   type CompetitorStage,
 } from "@/lib/competitor-stage";
+import {
+  parseSearchQuery,
+  buildSearchHaystack,
+  matchesSearch,
+  volumeMlFromName,
+  sizeRank,
+} from "@/lib/competitor-search";
+import { PRODUCT_DATE_SELECT, isRecentProduct } from "@/lib/product-window";
+import { getProductWindowMonths } from "@/lib/product-window-settings";
 
 export type CompetitorShop = {
   id: string;
@@ -64,6 +73,21 @@ function isExcludedWineCategory(category: string | null): boolean {
   return /вино|розе|порто и шери/i.test(category);
 }
 
+/** One competitor's latest offer for a product, for the "all prices" list. */
+export type CompetitorOffer = {
+  shopId: string;
+  shopName: string;
+  price: number;                      // EUR
+  url: string | null;
+  /** YYYY-MM-DD of the scrape this price comes from (the daily sync-all run). */
+  scrapeDate: string;
+  /** false = the shop shows it as sold out; such offers stay out of every stat. */
+  inStock: boolean;
+  matchConfidence: number | null;
+  /** Меди Трейд reference price (shown first, never part of the market stats). */
+  reference: boolean;
+};
+
 export type CompetitorPriceRow = {
   productId: number;
   cloudcartId: number | null;        // live CloudCart product id (for price PATCH)
@@ -106,6 +130,9 @@ export type CompetitorPriceRow = {
   marketMax: number | null;           // highest latest competitor offer
   trend7d: PriceTrend;                // market-lowest movement over ~7 days
   trend30d: PriceTrend;               // market-lowest movement over ~30 days
+  /** Every competitor's latest offer (Меди Трейд first, then cheapest first,
+   *  sold-out last). Wrong matches and retired shops are left out. */
+  offers: CompetitorOffer[];
 };
 
 async function client() {
@@ -145,6 +172,10 @@ type RawCompetitorProduct = {
   // Variant stock from the nightly sync (db/053). <= 0 = storefront shows
   // "изчерпан". NULL = unknown → fail-open, the product stays compared.
   stock_qty: number | null;
+  // CloudCart last-change dates (cloudcart_raw, db/013) for the recent-product
+  // window (src/lib/product-window.ts). NULL = unknown → fail-open, stays.
+  date_modified: string | null;
+  date_added: string | null;
   competitor_prices_latest: Array<{
     shop_id: string;
     price: number | null;
@@ -173,6 +204,7 @@ async function fetchCompetitorProducts(
       .from("products")
       .select(
         `id, name, sku, price, url, cloudcart_id, image, availability, category, stock_qty,
+         ${PRODUCT_DATE_SELECT},
          competitor_prices_latest!inner (
            shop_id, price, currency, url, match_confidence, scrape_date, in_stock,
            competitor_shops ( name, active )
@@ -203,7 +235,8 @@ const getCachedCompetitorProducts = unstable_cache(
     );
   },
   // v4: + category, stock_qty, competitor_shops.active in the row shape (db/053).
-  ["competitor-products-raw-v4"],
+  // v5: + date_modified / date_added for the recent-product window.
+  ["competitor-products-raw-v5"],
   { tags: [COMPETITOR_PRICES_TAG], revalidate: 60 * 60 * 24 },
 );
 
@@ -534,6 +567,8 @@ export async function getPriceOutliers(): Promise<PriceOutlier[]> {
   const [wrongMatch, discountMap] = sb
     ? await Promise.all([getWrongMatchKeys(sb), fetchDiscountMap(sb)])
     : [new Set<string>(), new Map<number, number>()];
+  // Recent-product window (owner setting, Настройки → Ботове).
+  const windowMonths = await getProductWindowMonths();
 
   const out: PriceOutlier[] = [];
   for (const p of products) {
@@ -544,6 +579,9 @@ export async function getPriceOutliers(): Promise<PriceOutlier[]> {
     // Storefront "изчерпан" (variant stock 0) and wine leave the review strip
     // for the same reason they leave the comparison (db/053 rules).
     if (p.stock_qty != null && p.stock_qty <= 0) continue;
+    // Old, untouched product (not changed in the window, not in stock): the
+    // bots don't process it (src/lib/product-window.ts).
+    if (!isRecentProduct(p, { months: windowMonths })) continue;
     if (isExcludedWineCategory(p.category)) continue;
     // Judge the outlier ratio on the effective (discounted) price too.
     const our = effectivePrice(p.price, discountMap.get(p.id)).price;
@@ -552,7 +590,7 @@ export async function getPriceOutliers(): Promise<PriceOutlier[]> {
       if (wrongMatch.has(dismissalKey(p.id, c.shop_id))) continue;
       // Out-of-stock listings never belong in the outlier review either.
       if (c.in_stock === false) continue;
-      // Retired shops (active=false, e.g. Ноков и Син) and the Меди Трейд
+      // Retired shops (active=false in competitor_shops) and the Меди Трейд
       // reference price are out of the market — no point reviewing them.
       if (c.shop_id === MEDI_TREDI_SHOP_ID) continue;
       if (c.competitor_shops?.active === false) continue;
@@ -619,6 +657,12 @@ export type CompetitorPriceData = {
   filteredTotal: number;
   /** 0-based offset of `rows` within the filtered (stage) set (for the pager). */
   offset: number;
+  /**
+   * The active product search as typed (cleaned), or null. While set, `rows`,
+   * `filteredTotal` and `offset` cover the matches across ALL stages (the stage
+   * tab is ignored); the ribbon counts above stay whole-set.
+   */
+  search: string | null;
   /** Newest scrape_date present anywhere in the data ("последна проверка"). */
   anchorDate: string | null;
 };
@@ -641,11 +685,15 @@ export async function getCompetitorPriceData(
     /** Active stage tab — filters the WHOLE set before paginating. */
     stage?: CompetitorStage;
     dismissedPairs?: ReadonlySet<string>;
+    /** Product search (?q=): name or Код/SKU, across ALL stages. */
+    q?: string | null;
   } = {},
 ): Promise<CompetitorPriceData> {
   const limit = opts.limit ?? 50;
   const offset = Math.max(0, opts.offset ?? 0);
   const stage = opts.stage ?? "all";
+  // A real search (not blank) overrides the stage tab: it looks everywhere.
+  const search = parseSearchQuery(opts.q);
   // Skip-dismissed (product, shop) pairs (db/030, keys via dismissalKey): the
   // operator marked these as intentional (higher price / different volume), so
   // the suggestion engine must skip them and fall through to the next credible
@@ -666,6 +714,7 @@ export async function getCompetitorPriceData(
       avgDiff: null,
       filteredTotal: 0,
       offset: 0,
+      search: search?.display ?? null,
       anchorDate: null,
     };
 
@@ -680,6 +729,8 @@ export async function getCompetitorPriceData(
         fetchPriorityRanks(sb),
       ])
     : [new Set<string>(), new Map<number, number>(), new Map<number, number>()];
+  // Recent-product window (owner setting, Настройки → Ботове).
+  const windowMonths = await getProductWindowMonths();
 
   // Freshness anchor: the newest scrape date present in the whole set
   // (so a missed cron day doesn't silently shift the comparison window).
@@ -710,6 +761,10 @@ export async function getCompetitorPriceData(
     // side leaves the comparison). NULL = unknown → fail-open, stays counted.
     // This is also how discontinued-forever bottles clean themselves up.
     if (p.stock_qty != null && p.stock_qty <= 0) continue;
+    // Recent-product window (client rule 2026-10-28): a product not changed in
+    // the last 24 months and not in stock gets no comparison and no price
+    // suggestion. Stock > 0 always stays (isRecentProduct).
+    if (!isRecentProduct(p, { months: windowMonths })) continue;
     // Wine is out of the comparison; champagne and sparklings stay (Frina).
     if (isExcludedWineCategory(p.category)) continue;
     const comps = p.competitor_prices_latest
@@ -718,9 +773,9 @@ export async function getCompetitorPriceData(
       // Out-of-stock competitor listings are not real offers: exclude them from
       // lowest / avg / max / rank / suggestions. Fail-open (null stays counted).
       .filter((c) => c.in_stock !== false)
-      // Offers from retired shops (active=false — e.g. "Ноков и Син", whose
-      // "per bottle" price is really a carton price, db/053) leave the
+      // Offers from retired shops (active=false in competitor_shops) leave the
       // comparison immediately instead of aging out of the 7-day window.
+      // (Ноков и Син was retired this way by db/053 and re-activated by db/058.)
       .filter((c) => c.competitor_shops?.active !== false)
       // Drop wrong-match offers outright (db/034): a listing that isn't this
       // product must not pollute the lowest price, market avg/max, our rank,
@@ -771,6 +826,34 @@ export async function getCompetitorPriceData(
         ? allPrices.reduce((a, b) => a + b, 0) / allPrices.length
         : null;
     const marketMax = allPrices.length > 0 ? Math.max(...allPrices) : null;
+
+    // Every shop's latest offer for the "all prices" list, sold-out ones
+    // included (flagged) so the operator sees the full picture. Wrong matches
+    // and retired shops stay out, exactly as in the stats above.
+    const offers: CompetitorOffer[] = [];
+    for (const c of p.competitor_prices_latest) {
+      const price = toEur(c.price, c.currency);
+      if (price == null) continue;
+      if (c.competitor_shops?.active === false) continue;
+      if (wrongMatch.has(dismissalKey(p.id, c.shop_id))) continue;
+      offers.push({
+        shopId: c.shop_id,
+        shopName: c.competitor_shops?.name ?? c.shop_id,
+        price,
+        url: c.url,
+        scrapeDate: c.scrape_date,
+        inStock: c.in_stock !== false,
+        matchConfidence: c.match_confidence,
+        reference: c.shop_id === MEDI_TREDI_SHOP_ID,
+      });
+    }
+    offers.sort(
+      (a, b) =>
+        Number(b.reference) - Number(a.reference) ||
+        Number(b.inStock) - Number(a.inStock) ||
+        a.price - b.price,
+    );
+
     allRows.push({
       productId: p.id,
       cloudcartId: p.cloudcart_id,
@@ -803,6 +886,7 @@ export async function getCompetitorPriceData(
       marketMax,
       trend7d: null,
       trend30d: null,
+      offers,
     });
   }
 
@@ -834,9 +918,18 @@ export async function getCompetitorPriceData(
   // "Наравно" shows its real rows from anywhere in the set — not just whatever
   // landed on page 1 of the ordered list. (The old client filter only re-sliced
   // the loaded page, so those tabs looked empty even with a count.)
-  const stageRows = allRows.filter((r) =>
-    matchesStage(stage, r.ourPrice, r.lowestPrice),
-  );
+  //
+  // A product search replaces the stage filter: it scans the WHOLE set (every
+  // stage) by name and Код/SKU, so a bottle is found wherever it sits. This runs
+  // in memory over the cached snapshot (~3,000 rows), so it needs no DB index.
+  const stageRows = search
+    ? allRows.filter((r) =>
+        matchesSearch(
+          buildSearchHaystack(r.productName, r.productSku, r.cloudcartId),
+          search,
+        ),
+      )
+    : allRows.filter((r) => matchesStage(stage, r.ourPrice, r.lowestPrice));
 
   // Stage-aware ordering, so page 1 always leads with what matters for the tab:
   //  - "Над нас" (room to raise): the best repricing opportunities first — a
@@ -851,7 +944,16 @@ export async function getCompetitorPriceData(
   // Frina's priority products pin to the very top of EVERY stage, in her
   // list's order; everything else keeps the stage-appropriate ordering.
   const prio = (r: CompetitorPriceRow) => r.priorityRank ?? Number.POSITIVE_INFINITY;
-  if (stage === "above") {
+  // Search results: full-size bottles before miniatures/samples (PR #46's rule,
+  // so a 50 ml mini never leads a "chivas 18" search), then the normal order.
+  const mini = new Map<number, number>();
+  if (search) {
+    for (const r of stageRows) {
+      mini.set(r.productId, sizeRank(volumeMlFromName(r.productName)));
+    }
+  }
+  const miniRank = (r: CompetitorPriceRow) => mini.get(r.productId) ?? 0;
+  if (stage === "above" && !search) {
     stageRows.sort((a, b) => {
       if (prio(a) !== prio(b)) return prio(a) - prio(b);
       const sa = aboveOpportunityScore(a.ourPrice, a.lowestPrice, a.matchConfidence);
@@ -862,6 +964,7 @@ export async function getCompetitorPriceData(
     });
   } else {
     stageRows.sort((a, b) => {
+      if (miniRank(a) !== miniRank(b)) return miniRank(a) - miniRank(b);
       if (prio(a) !== prio(b)) return prio(a) - prio(b);
       if (conf(a) !== conf(b)) return conf(b) - conf(a);
       const ua = undercutEur(a);
@@ -919,6 +1022,7 @@ export async function getCompetitorPriceData(
     avgDiff,
     filteredTotal,
     offset: pageOffset,
+    search: search?.display ?? null,
     anchorDate,
   };
 }
