@@ -6,12 +6,10 @@
  * The template itself (days, times, zodiac) is pure and lives in
  * social-plan-template.ts; this file is the model call and the I/O.
  *
- * One Claude call per month writes the slots it can (new products, news,
- * zodiac gifts, cocktail, story video) from the live catalog, the zodiac
- * notes and the retail calendar. Two-bottle deals are NOT written by the
- * model: the bottles, the price and the valid days come from Aleksandra and
- * Adam each month, so those slots land as placeholders the operator fills.
- * Sunday reposts copy Monday's and Tuesday's gift posts.
+ * One Claude call per month writes slots from the live catalog, the saved
+ * zodiac description and the retail calendar. Complete two-bottle offers are
+ * included from the monthly inputs; an incomplete one stays out until
+ * DrinkBring provides both bottles and the price.
  *
  * The operator approves slots one by one; an approved slot becomes a
  * social_posts draft in the existing queue, so publishing keeps its single
@@ -25,6 +23,7 @@ import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { getCompetitorPriceData } from "@/lib/competitors";
 import { getSetting } from "@/lib/app-settings";
+import { monthInputsKey, normalizeMonthInputs, zodiacSettingKey, type MonthInputs, type ZodiacTexts } from "@/lib/social-calendar";
 import {
   monthSlots,
   zodiacForMonth,
@@ -180,7 +179,7 @@ export function planSystemPrompt(): string {
 
 Правила за алкохол: не свързвай напитката с успех, секс или шофиране, не показвай хора под 25, всяка публикация завършва с „Консумирай отговорно". Не използвай думата „алкохол" в текстовете, казвай „напитка", „уиски", „вино" и т.н.
 
-Цени се пишат така: „9,20 € / 18,00 лв." (евро първо, запетая, лв. с точка). Не измисляй продукти: използвай САМО продуктите от подадения списък и точното им име. Предпочитай продукти с наличност над 3 броя. Не повтаряй продукт в един месец, освен ако е тема на седмицата.
+Цени се пишат така: „9,20 € / 18,00 лв." (евро първо, запетая, лв. с точка). Не измисляй продукти: в обикновените слотове използвай САМО продуктите от списъка и точното им име; за двойна оферта използвай точно подадените бутилки и цена. Предпочитай продукти с наличност над 3 броя. Не повтаряй продукт в един месец, освен ако е тема на седмицата.
 
 Отговаряй САМО с валиден JSON без markdown ограждане.`;
 }
@@ -196,19 +195,33 @@ export type PlanPromptArgs = {
   zodiac: { name: string; notes: string };
   /** Recent drinks-news headlines the news post may pick from. */
   news: string[];
+  /** Monthly team inputs: complete offers are written by the model. */
+  offers?: MonthInputs["offers"];
 };
 
-/** Indexes (into `seeds`) of the slots the model writes. Deals and reposts are code-filled. */
-export function modelSlotIndexes(seeds: SlotSeed[]): number[] {
+const DEAL_OFFER_INDEX: Record<NonNullable<SlotSeed["deal"]>, number> = {
+  "вино": 0,
+  "водка": 1,
+  "уиски": 2,
+};
+
+/** Indexes (into seeds) the model writes; incomplete offers remain waiting. */
+export function modelSlotIndexes(seeds: SlotSeed[], offers: MonthInputs["offers"] = []): number[] {
   return seeds
-    .map((s, i) => (s.template === "bundle_deal" || s.template === "repost" ? -1 : i))
+    .map((s, i) => {
+      if (s.template === "repost") return -1;
+      if (s.template === "bundle_deal") {
+        const offer = s.deal ? offers[DEAL_OFFER_INDEX[s.deal]] : undefined;
+        return offer?.bottles?.trim() && offer.price?.trim() ? i : -1;
+      }
+      return i;
+    })
     .filter((i) => i >= 0);
 }
-
 export function planUserPrompt(args: PlanPromptArgs): string {
-  const { month, seeds, events, products, edges, newest, zodiac, news } = args;
+  const { month, seeds, events, products, edges, newest, zodiac, news, offers = [] } = args;
   let newIdx = 0;
-  const slotLines = modelSlotIndexes(seeds).map((i) => {
+  const slotLines = modelSlotIndexes(seeds, offers).map((i) => {
     const s = seeds[i];
     const d = new Date(s.slot_at);
     const day = d.toLocaleDateString("bg-BG", { timeZone: "Europe/Sofia", day: "numeric", month: "long" });
@@ -224,6 +237,13 @@ export function planUserPrompt(args: PlanPromptArgs): string {
       case "news":
         what = "НОВИНА ОТ СВЕТА НА НАПИТКИТЕ: дестилерия, изба, нов продукт или коктейл. Избери една от новините по-долу или подходящ повод от месеца. Продуктът е по избор, само ако е свързан с новината.";
         break;
+      case "bundle_deal": {
+        const offer = s.deal ? offers[DEAL_OFFER_INDEX[s.deal]] : undefined;
+        what = offer
+          ? "ДВОЙНА ОФЕРТА " + s.deal + ": използвай точно тези бутилки: " + offer.bottles + ". Точна цена на комплекта: " + offer.price + ". Не добавяй отстъпка, срок или условие, които не са подадени."
+          : "ДВОЙНА ОФЕРТА " + (s.deal ?? "") + ": няма пълни данни, не генерирай.";
+        break;
+      }
       case "zodiac_gift":
         what = `ПОДАРЪК ПО ЗОДИЯ ${zodiac.name.toUpperCase()} за ${s.gender === "жена" ? "ЖЕНА" : "МЪЖ"}: за рожден ден или юбилей. Избери продукт според вкусовете на зодията, с линк.`;
         break;
@@ -248,7 +268,7 @@ export function planUserPrompt(args: PlanPromptArgs): string {
 СТРУКТУРА НА МЕСЕЦА (зададена от клиента, не я променяй):
 - седмица 1: най-новите продукти, по един на ден, плюс една новина от света на напитките
 - седмица 2: идеи за подарък за родените под знака ${zodiac.name}: жена и мъж през ден; в неделя се повтарят понеделник и вторник (това го прави кодът)
-- седмица 3: двойни оферти (две бутилки, вино / водка / уиски; попълват се от екипа, не от теб), коктейл в петък, видео история в събота
+- седмица 3: двойни оферти с подадени бутилки и цена, коктейл в петък, видео история в събота
 
 ЗОДИЯ НА МЕСЕЦА: ${zodiac.name}. Предпочитани аромати и вкусове: ${zodiac.notes}
 
@@ -267,7 +287,8 @@ ${productLines.join("\n")}
 ${edgeLines.length ? `КЪДЕ СМЕ ПОД ПАЗАРА (добри за акцент върху цената):\n${edgeLines.join("\n")}\n` : ""}
 ЗАДАЧА
 1. За всяка седмица напиши тема с едно изречение защо (седмица 1: новите продукти; 2: подаръци по зодия; 3: оферти, коктейли и истории).
-2. За всеки слот избери ЕДИН продукт от списъка (с точното име и id; при „нов продукт“ използвай зададения), напиши:
+За двойна оферта използвай само подадените бутилки и точната цена; в "product" сложи точно подаденото име на комплекта, а в "product_id" сложи null. Не измисляй отстъпка, срок или условие.
+2. За всеки останал слот избери ЕДИН продукт от списъка (с точното име и id; при „нов продукт“ използвай зададения), напиши:
    - "theme": темата на седмицата
    - "caption": готов текст за публикацията, 2 до 4 изречения плюс „Консумирай отговорно“, без хаштагове
    - "visual": какво показва снимката или видеото, едно до две изречения (за видео: стил „Свежо“: бърз монтаж, надписи, бутилката в първите две секунди)
@@ -366,9 +387,13 @@ export async function generateContentPlan(month: string): Promise<GeneratePlanRe
   const products: PlanProduct[] = [...newest, ...all.filter((p) => !newestIds.has(p.id)).slice(0, 220 - newest.length)];
 
   const zodiac = zodiacForMonth(month);
-  const storedNotes = await getSetting<Partial<Record<ZodiacKey, string>>>("zodiac_notes");
-  const zodiacNotes = storedNotes?.[zodiac.key]?.trim() || ZODIAC_DEFAULT_NOTES[zodiac.key];
-
+  const [storedNotes, zodiacTexts, rawInputs] = await Promise.all([
+    getSetting<Partial<Record<ZodiacKey, string>>>("zodiac_notes"),
+    getSetting<ZodiacTexts>(zodiacSettingKey),
+    getSetting(monthInputsKey(month)),
+  ]);
+  const inputs = normalizeMonthInputs(rawInputs);
+  const zodiacNotes = zodiacTexts?.[zodiac.key]?.trim() || storedNotes?.[zodiac.key]?.trim() || ZODIAC_DEFAULT_NOTES[zodiac.key];
   let news: string[] = [];
   try {
     const { data: digest } = await sb
@@ -401,7 +426,7 @@ export async function generateContentPlan(month: string): Promise<GeneratePlanRe
   const events = seasonalEvents(month);
   const text = await callClaude({
     system: planSystemPrompt(),
-    user: planUserPrompt({ month, seeds, events, products, edges, newest, zodiac: { name: zodiac.name, notes: zodiacNotes }, news }),
+    user: planUserPrompt({ month, seeds, events, products, edges, newest, zodiac: { name: zodiac.name, notes: zodiacNotes }, news, offers: inputs.offers }),
     model: PLAN_MODEL,
     maxTokens: 6000,
   });
@@ -416,6 +441,29 @@ export async function generateContentPlan(month: string): Promise<GeneratePlanRe
   const byName = new Map(products.map((p) => [p.name.toLowerCase(), p]));
   const resolve = (s: ModelSlot): PlanProduct | null =>
     (s.product_id != null && byId.get(s.product_id)) || byName.get(s.product.toLowerCase()) || null;
+  const requiredSlots = modelSlotIndexes(seeds, inputs.offers).map((i) => i + 1);
+  const requiredSet = new Set(requiredSlots);
+  const returnedSlots = plan.slots.map((s) => s.i);
+  const missingSlots = requiredSlots.filter((i) => !returnedSlots.includes(i));
+  const invalidSlotSet =
+    returnedSlots.length !== requiredSlots.length ||
+    new Set(returnedSlots).size !== returnedSlots.length ||
+    returnedSlots.some((i) => !requiredSet.has(i));
+  const incompleteSlots = requiredSlots.filter((i) => {
+    const item = plan.slots.find((s) => s.i === i);
+    const seed = seeds[i - 1];
+    if (!item || !seed || !item.caption.trim()) return true;
+    if (seed.template === "bundle_deal") {
+      const offer = seed.deal ? inputs.offers[DEAL_OFFER_INDEX[seed.deal]] : undefined;
+      return !offer || !item.caption.includes(offer.bottles) || !item.caption.includes(offer.price);
+    }
+    if (seed.template === "new_product" || seed.template === "news") return false;
+    return !resolve(item);
+  });
+  if (invalidSlotSet || missingSlots.length || incompleteSlots.length) {
+    const affected = [...new Set([...missingSlots, ...incompleteSlots])];
+    return { ok: false, planId: null, month, slots: 0, productsConsidered: products.length, error: "AI response is incomplete or invalid for slots: " + affected.join(", ") };
+  }
 
   // Replace the month's plan (a regenerate is a fresh plan; drafted slots keep their posts).
   const { data: planRow, error: planErr } = await sb
@@ -436,17 +484,18 @@ export async function generateContentPlan(month: string): Promise<GeneratePlanRe
   seeds.forEach((seed, idx) => {
     const base = { plan_id: planId, slot_at: seed.slot_at, channels: channelsForKind(seed.kind), kind: seed.kind, status: "planned" as const };
     if (seed.template === "bundle_deal") {
-      // Filled by the operator: bottles, price and valid days come from
-      // Aleksandra and Adam each month, and they create the promotion in the shop.
+      const offer = seed.deal ? inputs.offers[DEAL_OFFER_INDEX[seed.deal]] : undefined;
+      if (!offer?.bottles || !offer.price) return;
+      const s = plan.slots.find((x) => x.i === idx + 1);
       rows.push({
         ...base,
         product_id: null,
-        product_name: `Две бутилки ${seed.deal}`,
-        theme: `Двойна оферта: ${seed.deal}`,
-        caption: null,
-        visual_brief: "Двете бутилки една до друга (снимка от екипа или композиция от каталога).",
-        audience: null,
-        rationale: "Бутилките, цената и дните на валидност идват от Александра и Адам за месеца. Те пускат промоцията в магазина; тук попълни продукта и текста и направи чернова.",
+        product_name: offer.bottles,
+        theme: s?.theme ?? ("Двойна оферта: " + seed.deal),
+        caption: s?.caption ?? null,
+        visual_brief: s?.visual ?? "Двете подадени бутилки една до друга.",
+        audience: s?.audience ?? null,
+        rationale: (s?.why ?? "Офертата е подадена от екипа.") + " Точна цена: " + offer.price + ".",
       });
       return;
     }
