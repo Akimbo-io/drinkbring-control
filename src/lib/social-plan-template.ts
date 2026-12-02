@@ -7,7 +7,7 @@
  *
  *   Week 1  the 7 newest products, one a day Mon–Sun at 19:00
  *           + one drinks-news post (distillery, winery, new product, cocktail),
- *             Thursday 12:00
+ *             Wednesday 12:00
  *   Week 2  gift ideas for the sign active that week: Mon woman, Tue man,
  *           Wed woman, Thu man, Fri woman, Sat man (19:00);
  *           Sunday repeats Monday's (12:00) and Tuesday's (19:00) posts
@@ -98,7 +98,7 @@ export function monthSlots(month: string): SlotSeed[] {
 
   // Week 1
   for (let i = 0; i < 7; i++) push(start + i, 19, { kind: "photo", week: 1, template: "new_product" });
-  push(start + 3, 12, { kind: "photo", week: 1, template: "news" });
+  push(start + 2, 12, { kind: "photo", week: 1, template: "news" });
 
   // Week 2
   const w2 = start + 7;

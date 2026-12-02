@@ -389,7 +389,7 @@ function InputsPanel({ month, calendar, inputs, zodiacText, onSaved }: { month: 
   const [state, setState] = React.useState<"idle" | "saving" | "saved" | "error">("idle");
   const missing = [
     !zodiacText ? `описание на зодия ${calendar.sign.name}` : null,
-    ...inputs.offers.map((o, k) => (o.bottles ? null : `оферта ${OFFER_SPIRITS[k]?.label ?? k + 1}`)),
+    ...inputs.offers.map((o, k) => (o.bottles && o.price ? null : `оферта ${OFFER_SPIRITS[k]?.label ?? k + 1}`)),
   ].filter(Boolean);
 
   async function save() {
