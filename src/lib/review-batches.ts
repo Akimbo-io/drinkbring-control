@@ -12,7 +12,8 @@
  */
 import { getSupabaseSystemClient } from "@/lib/supabase/system";
 import type { ReviewState } from "@/lib/sheet-review-store";
-import { isGoodsSheet } from "@/lib/za-redakcia";
+import { compactGoodsState, isGoodsSheet } from "@/lib/za-redakcia";
+import { getSetting, setSetting } from "@/lib/app-settings";
 
 /** One card in Frina's queue — counts only, never the (large) state blob. */
 export type ReviewBatchSummary = {
@@ -192,10 +193,36 @@ export async function updateReviewBatchState(id: string, state: ReviewState): Pr
   return !error;
 }
 
+/**
+ * app_settings key: a compact copy of the newest goods sheet whose batch was
+ * removed. The team removes each batch when it is done, and „За редакция“
+ * compares the shop against the newest goods sheet, so without this copy the tab
+ * had nothing to compare from the moment the list was cleared (no result was ever
+ * stored between 28 Oct and 3 Dec 2026 for exactly that reason).
+ */
+const KEPT_GOODS_SHEET_KEY = "za_redakcia_sheet";
+
+async function getKeptGoodsSheet(): Promise<ReviewBatch | null> {
+  const kept = await getSetting<ReviewBatch>(KEPT_GOODS_SHEET_KEY);
+  return kept && Array.isArray(kept.state?.rows) && kept.createdAt ? kept : null;
+}
+
+/** Before a goods sheet's batch goes, keep its compact copy (when it is newer
+ *  than the copy already kept). Never blocks the removal. */
+async function keepGoodsSheetCopy(id: string): Promise<void> {
+  const batch = await getReviewBatch(id);
+  if (!batch || !isGoodsSheet(batch.state)) return;
+  const prev = await getKeptGoodsSheet();
+  if (prev && Date.parse(prev.createdAt) >= Date.parse(batch.createdAt)) return;
+  const res = await setSetting(KEPT_GOODS_SHEET_KEY, { ...batch, state: compactGoodsState(batch.state) });
+  if (!res.ok) console.error("keepGoodsSheetCopy failed:", res.error);
+}
+
 /** Remove a batch (finished, or saved by mistake). Returns true on success. */
 export async function deleteReviewBatch(id: string): Promise<boolean> {
   const sb = await client();
   if (!sb) return false;
+  await keepGoodsSheetCopy(id).catch((e) => console.error("keepGoodsSheetCopy failed:", (e as Error).message));
   const { error } = await sb.from("catalog_review_batches").delete().eq("id", id);
   if (error && !isMissing(error)) console.error("deleteReviewBatch failed:", error.message);
   return !error;
@@ -251,9 +278,16 @@ export async function getLatestGoodsSheetBatch(lookback = 15): Promise<ReviewBat
     if (error && !isMissing(error)) console.error("getLatestGoodsSheetBatch failed:", error.message);
     return null;
   }
+  let kept: ReviewBatch | null = null;
   for (const { id } of data as { id: string }[]) {
     const batch = await getReviewBatch(id);
-    if (batch && isGoodsSheet(batch.state)) return batch;
+    if (batch && isGoodsSheet(batch.state)) {
+      kept = batch;
+      break;
+    }
   }
-  return null;
+  // A removed goods sheet lives on as a compact copy; it wins when it is newer.
+  const copy = await getKeptGoodsSheet();
+  if (copy && (!kept || Date.parse(copy.createdAt) > Date.parse(kept.createdAt))) return copy;
+  return kept;
 }

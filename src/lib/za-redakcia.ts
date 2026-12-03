@@ -93,6 +93,33 @@ export function isGoodsSheet(state: ReviewState | null | undefined): boolean {
   );
 }
 
+/**
+ * The part of a goods sheet that „За редакция“ reads, for the copy kept when the
+ * team removes a finished batch (review-batches.ts). It drops the heavy fields
+ * (AI copy, images, notes) and keeps every field buildZaRedakcia and isGoodsSheet
+ * read, so the copy builds the same list the batch would.
+ */
+export function compactGoodsState(state: ReviewState): ReviewState {
+  return {
+    fileName: state.fileName,
+    mapping: state.mapping,
+    rows: state.rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      sku: r.sku,
+      category: r.category,
+      categoryId: r.categoryId,
+      price: r.price,
+      quantity: r.quantity ?? null,
+      status: r.status,
+      description: "",
+      live: r.live ?? null,
+      duplicate: r.duplicate ?? null,
+      ...(r.dedupMark ? { dedupMark: r.dedupMark } : {}),
+    })),
+  };
+}
+
 /** The newest goods sheet among batches (any order in, newest createdAt wins). */
 export function pickGoodsSheet<T extends { createdAt: string; state: ReviewState | null }>(
   batches: T[],
