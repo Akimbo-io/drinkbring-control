@@ -143,8 +143,9 @@ test("a short database outage keeps the own key already known", async () => {
     Date.now = realNow;
   }
 });
-test("300 questions at once read the database once", async () => {
-  await Promise.all(Array.from({ length: 300 }, () => serviceKey("cloudcart")));
+test("300 questions read the database once, together or one after another", async () => {
+  await Promise.all(Array.from({ length: 250 }, () => serviceKey("cloudcart")));
+  for (let i = 0; i < 50; i++) await serviceKey("cloudcart");
   assert.equal(dbReads, 1);
 });
 
