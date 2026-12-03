@@ -30,11 +30,10 @@ import { getAuthUser, unauthorized } from "@/lib/auth";
 import {
   generateImageFromRef,
   generateImageViaKie,
-  submitKieJob,
-  pollKieJob,
   rehostImage,
   type ImageGenResult,
 } from "@/lib/social-image";
+import { pollKieJob, submitKieJob } from "@/lib/kie";
 import { imageAiProvider, OPENAI_FAST_FAIL_MS } from "@/lib/image-ai-provider";
 import { imageErrorBg } from "@/lib/image-error";
 import {

@@ -13,6 +13,7 @@ import pLimit from "p-limit";
 import { getAuthUser, unauthorized } from "@/lib/auth";
 import { aliasFor } from "@/lib/scrape/brand-aliases.mjs";
 import { webSearch, fetchPage } from "@/lib/web-search.mjs";
+import { serviceKey } from "@/lib/service-keys";
 import { extractOffer } from "@/lib/price-extract.mjs";
 import { normTokens, stem, distinctiveTokens } from "@/lib/competitor-tokens.mjs";
 
@@ -117,7 +118,7 @@ export async function GET(req: Request) {
 
   let hits: Array<{ title: string; url: string; snippet: string }>;
   try {
-    hits = await webSearch(phrase);
+    hits = await webSearch(phrase, await serviceKey("serpapi"));
   } catch {
     return NextResponse.json(
       { ok: false, message: "Уеб търсенето е временно недостъпно. Опитай пак." },

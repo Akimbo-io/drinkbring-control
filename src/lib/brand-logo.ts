@@ -20,13 +20,15 @@ import { findLogoImage } from "@/lib/image-search";
 import { generateImageFromRef } from "@/lib/social-image";
 import { catalogAiProvider } from "@/lib/catalog-ai-provider";
 import { askVisionYesNo, visionCheckConfigured } from "@/lib/vision-check";
+import { anthropicPost } from "@/lib/anthropic";
+import { acceptedIf2xx, checkCall, type KeyCheck } from "@/lib/key-check";
+import { serviceKey } from "@/lib/service-keys";
 import { sanitizePngForCanvas } from "@/lib/png-sanitize";
 import { BRAND_LOGO_DIR, pickUploadedLogoFile } from "@/lib/brand-logo-key";
 
 const BRANDFETCH_CDN = "https://cdn.brandfetch.io";
 const MEDIA_BUCKET = "media";
 const HAIKU = "claude-haiku-4-5-20251001";
-const ANTHROPIC_VERSION = "2023-06-01";
 
 // Typographic brand-card fallback (see composeBrandNameSlide): the same serif +
 // brand gold the blog cover uses, so a logo-less brand slide still looks on-brand.
@@ -98,45 +100,31 @@ export async function extractBrandName(productName: string): Promise<string> {
   const key = brandKey(productName);
   if (brandNameCache.has(key)) return brandNameCache.get(key) ?? "";
 
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) {
-    brandNameCache.set(key, "");
-    return "";
-  }
-
   try {
-    const res = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: {
-        "x-api-key": apiKey,
-        "anthropic-version": ANTHROPIC_VERSION,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({
-        model: HAIKU,
-        max_tokens: 40,
-        messages: [
-          {
-            role: "user",
-            content:
-              `Extract ONLY the brand name from this alcoholic-drink product listing — no spirit type, ` +
-              `no age statement, no volume, no ABV, no edition. Reply with the brand name in English ` +
-              `Latin script (transliterating Cyrillic if needed) or the single word "unknown".\n\n` +
-              `The name may be written entirely in Bulgarian Cyrillic as a phonetic ` +
-              `spelling of an international brand — transliterate it back, even when ` +
-              `it reads like a literal phrase.\n\n` +
-              `Examples:\n` +
-              `"Уиски Glenfiddich 15 Solera Reserve 1л. 40%" → Glenfiddich\n` +
-              `"Bombay Sapphire GIn 700ml. 40%" → Bombay Sapphire\n` +
-              `"Ром Bacardi Carta Blanca 0.7l 37.5%" → Bacardi\n` +
-              `"Macallan Double Cask 12y 700ml" → Macallan\n` +
-              `"ГЛЕНФИДИХ 15Г. 0.7л 40%" → Glenfiddich\n` +
-              `"ДЖАК ДАНИЕЛС 0.7л/40" → Jack Daniel's\n` +
-              `"4 РОЗИ 1л/40" → Four Roses\n\n` +
-              `Product: ${productName}`,
-          },
-        ],
-      }),
+    const res = await anthropicPost({
+      model: HAIKU,
+      max_tokens: 40,
+      messages: [
+        {
+          role: "user",
+          content:
+            `Extract ONLY the brand name from this alcoholic-drink product listing — no spirit type, ` +
+            `no age statement, no volume, no ABV, no edition. Reply with the brand name in English ` +
+            `Latin script (transliterating Cyrillic if needed) or the single word "unknown".\n\n` +
+            `The name may be written entirely in Bulgarian Cyrillic as a phonetic ` +
+            `spelling of an international brand — transliterate it back, even when ` +
+            `it reads like a literal phrase.\n\n` +
+            `Examples:\n` +
+            `"Уиски Glenfiddich 15 Solera Reserve 1л. 40%" → Glenfiddich\n` +
+            `"Bombay Sapphire GIn 700ml. 40%" → Bombay Sapphire\n` +
+            `"Ром Bacardi Carta Blanca 0.7l 37.5%" → Bacardi\n` +
+            `"Macallan Double Cask 12y 700ml" → Macallan\n` +
+            `"ГЛЕНФИДИХ 15Г. 0.7л 40%" → Glenfiddich\n` +
+            `"ДЖАК ДАНИЕЛС 0.7л/40" → Jack Daniel's\n` +
+            `"4 РОЗИ 1л/40" → Four Roses\n\n` +
+            `Product: ${productName}`,
+        },
+      ],
     });
     const data = (await res.json()) as { content?: Array<{ text?: string }> };
     const raw = data?.content?.[0]?.text?.trim() ?? "";
@@ -176,7 +164,7 @@ function domainCandidates(brand: string): string[] {
  * logo-link is the public reference.
  */
 async function tryBrandfetch(domain: string): Promise<Buffer | null> {
-  const cid = process.env.BRANDFETCH_CLIENT_ID;
+  const cid = await serviceKey("brandfetch");
   if (!cid) return null;
   try {
     const res = await fetch(
@@ -220,7 +208,7 @@ async function tryImageSearch(brand: string): Promise<Buffer | null> {
  * image bytes; the caller composes the slide.
  */
 export async function fetchBrandLogo(brand: string): Promise<Buffer | null> {
-  if (process.env.BRANDFETCH_CLIENT_ID) {
+  if (await serviceKey("brandfetch")) {
     for (const domain of domainCandidates(brand)) {
       const buf = await tryBrandfetch(domain);
       if (buf) return buf;
@@ -614,7 +602,7 @@ function sniffMime(buf: Buffer): string {
  * provider ERRORS also falls closed. ~$0.001 / ~1-2s.
  */
 async function isUsableLogo(buf: Buffer, brand: string): Promise<boolean> {
-  if (!visionCheckConfigured()) return false;
+  if (!(await visionCheckConfigured())) return false;
   const mime = sniffMime(buf);
   if (mime !== "image/png" && mime !== "image/jpeg" && mime !== "image/webp" && mime !== "image/gif") {
     return true; // SVG/unknown — pass through (typically a real vector logo)
@@ -828,4 +816,12 @@ export async function generateBrandSlide(
   } catch (e) {
     return { error: `композиране на марка пропадна: ${(e as Error).message}` };
   }
+}
+
+/** Free: asks for one well-known logo. */
+export function checkBrandfetchKey(key: string): Promise<KeyCheck> {
+  return checkCall(
+    (signal) => fetch(`${BRANDFETCH_CDN}/nike.com/w/64/h/64?c=${encodeURIComponent(key)}`, { signal }),
+    acceptedIf2xx,
+  );
 }

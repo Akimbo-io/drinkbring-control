@@ -12,6 +12,9 @@
  * in scripts/_change-requests.test.mts; I/O is at the bottom.
  */
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
+import { geminiGenerate } from "@/lib/gemini";
+import { sendEmail } from "@/lib/resend";
+import { serviceKey } from "@/lib/service-keys";
 import { getSupabaseServerClient } from "@/lib/supabase/server";
 import { anchorEmails, canTransition, isAnchorEmail, KIND_LABEL, STATUS_LABEL, type ChangeRequest, type NewRequestInput, type RequestComment, type RequestStatus } from "@/lib/change-requests-shared";
 
@@ -122,8 +125,7 @@ export async function addComment(requestId: number, body: string, by: Requester,
  * error or a slow model leaves the transcript empty and the audio still plays.
  */
 export async function transcribeVoice(url: string): Promise<string | null> {
-  const key = process.env.GEMINI_API_KEY;
-  if (!key) return null;
+  if (!(await serviceKey("gemini"))) return null;
   try {
     const audio = await fetch(url, { signal: AbortSignal.timeout(15000) });
     if (!audio.ok) return null;
@@ -131,19 +133,18 @@ export async function transcribeVoice(url: string): Promise<string | null> {
     const buf = Buffer.from(await audio.arrayBuffer());
     if (buf.length > 12 * 1024 * 1024) return null; // inline limit; a 12 MB note is minutes long
     const model = process.env.GEMINI_TRANSCRIBE_MODEL ?? "gemini-2.5-flash";
-    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      signal: AbortSignal.timeout(40000),
-      body: JSON.stringify({
+    const res = await geminiGenerate(
+      model,
+      {
         contents: [{ parts: [
           { inline_data: { mime_type: mime, data: buf.toString("base64") } },
           { text: "Транскрибирай това гласово съобщение дословно на български (ако е на английски, преведи на български). Върни само текста, без обяснения." },
         ] }],
         generationConfig: { temperature: 0 },
-      }),
-    });
-    if (!res.ok) return null;
+      },
+      AbortSignal.timeout(40000),
+    );
+    if (!res?.ok) return null;
     const json = (await res.json()) as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> };
     const text = json.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("").trim();
     return text ? text.slice(0, 4000) : null;
@@ -166,9 +167,6 @@ export async function saveTranscript(table: "change_requests" | "change_request_
  * the panel and in the Дневник regardless.
  */
 export async function notifyAnchor(req: ChangeRequest, appUrl: string | undefined): Promise<void> {
-  const key = process.env.RESEND_API_KEY;
-  const from = process.env.REQUESTS_FROM ?? process.env.DIGEST_FROM;
-  if (!key || !from) return;
   const to = anchorEmails();
   const link = `${(appUrl ?? "https://drinkbring-dashboard.vercel.app").replace(/\/$/, "")}/requests/${req.id}`;
   const html = `<p><b>${KIND_LABEL[req.kind]}</b> от ${req.author_name ?? req.author_email ?? "член на екипа"}${req.page_path ? ` на страница <code>${req.page_path}</code>` : ""}:</p>
@@ -177,11 +175,7 @@ ${req.screenshot_url ? `<p><a href="${req.screenshot_url}">Снимка на е�
 ${req.voice_url ? `<p><a href="${req.voice_url}">Гласова бележка</a>${req.voice_transcript ? `: ${escapeHtml(req.voice_transcript)}` : ""}</p>` : ""}
 <p><a href="${link}">Отвори заявката</a></p>`;
   try {
-    await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from, to, subject: `[DrinkBring] ${KIND_LABEL[req.kind]}: ${req.title}`, html }),
-    });
+    await sendEmail({ to, subject: `[DrinkBring] ${KIND_LABEL[req.kind]}: ${req.title}`, html });
   } catch (e) {
     console.error("requests: notify failed:", (e as Error).message);
   }

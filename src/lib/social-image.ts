@@ -3,7 +3,7 @@
  *
  * Two engines. Which one an area uses is picked by src/lib/image-ai-provider.ts
  * (default kie.ai since Oct 2026, the OpenAI account has no credit):
- *   - generateImage / generateImageViaKie → kie.ai gpt4o-image (submit/poll,
+ *   - generateImage (kie.ts) / generateImageViaKie → kie.ai gpt4o-image (submit/poll,
  *     bounded under the 300s serverless cap). The default for the blog hero +
  *     cover, social posts and catalog slides. Takes real product photos as
  *     reference images (filesUrl) so actual DrinkBring bottles appear.
@@ -15,8 +15,9 @@
  * turn any temporary URL into a durable Supabase Storage URL.
  */
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
-
-const KIE_BASE = "https://api.kie.ai/api/v1/gpt4o-image";
+import { generateImage, KIE_RETRY_MIN_REMAINING_MS, KIE_TOTAL_BUDGET_MS } from "@/lib/kie";
+import { openaiPost } from "@/lib/openai";
+import { serviceKey } from "@/lib/service-keys";
 
 const MEDIA_BUCKET = "media";
 
@@ -232,21 +233,17 @@ export async function generateBlogHeroImage(
   storageKey: string,
   opts: BlogImageOpts = {},
 ): Promise<ImageGenResult> {
-  const apiKey = process.env.OPENAI_API_KEY;
+  const apiKey = await serviceKey("openai");
   if (!apiKey) return { error: "OPENAI_API_KEY not configured" };
 
   let b64: string;
   try {
-    const res = await fetch("https://api.openai.com/v1/images/generations", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: "gpt-image-2",
-        prompt,
-        size: "1536x1024",
-        quality: "high",
-        n: 1,
-      }),
+    const res = await openaiPost(apiKey, "images/generations", {
+      model: "gpt-image-2",
+      prompt,
+      size: "1536x1024",
+      quality: "high",
+      n: 1,
     });
     if (!res.ok) {
       const err = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
@@ -290,7 +287,7 @@ export async function generateBlogHeroImageWithRefs(
   referenceImageUrls: string[],
   opts: BlogImageOpts = {},
 ): Promise<ImageGenResult> {
-  const apiKey = process.env.OPENAI_API_KEY;
+  const apiKey = await serviceKey("openai");
   if (!apiKey) return { error: "OPENAI_API_KEY not configured" };
 
   // Fetch reference product images; skip any that fail
@@ -325,11 +322,7 @@ export async function generateBlogHeroImageWithRefs(
 
   let b64: string;
   try {
-    const res = await fetch("https://api.openai.com/v1/images/edits", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}` },
-      body: formData,
-    });
+    const res = await openaiPost(apiKey, "images/edits", formData);
     if (!res.ok) {
       const err = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
       console.warn(`gpt-image-2 edits failed (${res.status}): ${err?.error?.message} — falling back to generations`);
@@ -380,7 +373,7 @@ export async function generateImageFromRef(
   refImageUrl: string,
   opts: BlogImageOpts = {},
 ): Promise<ImageGenResult> {
-  const apiKey = process.env.OPENAI_API_KEY;
+  const apiKey = await serviceKey("openai");
   if (!apiKey) return { error: "OPENAI_API_KEY not configured" };
 
   // The reference bottle photo (a durable Supabase URL by this point) becomes
@@ -423,11 +416,7 @@ export async function generateImageFromRef(
     fd.append("quality", quality);
     fd.append("n", "1");
     try {
-      const res = await fetch("https://api.openai.com/v1/images/edits", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${apiKey}` },
-        body: fd,
-      });
+      const res = await openaiPost(apiKey, "images/edits", fd);
       if (!res.ok) {
         const err = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
         lastError = `gpt-image-2 ${res.status}: ${err?.error?.message ?? "unknown error"}`;
@@ -465,27 +454,23 @@ export async function generateImageFromRef(
  * article. Returns up to 5 names, e.g. ["Glenfiddich 15", "Aberlour 12"].
  */
 export async function extractBlogProducts(html: string): Promise<string[]> {
-  const apiKey = process.env.OPENAI_API_KEY;
+  const apiKey = await serviceKey("openai");
   if (!apiKey) return [];
   const text = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 4000);
   try {
-    const res = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: "gpt-4o-mini",
-        messages: [
-          {
-            role: "user",
-            content:
-              `Extract the 3–5 most prominent specific alcoholic drink brand or product names ` +
-              `mentioned in this article. Include the main brand name and key descriptor (e.g. "Glenfiddich 15", "Jameson Original"). ` +
-              `Return ONLY a JSON array of strings, nothing else. If no specific products are mentioned return []. Article:\n\n${text}`,
-          },
-        ],
-        max_tokens: 150,
-        temperature: 0,
-      }),
+    const res = await openaiPost(apiKey, "chat/completions", {
+      model: "gpt-4o-mini",
+      messages: [
+        {
+          role: "user",
+          content:
+            `Extract the 3–5 most prominent specific alcoholic drink brand or product names ` +
+            `mentioned in this article. Include the main brand name and key descriptor (e.g. "Glenfiddich 15", "Jameson Original"). ` +
+            `Return ONLY a JSON array of strings, nothing else. If no specific products are mentioned return []. Article:\n\n${text}`,
+        },
+      ],
+      max_tokens: 150,
+      temperature: 0,
     });
     const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
     const raw = data?.choices?.[0]?.message?.content?.trim() ?? "[]";
@@ -559,149 +544,12 @@ export async function findCatalogProductImages(
   return images;
 }
 
-const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-
 export function buildPrompt(productName: string | null, caption: string | null): string {
   const subject = productName
     ? `Premium product marketing photo of ${productName}.`
     : "Premium alcohol product marketing photo.";
   const theme = caption ? ` Theme: ${caption.replace(/\s+/g, " ").trim().slice(0, 300)}.` : "";
   return subject + theme + STYLE;
-}
-
-// One poll every 5s. kie.ai gpt4o-image typically finishes in 30–90s.
-const KIE_POLL_MS = 5000;
-
-/** kie.ai gpt4o-image options. `size` is an aspect ratio ("1:1", "3:2", "2:3").
- *  Reference photos go in `refImageUrls` (several) or `refImageUrl` (one). */
-export type KieImageOpts = { size?: string; refImageUrl?: string; refImageUrls?: string[] };
-
-/** gpt4o-image accepts up to 5 reference images; we never send more than 4. */
-const KIE_MAX_REFS = 4;
-
-/** The deduped reference list sent as `filesUrl` (empty = text-only render). */
-export function kieFiles(opts: KieImageOpts): string[] {
-  const all = [...(opts.refImageUrls ?? []), ...(opts.refImageUrl ? [opts.refImageUrl] : [])];
-  return all.filter((u, i) => Boolean(u) && all.indexOf(u) === i).slice(0, KIE_MAX_REFS);
-}
-
-/**
- * Submit a prompt and poll until the image is ready, or until `deadline`
- * (epoch ms) passes. The deadline is shared across the submit + a possible
- * retry (see generateImage) so the whole call is bounded under the 300s
- * serverless cap no matter how many transient failures occur. Returns
- * {url} or {error}.
- */
-async function kieAttempt(
-  prompt: string,
-  opts: KieImageOpts,
-  key: string,
-  deadline: number,
-): Promise<ImageGenResult> {
-  const payload: Record<string, unknown> = {
-    size: opts.size ?? "3:2",
-    nVariants: 1,
-    prompt,
-  };
-  const files = kieFiles(opts);
-  if (files.length) payload.filesUrl = files;
-
-  let taskId = "";
-  try {
-    const res = await fetch(`${KIE_BASE}/generate`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    // Read as text first: kie signals some failures with HTTP 200 + a non-200
-    // `code` (and a human `msg`) in the body, so a bare "HTTP 200" hides the real
-    // reason (rate limit, blocked IP, bad ref image…). Surface code+msg instead.
-    const bodyText = await res.text();
-    let json: { code?: number; msg?: string; data?: { taskId?: string } } = {};
-    try {
-      json = JSON.parse(bodyText);
-    } catch {
-      /* non-JSON body (e.g. an HTML error page) — keep the raw text below */
-    }
-    taskId = json?.data?.taskId ?? "";
-    if (!taskId) {
-      const reason = json.msg || bodyText.slice(0, 160) || "no taskId";
-      return { error: `kie submit rejected (HTTP ${res.status}, code ${json.code ?? "?"}: ${reason})` };
-    }
-  } catch (e) {
-    return { error: `kie submit error: ${(e as Error).message}` };
-  }
-
-  while (Date.now() + KIE_POLL_MS < deadline) {
-    await sleep(KIE_POLL_MS);
-    try {
-      const res = await fetch(
-        `${KIE_BASE}/record-info?taskId=${encodeURIComponent(taskId)}`,
-        { headers: { Authorization: `Bearer ${key}` } },
-      );
-      const d = (await res.json()) as {
-        data?: { successFlag?: number; errorMessage?: string; response?: { resultUrls?: string[] } };
-      };
-      const flag = d?.data?.successFlag;
-      if (flag === 1) {
-        const url = d?.data?.response?.resultUrls?.[0];
-        return url ? { url } : { error: "kie returned no image url" };
-      }
-      // Carry kie's own reason (e.g. "Image fetch failed") so the operator sees
-      // why it failed, instead of a blind generic "generation failed".
-      if (flag === 2 || flag === 3) {
-        return {
-          error: d.data?.errorMessage
-            ? `kie generation failed: ${d.data.errorMessage}`
-            : "kie generation failed",
-        };
-      }
-    } catch {
-      // transient poll error — keep trying within the deadline
-    }
-  }
-  return { error: "kie generation timed out" };
-}
-
-// Whole-call budget (submit + poll + one retry), kept under the 300s Vercel cap
-// with margin for download/badge/upload afterwards. The clean & scene slides run
-// concurrently, so the route's wall-clock is ≈ this, not twice it.
-const KIE_TOTAL_BUDGET_MS = 230_000;
-// A retry only helps if there's time for a fresh generation to plausibly finish.
-const KIE_RETRY_MIN_REMAINING_MS = 70_000;
-
-export async function generateImage(
-  prompt: string,
-  opts: KieImageOpts = {},
-  /** Epoch-ms deadline shared with the caller's other attempts; defaults to now + 230s. */
-  deadlineAt?: number,
-): Promise<ImageGenResult> {
-  const key = process.env.KIE_API_KEY;
-  if (!key) return { error: "KIE_API_KEY not configured" };
-
-  // kie.ai's gpt4o-image fails ~10–15% of generations transiently (per Valentin's
-  // notes in drinkbring-product-catalog/scripts/image-generation/README.md). A
-  // single retry on a "generation failed" / "no image url" / "timed out" turns
-  // most of those into successes for ~$0.02 extra. The retry shares one deadline
-  // with the first attempt so the total can never overrun the serverless cap.
-  // Submit/network errors aren't retried — they're usually configuration.
-  const deadline = deadlineAt ?? Date.now() + KIE_TOTAL_BUDGET_MS;
-  const first = await kieAttempt(prompt, opts, key, deadline);
-  if ("url" in first) return first;
-  // Retry transient failures (kie's gpt4o-image flakes ~10–15%), but never a
-  // fetch failure — the ref won't become reachable on a second try, so retrying
-  // just burns credits. `startsWith` keeps matching now that the error may carry
-  // kie's appended reason.
-  const retryable =
-    !/fetch/i.test(first.error) &&
-    (first.error.startsWith("kie generation failed") ||
-      first.error.startsWith("kie returned no image url") ||
-      first.error.startsWith("kie generation timed out"));
-  if (!retryable) return first;
-  if (Date.now() > deadline - KIE_RETRY_MIN_REMAINING_MS) return first;
-  const second = await kieAttempt(prompt, opts, key, deadline);
-  if ("url" in second) return second;
-  return { error: `${first.error} (retry: ${second.error})` };
 }
 
 /**
@@ -744,78 +592,6 @@ export async function generateImageViaKie(
   if ("error" in r) return r;
   const url = await rehostImage(r.url, storageKey, { transform: opts.transform });
   return { url, usedRefs };
-}
-
-/* ---------------------------------------------------------------------------
-   Async kie job (submit + separate poll).
-
-   gpt4o-image can run several minutes when kie is loaded — longer than any
-   serverless request may stay open. These two split the job so the CLIENT can
-   poll across many short requests: `submitKieJob` fires the job and returns its
-   id immediately; `pollKieJob` reports done / still-running / failed on demand.
---------------------------------------------------------------------------- */
-
-/** Submit a kie.ai image job; returns its taskId without waiting for the render. */
-export async function submitKieJob(
-  prompt: string,
-  opts: KieImageOpts = {},
-): Promise<{ taskId: string } | { error: string }> {
-  const key = process.env.KIE_API_KEY;
-  if (!key) return { error: "KIE_API_KEY not configured" };
-  const payload: Record<string, unknown> = { size: opts.size ?? "3:2", nVariants: 1, prompt };
-  const files = kieFiles(opts);
-  if (files.length) payload.filesUrl = files;
-  try {
-    const res = await fetch(`${KIE_BASE}/generate`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    const bodyText = await res.text();
-    let json: { code?: number; msg?: string; data?: { taskId?: string } } = {};
-    try {
-      json = JSON.parse(bodyText);
-    } catch {
-      /* non-JSON error page — fall through to the reason below */
-    }
-    const taskId = json?.data?.taskId ?? "";
-    if (!taskId) {
-      const reason = json.msg || bodyText.slice(0, 160) || "no taskId";
-      return { error: `kie submit rejected (HTTP ${res.status}, code ${json.code ?? "?"}: ${reason})` };
-    }
-    return { taskId };
-  } catch (e) {
-    return { error: `kie submit error: ${(e as Error).message}` };
-  }
-}
-
-/** Poll a kie.ai job once: the result url when done, `pending` while it runs,
- *  or kie's real reason on failure. Network blips report `pending` so the client
- *  keeps trying rather than giving up. */
-export async function pollKieJob(
-  taskId: string,
-): Promise<{ url: string } | { pending: true } | { error: string }> {
-  const key = process.env.KIE_API_KEY;
-  if (!key) return { error: "KIE_API_KEY not configured" };
-  try {
-    const res = await fetch(`${KIE_BASE}/record-info?taskId=${encodeURIComponent(taskId)}`, {
-      headers: { Authorization: `Bearer ${key}` },
-    });
-    const d = (await res.json()) as {
-      data?: { successFlag?: number; errorMessage?: string; response?: { resultUrls?: string[] } };
-    };
-    const flag = d?.data?.successFlag;
-    if (flag === 1) {
-      const url = d?.data?.response?.resultUrls?.[0];
-      return url ? { url } : { error: "kie returned no image url" };
-    }
-    if (flag === 2 || flag === 3) {
-      return { error: d.data?.errorMessage ? `kie generation failed: ${d.data.errorMessage}` : "kie generation failed" };
-    }
-    return { pending: true };
-  } catch {
-    return { pending: true };
-  }
 }
 
 function extFor(contentType: string): string {

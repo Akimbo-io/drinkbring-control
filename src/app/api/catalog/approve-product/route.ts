@@ -8,7 +8,7 @@
  *       Returns { description }. The reviewer edits it before confirming.
  *
  *   action = "create"
- *     → Create the product in CloudCart as a draft (category relationship), then
+ *     → Create the product in CloudCart, on sale at once (category relationship), then
  *       attach a variant carrying price + SKU. Returns { productId, warn? }.
  *       A variant failure is surfaced as a non-fatal `warn` (the product is kept).
  *
@@ -83,6 +83,7 @@ function estimateWeightGrams(...sources: Array<string | null | undefined>): numb
 
 /** Pull a human-readable message out of a CloudCart JSON:API error body. */
 function ccErrorMessage(body: unknown, status: number): string {
+  if (typeof body === "string" && body) return body; // an error thrown before the shop answered
   const b = body as { errors?: Array<{ detail?: string; title?: string }> } | null;
   const first = b?.errors?.[0];
   const msg = first?.detail || first?.title;
@@ -369,7 +370,12 @@ export async function POST(req: Request) {
         ? p.images.filter((u): u is string => typeof u === "string" && u.length > 0)
         : [];
       if (images.length > 0) {
-        const att = await attachProductImages(result.productId, images);
+        // The product exists by now: an error here must be a warn, or a second try makes a duplicate.
+        const att = await attachProductImages(result.productId, images).catch((e: Error) => ({
+          attached: 0,
+          total: images.length,
+          errors: [e.message],
+        }));
         if (att.attached < att.total) {
           warns.push(
             `снимки ${att.attached}/${att.total}${att.errors[0] ? ` (${att.errors[0]})` : ""}`,
@@ -390,7 +396,7 @@ export async function POST(req: Request) {
           // bottle volume in the name/spec line (the shop sets one on every
           // variant, so a null here would leave the courier price uncomputable).
           weight: estimateWeightGrams(p.name, p.specs),
-        });
+        }).catch((e: Error) => ({ status: 0, body: e.message as unknown, variantId: null }));
         if (!(variant.status >= 200 && variant.status < 300 && variant.variantId != null)) {
           warns.push(`без цена (${ccErrorMessage(variant.body, variant.status)})`);
         }

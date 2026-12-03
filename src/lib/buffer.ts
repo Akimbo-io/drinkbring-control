@@ -16,14 +16,18 @@
  * Buffer's input type names staying stable.
  */
 
+import { requireLiveMode } from "@/lib/app-settings";
+import { checkCall, REJECTED, type KeyCheck } from "@/lib/key-check";
+import { keySource, serviceKey } from "@/lib/service-keys";
+
 const ENDPOINT = "https://api.buffer.com";
 
-export function isBufferConfigured(): boolean {
-  return Boolean(process.env.BUFFER_API_KEY?.trim());
+export async function isBufferConfigured(): Promise<boolean> {
+  return Boolean(await serviceKey("buffer"));
 }
 
-function apiKey(): string {
-  const k = process.env.BUFFER_API_KEY?.trim();
+async function apiKey(): Promise<string> {
+  const k = await serviceKey("buffer");
   if (!k) throw new Error("BUFFER_API_KEY is not set");
   return k;
 }
@@ -32,10 +36,11 @@ function apiKey(): string {
 const gstr = (s: string) => JSON.stringify(s);
 
 async function gql<T>(query: string): Promise<T> {
+  const key = await apiKey();
   const res = await fetch(ENDPOINT, {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${apiKey()}`,
+      Authorization: `Bearer ${key}`,
       "Content-Type": "application/json",
     },
     body: JSON.stringify({ query }),
@@ -59,10 +64,23 @@ async function gql<T>(query: string): Promise<T> {
 let cachedOrgId: string | null = null;
 let cachedChannels: BufferChannel[] | null = null;
 let channelsFetchedAt = 0;
+let cachedForKey: string | null = null;
+
+/** Another key means another Buffer account: forget its organisation and channels. */
+async function forgetOtherAccount(): Promise<void> {
+  const key = await apiKey();
+  if (cachedForKey === key) return;
+  cachedForKey = key;
+  cachedOrgId = null;
+  cachedChannels = null;
+  channelsFetchedAt = 0;
+}
 const CHANNELS_TTL_MS = 5 * 60_000;
 
 export async function getOrganizationId(): Promise<string> {
-  const fromEnv = process.env.BUFFER_ORG_ID?.trim();
+  await forgetOtherAccount();
+  // BUFFER_ORG_ID belongs to the server's Buffer account, not to an own one.
+  const fromEnv = (await keySource("buffer")) === "own" ? null : process.env.BUFFER_ORG_ID?.trim();
   if (fromEnv) return fromEnv;
   if (cachedOrgId) return cachedOrgId;
   const data = await gql<{ account: { organizations: Array<{ id: string }> } }>(
@@ -83,6 +101,7 @@ export type BufferChannel = {
 };
 
 export async function listChannels(): Promise<BufferChannel[]> {
+  await forgetOtherAccount();
   if (cachedChannels && Date.now() - channelsFetchedAt < CHANNELS_TTL_MS) {
     return cachedChannels;
   }
@@ -115,9 +134,10 @@ export type CreatePostOpts = {
 
 /**
  * Create one post on one channel. Media must be PUBLICLY accessible URLs
- * (Buffer fetches them). Returns the Buffer post id.
+ * (Buffer fetches them). Returns the Buffer post id. Refuses in test mode.
  */
 export async function createPost(opts: CreatePostOpts): Promise<{ id: string }> {
+  await requireLiveMode();
   const assets: string[] = [];
   if (opts.imageUrl) assets.push(`{ image: { url: ${gstr(opts.imageUrl)} } }`);
   if (opts.videoUrl) {
@@ -197,4 +217,32 @@ export async function getPost(id: string): Promise<BufferPost | null> {
     }`,
   );
   return data.post ?? null;
+}
+
+/** Free: reads the account and its connected channels with the given key. */
+export function checkBufferKey(key: string): Promise<KeyCheck> {
+  const ask = (query: string, signal: AbortSignal) =>
+    fetch(ENDPOINT, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ query }),
+      signal,
+    });
+  let sig: AbortSignal | undefined;
+  return checkCall(
+    (signal) => {
+      sig = signal;
+      return ask("query { account { organizations { id } } }", signal);
+    },
+    async (res) => {
+      const org = ((await res.json()) as { data?: { account?: { organizations?: Array<{ id: string }> } } }).data?.account
+        ?.organizations?.[0]?.id;
+      if (!res.ok || !org) return { result: "rejected", detail: REJECTED };
+      const ch = await ask(`query { channels(input: { organizationId: ${gstr(org)} }) { service } }`, sig as AbortSignal);
+      const channels = ((await ch.json()) as { data?: { channels?: Array<{ service: string }> } }).data?.channels ?? [];
+      return channels.length
+        ? { result: "ok", detail: `Канали: ${[...new Set(channels.map((c) => c.service))].join(", ")}` }
+        : { result: "attention", detail: "Ключът работи, но в Buffer още няма свързани канали." };
+    },
+  );
 }

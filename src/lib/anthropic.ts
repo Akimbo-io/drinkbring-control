@@ -4,8 +4,12 @@
  * One non-streaming POST → trimmed plain text. Extracted from ai-enrichment so
  * catalog enrichment and social-caption generation share a single, correct
  * implementation (auth header, version pin, content-block flattening, error
- * surfacing). Streaming generations (blog) have their own path.
+ * surfacing). Streaming generations (blog) read the reply themselves, but the
+ * request leaves through anthropicPost() here: the only way to api.anthropic.com.
  */
+import { acceptedIf2xx, checkCall, type KeyCheck } from "@/lib/key-check";
+import { serviceKey } from "@/lib/service-keys";
+
 const ANTHROPIC_VERSION = "2023-06-01";
 export const DEFAULT_MODEL = "claude-sonnet-4-6";
 
@@ -67,6 +71,22 @@ export function anthropicError(status: number, body: string): AnthropicHttpError
   return reason ? new ClaudeAccountError(status, body, reason) : new AnthropicHttpError(status, body);
 }
 
+/** Send one Messages API request. Throws the plain-Bulgarian reason when no key is set. */
+export async function anthropicPost(body: Record<string, unknown>, beta?: string): Promise<Response> {
+  const key = await serviceKey("anthropic");
+  if (!key) throw new Error(CLAUDE_NO_KEY);
+  return fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: {
+      "x-api-key": key,
+      "anthropic-version": ANTHROPIC_VERSION,
+      "content-type": "application/json",
+      ...(beta ? { "anthropic-beta": beta } : {}),
+    },
+    body: JSON.stringify(body),
+  });
+}
+
 export async function callClaude(opts: {
   system: string;
   user: string;
@@ -84,22 +104,12 @@ export async function callClaude(opts: {
   /** Images placed before the `user` text in the same turn (vision checks). */
   images?: ClaudeImage[];
 }): Promise<string> {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) throw new Error(CLAUDE_NO_KEY);
-
   const outputConfig: Record<string, unknown> = {};
   if (opts.effort) outputConfig.effort = opts.effort;
   if (opts.jsonSchema) outputConfig.format = { type: "json_schema", schema: opts.jsonSchema };
 
-  const res = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: {
-      "x-api-key": apiKey,
-      "anthropic-version": ANTHROPIC_VERSION,
-      "content-type": "application/json",
-      ...(opts.refusalFallback ? { "anthropic-beta": "server-side-fallback-2026-07-01" } : {}),
-    },
-    body: JSON.stringify({
+  const res = await anthropicPost(
+    {
       model: opts.model ?? DEFAULT_MODEL,
       max_tokens: opts.maxTokens ?? 1200,
       system: opts.system,
@@ -120,8 +130,9 @@ export async function callClaude(opts: {
       ...(opts.adaptiveThinking ? { thinking: { type: "adaptive" } } : {}),
       ...(Object.keys(outputConfig).length ? { output_config: outputConfig } : {}),
       ...(opts.refusalFallback ? { fallbacks: "default" } : {}),
-    }),
-  });
+    },
+    opts.refusalFallback ? "server-side-fallback-2026-07-01" : undefined,
+  );
 
   if (!res.ok) {
     const body = await res.text().catch(() => "");
@@ -145,4 +156,16 @@ export async function callClaude(opts: {
     .trim();
   if (!text) throw new Error("Anthropic returned empty content");
   return text;
+}
+
+/** Free: lists one model. Says nothing about the credit. */
+export function checkAnthropicKey(key: string): Promise<KeyCheck> {
+  return checkCall(
+    (signal) =>
+      fetch("https://api.anthropic.com/v1/models?limit=1", {
+        headers: { "x-api-key": key, "anthropic-version": ANTHROPIC_VERSION },
+        signal,
+      }),
+    acceptedIf2xx,
+  );
 }

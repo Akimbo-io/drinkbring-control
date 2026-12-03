@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import { imageAiProvider } from "../src/lib/image-ai-provider";
 import { catalogAiProvider } from "../src/lib/catalog-ai-provider";
 import { imageErrorBg } from "../src/lib/image-error";
-import { kieFiles } from "../src/lib/social-image";
+import { kieFiles } from "../src/lib/kie";
 import {
   COVER_HEAL_COOLDOWN_MS,
   COVER_HEAL_WINDOW_MS,

@@ -13,6 +13,8 @@
  */
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { AnthropicHttpError, callClaude, type ClaudeImageMediaType } from "@/lib/anthropic";
+import { openaiPost } from "@/lib/openai";
+import { serviceKey } from "@/lib/service-keys";
 
 export type VisionProvider = "openai" | "claude";
 
@@ -51,8 +53,8 @@ export function resetVisionCheckState(): void {
 }
 
 /** True when at least one provider is configured (the gate "exists"). */
-export function visionCheckConfigured(): boolean {
-  return Boolean(process.env.OPENAI_API_KEY || process.env.ANTHROPIC_API_KEY);
+export async function visionCheckConfigured(): Promise<boolean> {
+  return Boolean((await serviceKey("openai")) || (await serviceKey("anthropic")));
 }
 
 function parseYesNo(raw: string): boolean | null {
@@ -75,23 +77,19 @@ async function askOpenAi(
 ): Promise<{ answer: string } | { failure: VisionFailure }> {
   const dataUrl = `data:${contentType};base64,${buf.toString("base64")}`;
   try {
-    const res = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: "gpt-4o-mini",
-        max_tokens: 3,
-        temperature: 0,
-        messages: [
-          {
-            role: "user",
-            content: [
-              { type: "text", text: prompt },
-              { type: "image_url", image_url: { url: dataUrl, detail: "low" } },
-            ],
-          },
-        ],
-      }),
+    const res = await openaiPost(apiKey, "chat/completions", {
+      model: "gpt-4o-mini",
+      max_tokens: 3,
+      temperature: 0,
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: prompt },
+            { type: "image_url", image_url: { url: dataUrl, detail: "low" } },
+          ],
+        },
+      ],
     });
     if (!res.ok) {
       const body = (await res.text().catch(() => "")).slice(0, 200);
@@ -172,8 +170,8 @@ export async function askVisionYesNo(opts: {
   label: string;
 }): Promise<VisionYesNo> {
   const failures: VisionFailure[] = [];
-  const openaiKey = process.env.OPENAI_API_KEY;
-  const anthropicKey = process.env.ANTHROPIC_API_KEY;
+  const openaiKey = await serviceKey("openai");
+  const anthropicKey = await serviceKey("anthropic");
 
   if (openaiKey && openaiKey === deadOpenAi?.key) {
     failures.push({ provider: "openai", kind: "http", status: deadOpenAi.status, detail: deadOpenAi.detail });

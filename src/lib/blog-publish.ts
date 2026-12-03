@@ -275,24 +275,7 @@ export async function publishBlogPost(
   // a missing thumbnail is cosmetic, not a publish failure.
   if (post.cover_image_url && ccPostId) {
     try {
-      const ccEnv = {
-        base: process.env.CLOUDCART_BASE_URL ?? "https://drinkbring.com/api/v2",
-        key: process.env.CLOUDCART_API_KEY ?? "",
-      };
-      await fetch(`${ccEnv.base}/posts/${ccPostId}`, {
-        method: "PATCH",
-        headers: {
-          "X-CloudCart-ApiKey": ccEnv.key,
-          "Content-Type": "application/vnd.api+json",
-        },
-        body: JSON.stringify({
-          data: {
-            type: "posts",
-            id: String(ccPostId),
-            attributes: { image_url: post.cover_image_url },
-          },
-        }),
-      });
+      await updateBlogPost(ccPostId, { image_url: post.cover_image_url });
     } catch {
       // non-fatal — thumbnail can be added manually in CloudCart admin
     }

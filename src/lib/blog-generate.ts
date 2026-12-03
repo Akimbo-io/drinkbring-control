@@ -22,7 +22,7 @@ import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import { hasPlaceholder } from "@/lib/blog";
 import { extractJsonObject } from "@/lib/json-repair";
 import { collectTextFields, inlineHtml, levaMentions, polishDoc, stripTags } from "@/lib/blog-polish";
-import { CLAUDE_NO_KEY, ClaudeAccountError, claudeAccountProblem } from "@/lib/anthropic";
+import { anthropicPost, ClaudeAccountError, claudeAccountProblem } from "@/lib/anthropic";
 import {
   BANNED_PHRASES,
   POST_TYPES,
@@ -41,7 +41,6 @@ import { RECENT_PRODUCT_SELECT, isRecentProduct, type ProductRecency } from "@/l
 import { getProductWindowMonths } from "@/lib/product-window-settings";
 
 const MODEL = "claude-sonnet-4-6";
-const ANTHROPIC_VERSION = "2023-06-01";
 // Bulgarian is token-hungry (Cyrillic ≈1 token/char): a 2,800-word roundup
 // with HTML + JSON escaping runs ~18-22k output tokens. 16k truncated mid-JSON.
 const MAX_TOKENS = 28000;
@@ -202,28 +201,17 @@ function extractJson(text: string): BlogDoc {
 }
 
 async function callClaude(system: string, user: string): Promise<BlogDoc> {
-  const key = process.env.ANTHROPIC_API_KEY;
-  if (!key) throw new Error(CLAUDE_NO_KEY);
-
   // STREAMING is load-bearing here, not an optimization: a 1,500–2,800-word
   // Bulgarian article generates for 2–4 minutes, and a non-streaming request
   // sits byte-silent the whole time — idle timeouts kill it around the 60s
   // mark. With SSE the connection carries traffic continuously.
-  const res = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: {
-      "x-api-key": key,
-      "anthropic-version": ANTHROPIC_VERSION,
-      "content-type": "application/json",
-    },
-    body: JSON.stringify({
-      model: MODEL,
-      max_tokens: MAX_TOKENS,
-      temperature: 0.7,
-      stream: true,
-      system,
-      messages: [{ role: "user", content: user }],
-    }),
+  const res = await anthropicPost({
+    model: MODEL,
+    max_tokens: MAX_TOKENS,
+    temperature: 0.7,
+    stream: true,
+    system,
+    messages: [{ role: "user", content: user }],
   });
   if (!res.ok || !res.body) {
     const body = await res.text().catch(() => "");

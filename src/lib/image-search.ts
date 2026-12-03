@@ -11,6 +11,8 @@
  */
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { askVisionYesNo, describeVisionFailures, visionCheckConfigured, type VisionFailure } from "@/lib/vision-check";
+import { serpApiUrl } from "@/lib/serpapi.mjs";
+import { serviceKey } from "@/lib/service-keys";
 
 const UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36";
@@ -155,15 +157,10 @@ async function ddgProductCandidates(query: string): Promise<EngineOutcome> {
  * this is what makes auto-search work. ~$0.01 per lookup.
  */
 async function serpApiImage(query: string): Promise<string | null> {
-  const key = process.env.SERPAPI_API_KEY;
+  const key = await serviceKey("serpapi");
   if (!key) return null;
   try {
-    const u = new URL("https://serpapi.com/search.json");
-    u.searchParams.set("engine", "google_images");
-    u.searchParams.set("q", query);
-    u.searchParams.set("ijn", "0");
-    u.searchParams.set("api_key", key);
-    const res = await fetch(u);
+    const res = await fetch(serpApiUrl(key, { engine: "google_images", q: query, ijn: "0" }));
     if (!res.ok) {
       console.warn(`logo search: SerpAPI HTTP ${res.status}: ${(await res.text().catch(() => "")).slice(0, 300)}`);
       return null;
@@ -192,15 +189,10 @@ async function serpApiImage(query: string): Promise<string | null> {
  *  each. Google Images ranks relevance well, so this is the strong fallback when
  *  the free engines only turn up off-topic junk. */
 async function serpApiCandidates(query: string): Promise<EngineOutcome> {
-  const key = process.env.SERPAPI_API_KEY;
+  const key = await serviceKey("serpapi");
   if (!key) return { engine: "serpapi", status: "skipped", candidates: [], detail: "SERPAPI_API_KEY not set" };
   try {
-    const u = new URL("https://serpapi.com/search.json");
-    u.searchParams.set("engine", "google_images");
-    u.searchParams.set("q", query);
-    u.searchParams.set("ijn", "0");
-    u.searchParams.set("api_key", key);
-    const res = await fetch(u);
+    const res = await fetch(serpApiUrl(key, { engine: "google_images", q: query, ijn: "0" }));
     if (!res.ok) {
       // Out of credits (429), bad key (401), etc. Log the status AND body (never
       // the URL — it carries the key), so the cause is visible in Vercel logs.
@@ -899,7 +891,7 @@ async function isProductPhoto(
   productName: string,
   category?: string | null,
 ): Promise<{ verdict: boolean | null; failures: VisionFailure[] }> {
-  if (!visionCheckConfigured()) return { verdict: null, failures: [] };
+  if (!(await visionCheckConfigured())) return { verdict: null, failures: [] };
   const cat = category?.toLowerCase() ?? "";
   const kind =
     cat.includes("вино") || cat.includes("wine")
@@ -1185,7 +1177,7 @@ export async function findProductSourceImageDetailed(
         continue;
       }
       // verdict === null → gate unavailable; keep looking, may fall open below.
-      if (visionCheckConfigured()) {
+      if (await visionCheckConfigured()) {
         gateSilent = true;
         if (failures.length) gateFailures = failures;
       }
@@ -1197,7 +1189,7 @@ export async function findProductSourceImageDetailed(
   // errored on every call (a revoked key answers 401, so every verdict is null).
   // Falling open there silently degrades the search to "first thing the web
   // returned", which is how an aerial photo of a château shipped as the bottle.
-  if (!visionCheckConfigured() && firstFetchable) return { url: firstFetchable, query, engines };
+  if (firstFetchable && !(await visionCheckConfigured())) return { url: firstFetchable, query, engines };
 
   const serp = engines.find((e) => e.engine === "serpapi");
   const anyCandidates = engines.some((e) => e.candidates.length > 0);

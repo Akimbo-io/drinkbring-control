@@ -1159,7 +1159,7 @@ const status = STATUS_META[post.status];
                       <Field label="Статия в CloudCart" value={`№${post.cloudcart_post_id}`} />
                     ) : null}
                     <p className="pt-1 leading-relaxed text-cream-faint">
-                      Промените се пазят тук с „Запази". На сайта влизат след „Обнови на сайта"
+                      Промените се пазят тук с „Запази“. На сайта влизат след „Обнови на сайта“
                       (с правописна проверка).
                     </p>
                   </section>

@@ -68,9 +68,40 @@ export async function setAutonomousBlog(
  * Owner-only to flip (enforced in /api/settings/live-mode). The switch itself
  * pushes nothing; it only decides whether the next manual approval is real. */
 export async function isLiveMode(): Promise<boolean> {
+  return (await readLiveMode()) === true;
+}
+
+/** true / false, or null when the switch could not be read just now. */
+async function readLiveMode(): Promise<boolean | null> {
   if (process.env.LIVE_MODE_LOCKED === "true") return false;
-  const v = await getSetting<{ enabled?: boolean }>("live_mode");
-  return v?.enabled === true;
+  const sb = getSupabaseAdminClient();
+  if (!sb) return false;
+  const { data, error } = await sb.from("app_settings").select("value").eq("key", "live_mode").maybeSingle();
+  if (error) return null;
+  return (data as { value?: { enabled?: boolean } } | null)?.value?.enabled === true;
+}
+
+/** Thrown instead of writing to the shop or Buffer. Nothing was sent. */
+export class TestModeError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "TestModeError";
+  }
+}
+
+/**
+ * The backstop inside the shop and Buffer connections: returns only in live
+ * mode. Asked before EVERY write. A short database hiccup is retried by the
+ * database client itself (503 and network errors), so it does not stop a write.
+ */
+export async function requireLiveMode(): Promise<void> {
+  const live = await readLiveMode();
+  if (live) return;
+  throw new TestModeError(
+    live === false
+      ? "Таблото е в режим „Проба“, затова това не е изпратено. Собственикът може да го превключи на „На живо“ в Настройки."
+      : "Не успях да проверя дали таблото е „На живо“, затова това не е изпратено. Опитай пак след малко.",
+  );
 }
 
 export async function setLiveMode(

@@ -28,14 +28,11 @@ no deletes, no secrets, DB changes only as a new `db/0NN_*.sql`).
 ## 3. Check it
 
 ```bash
-npx tsc --noEmit
-pnpm build
-npx tsx --test scripts/_*.test.mts
-node --test scripts/_*.test.mjs
+pnpm check:full     # types, lint, tests, repo rules and the production build
 ```
 
-- Known failures on `main` (22 Oct 2026): `_image-gate.test.mts` (2) and `_studio-mirror.test.mts` (1).
-  Anything else failing is yours: fix it, or explain why the test expectation must change and update it.
+- Everything passes on `main`, so anything that fails is yours: fix it, or explain why the test expectation
+  must change and update it. GitHub runs the same command on the pull request.
 - UI change: run `pnpm dev`, open the page, look at it at desktop and phone width.
 - Review your own diff:
   ```bash

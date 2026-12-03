@@ -163,7 +163,7 @@ test("both providers fail => null, and the reason names both", async () => {
 
 test("no keys => null, no network call", async () => {
   await withEnv({}, { status: 200, answer: "yes" }, { status: 200, answer: "yes" }, async (calls) => {
-    assert.equal(visionCheckConfigured(), false);
+    assert.equal(await visionCheckConfigured(), false);
     const r = await ask();
     assert.equal(r.verdict, null);
     assert.equal(calls.openai + calls.claude, 0);
@@ -172,7 +172,7 @@ test("no keys => null, no network call", async () => {
 
 test("only ANTHROPIC_API_KEY => Claude directly", async () => {
   await withEnv({ anthropic: "ant-e" }, { status: 200, answer: "no" }, { status: 200, answer: "yes" }, async (calls) => {
-    assert.equal(visionCheckConfigured(), true);
+    assert.equal(await visionCheckConfigured(), true);
     assert.equal((await ask()).verdict, true);
     assert.equal(calls.openai, 0);
     assert.equal(calls.claude, 1);
