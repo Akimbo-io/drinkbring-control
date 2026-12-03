@@ -9,3 +9,18 @@ export function serpApiUrl(key, params) {
   u.searchParams.set("api_key", key);
   return u;
 }
+
+/**
+ * Free: reads how many searches are left. The answer also holds the key and the
+ * account email, so only the number leaves this function.
+ * @param {string} key
+ * @param {AbortSignal} [signal]
+ * @returns {Promise<{ status: number, left: number | null }>}
+ */
+export async function serpApiAccount(key, signal) {
+  const u = new URL("https://serpapi.com/account.json");
+  u.searchParams.set("api_key", key);
+  const res = await fetch(u, { signal });
+  const d = res.ok ? await res.json() : {};
+  return { status: res.status, left: typeof d.total_searches_left === "number" ? d.total_searches_left : null };
+}

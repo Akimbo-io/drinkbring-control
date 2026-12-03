@@ -122,6 +122,6 @@ test("a database that stays down writes nothing and says why", async () => {
 
 test("reading the shop works in test mode", async () => {
   switchAnswers = ["test"];
-  const r = await cc.ping();
-  assert.equal(r.ok, true);
+  await cc.listProducts({});
+  assert.equal(outside.length, 1);
 });

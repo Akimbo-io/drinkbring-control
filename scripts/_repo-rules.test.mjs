@@ -26,6 +26,17 @@ test("every API endpoint checks a login or a secret", () => {
   assert.deepEqual(open, [], "add getAuthUser() or a secret check");
 });
 
+test("every settings endpoint that changes something is for owners only", () => {
+  const changing = routes.filter((f) => f.startsWith("src/app/api/settings/") && /export async function (POST|PUT|PATCH|DELETE)/.test(read(f)));
+  assert.ok(changing.length >= 3);
+  const open = changing.filter((f) => !read(f).includes('profile.role === "owner" && profile.active'));
+  assert.deepEqual(open, [], "only an active owner may change settings");
+  // Keys: both actions ask first, and stop when the answer is no.
+  const keys = read("src/app/api/settings/connections/route.ts");
+  assert.equal(keys.split("await requireOwner();").length - 1, 2);
+  assert.equal(keys.split("if (stop) return stop;").length - 1, 2);
+});
+
 test("every scheduled endpoint passes the front gate", () => {
   const gate = read("src/lib/supabase/middleware.ts");
   const missing = routes
@@ -66,7 +77,8 @@ test("every outside service has one doorway, and keys are read in one file", () 
   };
   for (const [mark, home] of Object.entries(doorway)) {
     assert.ok(read(home).includes(mark), `${home} no longer names ${mark}`);
-    const others = inSrc.filter((f) => f !== home && read(f).includes(mark));
+    // connections-info.ts only holds "get a key here" links for people.
+    const others = inSrc.filter((f) => f !== home && f !== "src/lib/connections-info.ts" && read(f).includes(mark));
     assert.deepEqual(others, [], `call ${mark} through ${home}`);
   }
   // JINA_API_KEY belongs to the old storefront reader, which is being retired.
@@ -79,7 +91,7 @@ test("the answers of async checks are waited for", () => {
   // `!isLiveMode()` without await is always false: the type check lets it through.
   // Allowed: after await / return / function, at the start of a line (Promise.all list), in a comment.
   const bare =
-    /(?<!\b(?:await|return|function)\s+)(?<!^\s*)(?<!(?:\/\/|\*).*)\b(?:isLiveMode|serviceKey|isBufferConfigured|visionCheckConfigured)\(/m;
+    /(?<!\b(?:await|return|function)\s+)(?<!^\s*)(?<!(?:\/\/|\*).*)\b(?:isLiveMode|requireLiveMode|serviceKey|keySource|isBufferConfigured|visionCheckConfigured)\(/m;
   assert.deepEqual(inSrc.filter((f) => bare.test(read(f))), [], "put await before the call");
 });
 

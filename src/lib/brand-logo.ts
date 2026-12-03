@@ -21,6 +21,7 @@ import { generateImageFromRef } from "@/lib/social-image";
 import { catalogAiProvider } from "@/lib/catalog-ai-provider";
 import { askVisionYesNo, visionCheckConfigured } from "@/lib/vision-check";
 import { anthropicPost } from "@/lib/anthropic";
+import { acceptedIf2xx, checkCall, type KeyCheck } from "@/lib/key-check";
 import { serviceKey } from "@/lib/service-keys";
 import { sanitizePngForCanvas } from "@/lib/png-sanitize";
 import { BRAND_LOGO_DIR, pickUploadedLogoFile } from "@/lib/brand-logo-key";
@@ -815,4 +816,12 @@ export async function generateBrandSlide(
   } catch (e) {
     return { error: `композиране на марка пропадна: ${(e as Error).message}` };
   }
+}
+
+/** Free: asks for one well-known logo. */
+export function checkBrandfetchKey(key: string): Promise<KeyCheck> {
+  return checkCall(
+    (signal) => fetch(`${BRANDFETCH_CDN}/nike.com/w/64/h/64?c=${encodeURIComponent(key)}`, { signal }),
+    acceptedIf2xx,
+  );
 }

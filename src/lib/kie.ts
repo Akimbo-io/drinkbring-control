@@ -2,10 +2,12 @@
  * kie.ai gpt4o-image: the only way to api.kie.ai. Submit a picture job, poll it,
  * or do both in one call (generateImage). Saving the result is in social-image.ts.
  */
+import { checkCall, REJECTED, type KeyCheck } from "@/lib/key-check";
 import { serviceKey } from "@/lib/service-keys";
 import type { ImageGenResult } from "@/lib/social-image";
 
-const KIE_BASE = "https://api.kie.ai/api/v1/gpt4o-image";
+const KIE_HOST = "https://api.kie.ai/api/v1";
+const KIE_BASE = `${KIE_HOST}/gpt4o-image`;
 const NO_KEY = "KIE_API_KEY not configured";
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -155,4 +157,23 @@ export async function generateImage(
   const second = await kieAttempt(prompt, opts, deadline);
   if ("url" in second) return second;
   return { error: `${first.error} (retry: ${second.error})` };
+}
+
+/** Free: reads the balance. kie answers HTTP 200 even for a wrong key; the real
+ *  verdict is `code` in the body. */
+export function checkKieKey(key: string): Promise<KeyCheck> {
+  return checkCall(
+    (signal) => fetch(`${KIE_HOST}/chat/credit`, { headers: { Authorization: `Bearer ${key}` }, signal }),
+    async (res) => {
+      const d = (await res.json()) as { code?: number; data?: unknown };
+      if (d.code === 401 || d.code === 403 || res.status === 401) return { result: "rejected", detail: REJECTED };
+      if (d.code !== 200 || typeof d.data !== "number") {
+        return { result: "unreachable", detail: "kie.ai отговори неочаквано." };
+      }
+      const credit = d.data.toLocaleString("bg-BG", { maximumFractionDigits: 2 });
+      return d.data > 0
+        ? { result: "ok", detail: `Баланс: ${credit} кредита.` }
+        : { result: "attention", detail: `Балансът е ${credit} кредита. Сметката трябва да се зареди, иначе снимките спират.` };
+    },
+  );
 }

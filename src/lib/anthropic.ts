@@ -7,6 +7,7 @@
  * surfacing). Streaming generations (blog) read the reply themselves, but the
  * request leaves through anthropicPost() here: the only way to api.anthropic.com.
  */
+import { acceptedIf2xx, checkCall, type KeyCheck } from "@/lib/key-check";
 import { serviceKey } from "@/lib/service-keys";
 
 const ANTHROPIC_VERSION = "2023-06-01";
@@ -155,4 +156,16 @@ export async function callClaude(opts: {
     .trim();
   if (!text) throw new Error("Anthropic returned empty content");
   return text;
+}
+
+/** Free: lists one model. Says nothing about the credit. */
+export function checkAnthropicKey(key: string): Promise<KeyCheck> {
+  return checkCall(
+    (signal) =>
+      fetch("https://api.anthropic.com/v1/models?limit=1", {
+        headers: { "x-api-key": key, "anthropic-version": ANTHROPIC_VERSION },
+        signal,
+      }),
+    acceptedIf2xx,
+  );
 }

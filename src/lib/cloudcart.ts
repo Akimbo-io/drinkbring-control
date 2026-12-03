@@ -6,9 +6,10 @@
  *   - Auth header is X-CloudCart-ApiKey.
  *
  * The dashboard talks to CloudCart through this module ONLY — no inlined
- * fetch() in routes. Phase 1 uses just `ping()` and `listProducts()`.
+ * fetch() in routes.
  */
 import { requireLiveMode } from "@/lib/app-settings";
+import { checkCall, REJECTED, type KeyCheck } from "@/lib/key-check";
 import { serviceKey } from "@/lib/service-keys";
 
 const DEFAULT_PAGE_SIZE = 100; // CloudCart caps page.size at 100 (HTTP 400 above)
@@ -38,10 +39,6 @@ type RateLimitInfo = {
 let rateLimit: RateLimitInfo | null = null;
 let waitChain: Promise<void> = Promise.resolve();
 const SAFETY_BUFFER = 5; // when remaining hits this many, pause until reset
-
-export function getRateLimitInfo(): RateLimitInfo | null {
-  return rateLimit;
-}
 
 function parseHeaders(h: Headers): void {
   const limit = Number(h.get("x-ratelimit-limit"));
@@ -229,25 +226,30 @@ function createdId(body: unknown): number | null {
   return id != null ? Number(id) : null;
 }
 
-/** Cheap connectivity check — 1-row product list. */
-export async function ping(): Promise<{
-  ok: boolean;
-  total?: number;
-  error?: string;
-}> {
-  try {
-    const e = await env();
-    const data = await fetchJSON<CcListResponse<CcProductAttrs>>(
-      `${e.base}/products?page%5Bsize%5D=1`,
-      e.key,
-    );
-    return { ok: true, total: data.meta?.page?.total };
-  } catch (err) {
-    return { ok: false, error: (err as Error).message };
-  }
+/** Free: reads one product with the given key. Past the rate limiter on purpose: it is one
+ *  call, pressed by a person, and must not wait behind a running sync. */
+export function checkCloudcartKey(key: string): Promise<KeyCheck> {
+  return checkCall(
+    (signal) => {
+      const base = (process.env.CLOUDCART_API_BASE ?? "").replace(/\/+$/, "");
+      return fetch(`${base}/products?page%5Bsize%5D=1`, { headers: authHeaders(key), signal });
+    },
+    async (res) => {
+      if (res.status === 402) {
+        return { result: "attention", detail: "CloudCart е спрял достъпа заради неплатена сметка. Плаща се в админа на магазина." };
+      }
+      if (!res.ok) return { result: "rejected", detail: REJECTED };
+      const total = ((await res.json()) as CcListResponse<CcProductAttrs>).meta?.page?.total;
+      const limit = Number(res.headers.get("x-ratelimit-limit"));
+      const parts = [
+        total != null && `${total.toLocaleString("bg-BG")} продукта`,
+        limit > 0 && `лимит ${limit}/мин${limit < 800 ? " (може до 800)" : ""}`,
+      ].filter(Boolean);
+      return { result: "ok", detail: parts.join(" · ") || "Връзката работи." };
+    },
+  );
 }
 
-/** One page of products with image, category, vendor sideloaded. */
 export async function listProducts(opts: {
   page?: number;
   pageSize?: number;

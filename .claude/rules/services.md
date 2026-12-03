@@ -10,7 +10,10 @@ paths:
   - "src/lib/gemini.ts"
   - "src/lib/brand-logo.ts"
   - "src/lib/cloudcart.ts"
-  - "src/lib/integrations.ts"
+  - "src/lib/own-keys.ts"
+  - "src/lib/connections*.ts"
+  - "src/components/settings/connections-*"
+  - "src/app/api/settings/connections/**"
 ---
 
 # Outside services
@@ -29,8 +32,14 @@ paths:
 
 - **Keys**: `await serviceKey("kie")`, never `process.env.…_API_KEY`. It is async: a forgotten `await` makes
   `!serviceKey(...)` always false, and the type check does not notice.
-- **Add a service**: key in `service-keys.ts`, an empty line in `.env.example`, one new file that calls it, and a
-  line in the doorway rule in `scripts/_repo-rules.test.mjs`.
+- **Whose key**: an owner can type an own key in `Настройки → Връзки`; it wins over the server key. Saved encrypted in
+  `service_keys` (`db/060`) by `src/lib/own-keys.ts`, kept in memory up to 45 s. Never return or log a key, and never pass on
+  a service's raw answer (SerpAPI sends back the key and the email): checks return only texts we wrote.
+- **Add a service**: key in `service-keys.ts`, an empty line in `.env.example`, one new file that calls it and has a free
+  `check…Key()`, one entry each in `connections-info.ts` and `connections.ts`, and a line in the doorway rule in
+  `scripts/_repo-rules.test.mjs`.
+- **"Accepted" is not "has credit"**: OpenAI and Claude answer 200 with an empty account. kie answers HTTP 200 with
+  `code: 401` for a wrong key; Resend and Gemini answer 400.
 - **Swap a service** (other picture AI, other email sender): change only its file; keep the function names.
 - `serpapi.mjs` and `web-search.mjs` are also loaded by plain Node, so they cannot import `.ts` files:
   the caller passes the key in.

@@ -167,8 +167,6 @@ export async function saveTranscript(table: "change_requests" | "change_request_
  * the panel and in the Дневник regardless.
  */
 export async function notifyAnchor(req: ChangeRequest, appUrl: string | undefined): Promise<void> {
-  const from = process.env.REQUESTS_FROM ?? process.env.DIGEST_FROM;
-  if (!from) return;
   const to = anchorEmails();
   const link = `${(appUrl ?? "https://drinkbring-dashboard.vercel.app").replace(/\/$/, "")}/requests/${req.id}`;
   const html = `<p><b>${KIND_LABEL[req.kind]}</b> от ${req.author_name ?? req.author_email ?? "член на екипа"}${req.page_path ? ` на страница <code>${req.page_path}</code>` : ""}:</p>
@@ -177,7 +175,7 @@ ${req.screenshot_url ? `<p><a href="${req.screenshot_url}">Снимка на е�
 ${req.voice_url ? `<p><a href="${req.voice_url}">Гласова бележка</a>${req.voice_transcript ? `: ${escapeHtml(req.voice_transcript)}` : ""}</p>` : ""}
 <p><a href="${link}">Отвори заявката</a></p>`;
   try {
-    await sendEmail({ from, to, subject: `[DrinkBring] ${KIND_LABEL[req.kind]}: ${req.title}`, html });
+    await sendEmail({ to, subject: `[DrinkBring] ${KIND_LABEL[req.kind]}: ${req.title}`, html });
   } catch (e) {
     console.error("requests: notify failed:", (e as Error).message);
   }

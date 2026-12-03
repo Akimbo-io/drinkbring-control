@@ -1,3 +1,5 @@
+import { acceptedIf2xx, checkCall, type KeyCheck } from "@/lib/key-check";
+
 /** The only way to api.openai.com. Callers pass the key they got from serviceKey("openai"). */
 export async function openaiPost(
   key: string,
@@ -13,4 +15,12 @@ export async function openaiPost(
     },
     body: form ? body : JSON.stringify(body),
   });
+}
+
+/** Free: lists models. An account without credit still answers "accepted". */
+export function checkOpenaiKey(key: string): Promise<KeyCheck> {
+  return checkCall(
+    (signal) => fetch("https://api.openai.com/v1/models", { headers: { Authorization: `Bearer ${key}` }, signal }),
+    acceptedIf2xx,
+  );
 }

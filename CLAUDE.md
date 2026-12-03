@@ -30,7 +30,7 @@ The team guide (in Bulgarian) is `docs/START-TUK.md`. Product intent and design 
    Only GitHub logins listed in `.claude/maintainers` (Anchor Media) may run `gh pr merge` from a session, and
    only after the person says to merge that specific pull request. Never edit that list on the user's behalf.
 2. **Database changes = a new numbered SQL file in `db/`**, never an edit to an old one. The next free
-   number is one above the highest file in `db/` (as of Nov 2026 that is `060_...`; note `036` is used twice).
+   number is one above the highest file in `db/` (as of Dec 2026 that is `061_...`; note `036` is used twice).
    You cannot apply it: tell the user clearly, in Bulgarian, that **someone must paste the file into the
    Supabase SQL editor and run it by hand**, and do it **before** merging code that needs it.
    Write migrations idempotent (`if not exists`, `on conflict do nothing`, `drop policy if exists`), like the existing ones.
@@ -51,7 +51,7 @@ The team guide (in Bulgarian) is `docs/START-TUK.md`. Product intent and design 
    (its foreign keys are `on delete cascade`: deleting a shop wipes its whole price history), no
    deleting storage files or blog posts. To retire something, set a flag (e.g. `active = false`).
 6. **Never put API keys or passwords in code, commits, docs or chat.** Secrets live in `.env.local`
-   (gitignored) and in Vercel. A new setting = an empty line in `.env.example` plus a note to the user
+   (gitignored) and in Vercel; keys of outside services can also be typed by an owner in `Настройки → Връзки` (stored encrypted). A new setting = an empty line in `.env.example` plus a note to the user
    that the hosting admin must add the value in Vercel.
 7. **The live/test switch is the owner's.** `Настройки → Режим на таблото` (`app_settings.live_mode`,
    read by `isLiveMode()` in `src/lib/app-settings.ts`) decides whether approved actions really write
