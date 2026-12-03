@@ -324,6 +324,40 @@ export type LiveProductName = {
 };
 
 /**
+ * Every promo price set in the shop plus the campaigns they belong to.
+ * Read-only. Throws when a page is missing, so a partial list is never taken
+ * for the whole one (the caller clears promos that are not in it).
+ */
+export async function listProductDiscounts(): Promise<{
+  entries: CcProductDiscount[];
+  campaigns: CcDiscountCampaign[];
+}> {
+  const e = env();
+  const pages = async <T>(path: string): Promise<CcResource<T>[]> => {
+    const out: CcResource<T>[] = [];
+    let total = 0;
+    for (let page = 1; page <= 80; page++) {
+      const data = await fetchJSON<CcListResponse<T>>(
+        `${e.base}/${path}?page%5Bsize%5D=100&page%5Bnumber%5D=${page}`,
+        e.key,
+      );
+      out.push(...data.data);
+      total = data.meta?.page?.total ?? out.length;
+      const last = data.meta?.page?.["last-page"] ?? 1;
+      if (page >= last || data.data.length === 0) break;
+    }
+    if (out.length < total) throw new Error(`CloudCart ${path}: got ${out.length} of ${total} rows`);
+    return out;
+  };
+  const entries = await pages<CcProductDiscount>("product-to-discount");
+  const campaigns = await pages<Omit<CcDiscountCampaign, "id">>("discounts");
+  return {
+    entries: entries.map((r) => r.attributes),
+    campaigns: campaigns.map((r) => ({ ...r.attributes, id: Number(r.id) })),
+  };
+}
+
+/**
  * Every live product's id + name (+ price, link), for the catalog duplicate
  * check. ~3000 products in 100-row pages through the rate-limited fetcher, no
  * sideloads. Read-only; touches nothing. Soft-deleted products are skipped.
@@ -931,6 +965,7 @@ function isHandleTaken(body: unknown): boolean {
 // lives in a tiny module the review panel can import without pulling this file
 // (and its API credentials) into the browser bundle.
 import { toMetaDescription } from "@/lib/seo-text";
+import type { CcDiscountCampaign, CcProductDiscount } from "@/lib/promo-prices";
 export { toMetaDescription };
 
 export type CcProductCreateInput = {
