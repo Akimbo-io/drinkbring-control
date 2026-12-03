@@ -300,25 +300,53 @@ ${edgeLines.length ? `КЪДЕ СМЕ ПОД ПАЗАРА (добри за ак�
 {"lead": "...", "themes": [{"week": 1, "theme": "...", "why": "..."}], "slots": [{"i": 1, "product": "точно име", "product_id": 123, "theme": "...", "caption": "...", "visual": "...", "audience": "...", "why": "..."}]}`;
 }
 
-/** First balanced {...} object in the model output, with the usual repairs. */
 const BGN_PER_EUR = 1.95583;
-const EUR_BGN_PAIR = /(\d{1,3}(?:[  ]\d{3})*(?:,\d{1,2})?|\d+(?:,\d{1,2})?)\s*€\s*\/\s*(?:\d{1,3}(?:[  ]\d{3})*(?:,\d{1,2})?|\d+(?:,\d{1,2})?)\s*лв\.?/g;
+// A number is either space-grouped thousands („1 250") or plain digits.
+const PRICE_NUM = String.raw`\d{1,3}(?:[ \u00a0]\d{3})+|\d+`;
+const EUR_BGN_PAIR = new RegExp(
+  String.raw`(${PRICE_NUM})(,\d{1,2})?\s*€\s*\/\s*(${PRICE_NUM})(,\d{1,2})?\s*лв\.?`,
+  "g",
+);
+
+const priceValue = (int: string, dec?: string) =>
+  Number(int.replace(/[ \u00a0]/g, "") + (dec ? "." + dec.slice(1) : ""));
+const formatBgn = (eur: number) =>
+  (Math.round(eur * BGN_PER_EUR * 100) / 100).toFixed(2).replace(".", ",");
 
 /**
  * Rewrites every „X € / Y лв." so Y is X at the fixed rate. The model writes
  * the leva half itself and rounds the rate to 2 (45 € became „90,00 лв.",
  * correct is 88,01), so the euro price, which comes from the catalog, is kept
  * and the leva price is always computed here.
+ *
+ * A pair is only touched when the model's leva figure is a plausible
+ * conversion of the euro figure (ratio 1.85 to 2.1). That also settles
+ * „Walker 18 104,90 € / 209,80 лв.": read as 18 104,90 the ratio is absurd,
+ * read as 104,90 it fits, so only the 104,90 is treated as the price.
+ * Anything that fits neither reading is left exactly as written.
  */
 export function fixLevaPrices(text: string): string {
-  return text.replace(EUR_BGN_PAIR, (_m, eur: string) => {
-    const value = Number(eur.replace(/[  ]/g, "").replace(",", "."));
-    if (!Number.isFinite(value)) return _m;
-    const bgn = (Math.round(value * BGN_PER_EUR * 100) / 100).toFixed(2).replace(".", ",");
-    return `${eur} € / ${bgn} лв.`;
-  });
+  return text.replace(
+    EUR_BGN_PAIR,
+    (match: string, int: string, dec: string | undefined, bInt: string, bDec: string | undefined) => {
+      const shown = priceValue(bInt, bDec);
+      const fits = (eur: number) => eur > 0 && shown / eur >= 1.85 && shown / eur <= 2.1;
+      const full = priceValue(int, dec);
+      if (fits(full)) return `${int}${dec ?? ""} € / ${formatBgn(full)} лв.`;
+      const groups = int.split(/[ \u00a0]/);
+      if (groups.length > 1) {
+        const last = groups[groups.length - 1];
+        const tail = priceValue(last, dec);
+        if (fits(tail)) {
+          return `${int.slice(0, int.length - last.length)}${last}${dec ?? ""} € / ${formatBgn(tail)} лв.`;
+        }
+      }
+      return match;
+    },
+  );
 }
 
+/** First balanced {...} object in the model output, with the usual repairs. */
 export function parsePlanJson(text: string, expectedSlots: number): ModelPlan {
   const start = text.indexOf("{");
   if (start < 0) throw new Error("no JSON in model output");

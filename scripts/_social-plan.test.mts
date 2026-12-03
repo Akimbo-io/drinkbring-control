@@ -162,6 +162,15 @@ test("fixLevaPrices: leva is computed from euro at 1.95583, never doubled", () =
   assert.equal(plan.fixLevaPrices("без цена в лева: 45,00 €"), "без цена в лева: 45,00 €");
 });
 
+test("fixLevaPrices: a number before the price is not read as its thousands", () => {
+  assert.equal(
+    plan.fixLevaPrices("Johnnie Walker 18 104,90 € / 209,80 лв. Наздраве"),
+    "Johnnie Walker 18 104,90 € / 205,17 лв. Наздраве",
+  );
+  // the leva figure fits no reading of the euro figure: leave the text alone
+  assert.equal(plan.fixLevaPrices("45,00 € / 12,00 лв."), "45,00 € / 12,00 лв.");
+});
+
 test("parsePlanJson: captions come back with the leva price corrected", () => {
   const text = '{"slots": [{"i": 1, "product": "Debowa", "caption": "Цена: 59,00 € / 118,00 лв. Консумирай отговорно."}]}';
   assert.equal(plan.parsePlanJson(text, 1).slots[0].caption, "Цена: 59,00 € / 115,39 лв. Консумирай отговорно.");
