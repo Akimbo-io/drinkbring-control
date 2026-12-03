@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startStudioJob, finishStudioJob, uploadStudioArtifacts } from "@/lib/studio";
+import { renderWorkerUrl } from "@/lib/studio-switch";
 import { getAuthUser, unauthorized } from "@/lib/auth";
 import { logActivity } from "@/lib/activity-log";
 import { canAfford, insufficientCredits, recordUsage } from "@/lib/credits";
@@ -80,7 +81,7 @@ export async function POST(req: Request) {
   // studio_jobs, and calls /api/studio/complete when done; the browser polls
   // /api/studio/status. (No worker configured -> fall through to the local
   // spawn below, which is how it runs on the operator's machine.)
-  const workerUrl = process.env.STUDIO_WORKER_URL?.replace(/\/$/, "");
+  const workerUrl = renderWorkerUrl();
   if (workerUrl) {
     await startStudioJob({
       id: jobId,
@@ -147,8 +148,7 @@ export async function POST(req: Request) {
   if (process.env.VERCEL || !existsSync(script)) {
     return new Response(
       JSON.stringify({
-        error:
-          "Видео генерирането работи само локално, на машината на оператора (Content Studio не е наличен в облака).",
+        error: "Правенето на нови видеа е спряно за момента.",
       }),
       { status: 501, headers: { "content-type": "application/json" } },
     );

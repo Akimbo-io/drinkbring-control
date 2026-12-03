@@ -70,7 +70,7 @@ The team guide (in Bulgarian) is `docs/START-TUK.md`. Product intent and design 
 | SEO blog (articles land in the CloudCart blog) | `/blog` | `src/lib/blog-standard.ts` (tone, rules, topics), `src/lib/blog-generate.ts`, `src/lib/blog-cadence.ts`, `src/lib/blog-autonomous.ts`, `src/lib/blog-autodraft.ts`, `src/lib/blog-proofread.ts`, `src/lib/blog-publish.ts`, `src/app/api/blog/*` |
 | Competitor price monitoring (scrape, match, suggest) | `/competitors` | `src/lib/scrape/*.mjs` (one adapter per shop), `src/lib/scrape/matcher.mjs`, `src/lib/cron-orchestrator.ts`, `src/lib/competitors.ts`, `src/lib/price-rules.ts`, `src/app/api/competitors/*`, `src/app/api/cloudcart/price/*` |
 | Daily news digest | `/digest` | `src/lib/news.ts` (RSS feeds), `src/lib/news-digest.ts` (prompt, categories), `src/lib/digest.ts`, `src/app/api/cron/news-digest/route.ts` |
-| Video studio (9:16 product videos) | `/studio` | `src/lib/studio.ts`, `tools/content-studio/` (Python + ffmpeg, local only, cannot run on Vercel) |
+| Video studio (9:16 product videos; making new ones is off) | `/studio` | `src/lib/studio-switch.ts` (the off switch), `src/lib/studio.ts`, `tools/content-studio/` (Python + ffmpeg, local only, cannot run on Vercel) |
 | Change requests, log, balance, settings | `/requests`, `/log`, `/credits`, `/settings` | `src/lib/change-requests.ts`, `src/lib/activity-log.ts`, `src/lib/credits/`, `src/lib/members.ts`, `src/lib/app-settings.ts` |
 
 Login and team: Supabase Auth (email + password). Owners add, block or restore people in

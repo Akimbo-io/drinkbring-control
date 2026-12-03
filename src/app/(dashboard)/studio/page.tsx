@@ -7,6 +7,7 @@ import { DeleteJobButton } from "@/components/studio/delete-job-button";
 import { getProducts } from "@/lib/products";
 import { getStudioJobs, type StudioJob } from "@/lib/studio";
 import { isLiveMode } from "@/lib/app-settings";
+import { canMakeVideos } from "@/lib/studio-switch";
 
 const STATUS_META: Record<
   StudioJob["status"],
@@ -225,11 +226,7 @@ export default async function StudioPage() {
         jobsCount={jobs.length}
         recents={recents}
         liveMode={liveMode}
-        // The render pipeline (Python + ffmpeg) can't run in a Vercel function.
-        // It's available when running locally (operator's machine) OR when a
-        // remote render worker is configured (STUDIO_WORKER_URL). Only when
-        // neither holds does /api/studio/generate 501, so hide the action then.
-        generateAvailable={!process.env.VERCEL || Boolean(process.env.STUDIO_WORKER_URL)}
+        generateAvailable={canMakeVideos()}
       />
     </div>
   );
