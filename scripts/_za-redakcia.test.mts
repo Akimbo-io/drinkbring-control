@@ -14,6 +14,7 @@ import type { ReviewRow, ReviewState } from "../src/lib/sheet-review-store";
 import {
   buildZaRedakcia,
   compactGoodsState,
+  goodsStateFromUpload,
   isGoodsSheet,
   isStale,
   needsRefresh,
@@ -123,7 +124,7 @@ const sheet = state([
 
 const built = buildZaRedakcia(sheet, snap);
 
-test("the copy kept when a goods batch is removed builds the same list, small and still a goods sheet", () => {
+test("the compact copy of a goods sheet builds the same list, small and still a goods sheet", () => {
   const heavy = state(sheet.rows.map((r) => ({ ...r, description: "Дълго AI описание на продукта. ".repeat(60) })));
   const copy = compactGoodsState(heavy);
   assert.deepEqual(buildZaRedakcia(copy, snap), buildZaRedakcia(heavy, snap));
@@ -134,6 +135,22 @@ test("the copy kept when a goods batch is removed builds the same list, small an
   const liveOnly = state([row({ sku: "Z", price: 5, quantity: 1, live: { price: 5, qty: 1, productId: 9 } })]);
   assert.equal(isGoodsSheet(compactGoodsState(liveOnly)), true);
 });
+test("an uploaded stock list feeds the tab; a supplier order or a list without quantities does not", () => {
+  const up = (sku: string, inShop: boolean, quantity: number | null = 1) => ({
+    name: sku, sku, category: null, brand: null, price: 10, quantity, description: null, country: null,
+    volume: null, specs: null, duplicate: null, live: inShop ? { price: 10, qty: 1, productId: 1 } : null,
+  }) as unknown as Parameters<typeof goodsStateFromUpload>[0][number];
+  const map = {} as ReviewState["mapping"];
+  const stock = goodsStateFromUpload([up("A", true, 9), up("B", true, 4), up("N", false)], map, "Стоки.xls");
+  assert.ok(stock && isGoodsSheet(stock));
+  const list = buildZaRedakcia(stock, snap);
+  assert.equal(list.matched, 2);
+  assert.equal(list.rows.find((r) => r.kod === "A")?.sheetQty, 9, "the sheet's quantity reaches the comparison");
+  assert.equal(goodsStateFromUpload([up("A", true), up("N1", false), up("N2", false)], map, "Поръчка.xls"), null);
+  assert.equal(goodsStateFromUpload([up("A", true, null), up("B", true, null)], map, "Цени.xls"), null);
+  assert.equal(goodsStateFromUpload([], map, "Празен.xls"), null);
+});
+
 const byKod = new Map(built.rows.map((r) => [r.kod ?? r.name, r]));
 
 test("build: only in-shop rows with a stock or price difference are listed", () => {

@@ -2,7 +2,8 @@
  * POST /api/catalog/upload-sheet
  *
  * Parse only. Takes a "file" field (.xls/.xlsx), returns JSON { rows, mapping }.
- * Touches NOTHING external — no Claude, no CloudCart. The upload card stashes
+ * Writes nothing to the shop and calls no Claude (a stock list is also kept for
+ * „За редакция“). The upload card stashes
  * the result in the browser and sends the user to /catalog/review, where each
  * product is edited and approved one-by-one (that path calls
  * /api/catalog/approve-product to enrich + create).
@@ -12,6 +13,8 @@ import { findCatalogDuplicates } from "@/lib/catalog-dedup";
 import { getNextFreeSku, getVariantIndexBySku } from "@/lib/cloudcart";
 import { getAuthUser, unauthorized } from "@/lib/auth";
 import { logActivity } from "@/lib/activity-log";
+import { goodsStateFromUpload } from "@/lib/za-redakcia";
+import { keepUploadedGoodsSheet } from "@/lib/review-batches";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -113,6 +116,13 @@ export async function POST(req: Request) {
       status: "uploaded",
       metadata: { rows: rows.length, possibleDuplicates: duplicateCount, alreadyInShop: inShopCount },
     });
+    // A stock list also feeds „За одобрение → За редакция“. Best effort.
+    const goods = goodsStateFromUpload(rows, parsed.mapping, file.name || "Файл с продукти");
+    if (goods) {
+      await keepUploadedGoodsSheet(goods).catch((e) =>
+        console.error("keepUploadedGoodsSheet failed:", (e as Error).message),
+      );
+    }
     return json({ rows, mapping: parsed.mapping });
   } catch (e) {
     return json({ error: (e as Error).message }, 422);
