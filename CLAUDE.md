@@ -30,7 +30,7 @@ The team guide (in Bulgarian) is `docs/START-TUK.md`. Product intent and design 
    Only GitHub logins listed in `.claude/maintainers` (Anchor Media) may run `gh pr merge` from a session, and
    only after the person says to merge that specific pull request. Never edit that list on the user's behalf.
 2. **Database changes = a new numbered SQL file in `db/`**, never an edit to an old one. The next free
-   number is one above the highest file in `db/` (as of Dec 2026 that is `061_...`; note `036` is used twice).
+   number is one above the highest file in `db/` (as of Dec 2026 that is `062_...`; note `036` is used twice).
    You cannot apply it: tell the user clearly, in Bulgarian, that **someone must paste the file into the
    Supabase SQL editor and run it by hand**, and do it **before** merging code that needs it.
    Write migrations idempotent (`if not exists`, `on conflict do nothing`, `drop policy if exists`), like the existing ones.

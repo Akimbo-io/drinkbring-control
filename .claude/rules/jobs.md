@@ -15,6 +15,10 @@ create it (`db/054`) once Buffer has connected channels. The SQL for each is in 
 
 - **A new `/api/cron/*` endpoint must be added to `PUBLIC_ENDPOINTS`** in `src/lib/supabase/middleware.ts`, or the
   scheduler is redirected to /login (a check enforces this).
+- **The jobs' password** (`X-Cron-Secret`) must be the same in Vercel (`CRON_SECRET`) and in the `_*_fire` database
+  functions, or every job is refused with 401. Change it only with `node scripts/rotate-cron-secret.mjs --yes`, run by a
+  person (without `--yes` it only looks). It does both sides, prints no value, and is safe to run again. Do it when someone
+  leaves or the project moves. The value inside the old `db/` files is dead; never write a real one in a new file.
 - **`sync-all`**: catalog resync → competitor scrape → match (`src/lib/cron-orchestrator.ts`). Must fit Vercel's 300 s
   limit and already uses about 254 s. Each run logs a row in `cron_runs`.
 - **Promo prices come from the shop's own promo list** (`GET /product-to-discount`, `src/lib/promo-prices.ts`, since
