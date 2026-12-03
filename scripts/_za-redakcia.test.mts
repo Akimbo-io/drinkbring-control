@@ -13,6 +13,7 @@ import type { LiveProductMeta, LiveVariant } from "../src/lib/cloudcart";
 import type { ReviewRow, ReviewState } from "../src/lib/sheet-review-store";
 import {
   buildZaRedakcia,
+  compactGoodsState,
   isGoodsSheet,
   isStale,
   needsRefresh,
@@ -121,6 +122,18 @@ const sheet = state([
 ]);
 
 const built = buildZaRedakcia(sheet, snap);
+
+test("the copy kept when a goods batch is removed builds the same list, small and still a goods sheet", () => {
+  const heavy = state(sheet.rows.map((r) => ({ ...r, description: "Дълго AI описание на продукта. ".repeat(60) })));
+  const copy = compactGoodsState(heavy);
+  assert.deepEqual(buildZaRedakcia(copy, snap), buildZaRedakcia(heavy, snap));
+  assert.equal(isGoodsSheet(copy), true);
+  assert.ok(copy.rows.every((r) => r.description === ""), "the AI copy is dropped");
+  assert.ok(JSON.stringify(copy).length * 4 < JSON.stringify(heavy).length, "the copy is a fraction of the batch");
+  // a sheet that is a goods sheet only through its live shop matches stays one
+  const liveOnly = state([row({ sku: "Z", price: 5, quantity: 1, live: { price: 5, qty: 1, productId: 9 } })]);
+  assert.equal(isGoodsSheet(compactGoodsState(liveOnly)), true);
+});
 const byKod = new Map(built.rows.map((r) => [r.kod ?? r.name, r]));
 
 test("build: only in-shop rows with a stock or price difference are listed", () => {
