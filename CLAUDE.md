@@ -156,6 +156,13 @@ Changing *when* a job runs = SQL in Supabase (`cron.alter_job`), not a code chan
   daily at 04:00 Sofia, so switching branches here cannot break it. After editing the script, copy it there.
   Same sweep, same `cron_runs` + Дневник rows (`source: "home-pc"`). If the PC is off, the run happens when it
   next starts. Local log: `%LOCALAPPDATA%\drinkbring-jobs\promo-prices.log`.
+- **whiskystore.bg is also read from the home PC** (since 3 Dec 2026). From 10 Jul 2026 it answered 403 to
+  every category page requested from Vercel, so the cron's scrape timed out with 0 rows and its prices froze.
+  The same task, after the promo sweep, runs a COPY of `scripts/competitor-home.mjs` (shops listed in its
+  `SHOPS`), which only saves raw rows via `competitor_products_raw_upsert`; the 05:00 Sofia cloud `sync-all`
+  matches them (it matches every raw row of the last 8 days). The cloud scrape still tries whiskystore and gets 0:
+  harmless, it runs in parallel. ~3,650 products in ~8 min; the task limit is 30 min. Log:
+  `%LOCALAPPDATA%\drinkbring-jobs\competitor-home.log`. After editing the script, copy it there too.
 
 ## 10. Known gotchas
 
@@ -170,7 +177,8 @@ Changing *when* a job runs = SQL in Supabase (`cron.alter_job`), not a code chan
 - **Competitor shop on/off** is the `active` column of the `competitor_shops` table (no UI). `active=false`
   hides that shop's offers immediately (`src/lib/competitors.ts`), but the cron still scrapes every adapter
   listed in `ADAPTERS` in `src/lib/cron-orchestrator.ts`. A new shop needs its `competitor_shops` row
-  **before** its adapter runs (foreign key). Cloudflare-protected shops (e.g. meik98) cannot be scraped by the cron.
+  **before** its adapter runs (foreign key). Cloudflare-protected shops (e.g. meik98) cannot be scraped by the cron; a shop that only refuses
+  datacenter IPs (whiskystore) can be added to `SHOPS` in `scripts/competitor-home.mjs` (section 9).
 - **Two scraper folders**: production uses `src/lib/scrape/`. `scripts/scrape/` is for the CLI; some files there
   are re-export shells, others are older full copies (e.g. `nokov.mjs` differs). Edit `src/lib/scrape/` and keep
   `scripts/scrape-competitors.mjs`'s `ADAPTERS` list in step with the cron's.
