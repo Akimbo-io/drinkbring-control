@@ -97,7 +97,7 @@ async function metrics(png: Buffer) {
     }
     if (strength > bodyInk) base = y;
   });
-  return { top, base, inkBottom, height: base - top + 1, reflection: inkBottom - base };
+  return { top, base, inkBottom, height: base - top + 1, reflection: inkBottom - base, size: img.height };
 }
 
 /**
@@ -139,9 +139,11 @@ test("the bottle stands on the guides, whatever its aspect ratio", async () => {
   for (const [label, srcH] of [["tall", 1600], ["short", 900]] as const) {
     const out = await composeCleanStudio(syntheticBottle(srcH));
     assert.ok(out, `${label}: should compose a slide`);
-    const { top, base } = await metrics(out);
+    // The canvas grows with a high-res source (STUDIO_MAX_PX, up to 2000 px), so
+    // the guides are fractions of the REAL output size, not of the old fixed 1254.
+    const { top, base, size } = await metrics(out);
 
-    const expectedBase = Math.round(SIZE * BASE);
+    const expectedBase = Math.round(size * BASE);
     assert.ok(
       Math.abs(base - expectedBase) <= 4,
       `${label}: base should sit on the guide at y≈${expectedBase}, got ${base}`,
@@ -150,8 +152,8 @@ test("the bottle stands on the guides, whatever its aspect ratio", async () => {
     // wide enough to be width-clamped legitimately falls short of it, so assert
     // it never OVERSHOOTS — the frame must not be burst.
     assert.ok(
-      top >= Math.round(SIZE * TOP) - 4,
-      `${label}: top should not rise above the guide at y≈${Math.round(SIZE * TOP)}, got ${top}`,
+      top >= Math.round(size * TOP) - 4,
+      `${label}: top should not rise above the guide at y≈${Math.round(size * TOP)}, got ${top}`,
     );
   }
 });

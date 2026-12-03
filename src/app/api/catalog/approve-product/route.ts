@@ -38,6 +38,7 @@ import { createQuantityFor, stockTrackingFor, updateQuantityFor } from "@/lib/ca
 import { getBrandSiblings } from "@/lib/products";
 import { resolveCategoryId } from "@/lib/category-map";
 import { getAuthUser, unauthorized } from "@/lib/auth";
+import { isLiveMode } from "@/lib/app-settings";
 import { logActivity } from "@/lib/activity-log";
 import { canAfford, insufficientCredits, recordUsage } from "@/lib/credits";
 import { costOf } from "@/lib/credits/pricing";
@@ -200,6 +201,19 @@ export async function POST(req: Request) {
     } catch (e) {
       return json({ error: (e as Error).message }, 502);
     }
+  }
+
+  // Master safety switch (app_settings.live_mode): "update" patches price and
+  // stock on a live product and "create" adds a product to the shop, so both
+  // wait while the dashboard is in test mode. "describe" above touches no store.
+  if ((action === "update" || action === "create") && !(await isLiveMode())) {
+    return json(
+      {
+        error:
+          "Таблото е в режим „Проба“, затова магазинът не е променен. Собственикът може да го превключи на „На живо“ в Настройки.",
+      },
+      409,
+    );
   }
 
   if (action === "update") {
