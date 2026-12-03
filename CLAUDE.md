@@ -71,6 +71,7 @@ The team guide (in Bulgarian) is `docs/START-TUK.md`. Product intent and design 
 | Competitor price monitoring (scrape, match, suggest) | `/competitors` | `src/lib/scrape/*.mjs` (one adapter per shop), `src/lib/scrape/matcher.mjs`, `src/lib/cron-orchestrator.ts`, `src/lib/competitors.ts`, `src/lib/price-rules.ts`, `src/app/api/competitors/*`, `src/app/api/cloudcart/price/*` |
 | Daily news digest | `/digest` | `src/lib/news.ts` (RSS feeds), `src/lib/news-digest.ts` (prompt, categories), `src/lib/digest.ts`, `src/app/api/cron/news-digest/route.ts` |
 | Video studio (9:16 product videos) | `/studio` | `src/lib/studio.ts`, `tools/content-studio/` (Python + ffmpeg, local only, cannot run on Vercel) |
+| Claude connector („Връзка с Claude“): remote MCP server so the team can use the dashboard from claude.ai / Claude desktop / Claude Code with a personal secret link; read tools + drafts only (no prices, publishing, live mode, deletes) | `/settings` card, `/api/mcp/<token>` | `src/app/api/mcp/[token]/route.ts`, `src/lib/mcp/*` (tools.ts registry, deps.ts reuse, token-core.ts/token-store.ts links in `app_settings`), `src/lib/request-actor.ts` (runs tools as the member), `src/components/settings/claude-connector-card.tsx`, `docs/claude-connector.md` |
 | Change requests, log, balance, settings | `/requests`, `/log`, `/credits`, `/settings` | `src/lib/change-requests.ts`, `src/lib/activity-log.ts`, `src/lib/credits/`, `src/lib/members.ts`, `src/lib/app-settings.ts` |
 
 Login and team: Supabase Auth (email + password). Owners add, block or restore people in
@@ -224,6 +225,7 @@ Changing *when* a job runs = SQL in Supabase (`cron.alter_job`), not a code chan
 - `docs/START-TUK.md`: team guide in Bulgarian (how to ask, check and undo).
 - `docs/catalog-product-pipeline.md`: the product method (3 slides, copy, Код-first dedup, tags).
 - `docs/cloudcart.md`: CloudCart API, webhooks, rate limits (100 req/min, page size max 100).
+- `docs/claude-connector.md`: „Връзка с Claude“ (MCP connector): setup for the team, what it cannot do, auth model.
 - `docs/requests.md`: in-app change requests ("Заявки"). `docs/social/publishing-go-live.md`: Buffer setup.
 - `docs/blog/BLOG-STANDARD.md`: editorial standard behind `blog-standard.ts`.
 - `db/README.md`: moving or recreating the database. `PRODUCT.md`: users, purpose, design principles.
