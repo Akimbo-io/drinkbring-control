@@ -4,6 +4,7 @@ Internal dashboard for drinkbring.com (Bulgarian online shop on CloudCart). UI i
 
 - **Team, not developers:** start with `docs/START-TUK.md`.
 - **AI agents and developers:** start with `CLAUDE.md`. The traps of each area are in `.claude/rules/`.
+- **Taking over, what is left to do:** `docs/PRODALZHI-OT-TUK.md`.
 - **What the database looks like:** `docs/db-schema.md`.
 
 ```bash
