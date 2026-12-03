@@ -77,16 +77,30 @@ for (const id of SHOPS) {
   const buffer = [];
   try {
     const adapter = await import(pathToFileURL(join(ROOT, `src/lib/scrape/${id}.mjs`)).href);
-    for await (const row of adapter.listProducts()) {
-      buffer.push(row);
-      scraped += 1;
-      if (!DRY && buffer.length >= BATCH) saved += await save(buffer.splice(0));
-      if (DRY && buffer.length >= BATCH) buffer.length = 0;
-      if (scraped >= MAX_ROWS) break;
-      if (Date.now() - t0 > BUDGET_MS) {
-        cutoff = true;
-        break;
+    // Race every next() against the deadline, like the cron's scrapeOne: a page
+    // that stalls on a dropping home connection must not hold the task past its limit.
+    const gen = adapter.listProducts();
+    let timer;
+    const wall = new Promise((resolve) => {
+      timer = setTimeout(() => resolve("cutoff"), BUDGET_MS);
+    });
+    try {
+      for (;;) {
+        const next = await Promise.race([gen.next(), wall]);
+        if (next === "cutoff") {
+          cutoff = true;
+          void gen.return?.(undefined);
+          break;
+        }
+        if (next.done) break;
+        buffer.push(next.value);
+        scraped += 1;
+        if (!DRY && buffer.length >= BATCH) saved += await save(buffer.splice(0));
+        if (DRY && buffer.length >= BATCH) buffer.length = 0;
+        if (scraped >= MAX_ROWS) break;
       }
+    } finally {
+      clearTimeout(timer);
     }
     if (!DRY && buffer.length) saved += await save(buffer.splice(0));
     // A shop that yields nothing is a failure: it is the silent mode this job exists to end.
