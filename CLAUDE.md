@@ -147,6 +147,13 @@ Changing *when* a job runs = SQL in Supabase (`cron.alter_job`), not a code chan
   Must fit Vercel's 300 s limit (scrape budget 200 s). Each run logs a row in `cron_runs`.
 - `news-digest` daily 05:00 UTC; `blog-autodraft` Tue + Fri 04:00 UTC; `blog-autonomous`, `blog-cover-heal`,
   `social-sync` (every 30 min), `sync-discounts`.
+- **Promo prices run from the owner's home PC, not the cloud** (since 3 Dec 2026). Cloudflare in front of
+  drinkbring.com strips the price data for datacenter IPs, and the reader proxy's credit is gone, so the cloud
+  `sync-discounts` read 0 products every night. The pg_cron job `drinkbring-discount-sync` (job 4) is paused
+  (`active = false`, undo: `select cron.alter_job(job_id := 4, active := true);`). Instead Windows Task
+  Scheduler task "DrinkBring promo prices" runs `node scripts/promo-prices-home.mjs` daily at 04:00 Sofia
+  (same sweep, same `cron_runs` + Дневник rows, `source: "home-pc"`). If the PC is off, the run happens when it
+  next starts. Local log: `%LOCALAPPDATA%\drinkbring-jobs\promo-prices.log`.
 
 ## 10. Known gotchas
 
