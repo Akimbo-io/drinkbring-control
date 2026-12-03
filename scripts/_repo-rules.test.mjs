@@ -37,7 +37,14 @@ test("every scheduled endpoint passes the front gate", () => {
 
 test("every file that writes to the live shop checks the live/test switch", () => {
   const writes = [...read("src/lib/cloudcart.ts").matchAll(/^export async function ((?:patch|create|update|delete|set|link|attach)\w+)/gm)].map((m) => m[1]);
-  assert.ok(writes.length >= 12, "the list of shop-writing functions was not found");
+  assert.ok(writes.length >= 11, "the list of shop-writing functions was not found");
+  // Inside the shop connection: one place sends, and it asks the switch first (_live-guard.test.mts tries all).
+  const shop = read("src/lib/cloudcart.ts").replace(/\r\n/g, "\n");
+  const start = shop.indexOf("async function shopWrite(");
+  const end = shop.indexOf("\n}\n", start);
+  assert.ok(shop.slice(start, end).includes("await requireLiveMode();"), "shopWrite() must ask requireLiveMode()");
+  const rest = shop.slice(0, start) + shop.slice(end);
+  assert.ok(!/method\s*[:,]/.test(rest), "write to the shop only through shopWrite()");
   const call = new RegExp(`\\b(${writes.join("|")})\\(`);
   const bad = inSrc.filter((f) => f !== "src/lib/cloudcart.ts" && call.test(read(f)) && !read(f).includes("isLiveMode("));
   assert.deepEqual(bad, [], "call isLiveMode() before writing");

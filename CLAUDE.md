@@ -38,7 +38,7 @@ The team guide (in Bulgarian) is `docs/START-TUK.md`. Product intent and design 
 3. **Never write to CloudCart (the live shop) in tests, scripts or experiments.** The live-write functions
    are in `src/lib/cloudcart.ts`: `patchVariantPrice`, `patchVariantQuantity`, `patchProductDescription`, `patchProductTags`,
    `setProductVendor`, `linkRelatedProducts`, `createProduct`, `createVariant`, `attachProductImages`,
-   `createBlogPost`, `updateBlogPost`, `deleteBlogPost`. Do not call them outside the existing approved
+   `createBlogPost`, `updateBlogPost`. Do not call them outside the existing approved
    UI flows, and do not run scripts with `--apply` (e.g. `scripts/backfill-product-tags.mts`) without an
    explicit human "да" for that run. Anything that changes products or prices in the live shop needs
    explicit human confirmation.
@@ -55,7 +55,7 @@ The team guide (in Bulgarian) is `docs/START-TUK.md`. Product intent and design 
    that the hosting admin must add the value in Vercel.
 7. **The live/test switch is the owner's.** `Настройки → Режим на таблото` (`app_settings.live_mode`,
    read by `isLiveMode()` in `src/lib/app-settings.ts`) decides whether approved actions really write
-   to the shop, Buffer and the blog. Never flip it from code or SQL. `LIVE_MODE_LOCKED=true` forces test mode.
+   to the shop, Buffer and the blog. The shop and Buffer connections check it themselves before every write. Never flip it from code or SQL. `LIVE_MODE_LOCKED=true` forces test mode.
 8. **No money.** Do not touch payments, the credits pricing (`src/lib/credits/`), Vercel/Supabase/CloudCart
    billing or plans. Point the user to a developer or to the account owner.
 9. **AI calls cost money.** Prefer checks that need no AI call (tests, print scripts below). Before running

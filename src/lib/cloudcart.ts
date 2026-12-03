@@ -8,6 +8,7 @@
  * The dashboard talks to CloudCart through this module ONLY — no inlined
  * fetch() in routes. Phase 1 uses just `ping()` and `listProducts()`.
  */
+import { requireLiveMode } from "@/lib/app-settings";
 import { serviceKey } from "@/lib/service-keys";
 
 const DEFAULT_PAGE_SIZE = 100; // CloudCart caps page.size at 100 (HTTP 400 above)
@@ -186,6 +187,46 @@ async function fetchJSON<T>(url: string, key: string): Promise<T> {
     return (await res.json()) as T;
   }
   throw new Error("CloudCart: too many 429 retries");
+}
+
+/**
+ * The ONLY way anything is written to the shop. It checks the live/test switch
+ * itself, so no screen, job or script can forget to: in test mode it throws a
+ * TestModeError (Bulgarian text) and nothing leaves. Callers still ask
+ * isLiveMode() first when they want to show a simulation instead of an error.
+ *
+ * Retries when the shop answers 429 (too many requests); every other answer,
+ * good or bad, is returned as is. A 204 has no body.
+ */
+async function shopWrite(
+  method: "POST" | "PATCH",
+  path: string,
+  payload: Record<string, unknown>,
+): Promise<{ status: number; body: unknown }> {
+  await requireLiveMode();
+  const e = await env();
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    await awaitSlot();
+    const res = await fetch(`${e.base}${path}`, {
+      method,
+      headers: authHeaders(e.key),
+      body: JSON.stringify(payload),
+    });
+    parseHeaders(res.headers);
+    if (res.status === 429 && attempt < 3) {
+      const wait = Number(res.headers.get("retry-after") ?? "30");
+      await sleep((wait + 1) * 1000);
+      continue;
+    }
+    return { status: res.status, body: res.status === 204 ? null : await res.json().catch(() => ({})) };
+  }
+  throw new Error(`CloudCart ${method} ${path}: exhausted 429 retries`);
+}
+
+/** The id of the thing a POST created, or null when it did not. */
+function createdId(body: unknown): number | null {
+  const id = (body as { data?: { id?: string } } | null)?.data?.id;
+  return id != null ? Number(id) : null;
 }
 
 /** Cheap connectivity check — 1-row product list. */
@@ -598,30 +639,9 @@ async function patchVariant(
   variantId: string | number,
   attributes: Record<string, number>,
 ): Promise<{ status: number; body: unknown }> {
-  const e = await env();
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    await awaitSlot();
-    const res = await fetch(`${e.base}/variants/${variantId}`, {
-      method: "PATCH",
-      headers: authHeaders(e.key),
-      body: JSON.stringify({
-        data: {
-          type: "variants",
-          id: String(variantId),
-          attributes,
-        },
-      }),
-    });
-    parseHeaders(res.headers);
-    if (res.status === 429 && attempt < 3) {
-      const wait = Number(res.headers.get("retry-after") ?? "30");
-      await sleep((wait + 1) * 1000);
-      continue;
-    }
-    const body = await res.json().catch(() => ({}));
-    return { status: res.status, body };
-  }
-  throw new Error("CloudCart variant PATCH: exhausted 429 retries");
+  return shopWrite("PATCH", `/variants/${variantId}`, {
+    data: { type: "variants", id: String(variantId), attributes },
+  });
 }
 
 /** Minimal HTML-escape for plain text we wrap in tags ourselves. */
@@ -663,39 +683,15 @@ export async function patchProductDescription(
   newDescription: string,
   opts?: { name?: string; shortDescription?: string; seoDescription?: string },
 ): Promise<{ status: number; body: unknown }> {
-  const e = await env();
   const attributes: Record<string, string> = { description: newDescription };
   if (opts?.name) attributes.name = opts.name;
   if (opts?.shortDescription) {
     attributes.short_description = toShortDescriptionHtml(opts.shortDescription);
   }
   if (opts?.seoDescription) attributes.seo_description = opts.seoDescription;
-  // Mirror fetchJSON's 429 retry — the token bucket should prevent it, but a
-  // second client using the same key (CLI sync running concurrently) could
-  // push us over.
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    await awaitSlot();
-    const res = await fetch(`${e.base}/products/${id}`, {
-      method: "PATCH",
-      headers: authHeaders(e.key),
-      body: JSON.stringify({
-        data: {
-          type: "products",
-          id: String(id),
-          attributes,
-        },
-      }),
-    });
-    parseHeaders(res.headers);
-    if (res.status === 429 && attempt < 3) {
-      const wait = Number(res.headers.get("retry-after") ?? "30");
-      await sleep((wait + 1) * 1000);
-      continue;
-    }
-    const body = await res.json().catch(() => ({}));
-    return { status: res.status, body };
-  }
-  throw new Error("CloudCart PATCH: exhausted 429 retries");
+  return shopWrite("PATCH", `/products/${id}`, {
+    data: { type: "products", id: String(id), attributes },
+  });
 }
 
 // --- Product tags (storefront search tags, /tags/<slug>) ----------------------
@@ -798,7 +794,7 @@ export async function getExistingProductTags(
 /**
  * PATCH a product's tags. Always send the COMPLETE list (existing + new): we
  * don't know yet whether CloudCart replaces or appends, and a full list is
- * correct either way. Same 429 retry posture as the other PATCHes.
+ * correct either way.
  */
 export async function patchProductTags(
   productId: number | string,
@@ -806,27 +802,9 @@ export async function patchProductTags(
 ): Promise<{ status: number; body: unknown }> {
   const clean = [...new Set(tags.map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean))];
   if (clean.length === 0) return { status: 204, body: null };
-  const e = await env();
-  const payload = {
+  return shopWrite("PATCH", `/products/${productId}`, {
     data: { type: "products", id: String(productId), attributes: { [TAGS_ATTRIBUTE]: clean } },
-  };
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    await awaitSlot();
-    const res = await fetch(`${e.base}/products/${productId}`, {
-      method: "PATCH",
-      headers: authHeaders(e.key),
-      body: JSON.stringify(payload),
-    });
-    parseHeaders(res.headers);
-    if (res.status === 429 && attempt < 3) {
-      const wait = Number(res.headers.get("retry-after") ?? "30");
-      await sleep((wait + 1) * 1000);
-      continue;
-    }
-    const body = await res.json().catch(() => ({}));
-    return { status: res.status, body };
-  }
-  throw new Error("CloudCart tags PATCH: exhausted 429 retries");
+  });
 }
 
 /**
@@ -843,8 +821,7 @@ export async function setProductVendor(
   productId: number | string,
   vendorId: number | string,
 ): Promise<{ status: number; body: unknown }> {
-  const e = await env();
-  const payload = {
+  return shopWrite("PATCH", `/products/${productId}`, {
     data: {
       type: "products",
       id: String(productId),
@@ -852,24 +829,7 @@ export async function setProductVendor(
         vendor: { data: { type: "vendors", id: String(vendorId) } },
       },
     },
-  };
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    await awaitSlot();
-    const res = await fetch(`${e.base}/products/${productId}`, {
-      method: "PATCH",
-      headers: authHeaders(e.key),
-      body: JSON.stringify(payload),
-    });
-    parseHeaders(res.headers);
-    if (res.status === 429 && attempt < 3) {
-      const wait = Number(res.headers.get("retry-after") ?? "30");
-      await sleep((wait + 1) * 1000);
-      continue;
-    }
-    const body = await res.json().catch(() => ({}));
-    return { status: res.status, body };
-  }
-  throw new Error("CloudCart set-vendor PATCH: exhausted 429 retries");
+  });
 }
 
 /**
@@ -894,33 +854,13 @@ export async function linkRelatedProducts(
   relatedIds: Array<number | string>,
   opts?: { twoWay?: boolean },
 ): Promise<{ status: number; body: unknown }> {
-  const e = await env();
   const self = String(productId);
   const ids = [...new Set(relatedIds.map((x) => String(x)).filter((x) => x && x !== self))];
   if (ids.length === 0) return { status: 204, body: null };
-
-  const payload = {
+  return shopWrite("POST", `/products/${productId}/relationships/linked-products`, {
     type: "linked-products",
     data: ids.map((id) => ({ type: "products", id, two_way: opts?.twoWay ? 1 : 0 })),
-  };
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    await awaitSlot();
-    const res = await fetch(`${e.base}/products/${productId}/relationships/linked-products`, {
-      method: "POST",
-      headers: authHeaders(e.key),
-      body: JSON.stringify(payload),
-    });
-    parseHeaders(res.headers);
-    if (res.status === 429 && attempt < 3) {
-      const wait = Number(res.headers.get("retry-after") ?? "30");
-      await sleep((wait + 1) * 1000);
-      continue;
-    }
-    // 204 has no body; anything else may carry a JSON:API error to surface.
-    const body = res.status === 204 ? null : await res.json().catch(() => ({}));
-    return { status: res.status, body };
-  }
-  throw new Error("CloudCart link-products POST: exhausted 429 retries");
+  });
 }
 
 // Simple Cyrillic → Latin transliteration for url_handle generation.
@@ -1052,12 +992,10 @@ export async function createProduct(
   input: CcProductCreateInput,
   urlSeed: number,
 ): Promise<{ status: number; body: unknown; productId: number | null }> {
-  const e = await env();
   const attrs = buildProductCreateAttrs(input);
 
-  // One POST for a given handle, with 429 back-off retries.
   const postWithHandle = async (url_handle: string) => {
-    const payload = {
+    const res = await shopWrite("POST", "/products", {
       data: {
         type: "products",
         attributes: { ...attrs, url_handle },
@@ -1065,25 +1003,8 @@ export async function createProduct(
           category: { data: { type: "categories", id: String(input.categoryId) } },
         },
       },
-    };
-    for (let attempt = 1; attempt <= 3; attempt++) {
-      await awaitSlot();
-      const res = await fetch(`${e.base}/products`, {
-        method: "POST",
-        headers: authHeaders(e.key),
-        body: JSON.stringify(payload),
-      });
-      parseHeaders(res.headers);
-      if (res.status === 429 && attempt < 3) {
-        const wait = Number(res.headers.get("retry-after") ?? "30");
-        await sleep((wait + 1) * 1000);
-        continue;
-      }
-      const body = (await res.json().catch(() => ({}))) as { data?: { id?: string } };
-      const productId = body?.data?.id != null ? Number(body.data.id) : null;
-      return { status: res.status, body, productId };
-    }
-    throw new Error("CloudCart products POST: exhausted 429 retries");
+    });
+    return { ...res, productId: createdId(res.body) };
   };
 
   // Prefer a clean handle (…/collalto-violette-rose-extra-dry). On a genuine
@@ -1129,13 +1050,12 @@ export type CcVariantCreateInput = {
 export async function createVariant(
   input: CcVariantCreateInput,
 ): Promise<{ status: number; body: unknown; variantId: number | null }> {
-  const e = await env();
   const attrs: Record<string, unknown> = { quantity: input.quantity ?? 0 };
   if (input.price != null) attrs.price = input.price;
   if (input.sku) attrs.sku = input.sku;
   if (input.weight != null) attrs.weight = input.weight;
 
-  const payload = {
+  const res = await shopWrite("POST", "/variants", {
     data: {
       type: "variants",
       attributes: attrs,
@@ -1143,26 +1063,8 @@ export async function createVariant(
         product: { data: { type: "products", id: String(input.productId) } },
       },
     },
-  };
-
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    await awaitSlot();
-    const res = await fetch(`${e.base}/variants`, {
-      method: "POST",
-      headers: authHeaders(e.key),
-      body: JSON.stringify(payload),
-    });
-    parseHeaders(res.headers);
-    if (res.status === 429 && attempt < 3) {
-      const wait = Number(res.headers.get("retry-after") ?? "30");
-      await sleep((wait + 1) * 1000);
-      continue;
-    }
-    const body = (await res.json().catch(() => ({}))) as { data?: { id?: string } };
-    const variantId = body?.data?.id != null ? Number(body.data.id) : null;
-    return { status: res.status, body, variantId };
-  }
-  throw new Error("CloudCart variants POST: exhausted 429 retries");
+  });
+  return { ...res, variantId: createdId(res.body) };
 }
 
 export type CcImageAttachResult = {
@@ -1191,7 +1093,6 @@ export async function attachProductImages(
   productId: number,
   imageUrls: string[],
 ): Promise<CcImageAttachResult> {
-  const e = await env();
   const urls = imageUrls.filter((u) => typeof u === "string" && /^https?:\/\//i.test(u));
   const result: CcImageAttachResult = {
     attached: 0,
@@ -1202,7 +1103,7 @@ export async function attachProductImages(
 
   let sortOrder = 1;
   for (const src of urls) {
-    const payload = {
+    const res = await shopWrite("POST", "/images", {
       data: {
         type: "images",
         attributes: { src, sort_order: sortOrder },
@@ -1210,33 +1111,15 @@ export async function attachProductImages(
           product: { data: { type: "products", id: String(productId) } },
         },
       },
-    };
-    for (let attempt = 1; attempt <= 3; attempt++) {
-      await awaitSlot();
-      const res = await fetch(`${e.base}/images`, {
-        method: "POST",
-        headers: authHeaders(e.key),
-        body: JSON.stringify(payload),
-      });
-      parseHeaders(res.headers);
-      if (res.status === 429 && attempt < 3) {
-        const wait = Number(res.headers.get("retry-after") ?? "30");
-        await sleep((wait + 1) * 1000);
-        continue;
-      }
-      const body = (await res.json().catch(() => ({}))) as {
-        data?: { id?: string };
-        errors?: Array<{ detail?: string; title?: string }>;
-      };
-      if (res.status >= 200 && res.status < 300 && body?.data?.id != null) {
-        result.attached += 1;
-        if (result.mainImageId == null) result.mainImageId = Number(body.data.id);
-        sortOrder += 1;
-      } else {
-        const msg = body?.errors?.[0]?.detail || body?.errors?.[0]?.title || `HTTP ${res.status}`;
-        result.errors.push(`изображение ${sortOrder}: ${msg}`);
-      }
-      break;
+    });
+    const imageId = createdId(res.body);
+    if (res.status >= 200 && res.status < 300 && imageId != null) {
+      result.attached += 1;
+      if (result.mainImageId == null) result.mainImageId = imageId;
+      sortOrder += 1;
+    } else {
+      const err = (res.body as { errors?: Array<{ detail?: string; title?: string }> } | null)?.errors?.[0];
+      result.errors.push(`изображение ${sortOrder}: ${err?.detail || err?.title || `HTTP ${res.status}`}`);
     }
   }
   return result;
@@ -1267,9 +1150,8 @@ export type CcBlogPostAttrs = {
 export async function createBlogPost(
   attrs: CcBlogPostAttrs,
 ): Promise<{ status: number; body: unknown; postId: number | null }> {
-  const e = await env();
   const { blog_id, author_id, ...rest } = attrs;
-  const payload = {
+  const res = await shopWrite("POST", "/posts", {
     data: {
       type: "posts",
       attributes: rest,
@@ -1278,25 +1160,8 @@ export async function createBlogPost(
         author: { data: { type: "authors", id: String(author_id) } },
       },
     },
-  };
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    await awaitSlot();
-    const res = await fetch(`${e.base}/posts`, {
-      method: "POST",
-      headers: authHeaders(e.key),
-      body: JSON.stringify(payload),
-    });
-    parseHeaders(res.headers);
-    if (res.status === 429 && attempt < 3) {
-      const wait = Number(res.headers.get("retry-after") ?? "30");
-      await sleep((wait + 1) * 1000);
-      continue;
-    }
-    const body = (await res.json().catch(() => ({}))) as { data?: { id?: string } };
-    const postId = body?.data?.id != null ? Number(body.data.id) : null;
-    return { status: res.status, body, postId };
-  }
-  throw new Error("CloudCart posts POST: exhausted 429 retries");
+  });
+  return { ...res, postId: createdId(res.body) };
 }
 
 /** Fields of an existing article we may change after it went live. Never the
@@ -1315,45 +1180,9 @@ export async function updateBlogPost(
   postId: number,
   attrs: CcBlogPostUpdate,
 ): Promise<{ status: number; body: unknown }> {
-  const e = await env();
-  const payload = { data: { type: "posts", id: String(postId), attributes: attrs } };
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    await awaitSlot();
-    const res = await fetch(`${e.base}/posts/${postId}`, {
-      method: "PATCH",
-      headers: authHeaders(e.key),
-      body: JSON.stringify(payload),
-    });
-    parseHeaders(res.headers);
-    if (res.status === 429 && attempt < 3) {
-      const wait = Number(res.headers.get("retry-after") ?? "30");
-      await sleep((wait + 1) * 1000);
-      continue;
-    }
-const body = (await res.json().catch(() => ({}))) as unknown;
-    return { status: res.status, body };
-  }
-  throw new Error("CloudCart posts PATCH: exhausted 429 retries");
-}
-
-/** Delete a blog article by CloudCart post ID. Returns 204 on success. */
-export async function deleteBlogPost(postId: number): Promise<{ status: number }> {
-  const e = await env();
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    await awaitSlot();
-    const res = await fetch(`${e.base}/posts/${postId}`, {
-      method: "DELETE",
-      headers: authHeaders(e.key),
-    });
-    parseHeaders(res.headers);
-    if (res.status === 429 && attempt < 3) {
-      const wait = Number(res.headers.get("retry-after") ?? "30");
-      await sleep((wait + 1) * 1000);
-      continue;
-    }
-    return { status: res.status };
-  }
-  throw new Error("CloudCart posts DELETE: exhausted 429 retries");
+  return shopWrite("PATCH", `/posts/${postId}`, {
+    data: { type: "posts", id: String(postId), attributes: attrs },
+  });
 }
 
 /** Build maps from `included[]` so we can resolve category_id/vendor_id/image_id. */

@@ -16,6 +16,7 @@
  * Buffer's input type names staying stable.
  */
 
+import { requireLiveMode } from "@/lib/app-settings";
 import { serviceKey } from "@/lib/service-keys";
 
 const ENDPOINT = "https://api.buffer.com";
@@ -117,9 +118,10 @@ export type CreatePostOpts = {
 
 /**
  * Create one post on one channel. Media must be PUBLICLY accessible URLs
- * (Buffer fetches them). Returns the Buffer post id.
+ * (Buffer fetches them). Returns the Buffer post id. Refuses in test mode.
  */
 export async function createPost(opts: CreatePostOpts): Promise<{ id: string }> {
+  await requireLiveMode();
   const assets: string[] = [];
   if (opts.imageUrl) assets.push(`{ image: { url: ${gstr(opts.imageUrl)} } }`);
   if (opts.videoUrl) {
