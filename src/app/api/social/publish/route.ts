@@ -97,7 +97,7 @@ export async function POST(req: Request) {
     );
   }
 
-  if (!isBufferConfigured()) {
+  if (!(await isBufferConfigured())) {
     return NextResponse.json(
       {
         error:

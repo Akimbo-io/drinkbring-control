@@ -6,6 +6,7 @@
  *  - a scheduled endpoint missing from the front gate was sent to /login (social-sync, found 3 Dec 2026)
  *  - a screen could write to the shop in test mode (approve-product, fixed 3 Dec 2026)
  *  - the guide named failures and files that no longer existed
+ *  - the blog cover went to the shop past the shop connection (blog-publish, fixed 3 Dec 2026)
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -42,6 +43,37 @@ test("every file that writes to the live shop checks the live/test switch", () =
   assert.deepEqual(bad, [], "call isLiveMode() before writing");
   const guide = read("CLAUDE.md");
   assert.deepEqual(writes.filter((w) => !guide.includes(w)), [], "list the new shop-writing function in CLAUDE.md section 2");
+});
+
+test("every outside service has one doorway, and keys are read in one file", () => {
+  const doorway = {
+    "https://api.anthropic.com": "src/lib/anthropic.ts",
+    "https://api.openai.com": "src/lib/openai.ts",
+    "https://api.kie.ai": "src/lib/kie.ts",
+    "https://serpapi.com": "src/lib/serpapi.mjs",
+    "https://api.buffer.com": "src/lib/buffer.ts",
+    "https://api.resend.com": "src/lib/resend.ts",
+    "https://generativelanguage.googleapis.com": "src/lib/gemini.ts",
+    "https://cdn.brandfetch.io": "src/lib/brand-logo.ts",
+    '"X-CloudCart-ApiKey"': "src/lib/cloudcart.ts",
+  };
+  for (const [mark, home] of Object.entries(doorway)) {
+    assert.ok(read(home).includes(mark), `${home} no longer names ${mark}`);
+    const others = inSrc.filter((f) => f !== home && read(f).includes(mark));
+    assert.deepEqual(others, [], `call ${mark} through ${home}`);
+  }
+  // JINA_API_KEY belongs to the old storefront reader, which is being retired.
+  const key = /process\.env\.(?!JINA_)(\w+_API_KEY|BRANDFETCH_CLIENT_ID)/;
+  const strays = inSrc.filter((f) => f !== "src/lib/service-keys.ts" && key.test(read(f)));
+  assert.deepEqual(strays, [], "read keys with serviceKey() from src/lib/service-keys.ts");
+});
+
+test("the answers of async checks are waited for", () => {
+  // `!isLiveMode()` without await is always false: the type check lets it through.
+  // Allowed: after await / return / function, at the start of a line (Promise.all list), in a comment.
+  const bare =
+    /(?<!\b(?:await|return|function)\s+)(?<!^\s*)(?<!(?:\/\/|\*).*)\b(?:isLiveMode|serviceKey|isBufferConfigured|visionCheckConfigured)\(/m;
+  assert.deepEqual(inSrc.filter((f) => bare.test(read(f))), [], "put await before the call");
 });
 
 test("every file named in the guide, the rules and the skills exists", () => {

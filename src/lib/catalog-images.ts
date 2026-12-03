@@ -21,13 +21,11 @@ import path from "node:path";
 import fs from "node:fs";
 import { createHash } from "node:crypto";
 import {
-  generateImage,
   generateImageFromRef,
   rehostImage,
   uploadImageBuffer,
-  submitKieJob,
-  pollKieJob,
 } from "@/lib/social-image";
+import { generateImage, pollKieJob, submitKieJob } from "@/lib/kie";
 import { findProductSourceImageDetailed } from "@/lib/image-search";
 import { competitorPhotoCandidates, supabaseCompetitorPhotoDb } from "@/lib/competitor-photos";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";

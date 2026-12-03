@@ -8,6 +8,7 @@
  * Mirrors the cost/reachability tiering in src/lib/image-search.ts. BG market is
  * forced so results skew Bulgarian. Fail-soft: any error yields [].
  */
+import { serpApiUrl } from "./serpapi.mjs";
 import * as cheerio from "cheerio";
 
 const BROWSER_UA =
@@ -160,17 +161,10 @@ async function bingOrganic(query) {
 }
 
 /** Paid SerpAPI google-engine fallback, no key means no-op, no cost. */
-async function serpApiOrganic(query) {
-  const key = process.env.SERPAPI_API_KEY;
+async function serpApiOrganic(query, key) {
   if (!key) return [];
   try {
-    const u = new URL("https://serpapi.com/search.json");
-    u.searchParams.set("engine", "google");
-    u.searchParams.set("q", query);
-    u.searchParams.set("gl", "bg");
-    u.searchParams.set("hl", "bg");
-    u.searchParams.set("num", "20");
-    u.searchParams.set("api_key", key);
+    const u = serpApiUrl(key, { engine: "google", q: query, gl: "bg", hl: "bg", num: "20" });
     const res = await fetchWithTimeout(u, {}, 6000);
     if (!res || !res.ok) return [];
     const data = await res.json();
@@ -183,13 +177,14 @@ async function serpApiOrganic(query) {
 }
 
 /** Organic web results for a query. DuckDuckGo first, Bing fallback, SerpAPI last.
- *  Returns the first engine that yields any hits. */
-export async function webSearch(query) {
+ *  Returns the first engine that yields any hits. `serpApiKey` comes from the caller
+ *  (this file is also loaded by plain Node, so it cannot import service-keys.ts). */
+export async function webSearch(query, serpApiKey) {
   const ddg = await ddgHtmlSearch(query);
   if (ddg.length) return ddg;
   const bing = await bingOrganic(query);
   if (bing.length) return bing;
-  return serpApiOrganic(query);
+  return serpApiOrganic(query, serpApiKey);
 }
 
 /** Single-attempt HTML GET for a shop page, NO retries, timeout-bounded. */

@@ -32,8 +32,6 @@ import {
   generateBlogHeroImage,
   generateBlogHeroImageWithRefs,
   generateImageViaKie,
-  submitKieJob,
-  pollKieJob,
   rehostImage,
   type ImageGenResult,
   buildBlogHeroPrompt,
@@ -41,6 +39,7 @@ import {
   extractBlogProducts,
   findCatalogProductImages,
 } from "@/lib/social-image";
+import { pollKieJob, submitKieJob } from "@/lib/kie";
 import { composeBlogCover, composeProductPlate } from "@/lib/blog-cover";
 import { slugify } from "@/lib/blog-standard";
 import { rerenderPost } from "@/lib/blog-generate";

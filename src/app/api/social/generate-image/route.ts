@@ -17,7 +17,8 @@
  */
 import { NextResponse } from "next/server";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
-import { buildPrompt, generateImage, rehostImage } from "@/lib/social-image";
+import { generateImage } from "@/lib/kie";
+import { buildPrompt, rehostImage } from "@/lib/social-image";
 import { getAuthUser, unauthorized } from "@/lib/auth";
 import { logActivity } from "@/lib/activity-log";
 import { canAfford, insufficientCredits, recordUsage } from "@/lib/credits";

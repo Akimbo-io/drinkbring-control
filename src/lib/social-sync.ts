@@ -57,7 +57,7 @@ const PAUSE_MS = 250;  // gentle on Buffer's 15-minute window
 
 export async function syncScheduledPosts(): Promise<SyncSummary> {
   const summary: SyncSummary = { ok: true, checked: 0, published: 0, failed: 0, missing: 0, unchanged: 0, errors: [] };
-  if (!isBufferConfigured()) {
+  if (!(await isBufferConfigured())) {
     return { ...summary, skipped: "BUFFER_API_KEY not configured" };
   }
   const sb = getSupabaseAdminClient();

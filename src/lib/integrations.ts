@@ -23,6 +23,7 @@
  * branch to checkIntegration().
  */
 import { ping as ccPing, getRateLimitInfo } from "@/lib/cloudcart";
+import { serviceKey, serviceSettingName, type Service } from "@/lib/service-keys";
 
 export type IntegrationStatus =
   | "connected"
@@ -40,14 +41,14 @@ export type IntegrationCheck = {
   techDetail?: string;
 };
 
-const STATIC: { key: string; envVars: string[] }[] = [
+const STATIC: { key: string; envVars: string[]; service?: Service }[] = [
   { key: "supabase",  envVars: ["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_ANON_KEY"] },
-  { key: "cloudcart", envVars: ["CLOUDCART_API_BASE", "CLOUDCART_API_KEY"] },
-  { key: "anthropic", envVars: ["ANTHROPIC_API_KEY"] },
-  { key: "openai",    envVars: ["OPENAI_API_KEY"] },
+  { key: "cloudcart", envVars: ["CLOUDCART_API_BASE"], service: "cloudcart" },
+  { key: "anthropic", envVars: [], service: "anthropic" },
+  { key: "openai",    envVars: [], service: "openai" },
   // Publishing goes through Buffer (one key for FB/IG/TikTok) — the
   // old per-platform Meta/TikTok app entries are gone on purpose.
-  { key: "buffer",    envVars: ["BUFFER_API_KEY"] },
+  { key: "buffer",    envVars: [], service: "buffer" },
 ];
 
 function envPresent(varName: string): boolean {
@@ -60,6 +61,7 @@ async function checkIntegration(key: string): Promise<IntegrationCheck> {
   if (!entry) return { key, status: "missing", detail: "няма проверка за тази връзка" };
 
   const missing = entry.envVars.filter((v) => !envPresent(v));
+  if (entry.service && !(await serviceKey(entry.service))) missing.push(serviceSettingName(entry.service));
   if (missing.length > 0) {
     return {
       key,

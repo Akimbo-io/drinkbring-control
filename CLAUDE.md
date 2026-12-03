@@ -147,6 +147,7 @@ Changing *when* a job runs = SQL in Supabase (`cron.alter_job`), not a code chan
   "Няма достатъчно средства", which is the internal credits balance (`/credits`, `src/lib/credits/index.ts`).
 - **Live mode replaced the old env flags**: writes are gated by `isLiveMode()`. `CLOUDCART_PUSH_ENABLED`,
   `BLOG_PUBLISH_ENABLED` and `SOCIAL_PUBLISH_ENABLED` in old comments do nothing.
+- **Outside services**: one file each, keys only through `serviceKey()` (`src/lib/service-keys.ts`). See `.claude/rules/services.md`.
 - **Claude API**: reuse `callClaude` from `src/lib/anthropic.ts`. Never send `temperature`, `top_p`,
   `budget_tokens` or assistant prefill (current models answer 400). Do not hardcode new model IDs in many places.
 - **Long-running scripts** get killed; use resumable chunks (see `docs/catalog-product-pipeline.md`).

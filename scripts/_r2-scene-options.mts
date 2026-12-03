@@ -12,7 +12,7 @@ for (const line of fs.readFileSync(".env", "utf8").split(/\r?\n/)) {
 }
 const OUT = path.join(process.cwd(), ".out", "scene-opt");
 fs.mkdirSync(OUT, { recursive: true });
-const { submitKieJob, pollKieJob } = await import("../src/lib/social-image");
+const { submitKieJob, pollKieJob } = await import("../src/lib/kie");
 const { sanitizePngForCanvas } = await import("../src/lib/png-sanitize");
 const { getSupabaseAdminClient } = await import("../src/lib/supabase/admin");
 const sb = getSupabaseAdminClient()!;

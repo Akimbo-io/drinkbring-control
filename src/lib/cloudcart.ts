@@ -8,6 +8,7 @@
  * The dashboard talks to CloudCart through this module ONLY — no inlined
  * fetch() in routes. Phase 1 uses just `ping()` and `listProducts()`.
  */
+import { serviceKey } from "@/lib/service-keys";
 
 const DEFAULT_PAGE_SIZE = 100; // CloudCart caps page.size at 100 (HTTP 400 above)
 
@@ -86,9 +87,9 @@ type Env = {
   key: string;
 };
 
-function env(): Env {
+async function env(): Promise<Env> {
   const base = process.env.CLOUDCART_API_BASE;
-  const key = process.env.CLOUDCART_API_KEY;
+  const key = await serviceKey("cloudcart");
   if (!base) throw new Error("CLOUDCART_API_BASE is not set");
   if (!key) throw new Error("CLOUDCART_API_KEY is not set");
   return { base: base.replace(/\/+$/, ""), key };
@@ -194,7 +195,7 @@ export async function ping(): Promise<{
   error?: string;
 }> {
   try {
-    const e = env();
+    const e = await env();
     const data = await fetchJSON<CcListResponse<CcProductAttrs>>(
       `${e.base}/products?page%5Bsize%5D=1`,
       e.key,
@@ -210,7 +211,7 @@ export async function listProducts(opts: {
   page?: number;
   pageSize?: number;
 }): Promise<CcListResponse<CcProductAttrs>> {
-  const e = env();
+  const e = await env();
   const page = opts.page ?? 1;
   const size = opts.pageSize ?? DEFAULT_PAGE_SIZE;
   const url =
@@ -229,7 +230,7 @@ export type CcCategory = { id: number; name: string; parentId: number | null };
  * categories today, so a couple of 100-row pages.
  */
 export async function listCategories(): Promise<CcCategory[]> {
-  const e = env();
+  const e = await env();
   const out: CcCategory[] = [];
   for (let page = 1; page <= 6; page++) {
     const data = await fetchJSON<CcListResponse<{ name: string; parent_id: number | null }>>(
@@ -254,7 +255,7 @@ export async function getProduct(id: string | number): Promise<{
   data: CcResource<CcProductAttrs>;
   included?: CcResource[];
 }> {
-  const e = env();
+  const e = await env();
   const url =
     `${e.base}/products/${id}` + `?include=image,category,vendor`;
   return fetchJSON(url, e.key);
@@ -269,7 +270,7 @@ export async function getProductWithVariant(id: string | number): Promise<{
   product: CcResource<CcProductAttrs>;
   variants: CcResource<CcVariantAttrs>[];
 }> {
-  const e = env();
+  const e = await env();
   const res = await fetchJSON<{
     data: CcResource<CcProductAttrs>;
     included?: CcResource[];
@@ -294,7 +295,7 @@ export async function getProductWithVariant(id: string | number): Promise<{
  */
 export async function getNextFreeSku(): Promise<number | null> {
   try {
-    const e = env();
+    const e = await env();
     const res = await fetchJSON<CcListResponse<{ sku?: string | null }>>(
       `${e.base}/variants?page%5Bsize%5D=100&sort=-id`,
       e.key,
@@ -332,7 +333,7 @@ export async function listProductDiscounts(): Promise<{
   entries: CcProductDiscount[];
   campaigns: CcDiscountCampaign[];
 }> {
-  const e = env();
+  const e = await env();
   const pages = async <T>(path: string): Promise<CcResource<T>[]> => {
     const out: CcResource<T>[] = [];
     let total = 0;
@@ -363,7 +364,7 @@ export async function listProductDiscounts(): Promise<{
  * sideloads. Read-only; touches nothing. Soft-deleted products are skipped.
  */
 export async function listProductNames(): Promise<LiveProductName[]> {
-  const e = env();
+  const e = await env();
   const shop = e.base.replace(/\/api\/v2$/, "");
   const out: LiveProductName[] = [];
   for (let page = 1; page <= 80; page++) {
@@ -414,7 +415,7 @@ export async function getVariantIndexBySku(): Promise<{
   bySku: Map<string, LiveVariant>;
   dupeSkus: Set<string>;
 }> {
-  const e = env();
+  const e = await env();
   const bySku = new Map<string, LiveVariant>();
   const dupeSkus = new Set<string>();
   // Hard page ceiling as a runaway guard (3080 / 100 ≈ 31 pages today).
@@ -471,7 +472,7 @@ export type LiveCatalogSnapshot = {
  * GET only; touches nothing.
  */
 export async function getLiveCatalogSnapshot(): Promise<LiveCatalogSnapshot> {
-  const e = env();
+  const e = await env();
   const bySku = new Map<string, LiveVariant>();
   const dupeSkus = new Set<string>();
   const byProductId = new Map<number, LiveVariant>();
@@ -545,7 +546,7 @@ export type VariantBySku = {
 export async function findVariantsBySku(sku: string): Promise<VariantBySku[]> {
   const code = sku.trim();
   if (!code) return [];
-  const e = env();
+  const e = await env();
   const res = await fetchJSON<CcListResponse<CcVariantAttrs>>(
     `${e.base}/variants?filter%5Bsku%5D=${encodeURIComponent(code)}&page%5Bsize%5D=10`,
     e.key,
@@ -597,7 +598,7 @@ async function patchVariant(
   variantId: string | number,
   attributes: Record<string, number>,
 ): Promise<{ status: number; body: unknown }> {
-  const e = env();
+  const e = await env();
   for (let attempt = 1; attempt <= 3; attempt++) {
     await awaitSlot();
     const res = await fetch(`${e.base}/variants/${variantId}`, {
@@ -662,7 +663,7 @@ export async function patchProductDescription(
   newDescription: string,
   opts?: { name?: string; shortDescription?: string; seoDescription?: string },
 ): Promise<{ status: number; body: unknown }> {
-  const e = env();
+  const e = await env();
   const attributes: Record<string, string> = { description: newDescription };
   if (opts?.name) attributes.name = opts.name;
   if (opts?.shortDescription) {
@@ -805,7 +806,7 @@ export async function patchProductTags(
 ): Promise<{ status: number; body: unknown }> {
   const clean = [...new Set(tags.map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean))];
   if (clean.length === 0) return { status: 204, body: null };
-  const e = env();
+  const e = await env();
   const payload = {
     data: { type: "products", id: String(productId), attributes: { [TAGS_ATTRIBUTE]: clean } },
   };
@@ -842,7 +843,7 @@ export async function setProductVendor(
   productId: number | string,
   vendorId: number | string,
 ): Promise<{ status: number; body: unknown }> {
-  const e = env();
+  const e = await env();
   const payload = {
     data: {
       type: "products",
@@ -893,7 +894,7 @@ export async function linkRelatedProducts(
   relatedIds: Array<number | string>,
   opts?: { twoWay?: boolean },
 ): Promise<{ status: number; body: unknown }> {
-  const e = env();
+  const e = await env();
   const self = String(productId);
   const ids = [...new Set(relatedIds.map((x) => String(x)).filter((x) => x && x !== self))];
   if (ids.length === 0) return { status: 204, body: null };
@@ -1051,7 +1052,7 @@ export async function createProduct(
   input: CcProductCreateInput,
   urlSeed: number,
 ): Promise<{ status: number; body: unknown; productId: number | null }> {
-  const e = env();
+  const e = await env();
   const attrs = buildProductCreateAttrs(input);
 
   // One POST for a given handle, with 429 back-off retries.
@@ -1128,7 +1129,7 @@ export type CcVariantCreateInput = {
 export async function createVariant(
   input: CcVariantCreateInput,
 ): Promise<{ status: number; body: unknown; variantId: number | null }> {
-  const e = env();
+  const e = await env();
   const attrs: Record<string, unknown> = { quantity: input.quantity ?? 0 };
   if (input.price != null) attrs.price = input.price;
   if (input.sku) attrs.sku = input.sku;
@@ -1190,7 +1191,7 @@ export async function attachProductImages(
   productId: number,
   imageUrls: string[],
 ): Promise<CcImageAttachResult> {
-  const e = env();
+  const e = await env();
   const urls = imageUrls.filter((u) => typeof u === "string" && /^https?:\/\//i.test(u));
   const result: CcImageAttachResult = {
     attached: 0,
@@ -1266,7 +1267,7 @@ export type CcBlogPostAttrs = {
 export async function createBlogPost(
   attrs: CcBlogPostAttrs,
 ): Promise<{ status: number; body: unknown; postId: number | null }> {
-  const e = env();
+  const e = await env();
   const { blog_id, author_id, ...rest } = attrs;
   const payload = {
     data: {
@@ -1300,7 +1301,10 @@ export async function createBlogPost(
 
 /** Fields of an existing article we may change after it went live. Never the
  *  url_handle (the live URL and its SEO must stay stable), never `active`. */
-export type CcBlogPostUpdate = Partial<Pick<CcBlogPostAttrs, "name" | "seo_title" | "seo_description" | "content">>;
+export type CcBlogPostUpdate = Partial<Pick<CcBlogPostAttrs, "name" | "seo_title" | "seo_description" | "content">> & {
+  /** The listing thumbnail: CloudCart downloads this address and keeps its own copy. */
+  image_url?: string;
+};
 
 /**
  * Update one already-published blog article in place — the „Обнови на сайта“
@@ -1311,7 +1315,7 @@ export async function updateBlogPost(
   postId: number,
   attrs: CcBlogPostUpdate,
 ): Promise<{ status: number; body: unknown }> {
-  const e = env();
+  const e = await env();
   const payload = { data: { type: "posts", id: String(postId), attributes: attrs } };
   for (let attempt = 1; attempt <= 3; attempt++) {
     await awaitSlot();
@@ -1334,7 +1338,7 @@ const body = (await res.json().catch(() => ({}))) as unknown;
 
 /** Delete a blog article by CloudCart post ID. Returns 204 on success. */
 export async function deleteBlogPost(postId: number): Promise<{ status: number }> {
-  const e = env();
+  const e = await env();
   for (let attempt = 1; attempt <= 3; attempt++) {
     await awaitSlot();
     const res = await fetch(`${e.base}/posts/${postId}`, {

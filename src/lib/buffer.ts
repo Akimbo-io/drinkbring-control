@@ -16,14 +16,16 @@
  * Buffer's input type names staying stable.
  */
 
+import { serviceKey } from "@/lib/service-keys";
+
 const ENDPOINT = "https://api.buffer.com";
 
-export function isBufferConfigured(): boolean {
-  return Boolean(process.env.BUFFER_API_KEY?.trim());
+export async function isBufferConfigured(): Promise<boolean> {
+  return Boolean(await serviceKey("buffer"));
 }
 
-function apiKey(): string {
-  const k = process.env.BUFFER_API_KEY?.trim();
+async function apiKey(): Promise<string> {
+  const k = await serviceKey("buffer");
   if (!k) throw new Error("BUFFER_API_KEY is not set");
   return k;
 }
@@ -35,7 +37,7 @@ async function gql<T>(query: string): Promise<T> {
   const res = await fetch(ENDPOINT, {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${apiKey()}`,
+      Authorization: `Bearer ${await apiKey()}`,
       "Content-Type": "application/json",
     },
     body: JSON.stringify({ query }),
