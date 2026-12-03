@@ -3,6 +3,84 @@
 /** Small shared pieces of the product review screen: labels, fields, buttons, the dialog frame. */
 import * as React from "react";
 import { cn } from "@/lib/cn";
+import { Badge } from "@/components/ui/badge";
+import { Icons } from "@/components/ui/icons";
+import type { RowStatus } from "@/lib/sheet-review-store";
+
+/* ---------------------------------------------------------------------------
+   Status presentation
+--------------------------------------------------------------------------- */
+const STATUS: Record<
+  RowStatus,
+  { label: string; tone: React.ComponentProps<typeof Badge>["tone"]; spin?: boolean }
+> = {
+  pending: { label: "Чака", tone: "neutral" },
+  describing: { label: "Пиша описание", tone: "brass", spin: true },
+  review: { label: "Прегледай", tone: "warning" },
+  creating: { label: "Създавам", tone: "brass", spin: true },
+  created: { label: "Създаден", tone: "success" },
+  error: { label: "Грешка", tone: "danger" },
+};
+
+export function StatusBadge({ status }: { status: RowStatus }) {
+  const s = STATUS[status];
+  return (
+    <Badge tone={s.tone} className="whitespace-nowrap">
+      {s.spin ? (
+        <Icons.loader className="size-3 animate-spin" />
+      ) : status === "created" ? (
+        <Icons.check className="size-3" />
+      ) : null}
+      {s.label}
+    </Badge>
+  );
+}
+
+/* ---------------------------------------------------------------------------
+   Inline editable cell
+--------------------------------------------------------------------------- */
+export function CellInput({
+  value,
+  onChange,
+  type = "text",
+  align = "left",
+  placeholder,
+  disabled,
+  maxLength,
+  className,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  type?: "text" | "number";
+  align?: "left" | "right";
+  placeholder?: string;
+  disabled?: boolean;
+  maxLength?: number;
+  className?: string;
+}) {
+  return (
+    <input
+      type={type}
+      inputMode={type === "number" ? "decimal" : undefined}
+      step={type === "number" ? "0.01" : undefined}
+      min={type === "number" ? "0" : undefined}
+      value={value}
+      placeholder={placeholder}
+      disabled={disabled}
+      maxLength={maxLength}
+      onChange={(e) => onChange(e.target.value)}
+      className={cn(
+        "w-full rounded-md border border-line/40 bg-surface-2/30 px-2 py-1.5 text-[13px] text-cream sm:border-transparent sm:bg-transparent",
+        "transition-colors placeholder:text-cream-faint",
+        "hover:border-line hover:bg-surface-2",
+        "focus:border-brass focus:bg-surface focus:outline-none",
+        "disabled:cursor-default disabled:opacity-100 disabled:border-transparent disabled:bg-transparent disabled:hover:border-transparent disabled:hover:bg-transparent",
+        align === "right" && "text-right mono-num",
+        className,
+      )}
+    />
+  );
+}
 
 /**
  * The review panel as a modal sheet. Native `<dialog>` on purpose: Esc-to-close,
@@ -125,5 +203,35 @@ export function Field({
       </span>
       {children}
     </label>
+  );
+}
+
+/** Square icon button for the drawer header — 40px hit area on touch, 32px on desktop. */
+export function IconBtn({
+  label,
+  onClick,
+  disabled,
+  children,
+}: {
+  label: string;
+  onClick?: () => void;
+  disabled?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+      disabled={disabled}
+      className={cn(
+        "grid size-10 place-items-center rounded-lg border border-line bg-surface text-cream-muted sm:size-8",
+        "transition-colors hover:border-line-strong hover:bg-surface-2 hover:text-cream",
+        "disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-line disabled:hover:bg-surface",
+      )}
+    >
+      {children}
+    </button>
   );
 }
