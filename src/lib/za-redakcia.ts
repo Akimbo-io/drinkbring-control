@@ -22,7 +22,7 @@ import {
   type ReconcileIssue,
   type ReconcileRow,
 } from "@/lib/reconcile";
-import { dedupState, type ReviewState } from "@/lib/sheet-review-store";
+import { dedupState, type ParsedSheetRow, type ReviewState } from "@/lib/sheet-review-store";
 import { isRecentProduct } from "@/lib/product-window";
 
 /** The live side is re-read when the last check is older than this. */
@@ -94,10 +94,10 @@ export function isGoodsSheet(state: ReviewState | null | undefined): boolean {
 }
 
 /**
- * The part of a goods sheet that „За редакция“ reads, for the copy kept when the
- * team removes a finished batch (review-batches.ts). It drops the heavy fields
- * (AI copy, images, notes) and keeps every field buildZaRedakcia and isGoodsSheet
- * read, so the copy builds the same list the batch would.
+ * The part of a goods sheet that „За редакция“ reads, for the copy kept from each
+ * upload (review-batches.ts). It drops the heavy fields (AI copy, images, notes)
+ * and keeps every field buildZaRedakcia and isGoodsSheet read, so the copy builds
+ * the same list the full sheet would.
  */
 export function compactGoodsState(state: ReviewState): ReviewState {
   return {
@@ -118,6 +118,38 @@ export function compactGoodsState(state: ReviewState): ReviewState {
       ...(r.dedupMark ? { dedupMark: r.dedupMark } : {}),
     })),
   };
+}
+
+/**
+ * The goods sheet inside a fresh upload, or null when the file is not a stock
+ * list. A stock list has a quantity column and is mostly products the shop already
+ * has. A supplier's order is mostly new (99 rows, 18 in the shop on 24 Nov 2026)
+ * and must not replace the full list (2616 rows, 1677 in the shop on 12 Nov 2026).
+ */
+export function goodsStateFromUpload(
+  rows: ParsedSheetRow[],
+  mapping: ReviewState["mapping"],
+  fileName: string,
+): ReviewState | null {
+  const inShop = rows.filter((r) => r.live != null).length;
+  if (inShop * 2 <= rows.length || !rows.some((r) => r.quantity != null)) return null;
+  return compactGoodsState({
+    fileName,
+    mapping,
+    rows: rows.map((r, i) => ({
+      id: `u${i}`,
+      name: r.name,
+      sku: r.sku,
+      category: r.category,
+      categoryId: 0, // not read by the comparison
+      price: r.price,
+      quantity: r.quantity,
+      status: "pending",
+      description: "",
+      live: r.live,
+      duplicate: r.duplicate,
+    })),
+  });
 }
 
 /** The newest goods sheet among batches (any order in, newest createdAt wins). */
