@@ -224,7 +224,7 @@ Changing *when* a job runs = SQL in Supabase (`cron.alter_job`), not a code chan
 - `docs/START-TUK.md`: team guide in Bulgarian (how to ask, check and undo).
 - `docs/catalog-product-pipeline.md`: the product method (3 slides, copy, Код-first dedup, tags).
 - `docs/cloudcart.md`: CloudCart API, webhooks, rate limits (100 req/min, page size max 100).
-- `docs/requests.md`: in-app change requests ("Заявки"). `docs/social/publishing-go-live.md`: Buffer setup.
+- `docs/requests.md`: in-app change requests ("Заявки"). `docs/social/publishing-go-live.md`: Buffer setup. `docs/social/instagram-direct.md`: Instagram direct (no Buffer).
 - `docs/blog/BLOG-STANDARD.md`: editorial standard behind `blog-standard.ts`.
 - `db/README.md`: moving or recreating the database. `PRODUCT.md`: users, purpose, design principles.
 

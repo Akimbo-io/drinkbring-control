@@ -48,6 +48,8 @@ const STATIC: { key: string; envVars: string[] }[] = [
   // Publishing goes through Buffer (one key for FB/IG/TikTok) — the
   // old per-platform Meta/TikTok app entries are gone on purpose.
   { key: "buffer",    envVars: ["BUFFER_API_KEY"] },
+  // Instagram can also go direct to Meta (no Buffer): instagram.ts.
+  { key: "instagram", envVars: ["INSTAGRAM_USER_ID", "INSTAGRAM_ACCESS_TOKEN"] },
 ];
 
 function envPresent(varName: string): boolean {
@@ -114,6 +116,20 @@ async function checkIntegration(key: string): Promise<IntegrationCheck> {
         };
       }
     }
+    case "instagram": {
+      try {
+        const { getAccount } = await import("@/lib/instagram");
+        const acc = await getAccount();
+        return { key, status: "connected", detail: `профил @${acc.username}` };
+      } catch (e) {
+        return {
+          key,
+          status: "error",
+          detail: "Връзката с Instagram не успя (ключът може да е изтекъл).",
+          techDetail: (e as Error).message.slice(0, 120),
+        };
+      }
+    }
     case "supabase":
     case "anthropic":
     case "openai":
@@ -129,7 +145,7 @@ async function checkIntegration(key: string): Promise<IntegrationCheck> {
   }
 }
 
-/** Run all checks in parallel. CloudCart is the only one that does network I/O. */
+/** Run all checks in parallel (CloudCart, Buffer and Instagram do network I/O). */
 export async function getIntegrationStatuses(): Promise<Map<string, IntegrationCheck>> {
   const results = await Promise.all(STATIC.map((s) => checkIntegration(s.key)));
   return new Map(results.map((r) => [r.key, r]));

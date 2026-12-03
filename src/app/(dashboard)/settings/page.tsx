@@ -83,6 +83,14 @@ const integrations: {
     description:
       "Публикуване във всички канали през един общ ключ. Каналите се свързват в publish.buffer.com.",
   },
+  {
+    key: "instagram",
+    name: "Instagram",
+    meta: "Директно през Meta",
+    icon: "share",
+    description:
+      "Одобрените постове за Instagram излизат директно в профила, без Buffer.",
+  },
 ];
 
 export default async function SettingsPage() {

@@ -68,6 +68,7 @@ export async function syncScheduledPosts(): Promise<SyncSummary> {
     .select("id, channel, status, platform_post_id, scheduled_at")
     .eq("status", "scheduled")
     .not("platform_post_id", "is", null)
+    .not("platform_post_id", "like", "ig:%") // direct Instagram hand-offs: instagram-queue.ts
     .order("scheduled_at", { ascending: true, nullsFirst: true })
     .limit(BATCH);
   if (error) return { ...summary, ok: false, errors: [error.message] };
