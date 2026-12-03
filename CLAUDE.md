@@ -162,6 +162,7 @@ Changing *when* a job runs = SQL in Supabase (`cron.alter_job`), not a code chan
 
 ## 11. Docs and skills
 
+- `docs/PRODALZHI-OT-TUK.md`: what is left to do and how ownership moves (Dec 2026). Start there when asked "what is next".
 - `docs/START-TUK.md`: team guide in Bulgarian. `PRODUCT.md`: users, purpose, design principles.
 - `docs/catalog-product-pipeline.md`: the product method. `docs/cloudcart.md`: shop API, webhooks, rate limits.
 - `docs/requests.md`: change requests („Заявки“). `docs/social/publishing-go-live.md`: Buffer setup.
