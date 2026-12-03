@@ -8,8 +8,12 @@
  * Both drop their output into the review queues (studio_jobs / social_posts),
  * so Социални stays the place you SHIP from. Generation used to be split across
  * /studio (video) and the /social header (image); this unifies it.
+ *
+ * When videos cannot be made (src/lib/studio-switch.ts) the screen opens on
+ * Публикация and the Видео tab only keeps the finished clips.
  */
 import * as React from "react";
+import Link from "next/link";
 import { cn } from "@/lib/cn";
 import { Icons } from "@/components/ui/icons";
 import { VideoStudio, type StudioProduct } from "@/components/studio/video-studio";
@@ -37,7 +41,7 @@ export function StudioSurface({
   generateAvailable?: boolean;
   liveMode?: boolean;
 }) {
-  const [tab, setTab] = React.useState<Tab>("video");
+  const [tab, setTab] = React.useState<Tab>(generateAvailable ? "video" : "post");
 
   return (
     <div className="space-y-8">
@@ -67,7 +71,7 @@ export function StudioSurface({
               <span className="min-w-0">
                 <span className="block text-sm font-semibold leading-tight">{t.label}</span>
                 <span className={cn("block text-[11px] leading-tight", active ? "text-white/70" : "text-cream-faint")}>
-                  {t.sub}
+                  {t.id === "video" && !generateAvailable ? "спряно, старите видеа са тук" : t.sub}
                 </span>
               </span>
             </button>
@@ -76,7 +80,23 @@ export function StudioSurface({
       </div>
 
       {/* Only one flow is mounted at a time — each owns its own header + state. */}
-      {tab === "video" ? (
+      {tab === "video" && !generateAvailable ? (
+        <div className="space-y-6">
+          <div>
+            <p className="text-[11px] uppercase tracking-[0.18em] text-brass">Студио</p>
+            <h1 className="display mt-1 text-3xl font-medium leading-[1.05] text-cream">Видео</h1>
+            <p className="mt-1.5 max-w-prose text-sm leading-relaxed text-cream-muted">
+              Правенето на нови видеа е спряно за момента. Готовите видеа са тук. Ако имаш свое
+              видео, качи го в{" "}
+              <Link href="/social" className="font-semibold text-cream underline underline-offset-2">
+                Социални
+              </Link>
+              .
+            </p>
+          </div>
+          {recents}
+        </div>
+      ) : tab === "video" ? (
         <VideoStudio
           products={products}
           catalogTotal={catalogTotal}
