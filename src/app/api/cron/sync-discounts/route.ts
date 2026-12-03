@@ -1,16 +1,15 @@
 /**
  * POST /api/cron/sync-discounts
  *
- * Storefront discount sweep. Caller: Supabase pg_cron via pg_net.http_post.
+ * Promo prices from the shop's own promo list. Caller: Supabase pg_cron via pg_net.http_post.
  * Auth: X-Cron-Secret header matched constant-time against env.CRON_SECRET.
  *
  *   curl -X POST https://drinkbring-dashboard.vercel.app/api/cron/sync-discounts \
  *        -H "X-Cron-Secret: <secret>" -d '{}'
  *
- * Separate from /api/cron/sync-all because the paginated category sweep is
- * ~2-3 min — too heavy to ride the nightly sync+scrape+match inside one 300s
- * function. Writes products.discount_price; never throws (errors land in the
- * JSON body + cron_runs).
+ * Separate from /api/cron/sync-all, whose sync+scrape+match already use most of
+ * the 300s limit. Writes products.discount_price; never throws (errors land in
+ * the JSON body + cron_runs).
  */
 import { NextResponse } from "next/server";
 import { timingSafeEqual } from "node:crypto";

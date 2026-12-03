@@ -35,7 +35,8 @@ import * as whiskystore from "@/lib/scrape/whiskystore.mjs";
 import * as nokov from "@/lib/scrape/nokov.mjs";
 import * as avanti from "@/lib/scrape/avanti.mjs";
 import { buildIndex, findMatches } from "@/lib/scrape/matcher.mjs";
-import { collectDiscounts } from "@/lib/scrape/drinkbring-discounts.mjs";
+import { listProductDiscounts } from "@/lib/cloudcart";
+import { campaignsWithoutPrices, livePromoPrices, promoRows } from "@/lib/promo-prices";
 import { getWrongMatchKeys, dismissalKey, MEDI_TREDI_SHOP_ID } from "@/lib/competitors";
 import {
   RECENT_PRODUCT_SELECT,
@@ -499,37 +500,47 @@ export async function runDailyCron(
 }
 
 /**
- * Storefront discount sweep. CloudCart applies catalog promotions on the
- * storefront only, so the admin API (stage 1) reports the regular price even
- * when a product is discounted. We read drinkbring.com category pages — each
- * embeds {id, price, discount_price} per product — and record the effective
- * price into products.discount_price (null clears a lapsed promotion).
+ * Promo prices, read from the shop's own promo list (see lib/promo-prices.ts).
+ * The product endpoints (stage 1) report only the regular price, so promos need
+ * this separate read. Records the promo price into products.discount_price and
+ * clears the ones the shop has ended. A handful of API calls, idempotent.
  *
- * Runs as its OWN cron (paginated sweep is ~2-3 min, too heavy to ride the
- * nightly sync+scrape+match inside one 300s function). Idempotent.
+ * Until 2026-12-03 this swept the drinkbring.com category pages instead, which
+ * Cloudflare hides from datacenter IPs; that version ran on a home PC.
  */
-// Wall-clock budget for the storefront sweep, well under the 300s cap so the
-// recorded rows always get written before Vercel kills the function. Leaves
-// ~60s of headroom for the batch writes below.
-const DISCOUNT_BUDGET_MS = 240_000;
-
 async function stageDiscounts(): Promise<CronStageResult> {
   const t0 = Date.now();
   let seen = 0;
   let discounted = 0;
   let updated = 0;
-  let cutoff = false;
+  let cleared = 0;
   let error: string | undefined;
   try {
-    const rows = await collectDiscounts({
-      deadlineAt: t0 + DISCOUNT_BUDGET_MS,
-      onCutoff: () => {
-        cutoff = true;
-      },
-    });
-    seen = rows.length;
-    discounted = rows.filter((r) => r.discount_price != null).length;
+    const { entries, campaigns } = await listProductDiscounts();
+    seen = entries.length;
+    // Ended promos stay in this list, so an empty answer is a fault, not "no
+    // promos": stop before it clears every stored price.
+    if (seen === 0) throw new Error("shop promo list came back empty");
+    const live = livePromoPrices(entries);
+    discounted = live.size;
+    const unpriced = campaignsWithoutPrices(campaigns, entries);
     const sb = await getSupabaseSystemClient();
+    const stored: number[] = [];
+    for (let from = 0; ; from += 1000) {
+      const { data, error: readErr } = await sb
+        .from("products")
+        .select("cloudcart_id")
+        .not("discount_price", "is", null)
+        .order("id", { ascending: true })
+        .range(from, from + 999);
+      if (readErr) throw new Error(`read stored promos: ${readErr.message}`);
+      for (const r of (data ?? []) as Array<{ cloudcart_id: number | null }>) {
+        if (r.cloudcart_id != null) stored.push(Number(r.cloudcart_id));
+      }
+      if (!data || data.length < 1000) break;
+    }
+    const rows = promoRows(live, stored, unpriced.length === 0);
+    cleared = rows.filter((r) => r.discount_price == null).length;
     for (let i = 0; i < rows.length; i += 500) {
       const batch = rows.slice(i, i + 500);
       const { data, error: rpcErr } = await sb.rpc("products_discounts_record", {
@@ -538,25 +549,17 @@ async function stageDiscounts(): Promise<CronStageResult> {
       if (rpcErr) throw new Error(`discounts_record: ${rpcErr.message}`);
       updated += Number(data) || 0;
     }
+    // The priced promos above are saved, but the list is not complete: say so
+    // instead of logging a green run.
+    if (unpriced.length > 0) error = `promo campaigns without product prices: ${unpriced.join(", ")}`;
   } catch (e) {
     error = (e as Error).message;
-  }
-  // A run that swept for its whole budget yet parsed ZERO products means the
-  // storefront served empty pages (Cloudflare datacenter block, or the reader
-  // proxy was unavailable/rate-limited). Surface it as a FAILURE instead of a
-  // silent green run that writes nothing — that masking is exactly what froze
-  // the promo prices for days.
-  if (!error && seen === 0) {
-    error = "storefront sweep returned 0 products (blocked / proxy unavailable?)";
   }
   return {
     stage: "discounts",
     ok: !error,
     durationMs: Date.now() - t0,
-    // cutoff=true means the sweep hit its wall and wrote a PARTIAL snapshot —
-    // surfaced so a truncated run is visible in cron_runs instead of looking
-    // like a clean full sweep.
-    details: { seen, discounted, updated, ...(cutoff ? { cutoff: true } : {}) },
+    details: { seen, discounted, cleared, updated },
     error,
   };
 }

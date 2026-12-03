@@ -147,15 +147,14 @@ Changing *when* a job runs = SQL in Supabase (`cron.alter_job`), not a code chan
   Must fit Vercel's 300 s limit (scrape budget 200 s). Each run logs a row in `cron_runs`.
 - `news-digest` daily 05:00 UTC; `blog-autodraft` Tue + Fri 04:00 UTC; `blog-autonomous`, `blog-cover-heal`,
   `social-sync` (every 30 min), `sync-discounts`.
-- **Promo prices run from the owner's home PC, not the cloud** (since 3 Dec 2026). Cloudflare in front of
-  drinkbring.com strips the price data for datacenter IPs, and the reader proxy's credit is gone, so the cloud
-  `sync-discounts` read 0 products every night. The pg_cron job `drinkbring-discount-sync` (job 4) is paused
-  (`active = false`, undo: `select cron.alter_job(job_id := 4, active := true);`). Instead Windows Task
-  Scheduler task "DrinkBring promo prices" runs a COPY of `scripts/promo-prices-home.mjs` from
-  `%LOCALAPPDATA%\drinkbring-jobs\` (via `promo-prices-hidden.vbs`, which sets `DRINKBRING_REPO` to this checkout)
-  daily at 04:00 Sofia, so switching branches here cannot break it. After editing the script, copy it there.
-  Same sweep, same `cron_runs` + Дневник rows (`source: "home-pc"`). If the PC is off, the run happens when it
-  next starts. Local log: `%LOCALAPPDATA%\drinkbring-jobs\promo-prices.log`.
+- **Promo prices come from the shop's own promo list** (`GET /product-to-discount`, `src/lib/promo-prices.ts`, since
+  Dec 2026): `sync-discounts` needs no PC, reader proxy or storefront page. It saves every live promo into
+  `products.discount_price` and clears the ended ones. If a campaign is running that the list does not price (for
+  example a percentage on a whole category) the run is marked failed with the campaign's name and nothing is cleared.
+  Before that it swept drinkbring.com, which Cloudflare hides from datacenter IPs, so for a while it ran on a home PC
+  (`scripts/promo-prices-home.mjs`, `src/lib/scrape/drinkbring-discounts.mjs`: both can go once the cloud job has run
+  for a week). The pg_cron job is `drinkbring-discount-sync` (job 4); paused on 3 Dec 2026, switch it back on after
+  this is live: `select cron.alter_job(job_id := 4, active := true);`.
 - **whiskystore.bg is also read from the home PC** (since 3 Dec 2026). From 10 Jul 2026 it answered 403 to
   every category page requested from Vercel, so the cron's scrape timed out with 0 rows and its prices froze.
   The same task, after the promo sweep, runs a COPY of `scripts/competitor-home.mjs` (shops listed in its
