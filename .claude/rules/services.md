@@ -35,6 +35,8 @@ paths:
 - **Whose key**: an owner can type an own key in `Настройки → Връзки`; it wins over the server key. Saved encrypted in
   `service_keys` (`db/060`) by `src/lib/own-keys.ts`, kept in memory up to 45 s. Never return or log a key, and never pass on
   a service's raw answer (SerpAPI sends back the key and the email): checks return only texts we wrote.
+- **Own keys are sealed with `SUPABASE_SERVICE_ROLE_KEY`**: replace that setting (new Supabase project, rotated key) and no
+  saved own key opens any more. Nothing stops (server keys are used, the page says so), but an owner must type them again.
 - **Add a service**: key in `service-keys.ts`, an empty line in `.env.example`, one new file that calls it and has a free
   `check…Key()`, one entry each in `connections-info.ts` and `connections.ts`, and a line in the doorway rule in
   `scripts/_repo-rules.test.mjs`.
