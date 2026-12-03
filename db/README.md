@@ -7,15 +7,8 @@ these files.
 
 ## Files
 
-| Migration                     | What it adds                                          |
-|-------------------------------|--------------------------------------------------------|
-| `001_products.sql`            | `products` (the drinkbring.com catalog snapshot)       |
-| `002_competitor_shops.sql`    | `competitor_shops` (the ~12 sites we monitor)          |
-| `003_competitor_prices.sql`   | `competitor_prices` + `competitor_prices_latest` view  |
-| `004_social_posts.sql`        | `social_posts` (FB / IG / TikTok queue)                |
-| `005_export_leads.sql`        | `export_markets` + `export_leads` (B2B pipeline)       |
-| `006_mail_messages.sql`       | `mail_messages` (Plamen's AI-triaged inbox)            |
-| `007_studio_jobs.sql`         | `studio_jobs` (Content Studio video generations)       |
+Numbered migrations, applied by hand in order. For what the database looks like now, read the generated
+`docs/db-schema.md` instead of the migrations.
 
 All tables: RLS on, anon can `SELECT`, writes via service-role only. Each
 migration is idempotent (`if not exists`, `drop policy if exists`).

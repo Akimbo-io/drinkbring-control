@@ -94,11 +94,12 @@ Read the relevant guide in `node_modules/next/dist/docs/` before writing Next-sp
 - `src/components/<area>/`: UI per screen. `src/components/ui/`: shared buttons, cards, icons.
 - `src/components/layout/nav-config.ts`: sidebar menu. `src/lib/i18n.ts`: menu/label texts (BG + EN).
   Most other Bulgarian UI text is written directly in the component: find it with `grep -rn "текст" src`.
+- `.claude/rules/`: the traps of each area. Claude Code loads a file only when you work on that area's code.
 - `src/lib/`: all business logic (see the module table).
-- `db/`: numbered SQL migrations, applied **by hand** in Supabase. `db/README.md` is partly outdated (lists only 001-007).
+- `db/`: numbered SQL migrations, applied **by hand** in Supabase. What the database looks like **today**:
+  `docs/db-schema.md` (generated, read this instead of the migrations; refresh with `pnpm db:schema`).
 - `scripts/`: one-off tools and tests. `scripts/_*.test.mts` / `scripts/_*.test.mjs` are the tests.
-  Many other `scripts/_r2-*`, `_r3-*`, `_probe-*` files are past one-off jobs: do not run them casually, some write data.
-- `docs/`: deeper documentation (see section 10). `public/brand/drinkbring-logo.png`: the badge stamped on images.
+- `docs/`: deeper documentation (see section 11). `public/brand/drinkbring-logo.png`: the badge stamped on images.
 - `tools/content-studio/`: local-only video pipeline.
 
 ## 6. Run locally
@@ -112,104 +113,42 @@ pnpm dev                        # http://localhost:3000
 
 Important: there is only **one** Supabase database. Local dev and Vercel preview links use the same
 data as the live dashboard, so clicks there are real (except shop/Buffer/blog writes while test mode is forced).
-`.env.example` is not complete: optional knobs (e.g. `CATALOG_STUDIO_*`, `GEMINI_API_KEY`,
-`ANCHOR_TEAM_EMAILS`, `REQUESTS_FROM`) are read in code with defaults; `grep -rn "process.env.NAME" src` shows where.
+`.env.example` lists every setting the code reads (a check enforces it).
 
-## 7. Verify before any release
+## 7. Check every change
 
 ```bash
-npx tsc --noEmit                          # type check
-pnpm build                                # the real gate; tsconfig also type-checks scripts/**/*.mts
-npx tsx --test scripts/_*.test.mts        # unit tests (TypeScript)
-node --test scripts/_*.test.mjs           # unit tests (JS)
+pnpm check         # types, lint, all tests and the repo rules, under a minute. Run it after every change.
+pnpm check:full    # the same plus the production build. GitHub runs this on every pull request.
+npx tsx --test scripts/_social-plan.test.mts   # one test file
 ```
 
-Known pre-existing failures on `main` (22 Oct 2026): `scripts/_image-gate.test.mts` (2 tests) and
-`scripts/_studio-mirror.test.mts` ("the bottle stands on the guides"). A change is acceptable if it adds
-no **new** failures; compare against `main` if unsure. A broken scratch `.mts` anywhere fails `pnpm build`.
-For UI changes, also open the page in `pnpm dev` and look at it (desktop and phone width).
+All of it passes on `main`, so anything that fails is yours. Needs no keys. `scripts/_repo-rules.test.mjs` holds the
+rules a type check cannot see (logins, front gate, live/test switch, named files exist, settings listed).
+A broken scratch `.mts` anywhere fails the type check. For UI changes also open the page in `pnpm dev`, desktop and phone width.
 
 ## 8. Release flow (summary; full steps in `.claude/skills/safe-release/SKILL.md`)
 
-branch → change → tsc + build + tests → commit → push branch (Vercel makes a preview link) →
+branch → change → `pnpm check:full` → commit → push branch (Vercel makes a preview link) →
 explain in Bulgarian what changed, what was checked, what the user should look at, and any SQL to run →
 open a pull request → the person presses "Merge" on GitHub → confirm the production deployment finished. To undo: `git revert` the
 merge on a new branch and release that the same way. Always `git fetch` first; only fast-forward `main`.
 
 ## 9. Scheduled jobs
 
-Not in `vercel.json`. They are **Supabase pg_cron** jobs that POST to `/api/cron/*` with the
-`X-Cron-Secret` header (= `CRON_SECRET`). Schedules are set in the Supabase SQL editor; the SQL to do it
-is in `db/032`, `db/037`, `db/038`, `db/041`, `db/043`, `db/047`, `db/054` (mostly as comments to run by hand).
+Supabase pg_cron jobs POST to `/api/cron/*` with the `X-Cron-Secret` header. Details: `.claude/rules/jobs.md`.
 Changing *when* a job runs = SQL in Supabase (`cron.alter_job`), not a code change.
 
-- `sync-all` (daily): CloudCart catalog resync → competitor scrape → match (`src/lib/cron-orchestrator.ts`).
-  Must fit Vercel's 300 s limit (scrape budget 200 s). Each run logs a row in `cron_runs`.
-- `news-digest` daily 05:00 UTC; `blog-autodraft` Tue + Fri 04:00 UTC; `blog-autonomous`, `blog-cover-heal`,
-  `social-sync` (every 30 min), `sync-discounts`.
-- **Promo prices come from the shop's own promo list** (`GET /product-to-discount`, `src/lib/promo-prices.ts`, since
-  Dec 2026): `sync-discounts` needs no PC, reader proxy or storefront page. It saves every live promo into
-  `products.discount_price` and clears the ended ones. If a campaign is running that the list does not price (for
-  example a percentage on a whole category) the run is marked failed with the campaign's name and nothing is cleared.
-  Before that it swept drinkbring.com, which Cloudflare hides from datacenter IPs, so for a while it ran on a home PC
-  (`scripts/promo-prices-home.mjs`, `src/lib/scrape/drinkbring-discounts.mjs`: both can go once the cloud job has run
-  for a week). The pg_cron job is `drinkbring-discount-sync` (job 4); paused on 3 Dec 2026, switch it back on after
-  this is live: `select cron.alter_job(job_id := 4, active := true);`.
-- **whiskystore.bg is also read from the home PC** (since 3 Dec 2026). From 10 Jul 2026 it answered 403 to
-  every category page requested from Vercel, so the cron's scrape timed out with 0 rows and its prices froze.
-  The same task, after the promo sweep, runs a COPY of `scripts/competitor-home.mjs` (shops listed in its
-  `SHOPS`), which only saves raw rows via `competitor_products_raw_upsert`; the 05:00 Sofia cloud `sync-all`
-  matches them (it matches every raw row of the last 8 days). The cloud scrape still tries whiskystore and gets 0:
-  harmless, it runs in parallel. ~3,650 products in ~8 min; the task limit is 30 min. Log:
-  `%LOCALAPPDATA%\drinkbring-jobs\competitor-home.log`. After editing the script, copy it there too.
-
-## 10. Known gotchas
+## 10. Gotchas that cut across areas
 
 - **CloudCart HTTP 402 "failed payments"**: when a CloudCart billing item for the shop is unpaid, the API
   answers 402 and *every* agent that reads or writes the shop stops (sync, competitors, blog, catalog).
   No code fix: the shop owner pays it in the CloudCart admin. Do not confuse with the app's own 402
   "Няма достатъчно средства", which is the internal credits balance (`/credits`, `src/lib/credits/index.ts`).
-- **Image/web search engines**: DuckDuckGo is blocked from Vercel's datacenter IPs (works locally),
-  Bing is reachable but throttles quietly after a few quick requests, SerpAPI is the paid fallback and is
-  skipped unless `SERPAPI_API_KEY` is set (`src/lib/image-search.ts`, `src/lib/web-search.mjs`).
-  "Works on my machine, fails on Vercel" for photo search is usually this.
-- **Competitor shop on/off** is the `active` column of the `competitor_shops` table (no UI). `active=false`
-  hides that shop's offers immediately (`src/lib/competitors.ts`), but the cron still scrapes every adapter
-  listed in `ADAPTERS` in `src/lib/cron-orchestrator.ts`. A new shop needs its `competitor_shops` row
-  **before** its adapter runs (foreign key). Cloudflare-protected shops (e.g. meik98) cannot be scraped by the cron; a shop that only refuses
-  datacenter IPs (whiskystore) can be added to `SHOPS` in `scripts/competitor-home.mjs` (section 9).
-- **Two scraper folders**: production uses `src/lib/scrape/`. `scripts/scrape/` is for the CLI; some files there
-  are re-export shells, others are older full copies (e.g. `nokov.mjs` differs). Edit `src/lib/scrape/` and keep
-  `scripts/scrape-competitors.mjs`'s `ADAPTERS` list in step with the cron's.
-- **"Меди Трейд" (`meditredi`)** is a reference price imported monthly from a file
-  (`scripts/import-meditredi-offer.mjs`), not a scraper; it is shown first and excluded from market stats.
-- **Live mode replaced the old env flags**: `CLOUDCART_PUSH_ENABLED`, `BLOG_PUBLISH_ENABLED`,
-  `SOCIAL_PUBLISH_ENABLED` still appear in comments/`.env.example`, but writes are gated by `isLiveMode()`.
-- **Creating a product** from the review screen (`/api/catalog/approve-product`, action `create`) makes a
-  *draft* product in the live CloudCart shop. The `describe` action touches no store.
-- **Код/SKU lives on the CloudCart variant** (`variant.sku`), not on `products.sku` in our mirror, which is unreliable.
-- **Review batches**: write only via `patchRow` / `patchSlots` (debounced merge-writer); a second open tab can
-  otherwise overwrite someone's edits.
-- **Copy CTA**: `copy-polish.ts` strips an old call-to-action with `CTA_RE` before adding a new one. If you change
-  the CTA wording in `CTA_TEMPLATES`, update `CTA_RE` too, or re-runs will stack two CTAs.
-- **Calendar docs are stale**: `docs/social/content-plan.md` describes an old Mon/Thu cadence. The truth is
-  `buildCalendar()` in `src/lib/social-calendar.ts`. `docs/blog/*` describe an older Python generator; the live
-  blog code is `src/lib/blog-*.ts`.
-- **News digest is not emailed**: it shows on `/digest` and the Pulse card. `RESEND_API_KEY` is used only
-  for change-request emails (`src/lib/change-requests.ts`).
+- **Live mode replaced the old env flags**: writes are gated by `isLiveMode()`. `CLOUDCART_PUSH_ENABLED`,
+  `BLOG_PUBLISH_ENABLED` and `SOCIAL_PUBLISH_ENABLED` in old comments do nothing.
 - **Claude API**: reuse `callClaude` from `src/lib/anthropic.ts`. Never send `temperature`, `top_p`,
   `budget_tokens` or assistant prefill (current models answer 400). Do not hardcode new model IDs in many places.
-- **Catalog scene = kie.ai, async**: the review screen submits the Сцена render and polls every ~5 s (8 min ceiling,
-  `src/lib/scene-poll.ts`, route modes `scene-submit`/`scene-poll`), so a busy kie queue can't time out a request.
-  `CATALOG_AI_PROVIDER` (`kie` default, `openai` = gpt-image-2 first) picks the provider for the other AI slides;
-  keep `kie` until the OpenAI account has credit again.
-- **All AI images default to kie.ai** (since 28 Oct 2026): `src/lib/image-ai-provider.ts`, `imageAiProvider(area)`.
-  `IMAGE_AI_PROVIDER` switches every area; `CATALOG_AI_PROVIDER` / `BLOG_AI_PROVIDER` / `SOCIAL_AI_PROVIDER` override
-  one area. `openai` = gpt-image-2 first, kie fallback if OpenAI fails fast. kie renders can take >4 min, so blog
-  hero + cover and social posts are async like the catalog scene: route mode `submit` returns a job, mode `poll`
-  finishes it (`src/lib/blog-image-client.ts`, post-composer). The `blog-cover-heal` cron carries the job between
-  runs in `cron_runs.summary.healed` and backs off a failing draft (1 h cooldown, max 3 failed tries per 24 h,
-  `src/lib/cover-heal-backoff.ts`). Image errors reach the UI in Bulgarian via `imageErrorBg()` (`src/lib/image-error.ts`).
 - **Long-running scripts** get killed; use resumable chunks (see `docs/catalog-product-pipeline.md`).
 - **Bots only process recent products** (client rule, 28 Oct 2026): `isRecentProduct()` in `src/lib/product-window.ts`
   = changed in CloudCart within N months (default 24, owner sets 12-36 in `Настройки → Ботове`, stored in
@@ -217,16 +156,15 @@ Changing *when* a job runs = SQL in Supabase (`cron.alter_job`), not a code chan
   competitor match + `/competitors`, AI description gap-fill, blog shortlist, social plan, tag backfill. The catalog
   sync stays FULL, and catalog dedup still matches ALL products (old matches are only labelled). Reuse it for any new
   bot that loops over products.
+- **Underscore scripts** (`scripts/_*` that are not `.test.`) are past one-off jobs and some write to the live
+  database or shop: never run one without reading it and an explicit human "да".
 
 ## 11. Docs and skills
 
-- `docs/START-TUK.md`: team guide in Bulgarian (how to ask, check and undo).
-- `docs/catalog-product-pipeline.md`: the product method (3 slides, copy, Код-first dedup, tags).
-- `docs/cloudcart.md`: CloudCart API, webhooks, rate limits (100 req/min, page size max 100).
-- `docs/requests.md`: in-app change requests ("Заявки"). `docs/social/publishing-go-live.md`: Buffer setup.
-- `docs/blog/BLOG-STANDARD.md`: editorial standard behind `blog-standard.ts`.
-- `db/README.md`: moving or recreating the database. `PRODUCT.md`: users, purpose, design principles.
+- `docs/START-TUK.md`: team guide in Bulgarian. `PRODUCT.md`: users, purpose, design principles.
+- `docs/catalog-product-pipeline.md`: the product method. `docs/cloudcart.md`: shop API, webhooks, rate limits.
+- `docs/requests.md`: change requests („Заявки“). `docs/social/publishing-go-live.md`: Buffer setup.
+- `docs/blog/BLOG-STANDARD.md`: editorial standard. `db/README.md`: moving or recreating the database.
 
-Project skills in `.claude/skills/` (use them for these request types):
-`safe-release`, `add-competitor-shop`, `change-content-calendar`, `change-blog-style`,
-`change-product-copy-style`, `change-product-image-style`, `add-digest-topic`.
+Project skills in `.claude/skills/`: `safe-release` (every change), `add-competitor-shop`, `change-content-calendar`,
+`change-blog-style`, `change-product-copy-style`, `change-product-image-style`, `add-digest-topic`.
