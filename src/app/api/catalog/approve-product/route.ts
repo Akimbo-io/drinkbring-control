@@ -8,7 +8,7 @@
  *       Returns { description }. The reviewer edits it before confirming.
  *
  *   action = "create"
- *     → Create the product in CloudCart as a draft (category relationship), then
+ *     → Create the product in CloudCart, on sale at once (category relationship), then
  *       attach a variant carrying price + SKU. Returns { productId, warn? }.
  *       A variant failure is surfaced as a non-fatal `warn` (the product is kept).
  *

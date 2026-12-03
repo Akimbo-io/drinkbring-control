@@ -978,8 +978,8 @@ export function buildProductCreateAttrs(input: CcProductCreateInput): Record<str
  * Create a new product in CloudCart.
  *
  * Used by the sheet-upload pipeline: products arrive from XLS, get AI
- * descriptions, and land as drafts (draft="yes") so Valentin can add images
- * before publishing them live.
+ * descriptions and pictures, and after a person approves them they go on sale at
+ * once (the caller sends draft="no").
  *
  * NB: price is NOT set here — CloudCart treats `price_from` as read-only on the
  * product (price lives on a variant, `price_type: "variant"`). Call

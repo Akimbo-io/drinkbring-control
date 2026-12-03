@@ -20,7 +20,7 @@ export default async function CatalogReviewPage() {
       <PageHeader
         eyebrow="Каталог · Качване от файл"
         title="Преглед и одобрение"
-        description="Редактирай редовете, избери категория и одобри всеки продукт поотделно. Одобреният продукт се създава в CloudCart като чернова."
+        description="Редактирай редовете, избери категория и одобри всеки продукт поотделно. Одобреният продукт се публикува в магазина веднага."
       />
       <ReviewSheet categories={categories} />
     </>
