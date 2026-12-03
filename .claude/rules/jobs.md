@@ -23,11 +23,11 @@ create it (`db/054`) once Buffer has connected channels. The SQL for each is in 
   example a percentage on a whole category) the run is marked failed with the campaign's name and nothing is cleared.
   Before that it swept drinkbring.com, which Cloudflare hides from datacenter IPs, so for a while it ran on a home PC
   (`scripts/promo-prices-home.mjs`, `src/lib/scrape/drinkbring-discounts.mjs`: both can go once the cloud job has run
-  for a week). The pg_cron job is `drinkbring-discount-sync` (job 4); it was paused on 3 Dec 2026, switch it on
-  with `select cron.alter_job(job_id := 4, active := true);`.
+  for a week). The pg_cron job is `drinkbring-discount-sync` (job 4): paused and switched on again on 3 Dec 2026, first
+  cloud night 4 Dec. The home PC no longer reads promo prices.
 - **whiskystore.bg is also read from the home PC** (since 3 Dec 2026). From 10 Jul 2026 it answered 403 to
   every category page requested from Vercel, so the cron's scrape timed out with 0 rows and its prices froze.
-  The same task, after the promo sweep, runs a COPY of `scripts/competitor-home.mjs` (shops listed in its
+  A Windows task there (04:00 Sofia) runs a COPY of `scripts/competitor-home.mjs` (shops listed in its
   `SHOPS`), which only saves raw rows via `competitor_products_raw_upsert`; the 05:00 Sofia cloud `sync-all`
   matches them (it matches every raw row of the last 8 days). The cloud scrape still tries whiskystore and gets 0:
   harmless, it runs in parallel. ~3,650 products in ~8 min; the task limit is 30 min. Log:

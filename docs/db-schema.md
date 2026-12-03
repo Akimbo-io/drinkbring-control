@@ -3,7 +3,7 @@
 GENERATED from the live database by `pnpm db:schema`. Do not edit by hand.
 `key` = primary key, `-> table.column` = link to another table, `required` = cannot be empty.
 
-34 tables and views. Change them only with a new `db/0NN_*.sql` file, applied by hand.
+35 tables and views. Change them only with a new `db/0NN_*.sql` file, applied by hand.
 
 ## activity_events
 
@@ -501,6 +501,17 @@ GENERATED from the live database by `pnpm db:schema`. Do not edit by hand.
 | active | boolean | required, default true |
 | created_at | timestamp with time zone | required, default now() |
 | updated_at | timestamp with time zone | required, default now() |
+
+## service_keys
+
+| column | type | notes |
+|---|---|---|
+| service | text | key |
+| cipher | text |  |
+| last4 | text |  |
+| extra | jsonb | required |
+| updated_at | timestamp with time zone | required, default now() |
+| updated_by | uuid |  |
 
 ## social_posts
 
