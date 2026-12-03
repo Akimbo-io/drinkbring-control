@@ -152,3 +152,17 @@ test("saved offer data reaches the model only when bottles and price are present
   assert.ok(user.includes("39,90 €"));
   assert.ok(!user.includes("Vodka A + Vodka B"));
 });
+
+test("fixLevaPrices: leva is computed from euro at 1.95583, never doubled", () => {
+  assert.equal(plan.fixLevaPrices("Цена: 45,00 € / 90,00 лв. Консумирай отговорно."), "Цена: 45,00 € / 88,01 лв. Консумирай отговорно.");
+  assert.equal(plan.fixLevaPrices("104,90 € / 209,80 лв"), "104,90 € / 205,17 лв.");
+  assert.equal(plan.fixLevaPrices("само 23 € / 46 лв.!"), "само 23 € / 44,98 лв.!");
+  assert.equal(plan.fixLevaPrices("1 250,00 € / 2 500,00 лв."), "1 250,00 € / 2444,79 лв.");
+  assert.equal(plan.fixLevaPrices("две за 39 € / 76,28 лв."), "две за 39 € / 76,28 лв.");
+  assert.equal(plan.fixLevaPrices("без цена в лева: 45,00 €"), "без цена в лева: 45,00 €");
+});
+
+test("parsePlanJson: captions come back with the leva price corrected", () => {
+  const text = '{"slots": [{"i": 1, "product": "Debowa", "caption": "Цена: 59,00 € / 118,00 лв. Консумирай отговорно."}]}';
+  assert.equal(plan.parsePlanJson(text, 1).slots[0].caption, "Цена: 59,00 € / 115,39 лв. Консумирай отговорно.");
+});

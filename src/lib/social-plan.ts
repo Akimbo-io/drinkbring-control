@@ -179,7 +179,7 @@ export function planSystemPrompt(): string {
 
 Правила за алкохол: не свързвай напитката с успех, секс или шофиране, не показвай хора под 25, всяка публикация завършва с „Консумирай отговорно". Не използвай думата „алкохол" в текстовете, казвай „напитка", „уиски", „вино" и т.н.
 
-Цени се пишат така: „9,20 € / 18,00 лв." (евро първо, запетая, лв. с точка). Не измисляй продукти: в обикновените слотове използвай САМО продуктите от списъка и точното им име; за двойна оферта използвай точно подадените бутилки и цена. Предпочитай продукти с наличност над 3 броя. Не повтаряй продукт в един месец, освен ако е тема на седмицата.
+Цени се пишат така: „9,20 € / 17,99 лв." (евро първо, запетая, лв. с точка; лв. = евро × 1,95583, не × 2). Не измисляй продукти: в обикновените слотове използвай САМО продуктите от списъка и точното им име; за двойна оферта използвай точно подадените бутилки и цена. Предпочитай продукти с наличност над 3 броя. Не повтаряй продукт в един месец, освен ако е тема на седмицата.
 
 Отговаряй САМО с валиден JSON без markdown ограждане.`;
 }
@@ -301,6 +301,24 @@ ${edgeLines.length ? `КЪДЕ СМЕ ПОД ПАЗАРА (добри за ак�
 }
 
 /** First balanced {...} object in the model output, with the usual repairs. */
+const BGN_PER_EUR = 1.95583;
+const EUR_BGN_PAIR = /(\d{1,3}(?:[  ]\d{3})*(?:,\d{1,2})?|\d+(?:,\d{1,2})?)\s*€\s*\/\s*(?:\d{1,3}(?:[  ]\d{3})*(?:,\d{1,2})?|\d+(?:,\d{1,2})?)\s*лв\.?/g;
+
+/**
+ * Rewrites every „X € / Y лв." so Y is X at the fixed rate. The model writes
+ * the leva half itself and rounds the rate to 2 (45 € became „90,00 лв.",
+ * correct is 88,01), so the euro price, which comes from the catalog, is kept
+ * and the leva price is always computed here.
+ */
+export function fixLevaPrices(text: string): string {
+  return text.replace(EUR_BGN_PAIR, (_m, eur: string) => {
+    const value = Number(eur.replace(/[  ]/g, "").replace(",", "."));
+    if (!Number.isFinite(value)) return _m;
+    const bgn = (Math.round(value * BGN_PER_EUR * 100) / 100).toFixed(2).replace(".", ",");
+    return `${eur} € / ${bgn} лв.`;
+  });
+}
+
 export function parsePlanJson(text: string, expectedSlots: number): ModelPlan {
   const start = text.indexOf("{");
   if (start < 0) throw new Error("no JSON in model output");
@@ -322,7 +340,7 @@ export function parsePlanJson(text: string, expectedSlots: number): ModelPlan {
     product: String(s.product ?? "").trim(),
     product_id: s.product_id != null && Number.isFinite(Number(s.product_id)) ? Number(s.product_id) : null,
     theme: String(s.theme ?? "").trim(),
-    caption: String(s.caption ?? "").replace(/\s*[—–]\s*/g, ", ").trim(),
+    caption: fixLevaPrices(String(s.caption ?? "").replace(/\s*[—–]\s*/g, ", ").trim()),
     visual: String(s.visual ?? "").trim(),
     audience: String(s.audience ?? "").trim(),
     why: String(s.why ?? "").trim(),
@@ -455,7 +473,7 @@ export async function generateContentPlan(month: string): Promise<GeneratePlanRe
     if (!item || !seed || !item.caption.trim()) return true;
     if (seed.template === "bundle_deal") {
       const offer = seed.deal ? inputs.offers[DEAL_OFFER_INDEX[seed.deal]] : undefined;
-      return !offer || !item.caption.includes(offer.bottles) || !item.caption.includes(offer.price);
+      return !offer || !item.caption.includes(offer.bottles) || !item.caption.includes(fixLevaPrices(offer.price));
     }
     if (seed.template === "new_product" || seed.template === "news") return false;
     return !resolve(item);
