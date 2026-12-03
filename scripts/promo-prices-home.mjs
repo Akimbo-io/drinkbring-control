@@ -16,12 +16,17 @@
  *
  * Reads Supabase settings from the repo's .env. Exit code 0 = ok, 1 = failed.
  * One line per run is appended to %LOCALAPPDATA%\drinkbring-jobs\promo-prices.log.
+ *
+ * The scheduled task runs a COPY of this file from %LOCALAPPDATA%\drinkbring-jobs
+ * with DRINKBRING_REPO set to the checkout, so switching branches in the repo
+ * can never make the nightly run vanish. After changing this file, copy it there.
  */
 import { readFileSync, appendFileSync, mkdirSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const ROOT = process.env.DRINKBRING_REPO || join(dirname(fileURLToPath(import.meta.url)), "..");
 const DRY = process.argv.includes("--dry");
 const BUDGET_MS = 240_000;
 
@@ -51,8 +56,10 @@ function logLine(text) {
   }
 }
 
-const { collectDiscounts } = await import("../src/lib/scrape/drinkbring-discounts.mjs");
-const { createClient } = await import("@supabase/supabase-js");
+const { collectDiscounts } = await import(
+  pathToFileURL(join(ROOT, "src/lib/scrape/drinkbring-discounts.mjs")).href
+);
+const { createClient } = createRequire(join(ROOT, "package.json"))("@supabase/supabase-js");
 
 const startedAt = new Date().toISOString();
 const t0 = Date.now();

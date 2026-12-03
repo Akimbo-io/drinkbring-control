@@ -151,8 +151,10 @@ Changing *when* a job runs = SQL in Supabase (`cron.alter_job`), not a code chan
   drinkbring.com strips the price data for datacenter IPs, and the reader proxy's credit is gone, so the cloud
   `sync-discounts` read 0 products every night. The pg_cron job `drinkbring-discount-sync` (job 4) is paused
   (`active = false`, undo: `select cron.alter_job(job_id := 4, active := true);`). Instead Windows Task
-  Scheduler task "DrinkBring promo prices" runs `node scripts/promo-prices-home.mjs` daily at 04:00 Sofia
-  (same sweep, same `cron_runs` + Дневник rows, `source: "home-pc"`). If the PC is off, the run happens when it
+  Scheduler task "DrinkBring promo prices" runs a COPY of `scripts/promo-prices-home.mjs` from
+  `%LOCALAPPDATA%\drinkbring-jobs\` (via `promo-prices-hidden.vbs`, which sets `DRINKBRING_REPO` to this checkout)
+  daily at 04:00 Sofia, so switching branches here cannot break it. After editing the script, copy it there.
+  Same sweep, same `cron_runs` + Дневник rows (`source: "home-pc"`). If the PC is off, the run happens when it
   next starts. Local log: `%LOCALAPPDATA%\drinkbring-jobs\promo-prices.log`.
 
 ## 10. Known gotchas
