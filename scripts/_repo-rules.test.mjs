@@ -1,0 +1,74 @@
+/**
+ * Repo rules: mistakes that type checks and unit tests cannot see. No network, no keys.
+ * Run: node --test scripts/_repo-rules.test.mjs
+ *
+ * Each rule exists because it was broken once:
+ *  - a scheduled endpoint missing from the front gate was sent to /login (social-sync, found 3 Dec 2026)
+ *  - a screen could write to the shop in test mode (approve-product, fixed 3 Dec 2026)
+ *  - the guide named failures and files that no longer existed
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+
+// Tracked files plus new ones not yet committed, minus deleted ones.
+const files = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard"], { encoding: "utf8" })
+  .split(/\r?\n/)
+  .filter((f) => f && existsSync(f));
+const read = (f) => readFileSync(f, "utf8");
+const inSrc = files.filter((f) => /^src\/.*\.(ts|tsx|mjs)$/.test(f));
+const routes = files.filter((f) => /^src\/app\/api\/.*\/route\.ts$/.test(f));
+
+test("every API endpoint checks a login or a secret", () => {
+  const open = routes.filter((f) => !/getAuthUser|unauthorized\(\)|CRON_SECRET|WEBHOOK_SECRET|STUDIO_WORKER_SECRET/.test(read(f)));
+  assert.deepEqual(open, [], "add getAuthUser() or a secret check");
+});
+
+test("every scheduled endpoint passes the front gate", () => {
+  const gate = read("src/lib/supabase/middleware.ts");
+  const missing = routes
+    .filter((f) => f.startsWith("src/app/api/cron/"))
+    .map((f) => f.replace("src/app", "").replace("/route.ts", ""))
+    .filter((p) => !gate.includes(`"${p}"`));
+  assert.deepEqual(missing, [], "add it to PUBLIC_ENDPOINTS, or the caller is redirected to /login");
+});
+
+test("every file that writes to the live shop checks the live/test switch", () => {
+  const writes = [...read("src/lib/cloudcart.ts").matchAll(/^export async function ((?:patch|create|update|delete|set|link|attach)\w+)/gm)].map((m) => m[1]);
+  assert.ok(writes.length >= 12, "the list of shop-writing functions was not found");
+  const call = new RegExp(`\\b(${writes.join("|")})\\(`);
+  const bad = inSrc.filter((f) => f !== "src/lib/cloudcart.ts" && call.test(read(f)) && !read(f).includes("isLiveMode("));
+  assert.deepEqual(bad, [], "call isLiveMode() before writing");
+  const guide = read("CLAUDE.md");
+  assert.deepEqual(writes.filter((w) => !guide.includes(w)), [], "list the new shop-writing function in CLAUDE.md section 2");
+});
+
+test("every file named in the guide, the rules and the skills exists", () => {
+  const docs = files.filter((f) => f === "CLAUDE.md" || f === "README.md" || f === "docs/START-TUK.md" || /^\.claude\/(skills|rules)\/.*\.md$/.test(f));
+  const missing = [];
+  for (const d of docs) {
+    for (const [, p] of read(d).matchAll(/`((?:src|db|docs|scripts|tools|public|\.claude|\.github)\/[\w./()[\]@-]+\.(?:ts|tsx|mts|mjs|md|sql|json|py|sh|png|yml))`/g)) {
+      if (!existsSync(p)) missing.push(`${d}: ${p}`);
+    }
+  }
+  assert.deepEqual(missing, []);
+});
+
+test("the guide stays short enough to be followed", () => {
+  const lines = read("CLAUDE.md").split(/\r?\n/).length;
+  assert.ok(lines <= 200, `CLAUDE.md has ${lines} lines; move area details to .claude/rules/`);
+});
+
+test("every setting the code reads is listed in .env.example", () => {
+  const listed = new Set([...read(".env.example").matchAll(/^#? ?([A-Z][A-Z0-9_]*)=/gm)].map((m) => m[1]));
+  const used = new Set(inSrc.flatMap((f) => [...read(f).matchAll(/process\.env\.([A-Z][A-Z0-9_]*)/g)].map((m) => m[1])));
+  const platform = new Set(["VERCEL", "NODE_ENV"]); // set by the host, not by us
+  assert.deepEqual([...used].filter((v) => !listed.has(v) && !platform.has(v)).sort(), []);
+});
+
+test("database files have unique numbers", () => {
+  const nums = files.filter((f) => /^db\/\d{3}_.*\.sql$/.test(f)).map((f) => f.slice(3, 6));
+  const dup = nums.filter((n, i) => nums.indexOf(n) !== i && n !== "036"); // 036 was used twice in 2026
+  assert.deepEqual(dup, []);
+});
