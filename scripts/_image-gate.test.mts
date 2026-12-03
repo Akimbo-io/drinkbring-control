@@ -10,15 +10,25 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createCanvas } from "@napi-rs/canvas";
 import { findProductSourceImage } from "../src/lib/image-search";
 
-const CANDIDATE = "https://example.com/some-image.png";
+// Named after the product: since 22 Oct (ec39560) Bing hits that never mention a
+// product word are dropped as a throttled, off-topic grid before the gate runs.
+const CANDIDATE = "https://example.com/le-petit-balthazar-viognier.png";
 
-/** A buffer that passes looksLikeImage(): PNG magic + over the 2048-byte floor. */
-function pngBytes(): Buffer {
-  const b = Buffer.alloc(4096);
-  b[0] = 0x89; b[1] = 0x50; b[2] = 0x4e; b[3] = 0x47;
-  return b;
+/** A real, decodable PNG: a dark bottle on white. Magic bytes over zeros used to
+ *  be enough, but candidates are now decoded (loadImage), and a fake PNG crashes
+ *  the native decoder (segfault), taking the whole test file down with it. */
+function pngBytes(): ArrayBuffer {
+  const c = createCanvas(600, 900);
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, 600, 900);
+  ctx.fillStyle = "#20402a";
+  ctx.fillRect(250, 120, 100, 660);
+  const b = c.toBuffer("image/png");
+  return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
 }
 
 /** Stub the whole network: DuckDuckGo dead, Bing returns one hit, the candidate
@@ -42,7 +52,7 @@ function stubFetch(openai: { status: number; answer?: string }) {
       ok: true,
       status: 200,
       headers: { get: () => "image/png" },
-      arrayBuffer: async () => pngBytes().buffer,
+      arrayBuffer: async () => pngBytes(),
     };
   };
 }

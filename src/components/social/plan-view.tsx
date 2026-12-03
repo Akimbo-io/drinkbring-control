@@ -148,7 +148,7 @@ description={`Натисни „Направи план“. Отнема око�
                 <Icons.sparkles className="mt-0.5 size-4 shrink-0 text-gold" />
                 <div className="text-[13.5px] leading-relaxed text-cream-muted">
                   <p>{plan.lead}</p>
-                  <p className="mt-1 text-[11.5px] text-cream-faint">{plan.slots.length} публикации · {drafted} с чернова · направен {new Date(plan.created_at).toLocaleDateString("bg-BG")}</p>
+                  <p className="mt-1 text-[11.5px] text-cream-faint">{plan.slots.length} публикации · {drafted} с чернова · направен {new Date(plan.created_at).toLocaleDateString("bg-BG", { timeZone: "Europe/Sofia" })}</p>
                 </div>
               </CardContent>
             </Card>
