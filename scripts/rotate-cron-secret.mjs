@@ -9,12 +9,12 @@
  * The new value is made here and is never printed, never an argument, never in the repo.
  *
  * Order: Vercel value -> redeploy -> live site accepts it -> database -> check.
- * If a step fails, run it again: every run starts over with a fresh value. Until it
- * has finished, scheduled jobs are refused (401) and nothing else is affected.
+ * If a step fails it puts the old value back, so the jobs go on as before. If it was
+ * killed halfway (jobs refused with 401), run it again: it starts over with a fresh value.
  */
 import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -28,6 +28,8 @@ const TEST_JOB = `${SITE}/api/cron/social-sync`;
 const GO = process.argv.includes("--yes");
 const ANY_TIME = process.argv.includes("--any-time");
 const FAST = process.env.ROTATE_FAST === "1"; // tests only: no waiting
+
+const TMP = "drinkbring-rotate-";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, FAST ? 5 : ms));
 const md5 = (s) => createHash("md5").update(s).digest("hex");
@@ -61,9 +63,17 @@ function json(text) {
   return JSON.parse(text.slice(at, text.lastIndexOf("}") + 1));
 }
 
+/** What a run that was killed may have left behind. */
+function sweep() {
+  for (const d of readdirSync(tmpdir())) {
+    if (d.startsWith(TMP)) rmSync(join(tmpdir(), d), { recursive: true, force: true });
+  }
+  rmSync(join(ROOT, "supabase", ".temp"), { recursive: true, force: true });
+}
+
 /** Run SQL from a temp file outside the repo, so nothing secret is an argument. */
 function sql(text, { write = false } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), "db-"));
+  const dir = mkdtempSync(join(tmpdir(), TMP));
   const file = join(dir, "q.sql").replaceAll("\\", "/");
   try {
     writeFileSync(file, text, { mode: 0o600 });
@@ -84,6 +94,51 @@ const jobs = () => retry("Database", async () => sql(`
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public' and p.prokind = 'f' and p.prosrc like '%X-Cron-Secret%'
    order by 1`));
+
+/** The password the database holds now. Kept in memory only. */
+async function databaseSecret() {
+  const rows = await retry("Database", async () => sql(`
+    select distinct substring(p.prosrc from '''([0-9a-f]{64})''') as s
+      from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+     where n.nspname = 'public' and p.prokind = 'f' and p.prosrc like '%X-Cron-Secret%'`));
+  const found = rows.map((x) => x.s).filter(Boolean);
+  return found.length === 1 ? found[0] : null;
+}
+
+const saveInVercel = (secret) => retry("Vercel", async () => {
+  const r = run("vercel", ["env", "add", "CRON_SECRET", "production", "--force", "--yes", "--sensitive"], secret);
+  if (!r.ok) throw new Error("the password was not saved");
+});
+
+const restart = (url) => retry("Vercel", async () => {
+  const r = run("vercel", ["redeploy", url, "--target", "production"]);
+  if (!r.ok) throw new Error("the restart did not finish");
+}, 2);
+
+async function liveAccepts(secret) {
+  let status = 0;
+  for (let i = 0; i < 40; i++) {
+    status = await knock(secret);
+    if (status === 200) return 200;
+    await sleep(8000);
+  }
+  return status;
+}
+
+/** The database still has `old`: make the hosting agree with it again. */
+async function putBack(old, url) {
+  say("    Putting the old password back...");
+  try {
+    await saveInVercel(old);
+    if ((await knock(old)) !== 200) {
+      await restart(url);
+      if ((await liveAccepts(old)) !== 200) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 const deployments = () => retry("Vercel", async () => {
   const r = run("vercel", ["ls", PROJECT, "--prod", "--format", "json"]);
@@ -114,6 +169,7 @@ async function quietDeployments() {
 }
 
 async function main() {
+  sweep();
   const now = new Date();
   const minute = now.getUTCHours() * 60 + now.getUTCMinutes();
   if (GO && !ANY_TIME && minute >= 90 && minute <= 390) {
@@ -137,41 +193,39 @@ async function main() {
   const migration = readFileSync(join(ROOT, "db", "061_cron_secret_change.sql"), "utf8");
   if (migration.split("'<CRON_SECRET>'").length !== 2) throw new Stop("db/061 has changed. Nothing was changed.");
 
-  say("2/6 Saving the new password in Vercel...");
-  await retry("Vercel", async () => {
-    const r = run("vercel", ["env", "add", "CRON_SECRET", "production", "--force", "--yes", "--sensitive"], secret);
-    if (!r.ok) throw new Error("the password was not saved");
-  });
+  const old = await databaseSecret();
+  if (!old) throw new Stop("The jobs do not share one password. Nothing was changed.");
 
-  say("3/6 Restarting the live site with it (2 to 4 minutes)...");
-  await retry("Vercel", async () => {
-    const r = run("vercel", ["redeploy", live.url, "--target", "production"]);
-    if (!r.ok) throw new Error("the restart did not finish");
-  }, 2);
-
-  say("4/6 Waiting until the live site accepts it...");
-  let status = 0;
-  for (let i = 0; i < 40 && status !== 200; i++) {
-    status = await knock(secret);
-    if (status !== 200) await sleep(8000);
+  try {
+    say("2/6 Saving the new password in Vercel...");
+    await saveInVercel(secret);
+    say("3/6 Restarting the live site with it (2 to 4 minutes)...");
+    await restart(live.url);
+    say("4/6 Waiting until the live site accepts it...");
+    const status = await liveAccepts(secret);
+    if (status !== 200) throw new Stop(`The live site still answers ${status}`);
+    say("5/6 Giving the jobs the new password...");
+    await retry("Database", async () => sql(migration.replace("<CRON_SECRET>", secret), { write: true }));
+    if (!(await jobs()).every((j) => j.print === md5(secret))) throw new Stop("The jobs did not get it");
+  } catch (e) {
+    const why = e instanceof Stop ? e.message : "unexpected problem";
+    // The database change is all or nothing, so it holds either the new value or the old one.
+    const held = await jobs().then((all) => all.every((j) => j.print === md5(secret)), () => null);
+    if (held === null) throw new Stop(`${why}. Could not see what the database holds: jobs may be refused. Run this again soon.`);
+    if (!held) {
+      const back = await putBack(old, live.url);
+      throw new Stop(`${why}. ${back ? "The old password is back, the jobs work as before." : "Could NOT put the old password back: jobs may be refused. Run this again soon."}`);
+    }
   }
-  if (status !== 200) throw new Stop(`The live site still answers ${status}. The database was NOT changed. Run this again.`);
-
-  say("5/6 Giving the jobs the new password...");
-  await retry("Database", async () => sql(migration.replace("<CRON_SECRET>", secret), { write: true }));
 
   say("6/6 Checking...");
-  const after = await jobs();
-  const wrong = after.filter((j) => j.print !== md5(secret));
-  if (after.length !== before.length || wrong.length) {
-    throw new Stop(`These jobs did not get it: ${wrong.map((j) => j.name).join(", ")}. Run this again.`);
+  let oldStatus = await knock(old);
+  for (let i = 0; i < 6 && oldStatus !== 401; i++) {
+    await sleep(8000);
+    oldStatus = await knock(old);
   }
-  const old = /'([0-9a-f]{64})'/.exec(readFileSync(join(ROOT, "db", "047_blog_cover_heal_cron.sql"), "utf8"))?.[1];
-  if (old) {
-    const oldStatus = await knock(old);
-    if (oldStatus !== 401) throw new Stop(`The OLD password still gets ${oldStatus}, expected 401. Run this again.`);
-  }
-  say(`Done. ${after.length} jobs use the new password, the live site accepts it and refuses the old one.`);
+  if (oldStatus !== 401) throw new Stop(`The OLD password still gets ${oldStatus}, expected 401. Run this again.`);
+  say(`Done. ${before.length} jobs use the new password, the live site accepts it and refuses the old one.`);
 }
 
 main().catch((e) => {
